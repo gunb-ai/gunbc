@@ -1,141 +1,6 @@
 module gunbc.machine_intake.prior_life_boundary
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.content_hash { ContentHash, content_hash_of_value, content_hash_equal }
-import std.measure { positive_millisecond, PositiveMeasureSuccessor }
-import std.algebra { FreeSemigroup, Empty, length }
-import std.goal_assessment {
-  ObservationAttempt,
-  ObservationEstablished,
-  ObservationRefused,
-  GoalAssessment,
-  GoalSatisfied,
-  GoalDiverged,
-  GoalIndeterminate,
-  GoalAssessmentRefused,
-  GoalInspected,
-  GoalObservationRefused,
-}
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import extdeps.uri { Uri, uri_scheme_wire }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_int, json_bool, json_string, json_array, json_object, serialize_json }
-import extdeps.bmc.redfish_telemetry {
-  RedfishLogEntry,
-  RedfishLogService,
-  RedfishTelemetryPoint,
-  RedfishHealth,
-  RedfishHealthOk,
-  RedfishHealthWarning,
-  RedfishHealthCritical,
-  RedfishHealthOther,
-  RedfishHealthUnreported,
-  RedfishResourceState,
-  RedfishStateEnabled,
-  RedfishStateDisabled,
-  RedfishStateAbsent,
-  RedfishStateOther,
-  RedfishStateUnreported,
-  RedfishReading,
-  RedfishReadingValue,
-  RedfishReadingNull,
-  RedfishReadingMissing,
-  RedfishPointKind,
-  RedfishTemperatureCelsius,
-  RedfishRotationalRpm,
-  RedfishOtherReading,
-}
-import extdeps.bmc.redfish_virtual_media {
-  RedfishVirtualMediaObservation,
-  RedfishVirtualMediaConnectedVia,
-  ConnectedViaNotConnected,
-  ConnectedViaUri,
-  ConnectedViaApplet,
-  ConnectedViaOem,
-  RedfishVirtualMediaLocator,
-  UnderManager,
-  UnderSystem,
-  redfish_virtual_media_type_wire,
-}
-import gunbc.bmc_model {
-  BmcWorld,
-  BmcSelRecord,
-  BmcPower,
-  BmcBootOverride,
-  BmcPowerOn,
-  BmcPowerOff,
-  BootOverrideNone,
-  BootOverrideCdromEfiNextBoot,
-  bmc_redfish_account,
-}
-import gunbc.clock_read {
-  ObserverClockInstant,
-  ObserverClockObserved,
-  ObserverInstantSource,
-  ObserverClockReadAtRun,
-  ObserverClockModeled,
-  observer_clock_modeled,
-  observer_instant_millis,
-  order_observer_instants,
-}
-import gunbc.host_convergence_protocol { HostEffectDomainProjection, inspect_via_host_effect_projection }
-import gunbc.fleet.convergence_fold {
-  StepInstanceKey,
-  LegBudget,
-  LegCompletion,
-  LegCompletedWithin,
-  LegDeadlineElapsed,
-  LegFinishedBeforeItStarted,
-  LegCompletionUnobserved,
-  LegCompletedWithinDeadline,
-  leg_budget,
-  effect_leg_deadline,
-  complete_effect_leg,
-  LegDeadline,
-  leg_deadline_leg,
-  leg_completed_leg,
-}
-import gunbc.machine_intake.subject { MachineIntakeSubject, unit_key_equal }
-import gunbc.machine_intake.bmc_credential_policy {
-  BmcCredentialPolicyKey,
-  FactoryLoginBehaviour,
-  FactoryLoginForcesPasswordChange,
-}
-import gunbc.machine_intake.bmc_rotation_route {
-  AdmittedForcedFirstRotation,
-  RedfishAccountPasswordWrite,
-}
-import gunbc.machine_intake.bmc_secure {
-  BmcRedfishPasswordWriteDryStep,
-  bmc_redfish_password_write_completed,
-}
 
-// THE PRIOR-LIFE BOUNDARY, ITS ARCHIVE ARM (docs/plans/managed-host-untangle.md, cut O1c-2;
-// docs/plans/machine-intake-design.md §5). Before anything is cleared, the controller's prior-life
-// records are preserved as one immutable content-addressed archive, and a baseline cursor is derived
-// FROM that archive. This cut builds only the arm that clears nothing,
-// LogsArchivedWithBaselineCursor; LogsArchivedAndCleared is a write to the controller with its own
-// admission and operator sign-off, and it has no constructor here.
-//
-// THE PHASE IS EFFECTFUL, BUT NOT ON THE CONTROLLER. Its reads of the controller are read-only; its
-// one effect is the archive WRITE into the intake staging service's content-addressed store
-// (gunbc.machine_intake.staging IntakeStagingCapability ContentAddressedArtifactStore), followed by
-// an independent re-read of that store by digest. Observe, assess and decide go through
-// gunbc.host_convergence_protocol HostEffectDomainProjection; the write and the readback are this
-// domain's own, minted into this domain's sealed receipt, because the projection's apply side is the
-// open C8 frontier (host_effect_decide_apply_frontier). Nothing here discharges C8: the write is not
-// reconciled through gunbc.host.host_effect_realize host_effect_apply.
-//
-// THIS CUT IS DRY. The only realization is over gunbc.bmc_model BmcWorld and the dry store below; no
-// live controller is read and no live store is written. A live realization lands with its own
-// operator go-ahead, and the receipt names the realization it came from so a dry receipt can never
-// stand for a live one.
-
-// ── THE CARRIERS ───────────────────────────────────────────────────────────────────────────────────
-
-// The eight prior-life carriers of machine-intake-design §5, one arm each. A carrier is archived as
-// its own content-addressed capture, or it is a typed gap; it is never omitted.
 type PriorLifeCarrier
   = PriorLifeBmcClock
   | PriorLifeSelAndEventLogs
@@ -146,7 +11,7 @@ type PriorLifeCarrier
   | PriorLifePowerState
   | PriorLifeSensorSnapshot
 
-data prior_life_carriers_all: List<PriorLifeCarrier> = [
+data prior_life_carriers_all: std.types.List<PriorLifeCarrier> = [
   PriorLifeBmcClock,
   PriorLifeSelAndEventLogs,
   PriorLifeRedfishLogCollections,
@@ -157,7 +22,7 @@ data prior_life_carriers_all: List<PriorLifeCarrier> = [
   PriorLifeSensorSnapshot,
 ]
 
-fn prior_life_carrier_label(c: PriorLifeCarrier) -> NonEmptyStr {
+fn prior_life_carrier_label(c: PriorLifeCarrier) -> std.types.NonEmptyStr {
   match c {
     PriorLifeBmcClock => "bmc-clock"
     PriorLifeSelAndEventLogs => "ipmi-sel"
@@ -174,69 +39,35 @@ fn prior_life_carrier_eq(a: PriorLifeCarrier, b: PriorLifeCarrier) -> Bool {
   (prior_life_carrier_label(c: a) as String) == (prior_life_carrier_label(c: b) as String)
 }
 
-// ── PLATFORM POLICY ────────────────────────────────────────────────────────────────────────────────
-
-// WHICH CARRIERS A PLATFORM REQUIRES, AND WHETHER IT ADMITS AN UNCLEARED BOUNDARY. The design admits
-// the archive-with-cursor arm "only where platform policy explicitly admits an uncleared append-only
-// boundary", so the admission is an authored row per platform. The platform is the cited upstream
-// subject the row is about, by declaration, so a row never claims a controller family it has not
-// observed.
 type UnclearedBoundaryAdmission
   = UnclearedBoundaryAdmitted
   | UnclearedBoundaryNotAdmitted
 
 type PriorLifePolicy {
-  platform: DeclarationRef
-  required: List<PriorLifeCarrier>
+  platform: std.decl_ref.DeclarationRef
+  required: std.types.List<PriorLifeCarrier>
   uncleared_boundary: UnclearedBoundaryAdmission
 }
 
-data mt_collins_platform_ref: DeclarationRef = decl_ref(module_path: "extdeps.ampere.mt_collins_product_brief.subject", decl_name: "MtCollinsPublicProductBrief")
+data mt_collins_platform_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.ampere.mt_collins_product_brief.subject", decl_name: "MtCollinsPublicProductBrief")
 
-data mt_jade_platform_ref: DeclarationRef = decl_ref(module_path: "extdeps.ocp.mt_jade.subject", decl_name: "MtJadeSpecificationRevision")
+data mt_jade_platform_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.ocp.mt_jade.subject", decl_name: "MtJadeSpecificationRevision")
 
-// THE ALTRAD8UD BOARD THE FLEET CARRIES SRV15 ON, cited by the catalog row srv15_baseboard itself is built
-// from -- the row does not claim a controller family, only the board.
-data asrock_altrad8ud_platform_ref: DeclarationRef = decl_ref(module_path: "extdeps.boards.asrock_rack", decl_name: "asrock_altrad8ud_1l2t_catalog")
+data asrock_altrad8ud_platform_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.boards.asrock_rack", decl_name: "asrock_altrad8ud_1l2t_catalog")
 
-// THE ROWS (warm-crane-577 for the operator, 2026-10-05, reported upward for veto). Mt. Collins and
-// Mt. Jade both require ALL EIGHT carriers and admit only the uncleared baseline-cursor arm. A
-// required subset would assert, without evidence, that the other carriers are irrelevant -- absence
-// is not irrelevance (gunbc.design_argument::selection_precedes_convergence) -- so narrowing a platform's set is a new row with its reason.
-// Mt. Jade's row is a requirement, not an observation: it does not depend on the unit's unobserved
-// controller family and claims none.
-data prior_life_platform_policies: List<PriorLifePolicy> = [
+data prior_life_platform_policies: std.types.List<PriorLifePolicy> = [
   PriorLifePolicy { platform: mt_collins_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryAdmitted },
   PriorLifePolicy { platform: mt_jade_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryAdmitted },
-  // THE ALTRAD8UD ROW (swift-ram-509 for the srv15 arrival lane, 2026-11-11, reported upward for veto). All
-  // eight carriers, for the same reason as the rows above: no evidence says any carrier is irrelevant. Its
-  // uncleared-boundary admission is NOTAdmitted, which is the fail-closed side of the choice the other two
-  // rows did not have to make: no platform-policy statement for this board is committed anywhere, and
-  // admitting the append-only cursor arm would assert one. Admitting it later is a new row with its reason.
-  // Operator ruling, relayed by smart-crane-730 on 2026-11-11: "Admit uncleared, archive only" (escalation
-  // msg_9a98f6c6-1d7e-431a-b4c7-91d632558be1, decision msg_9ed289f6). The grounds as ruled: every carrier is
-  // archived and read back, and there is NO clearing write -- srv15's standing grant carries
-  // StandingArrivalArchive and StandingArrivalFirmwareQualification and nothing that clears a boundary. So the
-  // platform policy admits an uncleared boundary exactly as the mtjade1 and mtcollins rows do, and the fold stops
-  // on what is actually missing: the carrier captures themselves, refused with the typed no-carriers cause.
-  // Refusing here at policy level would have reported a platform prohibition instead of the missing evidence.
   PriorLifePolicy { platform: asrock_altrad8ud_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryAdmitted },
 ]
 
-fn prior_life_policy_for(platform: DeclarationRef) -> PriorLifePolicy? {
-  prior_life_platform_policies |> filter(p => declaration_ref_eq(a: p.platform, b: platform)) |> first()
+fn prior_life_policy_for(platform: std.decl_ref.DeclarationRef) -> PriorLifePolicy? {
+  prior_life_platform_policies |> filter(p => std.decl_ref.declaration_ref_eq(a: p.platform, b: platform)) |> first()
 }
 
-// ── THE DRY REALIZATION'S WORLD ────────────────────────────────────────────────────────────────────
-
-// THE DRY ARCHIVE STORE: the content-addressed store of the intake staging service, as a value. An
-// object is its digest and its bytes. It is NOT std.artifact_store ArtifactStore, which is a cache
-// provider that evicts least-recently-used rows to a budget: an evidence archive may never evict, so
-// realizing it as a cache would let a prior-life record disappear by policy. Whether the store keeps,
-// loses or corrupts a write is a world fact the dry store carries, so a write can be lost or corrupted.
 type ArchivedObject {
-  digest: ContentHash
-  body: NonEmptyStr
+  digest: std.content_hash.ContentHash
+  body: std.types.NonEmptyStr
 }
 
 type DryArchiveStoreBehaviour
@@ -245,82 +76,53 @@ type DryArchiveStoreBehaviour
   | DryArchiveStoreCorruptsWrites
 
 type DryArchiveStore {
-  objects: List<ArchivedObject>
+  objects: std.types.List<ArchivedObject>
   behaviour: DryArchiveStoreBehaviour
 }
 
-// WHAT ONE DRY RUN OF THE PHASE READS AND WRITES: the controller as a BmcWorld, the store, the
-// observer-clock instant (in milliseconds) at which the run reads the controller and starts the
-// write, and the instant the observer clock reads when the write returns. Both instants are labeled
-// modeled wherever they land, so neither can be read as a clock read at run time; a write that
-// returns before it started is a scenario the leg's own check refuses.
 type DryPriorLifeWorld {
-  bmc: BmcWorld
+  bmc: gunbc.bmc_model.BmcWorld
   store: DryArchiveStore
-  read_at_millis: EpochMs
-  write_returned_at_millis: EpochMs
+  read_at_millis: std.types.EpochMs
+  write_returned_at_millis: std.types.EpochMs
 }
 
-data prior_life_dry_realization_name: NonEmptyStr = "gunbc.machine_intake.prior_life_boundary dry realization over gunbc.bmc_model BmcWorld and a dry archive store" as NonEmptyStr
+data prior_life_dry_realization_name: std.types.NonEmptyStr = "gunbc.machine_intake.prior_life_boundary dry realization over gunbc.bmc_model BmcWorld and a dry archive store" as std.types.NonEmptyStr
 
-// HOW THE ARCHIVE WAS ESTABLISHED: a CLOSED pair, not a prose tag. Dry says the prior life was read
-// from a supplied BmcWorld over the dry store; Live says it was captured from the controller and sealed
-// through the private evidence store's read-back. The display text lives with each arm; a third way can
-// only be added HERE, where every consumer is forced to handle it (review 94230, 2026-11-12: a NonEmptyStr
-// could grow a third value with no check, and consumers compared prose).
 type PriorLifeRealization = PriorLifeRealizedDry | PriorLifeRealizedLive
 
-fn prior_life_realization_display(r: PriorLifeRealization) -> NonEmptyStr {
+fn prior_life_realization_display(r: PriorLifeRealization) -> std.types.NonEmptyStr {
   match r {
     PriorLifeRealizedDry => prior_life_dry_realization_name
     PriorLifeRealizedLive => prior_life_live_realization_name
   }
 }
 
-// THE DRY REALIZATION'S CLOCK, confined to the functions of this realization that stamp an instant: the
-// archive read, the archive write, the forced write's effect leg, and the record that that write landed.
-// Every instant the forced-write boundary orders is stamped here, so the ordering never compares two
-// realizations.
-fn dry_prior_life_instant(millis: EpochMs) -> ObserverClockInstant
+fn dry_prior_life_instant(millis: std.types.EpochMs) -> gunbc.clock_read.ObserverClockInstant
   admit_callers: [
-    // The arrival door's wet witness mints this module's own modeled instant for the live prior-life
-    // fixture: the realization is stated where the facts are built, and the instant stays inside the
-    // boundary module's minting so the ordering never compares two realizations.
-    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "srv15_wet_live_instant"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_applied"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "srv15_wet_live_instant"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_applied"),
   ]
 {
-  observer_clock_modeled(millis: millis, realization: prior_life_dry_realization_name)
+  gunbc.clock_read.observer_clock_modeled(millis: millis, realization: prior_life_dry_realization_name)
 }
 
-// ── CAPTURE: what the controller serves for each carrier, its encoding, and the encoding's digest ───
-
-// WHAT A CARRIER HELD, TYPED: the controller's own values for that surface, every modeled field kept.
-// The archive's bytes, its digest and its baseline cursor are all derived from these payloads and
-// nothing else, so the cursor is a function of what the store holds.
 type CarrierPayload
-  = BmcClockPayload { date_time: NonEmptyStr }
-  | SelPayload { records: List<BmcSelRecord> }
-  | LogServicesPayload { services: List<RedfishLogService> }
-  | AccountEventsPayload { entries: List<RedfishLogEntry> }
-  | BootOverridePayload { boot_override: BmcBootOverride }
-  | VirtualMediaPayload { members: List<RedfishVirtualMediaObservation> }
-  | PowerStatePayload { power: BmcPower }
-  | SensorSnapshotPayload { points: List<RedfishTelemetryPoint> }
+  = BmcClockPayload { date_time: std.types.NonEmptyStr }
+  | SelPayload { records: std.types.List<gunbc.bmc_model.BmcSelRecord> }
+  | LogServicesPayload { services: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogService> }
+  | AccountEventsPayload { entries: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry> }
+  | BootOverridePayload { boot_override: gunbc.bmc_model.BmcBootOverride }
+  | VirtualMediaPayload { members: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation> }
+  | PowerStatePayload { power: gunbc.bmc_model.BmcPower }
+  | SensorSnapshotPayload { points: std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint> }
 
-// WHY A REQUIRED CARRIER IS MISSING, typed. `CarrierSurfaceUnmodeled` says the reader has no model for
-// what the controller serves; `CarrierFirmwareCannotServe` says the CONTROLLER itself does not serve the
-// surface at all — the read completed and the endpoint refused with not-found/not-implemented, so the gap
-// is the firmware's fact, not the reader's gap in coverage. Ruling C (smart-crane-730, 2026-11-11) admits
-// the arm for the live archive; the policy row decides whether a gap of either kind refuses. A gap is never
-// a fabricated empty capture: the distinction between "served, nothing in it" and "not served" is exactly
-// what these two arms keep apart.
 type CarrierGapCause
   = CarrierSurfaceUnmodeled {}
-  | CarrierFirmwareCannotServe { detail: NonEmptyStr }
+  | CarrierFirmwareCannotServe { detail: std.types.NonEmptyStr }
 
 type CarrierCapture
   = CarrierCaptured { carrier: PriorLifeCarrier, payload: CarrierPayload }
@@ -333,165 +135,153 @@ fn capture_carrier_of(c: CarrierCapture) -> PriorLifeCarrier {
   }
 }
 
-// THE ENCODING. RFC 8259 JSON through extdeps.languages.json.emit serialize_json: every string is
-// quoted and escaped, every list is framed, every record is an object with fixed member names and
-// every closed choice is a member naming its arm, so the encoding is INJECTIVE over the payload --
-// two payloads that differ in any modeled field encode to different bytes. A delimiter-joined text
-// was not: a message carrying the delimiter and a newline made two different log populations encode
-// identically while their baseline cursors differed (side-chat review of 31ef3dbe8c).
-fn arm(name: String, members: List<JsonKeyValue>) -> JsonValue {
-  json_object(members: concat([json_kv(key: "arm", value: json_string(s: name))], members))
+fn arm(name: String, members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: name))], members))
 }
 
-fn optional_text(v: NonEmptyStr?) -> JsonValue {
+fn optional_text(v: std.types.NonEmptyStr?) -> extdeps.languages.json.emit.JsonValue {
   match v {
-    Present { value: t } => arm(name: "Present", members: [json_kv(key: "value", value: json_string(s: t as String))])
+    Present { value: t } => arm(name: "Present", members: [extdeps.languages.json.emit.json_kv(key: "value", value: extdeps.languages.json.emit.json_string(s: t as String))])
     Absent => arm(name: "Absent", members: [])
   }
 }
 
-fn sel_record_json(r: BmcSelRecord) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id_hex", value: json_string(s: r.id_hex)),
-    json_kv(key: "date", value: json_string(s: r.date)),
-    json_kv(key: "time", value: json_string(s: r.time)),
-    json_kv(key: "sensor", value: json_string(s: r.sensor)),
-    json_kv(key: "event", value: json_string(s: r.event)),
-    json_kv(key: "state", value: json_string(s: r.state)),
+fn sel_record_json(r: gunbc.bmc_model.BmcSelRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id_hex", value: extdeps.languages.json.emit.json_string(s: r.id_hex)),
+    extdeps.languages.json.emit.json_kv(key: "date", value: extdeps.languages.json.emit.json_string(s: r.date)),
+    extdeps.languages.json.emit.json_kv(key: "time", value: extdeps.languages.json.emit.json_string(s: r.time)),
+    extdeps.languages.json.emit.json_kv(key: "sensor", value: extdeps.languages.json.emit.json_string(s: r.sensor)),
+    extdeps.languages.json.emit.json_kv(key: "event", value: extdeps.languages.json.emit.json_string(s: r.event)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: r.state)),
   ])
 }
 
-fn log_entry_json(e: RedfishLogEntry) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id", value: json_int(n: e.id)),
-    json_kv(key: "severity", value: json_string(s: e.severity as String)),
-    json_kv(key: "message", value: json_string(s: e.message as String)),
+fn log_entry_json(e: extdeps.bmc.redfish_telemetry.RedfishLogEntry) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: e.id)),
+    extdeps.languages.json.emit.json_kv(key: "severity", value: extdeps.languages.json.emit.json_string(s: e.severity as String)),
+    extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: e.message as String)),
   ])
 }
 
-fn log_service_json(s: RedfishLogService) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id", value: json_string(s: s.id as String)),
-    json_kv(key: "entries", value: json_array(elements: map(s.entries, e => log_entry_json(e: e)))),
+fn log_service_json(s: extdeps.bmc.redfish_telemetry.RedfishLogService) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: s.id as String)),
+    extdeps.languages.json.emit.json_kv(key: "entries", value: extdeps.languages.json.emit.json_array(elements: map(s.entries, e => log_entry_json(e: e)))),
   ])
 }
 
-fn health_json(h: RedfishHealth) -> JsonValue {
+fn health_json(h: extdeps.bmc.redfish_telemetry.RedfishHealth) -> extdeps.languages.json.emit.JsonValue {
   match h {
-    RedfishHealthOk => arm(name: "Ok", members: [])
-    RedfishHealthWarning => arm(name: "Warning", members: [])
-    RedfishHealthCritical => arm(name: "Critical", members: [])
-    RedfishHealthOther { health: x } => arm(name: "Other", members: [json_kv(key: "health", value: json_string(s: x as String))])
-    RedfishHealthUnreported => arm(name: "Unreported", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthOk => arm(name: "Ok", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthWarning => arm(name: "Warning", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthCritical => arm(name: "Critical", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthOther { health: x } => arm(name: "Other", members: [extdeps.languages.json.emit.json_kv(key: "health", value: extdeps.languages.json.emit.json_string(s: x as String))])
+    extdeps.bmc.redfish_telemetry.RedfishHealthUnreported => arm(name: "Unreported", members: [])
   }
 }
 
-fn state_json(s: RedfishResourceState) -> JsonValue {
+fn state_json(s: extdeps.bmc.redfish_telemetry.RedfishResourceState) -> extdeps.languages.json.emit.JsonValue {
   match s {
-    RedfishStateEnabled => arm(name: "Enabled", members: [])
-    RedfishStateDisabled => arm(name: "Disabled", members: [])
-    RedfishStateAbsent => arm(name: "Absent", members: [])
-    RedfishStateOther { state: x } => arm(name: "Other", members: [json_kv(key: "state", value: json_string(s: x as String))])
-    RedfishStateUnreported => arm(name: "Unreported", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateEnabled => arm(name: "Enabled", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateDisabled => arm(name: "Disabled", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateAbsent => arm(name: "Absent", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateOther { state: x } => arm(name: "Other", members: [extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: x as String))])
+    extdeps.bmc.redfish_telemetry.RedfishStateUnreported => arm(name: "Unreported", members: [])
   }
 }
 
-fn reading_json(r: RedfishReading) -> JsonValue {
+fn reading_json(r: extdeps.bmc.redfish_telemetry.RedfishReading) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    RedfishReadingValue { whole: n } => arm(name: "Value", members: [json_kv(key: "whole", value: json_int(n: n))])
-    RedfishReadingNull => arm(name: "Null", members: [])
-    RedfishReadingMissing => arm(name: "Missing", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole: n } => arm(name: "Value", members: [extdeps.languages.json.emit.json_kv(key: "whole", value: extdeps.languages.json.emit.json_int(n: n))])
+    extdeps.bmc.redfish_telemetry.RedfishReadingNull => arm(name: "Null", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishReadingMissing => arm(name: "Missing", members: [])
   }
 }
 
-fn kind_json(k: RedfishPointKind) -> JsonValue {
+fn kind_json(k: extdeps.bmc.redfish_telemetry.RedfishPointKind) -> extdeps.languages.json.emit.JsonValue {
   match k {
-    RedfishTemperatureCelsius => arm(name: "TemperatureCelsius", members: [])
-    RedfishRotationalRpm => arm(name: "RotationalRpm", members: [])
-    RedfishOtherReading { reading_type: t } => arm(name: "Other", members: [json_kv(key: "reading_type", value: json_string(s: t as String))])
+    extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius => arm(name: "TemperatureCelsius", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishRotationalRpm => arm(name: "RotationalRpm", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishOtherReading { reading_type: t } => arm(name: "Other", members: [extdeps.languages.json.emit.json_kv(key: "reading_type", value: extdeps.languages.json.emit.json_string(s: t as String))])
   }
 }
 
-fn sensor_json(p: RedfishTelemetryPoint) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: p.name as String)),
-    json_kv(key: "kind", value: kind_json(k: p.kind)),
-    json_kv(key: "reading", value: reading_json(r: p.reading)),
-    json_kv(key: "health", value: health_json(h: p.health)),
-    json_kv(key: "state", value: state_json(s: p.state)),
+fn sensor_json(p: extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: p.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "kind", value: kind_json(k: p.kind)),
+    extdeps.languages.json.emit.json_kv(key: "reading", value: reading_json(r: p.reading)),
+    extdeps.languages.json.emit.json_kv(key: "health", value: health_json(h: p.health)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: state_json(s: p.state)),
   ])
 }
 
-fn connected_via_json(c: RedfishVirtualMediaConnectedVia) -> JsonValue {
+fn connected_via_json(c: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaConnectedVia) -> extdeps.languages.json.emit.JsonValue {
   match c {
-    ConnectedViaNotConnected => arm(name: "NotConnected", members: [])
-    ConnectedViaUri => arm(name: "URI", members: [])
-    ConnectedViaApplet => arm(name: "Applet", members: [])
-    ConnectedViaOem => arm(name: "Oem", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected => arm(name: "NotConnected", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaUri => arm(name: "URI", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaApplet => arm(name: "Applet", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaOem => arm(name: "Oem", members: [])
   }
 }
 
-// THE LOCATOR, ONE MEMBER PER MODELED COMPONENT: its parent arm with that arm's own ID, and the media
-// ID. The rendered resource path is NOT the encoding: it joins the IDs around separators the IDs
-// themselves may contain, so two distinct locators can render the same path (side-chat review of
-// 5143906158). Every *_json encoder here is structural the same way; none joins fields into a string.
-fn locator_json(l: RedfishVirtualMediaLocator) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "parent", value: match l.parent {
-      UnderManager { manager_id: m } => arm(name: "UnderManager", members: [json_kv(key: "manager_id", value: json_string(s: m as String))])
-      UnderSystem { system_id: x } => arm(name: "UnderSystem", members: [json_kv(key: "system_id", value: json_string(s: x as String))])
+fn locator_json(l: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "parent", value: match l.parent {
+      extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: m } => arm(name: "UnderManager", members: [extdeps.languages.json.emit.json_kv(key: "manager_id", value: extdeps.languages.json.emit.json_string(s: m as String))])
+      extdeps.bmc.redfish_virtual_media.UnderSystem { system_id: x } => arm(name: "UnderSystem", members: [extdeps.languages.json.emit.json_kv(key: "system_id", value: extdeps.languages.json.emit.json_string(s: x as String))])
     }),
-    json_kv(key: "media_id", value: json_string(s: l.media_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "media_id", value: extdeps.languages.json.emit.json_string(s: l.media_id as String)),
   ])
 }
 
-fn uri_json(u: Uri) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "scheme", value: json_string(s: uri_scheme_wire(s: u.scheme) as String)),
-    json_kv(key: "locator", value: json_string(s: u.locator as String)),
+fn uri_json(u: extdeps.uri.Uri) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "scheme", value: extdeps.languages.json.emit.json_string(s: extdeps.uri.uri_scheme_wire(s: u.scheme) as String)),
+    extdeps.languages.json.emit.json_kv(key: "locator", value: extdeps.languages.json.emit.json_string(s: u.locator as String)),
   ])
 }
 
-fn virtual_media_json(v: RedfishVirtualMediaObservation) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "locator", value: locator_json(l: v.locator)),
-    json_kv(key: "media_types", value: json_array(elements: map(v.media_types, t => json_string(s: redfish_virtual_media_type_wire(t: t) as String)))),
-    json_kv(key: "connected_via", value: connected_via_json(c: v.connected_via)),
-    json_kv(key: "inserted", value: json_bool(b: v.inserted)),
-    json_kv(key: "image", value: match v.image { Present { value: u } => arm(name: "Present", members: [json_kv(key: "value", value: uri_json(u: u))])  Absent => arm(name: "Absent", members: []) }),
+fn virtual_media_json(v: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "locator", value: locator_json(l: v.locator)),
+    extdeps.languages.json.emit.json_kv(key: "media_types", value: extdeps.languages.json.emit.json_array(elements: map(v.media_types, t => extdeps.languages.json.emit.json_string(s: extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: t) as String)))),
+    extdeps.languages.json.emit.json_kv(key: "connected_via", value: connected_via_json(c: v.connected_via)),
+    extdeps.languages.json.emit.json_kv(key: "inserted", value: extdeps.languages.json.emit.json_bool(b: v.inserted)),
+    extdeps.languages.json.emit.json_kv(key: "image", value: match v.image { Present { value: u } => arm(name: "Present", members: [extdeps.languages.json.emit.json_kv(key: "value", value: uri_json(u: u))])  Absent => arm(name: "Absent", members: []) }),
   ])
 }
 
-fn payload_json(p: CarrierPayload) -> JsonValue {
+fn payload_json(p: CarrierPayload) -> extdeps.languages.json.emit.JsonValue {
   match p {
-    BmcClockPayload { date_time: t } => arm(name: "BmcClock", members: [json_kv(key: "date_time", value: json_string(s: t as String))])
-    SelPayload { records: rs } => arm(name: "Sel", members: [json_kv(key: "records", value: json_array(elements: map(rs, r => sel_record_json(r: r))))])
-    LogServicesPayload { services: ss } => arm(name: "LogServices", members: [json_kv(key: "services", value: json_array(elements: map(ss, s => log_service_json(s: s))))])
-    AccountEventsPayload { entries: es } => arm(name: "AccountEvents", members: [json_kv(key: "entries", value: json_array(elements: map(es, e => log_entry_json(e: e))))])
+    BmcClockPayload { date_time: t } => arm(name: "BmcClock", members: [extdeps.languages.json.emit.json_kv(key: "date_time", value: extdeps.languages.json.emit.json_string(s: t as String))])
+    SelPayload { records: rs } => arm(name: "Sel", members: [extdeps.languages.json.emit.json_kv(key: "records", value: extdeps.languages.json.emit.json_array(elements: map(rs, r => sel_record_json(r: r))))])
+    LogServicesPayload { services: ss } => arm(name: "LogServices", members: [extdeps.languages.json.emit.json_kv(key: "services", value: extdeps.languages.json.emit.json_array(elements: map(ss, s => log_service_json(s: s))))])
+    AccountEventsPayload { entries: es } => arm(name: "AccountEvents", members: [extdeps.languages.json.emit.json_kv(key: "entries", value: extdeps.languages.json.emit.json_array(elements: map(es, e => log_entry_json(e: e))))])
     BootOverridePayload { boot_override: o } =>
-      arm(name: "BootOverride", members: [json_kv(key: "boot_override", value: match o { BootOverrideNone => arm(name: "None", members: [])  BootOverridePxeNextBoot => arm(name: "PxeNextBoot", members: [])  BootOverrideCdromEfiNextBoot => arm(name: "CdromEfiNextBoot", members: []) })])
-    VirtualMediaPayload { members: vs } => arm(name: "VirtualMedia", members: [json_kv(key: "members", value: json_array(elements: map(vs, v => virtual_media_json(v: v))))])
+      arm(name: "BootOverride", members: [extdeps.languages.json.emit.json_kv(key: "boot_override", value: match o { gunbc.bmc_model.BootOverrideNone => arm(name: "None", members: [])  BootOverridePxeNextBoot => arm(name: "PxeNextBoot", members: [])  gunbc.bmc_model.BootOverrideCdromEfiNextBoot => arm(name: "CdromEfiNextBoot", members: []) })])
+    VirtualMediaPayload { members: vs } => arm(name: "VirtualMedia", members: [extdeps.languages.json.emit.json_kv(key: "members", value: extdeps.languages.json.emit.json_array(elements: map(vs, v => virtual_media_json(v: v))))])
     PowerStatePayload { power: w } =>
-      arm(name: "PowerState", members: [json_kv(key: "power", value: match w { BmcPowerOn => arm(name: "On", members: [])  BmcPowerOff => arm(name: "Off", members: []) })])
-    SensorSnapshotPayload { points: ps } => arm(name: "SensorSnapshot", members: [json_kv(key: "points", value: json_array(elements: map(ps, q => sensor_json(p: q))))])
+      arm(name: "PowerState", members: [extdeps.languages.json.emit.json_kv(key: "power", value: match w { gunbc.bmc_model.BmcPowerOn => arm(name: "On", members: [])  gunbc.bmc_model.BmcPowerOff => arm(name: "Off", members: []) })])
+    SensorSnapshotPayload { points: ps } => arm(name: "SensorSnapshot", members: [extdeps.languages.json.emit.json_kv(key: "points", value: extdeps.languages.json.emit.json_array(elements: map(ps, q => sensor_json(p: q))))])
   }
 }
 
-fn capture_json(c: CarrierCapture) -> JsonValue {
+fn capture_json(c: CarrierCapture) -> extdeps.languages.json.emit.JsonValue {
   match c {
     CarrierCaptured { carrier: k, payload: p } =>
-      arm(name: "Captured", members: [json_kv(key: "carrier", value: json_string(s: prior_life_carrier_label(c: k) as String)), json_kv(key: "payload", value: payload_json(p: p))])
+      arm(name: "Captured", members: [extdeps.languages.json.emit.json_kv(key: "carrier", value: extdeps.languages.json.emit.json_string(s: prior_life_carrier_label(c: k) as String)), extdeps.languages.json.emit.json_kv(key: "payload", value: payload_json(p: p))])
     CarrierGap { carrier: k, cause: g } =>
-      arm(name: "Gap", members: [json_kv(key: "carrier", value: json_string(s: prior_life_carrier_label(c: k) as String)), json_kv(key: "cause", value: match g {
+      arm(name: "Gap", members: [extdeps.languages.json.emit.json_kv(key: "carrier", value: extdeps.languages.json.emit.json_string(s: prior_life_carrier_label(c: k) as String)), extdeps.languages.json.emit.json_kv(key: "cause", value: match g {
         CarrierSurfaceUnmodeled {} => arm(name: "SurfaceUnmodeled", members: [])
-        CarrierFirmwareCannotServe { detail: d } => arm(name: "FirmwareCannotServe", members: [json_kv(key: "detail", value: json_string(s: d as String))])
+        CarrierFirmwareCannotServe { detail: d } => arm(name: "FirmwareCannotServe", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d as String))])
       })])
   }
 }
 
-// ONE CAPTURE PER CARRIER, FROM THE WORLD. A surface the world does not model is a gap, never an
-// empty record; an empty log the world does model is a capture of zero entries.
-fn capture_from_world(world: BmcWorld, carrier: PriorLifeCarrier) -> CarrierCapture {
+fn capture_from_world(world: gunbc.bmc_model.BmcWorld, carrier: PriorLifeCarrier) -> CarrierCapture {
   let surfaces = world.record_surfaces
   match carrier {
     PriorLifeBmcClock =>
@@ -525,55 +315,45 @@ fn capture_from_world(world: BmcWorld, carrier: PriorLifeCarrier) -> CarrierCapt
   }
 }
 
-// ── THE ARCHIVE AND ITS CURSOR ─────────────────────────────────────────────────────────────────────
-
-// THE CURSOR, DERIVED FROM THE ARCHIVED PAYLOADS AND NOTHING ELSE: the last SEL record id, the last
-// entry id of each Redfish log service and of the account-event log, and the archive's own digest.
-// The positions are also encoded into the archive bytes, so two archives whose cursors differ cannot
-// share a digest. Sealed, and minted only by archive_of.
 type LogServiceCursor {
-  service: NonEmptyStr
+  service: std.types.NonEmptyStr
   final_entry: Int?
 }
 
 type BaselineCursor sole_constructor {
   sel_final_record: String?
-  log_services: List<LogServiceCursor>
+  log_services: std.types.List<LogServiceCursor>
   account_events_final_entry: Int?
-  archive: ContentHash
+  archive: std.content_hash.ContentHash
 }
 
-// THE ARCHIVE THE PHASE WRITES, sealed: the subject it was read for, every carrier's capture, the
-// canonical bytes those captures and the cursor positions encode to, the digest of those bytes, and
-// the instant the controller was read. Minted only by archive_of, from a world it captures itself.
 type PriorLifeArchive sole_constructor {
-  subject: MachineIntakeSubject
-  captures: List<CarrierCapture>
-  body: NonEmptyStr
-  digest: ContentHash
-  read_at: ObserverClockInstant
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  captures: std.types.List<CarrierCapture>
+  body: std.types.NonEmptyStr
+  digest: std.content_hash.ContentHash
+  read_at: gunbc.clock_read.ObserverClockInstant
   cursor: BaselineCursor
 }
 
-fn last_of<T>(xs: List<T>) -> T? {
+fn last_of<T>(xs: std.types.List<T>) -> T? {
   xs.last()
 }
 
-fn int_json(v: Int?) -> JsonValue {
+fn int_json(v: Int?) -> extdeps.languages.json.emit.JsonValue {
   match v {
-    Present { value: n } => arm(name: "Present", members: [json_kv(key: "value", value: json_int(n: n))])
+    Present { value: n } => arm(name: "Present", members: [extdeps.languages.json.emit.json_kv(key: "value", value: extdeps.languages.json.emit.json_int(n: n))])
     Absent => arm(name: "Absent", members: [])
   }
 }
 
-// The positions are read from the captured payloads, never from the world beside them.
 type CursorPositions {
   sel_final_record: String?
-  log_services: List<LogServiceCursor>
+  log_services: std.types.List<LogServiceCursor>
   account_events_final_entry: Int?
 }
 
-fn cursor_positions_of(captures: List<CarrierCapture>) -> CursorPositions {
+fn cursor_positions_of(captures: std.types.List<CarrierCapture>) -> CursorPositions {
   fold(captures, init: CursorPositions { sel_final_record: none, log_services: [], account_events_final_entry: none }, f: (acc, c) => match c {
     CarrierGap { carrier: _, cause: _ } => acc
     CarrierCaptured { carrier: _, payload: p } =>
@@ -593,33 +373,29 @@ fn cursor_positions_of(captures: List<CarrierCapture>) -> CursorPositions {
   })
 }
 
-fn positions_json(p: CursorPositions) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "sel_final_record", value: match p.sel_final_record { Present { value: id } => optional_text(v: Present { value: id as NonEmptyStr })  Absent => optional_text(v: none) }),
-    json_kv(key: "log_services", value: json_array(elements: map(p.log_services, c => json_object(members: [json_kv(key: "service", value: json_string(s: c.service as String)), json_kv(key: "final_entry", value: int_json(v: c.final_entry))])))),
-    json_kv(key: "account_events_final_entry", value: int_json(v: p.account_events_final_entry)),
+fn positions_json(p: CursorPositions) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "sel_final_record", value: match p.sel_final_record { Present { value: id } => optional_text(v: Present { value: id as std.types.NonEmptyStr })  Absent => optional_text(v: none) }),
+    extdeps.languages.json.emit.json_kv(key: "log_services", value: extdeps.languages.json.emit.json_array(elements: map(p.log_services, c => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "service", value: extdeps.languages.json.emit.json_string(s: c.service as String)), extdeps.languages.json.emit.json_kv(key: "final_entry", value: int_json(v: c.final_entry))])))),
+    extdeps.languages.json.emit.json_kv(key: "account_events_final_entry", value: int_json(v: p.account_events_final_entry)),
   ])
 }
 
-// THE ONE ARCHIVE BUILDER: canonical prior-life archive bytes, from a subject, its captures and the
-// read instant. Both the dry world path and the live read-back path seal through this single serializer
-// (review 94219, 2026-11-12): the format is one authority, so dry and live cannot drift into two things
-// both claiming to be "prior-life archive v1". The cursor is the cursor THOSE captures determine.
-fn build_prior_life_archive(subject: MachineIntakeSubject, captures: List<CarrierCapture>, read_at: ObserverClockInstant) -> PriorLifeArchive
+fn build_prior_life_archive(subject: gunbc.machine_intake.subject.MachineIntakeSubject, captures: std.types.List<CarrierCapture>, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "archive_of"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "archive_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_of"),
   ]
 {
   let positions = cursor_positions_of(captures: captures)
-  let body = serialize_json(v: json_object(members: [
-    json_kv(key: "archive", value: json_string(s: "gunbc.machine_intake.prior_life_boundary prior-life archive v1")),
-    json_kv(key: "unit_key", value: json_string(s: subject.subject.unit_key.value as String)),
-    json_kv(key: "attempt", value: json_string(s: (subject.attempt_id as NonEmptyStr) as String)),
-    json_kv(key: "captures", value: json_array(elements: map(captures, c => capture_json(c: c)))),
-    json_kv(key: "cursor", value: positions_json(p: positions)),
-  ])) as NonEmptyStr
-  let digest = content_hash_of_value(value: body)
+  let body = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "archive", value: extdeps.languages.json.emit.json_string(s: "gunbc.machine_intake.prior_life_boundary prior-life archive v1")),
+    extdeps.languages.json.emit.json_kv(key: "unit_key", value: extdeps.languages.json.emit.json_string(s: subject.subject.unit_key.value as String)),
+    extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: (subject.attempt_id as std.types.NonEmptyStr) as String)),
+    extdeps.languages.json.emit.json_kv(key: "captures", value: extdeps.languages.json.emit.json_array(elements: map(captures, c => capture_json(c: c)))),
+    extdeps.languages.json.emit.json_kv(key: "cursor", value: positions_json(p: positions)),
+  ])) as std.types.NonEmptyStr
+  let digest = std.content_hash.content_hash_of_value(value: body)
   PriorLifeArchive {
     subject: subject,
     captures: captures,
@@ -635,24 +411,20 @@ fn build_prior_life_archive(subject: MachineIntakeSubject, captures: List<Carrie
   }
 }
 
-// THE ARCHIVE OF A WORLD: every carrier captured from that world here, the bytes encoded from the
-// subject, those captures and the cursor positions they determine, and the cursor read from the same
-// captures. Confined to observe_prior_life, so no caller can pair a subject with captures read
-// elsewhere.
-fn archive_of(subject: MachineIntakeSubject, world: BmcWorld, read_at: ObserverClockInstant) -> PriorLifeArchive
+fn archive_of(subject: gunbc.machine_intake.subject.MachineIntakeSubject, world: gunbc.bmc_model.BmcWorld, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "observe_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "observe_prior_life"),
   ]
 {
   let captures = map(prior_life_carriers_all, c => capture_from_world(world: world, carrier: c))
   build_prior_life_archive(subject: subject, captures: captures, read_at: read_at)
 }
 
-fn prior_life_archive_digest(a: PriorLifeArchive) -> ContentHash {
+fn prior_life_archive_digest(a: PriorLifeArchive) -> std.content_hash.ContentHash {
   a.digest
 }
 
-fn prior_life_archive_body(a: PriorLifeArchive) -> NonEmptyStr {
+fn prior_life_archive_body(a: PriorLifeArchive) -> std.types.NonEmptyStr {
   a.body
 }
 
@@ -664,19 +436,14 @@ fn baseline_cursor_sel_final_record(c: BaselineCursor) -> String? {
   c.sel_final_record
 }
 
-fn baseline_cursor_log_services(c: BaselineCursor) -> List<LogServiceCursor> {
+fn baseline_cursor_log_services(c: BaselineCursor) -> std.types.List<LogServiceCursor> {
   c.log_services
 }
 
-fn baseline_cursor_archive(c: BaselineCursor) -> ContentHash {
+fn baseline_cursor_archive(c: BaselineCursor) -> std.content_hash.ContentHash {
   c.archive
 }
 
-// ── OBSERVE, ASSESS, DECIDE (through the canonical projection) ───────────────────────────────────
-
-// What the phase reads: every carrier's capture from the controller, and whether the store already
-// holds an archive object at the digest those captures make (the store read is part of the
-// observation, so an archive already written and read back is a Noop and is not written twice).
 type PriorLifeObservation {
   archive: PriorLifeArchive
   held: ArchivedObject?
@@ -684,8 +451,8 @@ type PriorLifeObservation {
 
 type PriorLifeRequest {
   world: DryPriorLifeWorld
-  subject: MachineIntakeSubject
-  read_at: ObserverClockInstant
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  read_at: gunbc.clock_read.ObserverClockInstant
 }
 
 type PriorLifeGoal {
@@ -694,32 +461,29 @@ type PriorLifeGoal {
 
 type PriorLifeAssessRefusal
   = RequiredCarrierNotArchivable { carrier: PriorLifeCarrier, cause: CarrierGapCause }
-  | UnclearedBoundaryNotAdmittedByPolicy { platform: DeclarationRef }
+  | UnclearedBoundaryNotAdmittedByPolicy { platform: std.decl_ref.DeclarationRef }
 
 type PriorLifeDeviation
-  = ArchiveNotHeldByStore { digest: ContentHash }
+  = ArchiveNotHeldByStore { digest: std.content_hash.ContentHash }
 
-// THE ARCHIVE PLAN, sealed to this module: the archive to write. Minted only by write_then_read_back,
-// which dry_archive_prior_life reaches only on an Apply decision, so a plan exists only over an
-// assessment that found every required carrier captured and the store not holding the archive.
 type PriorLifeArchivePlan sole_constructor {
   archive: PriorLifeArchive
 }
 
-fn store_object_at(store: DryArchiveStore, digest: ContentHash) -> ArchivedObject? {
-  store.objects |> filter(o => content_hash_equal(left: o.digest, right: digest)) |> first()
+fn store_object_at(store: DryArchiveStore, digest: std.content_hash.ContentHash) -> ArchivedObject? {
+  store.objects |> filter(o => std.content_hash.content_hash_equal(left: o.digest, right: digest)) |> first()
 }
 
-fn observe_prior_life(key: StepInstanceKey, request: PriorLifeRequest) -> ObservationAttempt<PriorLifeObservation, NonEmptyStr>
+fn observe_prior_life(key: gunbc.fleet.convergence_fold.StepInstanceKey, request: PriorLifeRequest) -> std.goal_assessment.ObservationAttempt<PriorLifeObservation, std.types.NonEmptyStr>
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_projection"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_projection"),
   ]
 {
   let archive = archive_of(subject: request.subject, world: request.world.bmc, read_at: request.read_at)
-  ObservationEstablished { observed: PriorLifeObservation { archive: archive, held: store_object_at(store: request.world.store, digest: archive.digest) } }
+  std.goal_assessment.ObservationEstablished { observed: PriorLifeObservation { archive: archive, held: store_object_at(store: request.world.store, digest: archive.digest) } }
 }
 
-fn first_required_gap(policy: PriorLifePolicy, captures: List<CarrierCapture>) -> PriorLifeAssessRefusal? {
+fn first_required_gap(policy: PriorLifePolicy, captures: std.types.List<CarrierCapture>) -> PriorLifeAssessRefusal? {
   fold(policy.required, init: none, f: (acc, req) => match acc {
     Present { value: r } => Present { value: r }
     Absent =>
@@ -734,76 +498,61 @@ fn first_required_gap(policy: PriorLifePolicy, captures: List<CarrierCapture>) -
   })
 }
 
-// THE CLASSIFIER OVER SUPPLIED VALUES: the refusal a policy gives a set of captures, or none. Pure,
-// so every arm is exercisable; its production consumer is assess_prior_life below, over captures read
-// from the world and the policy row selected for the unit's platform.
-fn classify_prior_life_policy(policy: PriorLifePolicy, captures: List<CarrierCapture>) -> PriorLifeAssessRefusal? {
+fn classify_prior_life_policy(policy: PriorLifePolicy, captures: std.types.List<CarrierCapture>) -> PriorLifeAssessRefusal? {
   match policy.uncleared_boundary {
     UnclearedBoundaryNotAdmitted => Present { value: UnclearedBoundaryNotAdmittedByPolicy { platform: policy.platform } }
     UnclearedBoundaryAdmitted => first_required_gap(policy: policy, captures: captures)
   }
 }
 
-// SATISFIED only by an object the store already holds at the archive's digest whose bytes are the
-// archive's bytes; an archive the store does not hold is a deviation the write remedies.
-fn assess_prior_life(goal: PriorLifeGoal, observed: PriorLifeObservation) -> GoalAssessment<ArchivedObject, PriorLifeDeviation, NonEmptyStr, PriorLifeAssessRefusal> {
+fn assess_prior_life(goal: PriorLifeGoal, observed: PriorLifeObservation) -> std.goal_assessment.GoalAssessment<ArchivedObject, PriorLifeDeviation, std.types.NonEmptyStr, PriorLifeAssessRefusal> {
   match classify_prior_life_policy(policy: goal.policy, captures: observed.archive.captures) {
-    Present { value: r } => GoalAssessmentRefused { cause: r }
+    Present { value: r } => std.goal_assessment.GoalAssessmentRefused { cause: r }
     Absent =>
       match observed.held {
         Present { value: o } =>
           if (o.body as String) == (observed.archive.body as String) {
-            GoalSatisfied { evidence: o }
+            std.goal_assessment.GoalSatisfied { evidence: o }
           } else {
-            GoalDiverged { deviations: FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: Empty } }
+            std.goal_assessment.GoalDiverged { deviations: std.algebra.FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: std.algebra.Empty } }
           }
-        Absent => GoalDiverged { deviations: FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: Empty } }
+        Absent => std.goal_assessment.GoalDiverged { deviations: std.algebra.FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: std.algebra.Empty } }
       }
   }
 }
 
-fn decide_prior_life(assessment: GoalAssessment<ArchivedObject, PriorLifeDeviation, NonEmptyStr, PriorLifeAssessRefusal>) -> UpsertDecision<PriorLifeArchiveDue> {
+fn decide_prior_life(assessment: std.goal_assessment.GoalAssessment<ArchivedObject, PriorLifeDeviation, std.types.NonEmptyStr, PriorLifeAssessRefusal>) -> std.upsert_decision.UpsertDecision<PriorLifeArchiveDue> {
   match assessment {
-    GoalSatisfied { evidence: _ } => Noop
-    GoalDiverged { deviations: _ } => Apply { plan: PriorLifeArchiveDue {} }
-    GoalIndeterminate { known_deviations: _, unknowns: _ } => Refuse { reason: "the prior-life archive is indeterminate over what was read" as NonEmptyStr }
-    GoalAssessmentRefused { cause: _ } => Refuse { reason: "the prior-life archive is refused by its platform policy" as NonEmptyStr }
+    std.goal_assessment.GoalSatisfied { evidence: _ } => std.upsert_decision.Noop
+    std.goal_assessment.GoalDiverged { deviations: _ } => std.upsert_decision.Apply { plan: PriorLifeArchiveDue {} }
+    std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => std.upsert_decision.Refuse { reason: "the prior-life archive is indeterminate over what was read" as std.types.NonEmptyStr }
+    std.goal_assessment.GoalAssessmentRefused { cause: _ } => std.upsert_decision.Refuse { reason: "the prior-life archive is refused by its platform policy" as std.types.NonEmptyStr }
   }
 }
 
-// The projection's plan is only that an archive is due; the archive itself is the observation's, so
-// the plan the write carries is bound to exactly what was read.
 type PriorLifeArchiveDue {}
 
-fn prior_life_projection() -> HostEffectDomainProjection<StepInstanceKey, PriorLifeGoal, PriorLifeRequest, PriorLifeObservation, ArchivedObject, PriorLifeDeviation, NonEmptyStr, NonEmptyStr, PriorLifeAssessRefusal, PriorLifeArchiveDue> {
-  HostEffectDomainProjection {
+fn prior_life_projection() -> gunbc.host_convergence_protocol.HostEffectDomainProjection<gunbc.fleet.convergence_fold.StepInstanceKey, PriorLifeGoal, PriorLifeRequest, PriorLifeObservation, ArchivedObject, PriorLifeDeviation, std.types.NonEmptyStr, std.types.NonEmptyStr, PriorLifeAssessRefusal, PriorLifeArchiveDue> {
+  gunbc.host_convergence_protocol.HostEffectDomainProjection {
     observe: observe_prior_life,
     assess: assess_prior_life,
     decide: decide_prior_life,
   }
 }
 
-// ── APPLY: the write, its deadline, and the independent readback ───────────────────────────────────
+data prior_life_archive_write_leg: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive")
 
-data prior_life_archive_write_leg: DeclarationRef = decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive")
-
-// THE WRITE LEG'S BUDGET: thirty seconds for one archive object into the staging store. The one
-// function that declares it, admitted by gunbc.fleet.convergence_fold leg_budget.
-fn prior_life_archive_write_budget() -> LegBudget {
-  leg_budget(leg: prior_life_archive_write_leg, budget: positive_millisecond(count: PositiveMeasureSuccessor { predecessor: 29999 }))
+fn prior_life_archive_write_budget() -> gunbc.fleet.convergence_fold.LegBudget {
+  gunbc.fleet.convergence_fold.leg_budget(leg: prior_life_archive_write_leg, budget: std.measure.positive_millisecond(count: std.measure.PositiveMeasureSuccessor { predecessor: 29999 }))
 }
 
-// WHAT THE WRITE RETURNED, sealed: the digest it was asked to store. A write's return is not its
-// completion; only the readback below grounds that.
 type ArchiveWriteReceipt sole_constructor {
-  digest: ContentHash
-  completion: LegCompletion
+  digest: std.content_hash.ContentHash
+  completion: gunbc.fleet.convergence_fold.LegCompletion
 }
 
-// THE INDEPENDENT READBACK, sealed: the store re-read at the written digest, its bytes recomputed to
-// that digest and equal to the archive's bytes. Minted only by read_back_archive.
 type ArchiveReadBack sole_constructor {
-  digest: ContentHash
+  digest: std.content_hash.ContentHash
   held: ArchivedObject
 }
 
@@ -812,40 +561,40 @@ type DryArchiveWrite {
   receipt: ArchiveWriteReceipt
 }
 
-fn dry_write_archive(store: DryArchiveStore, plan: PriorLifeArchivePlan, budget: LegBudget, started_millis: EpochMs, returned_millis: EpochMs) -> DryArchiveWrite
+fn dry_write_archive(store: DryArchiveStore, plan: PriorLifeArchivePlan, budget: gunbc.fleet.convergence_fold.LegBudget, started_millis: std.types.EpochMs, returned_millis: std.types.EpochMs) -> DryArchiveWrite
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
   ]
 {
-  let deadline = effect_leg_deadline(budget: budget, started: dry_prior_life_instant(millis: started_millis))
+  let deadline = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: budget, started: dry_prior_life_instant(millis: started_millis))
   let finished = dry_prior_life_instant(millis: returned_millis)
   let written = match store.behaviour {
     DryArchiveStoreKeepsWrites => concat(store.objects, [ArchivedObject { digest: plan.archive.digest, body: plan.archive.body }])
     DryArchiveStoreLosesWrites => store.objects
-    DryArchiveStoreCorruptsWrites => concat(store.objects, [ArchivedObject { digest: plan.archive.digest, body: join([plan.archive.body as String, "corrupted"], "\n") as NonEmptyStr }])
+    DryArchiveStoreCorruptsWrites => concat(store.objects, [ArchivedObject { digest: plan.archive.digest, body: join([plan.archive.body as String, "corrupted"], "\n") as std.types.NonEmptyStr }])
   }
   DryArchiveWrite {
     store: DryArchiveStore { objects: written, behaviour: store.behaviour },
-    receipt: ArchiveWriteReceipt { digest: plan.archive.digest, completion: complete_effect_leg(deadline: deadline, finished: ObserverClockObserved { instant: finished }) },
+    receipt: ArchiveWriteReceipt { digest: plan.archive.digest, completion: gunbc.fleet.convergence_fold.complete_effect_leg(deadline: deadline, finished: gunbc.clock_read.ObserverClockObserved { instant: finished }) },
   }
 }
 
 type ArchiveReadBackStanding
   = ArchiveReadBackHeld { readback: ArchiveReadBack }
-  | ArchiveReadBackAbsent { digest: ContentHash }
-  | ArchiveReadBackDiffers { digest: ContentHash, read: ContentHash }
+  | ArchiveReadBackAbsent { digest: std.content_hash.ContentHash }
+  | ArchiveReadBackDiffers { digest: std.content_hash.ContentHash, read: std.content_hash.ContentHash }
 
 fn read_back_archive(store: DryArchiveStore, archive: PriorLifeArchive) -> ArchiveReadBackStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
   ]
 {
   match store_object_at(store: store, digest: archive.digest) {
     Absent => ArchiveReadBackAbsent { digest: archive.digest }
     Present { value: o } => {
-      let recomputed = content_hash_of_value(value: o.body)
-      if content_hash_equal(left: recomputed, right: archive.digest) && (o.body as String) == (archive.body as String) {
+      let recomputed = std.content_hash.content_hash_of_value(value: o.body)
+      if std.content_hash.content_hash_equal(left: recomputed, right: archive.digest) && (o.body as String) == (archive.body as String) {
         ArchiveReadBackHeld { readback: ArchiveReadBack { digest: archive.digest, held: o } }
       } else {
         ArchiveReadBackDiffers { digest: archive.digest, read: recomputed }
@@ -854,44 +603,31 @@ fn read_back_archive(store: DryArchiveStore, archive: PriorLifeArchive) -> Archi
   }
 }
 
-// ── THE RECEIPT ────────────────────────────────────────────────────────────────────────────────────
-
-// HOW THE ARCHIVE CAME TO BE HELD: already held when the phase read the store (no write), or written
-// by this run within its leg's deadline.
 type PriorLifeApplication
   = ArchiveAlreadyHeld
-  | ArchiveWritten { write: ArchiveWriteReceipt, within: LegCompletedWithinDeadline }
+  | ArchiveWritten { write: ArchiveWriteReceipt, within: gunbc.fleet.convergence_fold.LegCompletedWithinDeadline }
 
-// THE ONE ESTABLISHED ARM IN THIS CUT. LogsArchivedAndCleared has no constructor.
 type PriorLifeBoundaryArm
   = LogsArchivedWithBaselineCursor { cursor: BaselineCursor }
 
-// THE PHASE RECEIPT, SEALED: subject + phase + the consumed identity instance + the archive written
-// + how it was written + the independent post-read + the realization it came from. Minted only by
-// dry_archive_prior_life, after the readback.
 type PriorLifeBoundaryEstablished sole_constructor {
-  key: StepInstanceKey
-  consumed_identity: StepInstanceKey
-  subject: MachineIntakeSubject
+  key: gunbc.fleet.convergence_fold.StepInstanceKey
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
   policy: PriorLifePolicy
   archive: PriorLifeArchive
   application: PriorLifeApplication
   readback: ArchiveReadBack
   boundary: PriorLifeBoundaryArm
   realization: PriorLifeRealization
-  // Present exactly when this prior life was established ACROSS an admitted forced first rotation: the
-  // typed inference the row rested on (the vendor row and behaviour that license believing a password
-  // change leaves the prior life alone). The standing says its own premise instead of leaving the reader
-  // to guess which runs carried one (gunbc.design_argument::epistemic_humility: an inference stays typed, and it stays on the fact it qualifies).
-  // Absent for every ordinary unit.
   forced_write_inference: ForcedWritePreservesArchiveInference?
 }
 
-fn prior_life_receipt_key(r: PriorLifeBoundaryEstablished) -> StepInstanceKey {
+fn prior_life_receipt_key(r: PriorLifeBoundaryEstablished) -> gunbc.fleet.convergence_fold.StepInstanceKey {
   r.key
 }
 
-fn prior_life_receipt_consumed_identity(r: PriorLifeBoundaryEstablished) -> StepInstanceKey {
+fn prior_life_receipt_consumed_identity(r: PriorLifeBoundaryEstablished) -> gunbc.fleet.convergence_fold.StepInstanceKey {
   r.consumed_identity
 }
 
@@ -911,92 +647,39 @@ fn prior_life_receipt_realization(r: PriorLifeBoundaryEstablished) -> PriorLifeR
   r.realization
 }
 
-// ── THE PHASE ──────────────────────────────────────────────────────────────────────────────────────
-
-// REFUSED: nothing was written. The policy row is absent, the policy refuses, or the decision refused.
 type PriorLifeRefusal
-  = PriorLifePolicyAbsent { platform: DeclarationRef }
+  = PriorLifePolicyAbsent { platform: std.decl_ref.DeclarationRef }
   | PriorLifeAssessmentRefused { cause: PriorLifeAssessRefusal }
-  | PriorLifeObservationRefused { cause: NonEmptyStr }
-  | PriorLifeDecisionRefused { reason: NonEmptyStr }
+  | PriorLifeObservationRefused { cause: std.types.NonEmptyStr }
+  | PriorLifeDecisionRefused { reason: std.types.NonEmptyStr }
   | PriorLifeSatisfiedWithoutEvidence
 
-// INCOMPLETE: the write was attempted and its completion is not grounded. Each arm carries the
-// write's own receipt, because the store may now hold something.
 type PriorLifeIncomplete
-  = ArchiveWriteLegNotCompleted { write: ArchiveWriteReceipt, completion: LegCompletion }
-  | ArchiveWrittenButNotReadBack { write: ArchiveWriteReceipt, digest: ContentHash }
-  | ArchiveReadBackDiffersFromWrite { write: ArchiveWriteReceipt, digest: ContentHash, read: ContentHash }
+  = ArchiveWriteLegNotCompleted { write: ArchiveWriteReceipt, completion: gunbc.fleet.convergence_fold.LegCompletion }
+  | ArchiveWrittenButNotReadBack { write: ArchiveWriteReceipt, digest: std.content_hash.ContentHash }
+  | ArchiveReadBackDiffersFromWrite { write: ArchiveWriteReceipt, digest: std.content_hash.ContentHash, read: std.content_hash.ContentHash }
 
-// THE FOURTH ARM IS NOT A REFUSAL AND NOT A PASS. It exists only for a run that took arrival_converge's
-// ForcedFirstRotationPrecedesPriorLife row, where the archive is read AFTER the forced root write. See
-// the "ACROSS A FORCED FIRST ROTATION" section below.
 type PriorLifeArchiveOutcome
   = PriorLifeArchiveEstablished { receipt: PriorLifeBoundaryEstablished }
   | PriorLifeArchiveRefused { cause: PriorLifeRefusal }
   | PriorLifeArchiveIncomplete { cause: PriorLifeIncomplete }
   | PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: PriorLifeIndeterminateAcrossForcedWrite }
 
-// ONE DRY RUN OF THE PHASE AND THE STORE IT LEAVES, so a refusal can be shown to have written nothing.
 type DryPriorLifeStep {
   outcome: PriorLifeArchiveOutcome
   store: DryArchiveStore
 }
 
-// ── ACROSS A FORCED FIRST ROTATION ───────────────────────────────────────────────────────────────────
-//
-// (the forced-change arrival divergence, gunbc.machine_intake.arrival_converge
-// ForcedFirstRotationPrecedesPriorLife; merry-fox-82 approved 2026-10-29.) On a build whose
-// credential-policy row forces a password change on first login, AccessDiscover runs UNAUTHENTICATED and
-// the prior life cannot be read until the managed root credential is written. arrival_converge admits
-// exactly that one write BEFORE the PriorLifeBoundary standing, so the archive this phase reads is read
-// AFTER the write. The obligation "the post-write archive has entries timestamped before the write
-// instant" then cannot, from this layer, tell a genuinely factory-fresh controller (which has no prior
-// entries at all) from one whose history the write erased: BOTH read as no entry before the write. This
-// layer is not the place that decision lives, so neither verdict is taken here.
-//
-// WHY NEITHER PASS NOR REFUSAL: passing the zero-pre-write archive as established would admit a BMC whose
-// history the write erased into the fleet unexamined; refusing it would brick every genuinely new unit,
-// whose pre-write archive is legitimately empty. The ambiguity therefore becomes this typed third
-// outcome, which STOPS fleet admission (the arrival step maps it to an incomplete, so the run is
-// incomplete and the unit never enters the fleet) WITHOUT being a plain refusal (which says the boundary
-// failed; this says it cannot yet be decided and names the decision that would decide it).
-//
-// WHY ENTRIES-PRESENT-BUT-NONE-BEFORE-THE-WRITE IS ALSO INDETERMINATE: an archive holding entries none of
-// which this run held before the write is exactly what an erased-then-refilled history looks like; it
-// cannot establish that any entry predates the write, which is the whole obligation. So both non-present
-// arms reach the operator. Only an entry the run's OWN pre-write capture held establishes.
-//
-// (rung: pure derivation over two sealed archives this run holds. The discriminating RED is
-// w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the_forced_write, and its positive
-// control w_a_pre_write_entry_across_the_forced_write_establishes_normally, both in
-// test.claim.machine_intake.machine_intake_prior_life_boundary_witness.)
-
-// AN ENTRY OF AN ARCHIVE, KEPT AS THE VENDOR SERVED IT. An entry's identity is the content the archive
-// captured for it: a SEL record's own served fields, a log entry's (Id, Severity, Message) under its log
-// service's Id, an account event's (Id, Severity, Message). No string stands in for a reference (gunbc.design_argument::minimize_redundancy), and
-// no caller supplies one: the standing below is DERIVED inside this module from the two sealed archives,
-// because a caller that could name a pre-write entry could name one over an archive whose history the
-// write erased -- the exact run the third outcome exists to stop (gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed: unwritable, not caught).
-// WHY NOT A TIMESTAMP COMPARISON, as an outside review proposed: an entry's served time is the
-// CONTROLLER's clock, which orders nothing (extdeps.bmc.redfish_telemetry, on RedfishLogEntry.Created:
-// "Created is the BMC's clock and orders nothing") and which this project has observed wrong at the
-// factory; comparing it to an observer-side write instant would read an ordering out of a fact the vendor
-// module itself declares unordered (gunbc.design_argument::fail_closed, no fabricated defaults). The ONE grounded ordering fact this layer
-// holds is whether THIS RUN captured the entry BEFORE the write. Consumers: PostWriteEntryStanding and
-// prior_life_pre_write_standing below.
 type ArchivedEntryIdentity
-  = SelEntryIdentity { record: BmcSelRecord }
-  | LogServiceEntryIdentity { service: NonEmptyStr, entry: RedfishLogEntry }
-  | AccountEventEntryIdentity { entry: RedfishLogEntry }
+  = SelEntryIdentity { record: gunbc.bmc_model.BmcSelRecord }
+  | LogServiceEntryIdentity { service: std.types.NonEmptyStr, entry: extdeps.bmc.redfish_telemetry.RedfishLogEntry }
+  | AccountEventEntryIdentity { entry: extdeps.bmc.redfish_telemetry.RedfishLogEntry }
 
-// SEL records are modeled, not wire-served, so they carry no OData Id: their identity is their content.
-fn bmc_sel_record_eq(a: BmcSelRecord, b: BmcSelRecord) -> Bool {
+fn bmc_sel_record_eq(a: gunbc.bmc_model.BmcSelRecord, b: gunbc.bmc_model.BmcSelRecord) -> Bool {
   ((a.id_hex as String) == (b.id_hex as String)) && ((a.date as String) == (b.date as String)) && ((a.time as String) == (b.time as String)) && ((a.sensor as String) == (b.sensor as String)) && ((a.event as String) == (b.event as String)) && ((a.state as String) == (b.state as String))
 }
 
-// Two Redfish log entries are the same entry when the service served the same (Id, Severity, Message).
-fn redfish_log_entry_eq(a: RedfishLogEntry, b: RedfishLogEntry) -> Bool {
+fn redfish_log_entry_eq(a: extdeps.bmc.redfish_telemetry.RedfishLogEntry, b: extdeps.bmc.redfish_telemetry.RedfishLogEntry) -> Bool {
   a.id == b.id && (a.severity as String) == (b.severity as String) && (a.message as String) == (b.message as String)
 }
 
@@ -1008,10 +691,7 @@ fn archived_entry_identity_eq(a: ArchivedEntryIdentity, b: ArchivedEntryIdentity
   }
 }
 
-// THE ENTRIES AN ARCHIVE CAPTURED, read off its own sealed carrier captures: the SEL records, every log
-// service's entries under that service's Id, and the account events. A captured gap contributes nothing.
-// Consumers: prior_life_pre_write_standing below and, through it, the forced-write archive arm.
-fn archived_entry_identities(captures: List<CarrierCapture>) -> List<ArchivedEntryIdentity> {
+fn archived_entry_identities(captures: std.types.List<CarrierCapture>) -> std.types.List<ArchivedEntryIdentity> {
   fold(captures, init: [], f: fn(acc, c) {
     match c {
       CarrierGap { carrier: _, cause: _ } => acc
@@ -1029,148 +709,84 @@ fn archived_entry_identities(captures: List<CarrierCapture>) -> List<ArchivedEnt
   })
 }
 
-// WHAT THE POST-WRITE ARCHIVE SHOWS AGAINST THE RUN'S OWN PRE-WRITE CAPTURE -- derived inside this module
-// from the two sealed archives, never supplied. Consumers: dry_archive_prior_life_across_forced_write,
-// which re-decides only the Established arm with it, and the third-outcome verdict, which carries it to
-// the operator verbatim so the decision arrives named rather than as a bare no.
 type PostWriteEntryStanding
   = PreWriteEntryPresent { entry: ArchivedEntryIdentity }
   | EntriesPresentNoneBeforeWrite { entries_seen: Int }
   | NoPriorLifeEntries {}
 
-// THE DERIVATION. An entry of the post-write archive counts as pre-write when the SAME served content --
-// not a timestamp, whose source orders nothing -- appears in the archive this run captured before the
-// write. No pre-write capture grounds NOTHING: that is the 03.22.00 first-boot case, where the
-// authenticated read answers the forced 403 until the write, and a factory-fresh controller and an
-// erased one read identically from here; so neither is claimed, and the operator is asked (gunbc.design_argument::fail_closed fail
-// closed, and item 6: not a pass, not a plain refusal). Consumer: dry_archive_prior_life_across_forced_write.
-fn prior_life_pre_write_standing(post: List<ArchivedEntryIdentity>, pre: List<ArchivedEntryIdentity>) -> PostWriteEntryStanding {
-  match post |> filter(e => 0 < length(xs: pre |> filter(p => archived_entry_identity_eq(a: e, b: p)))) |> first() {
+fn prior_life_pre_write_standing(post: std.types.List<ArchivedEntryIdentity>, pre: std.types.List<ArchivedEntryIdentity>) -> PostWriteEntryStanding {
+  match post |> filter(e => 0 < std.algebra.length(xs: pre |> filter(p => archived_entry_identity_eq(a: e, b: p)))) |> first() {
     Present { value: e } => PreWriteEntryPresent { entry: e }
     Absent => match post |> first() {
-      Present { value: _ } => EntriesPresentNoneBeforeWrite { entries_seen: length(xs: post) }
+      Present { value: _ } => EntriesPresentNoneBeforeWrite { entries_seen: std.algebra.length(xs: post) }
       Absent => NoPriorLifeEntries {}
     }
   }
 }
 
-// THE TWO RESOLUTIONS THE OPERATOR MUST CHOOSE BETWEEN, named on the verdict so the run says WHICH
-// decision it needs rather than failing with a bare no (item 6). NULLARY: the variants ARE the decision;
-// the operator's confirmation or quarantine lands as its own sealed fact through the operator's decision
-// route when one exists, and prose receipts prefilled here would be commentary stored as data (gunbc.design_argument::source_annotations).
-// Consumer: the third outcome below; trigger for receipts: an operator decision surface (frontier below).
 type FactoryFreshOrQuarantine
   = ConfirmFactoryFresh {}
   | QuarantineUnit {}
 
-// The operator decision this third outcome asks for has no minting surface yet: no production caller
-// reads a PriorLifeArchiveIndeterminateAcrossForcedWrite and answers it. Until one exists the verdict
-// stands (it blocks fleet admission by being an incomplete the fold never establishes), and the options
-// stay nullary -- a prefilled receipt would fabricate the very decision the operator owes.
-//
-// READ BY, not just declared (gunbc.design_argument::consumption): the decision_frontier field of PriorLifeIndeterminateAcrossForcedWrite,
-// set by prior_life_indeterminate_across_forced_write below, so the stop itself carries the trigger that
-// would dissolve it to whoever reads it; and the witness claim
-// w_the_indeterminate_stop_carries_its_own_dissolution_trigger.
-data prior_life_operator_decision_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when an operator decision surface consumes PriorLifeIndeterminateAcrossForcedWrite.options -- an authenticated operator route that records ConfirmFactoryFresh or QuarantineUnit for the named subject as its own sealed fact (with the deciding operator and instant) and admits or quarantines the unit accordingly; NOT satisfied by any run minting either variant itself" as NonEmptyStr,
+data prior_life_operator_decision_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when an operator decision surface consumes PriorLifeIndeterminateAcrossForcedWrite.options -- an authenticated operator route that records ConfirmFactoryFresh or QuarantineUnit for the named subject as its own sealed fact (with the deciding operator and instant) and admits or quarantines the unit accordingly; NOT satisfied by any run minting either variant itself" as std.types.NonEmptyStr,
 )
 
-// THE PREMISE THE FORCED-CHANGE ROW RESTS ON, TYPED AS AN INFERENCE (gunbc.design_argument::epistemic_humility), never asserted as fact:
-// the vendor build's OWN credential-policy row -- the FactoryLoginForcesPasswordChange behaviour the vendor
-// module serves for that (board x firmware) -- is what licenses believing that the forced write is a
-// password change and not a log / virtual-media / telemetry erase, and so that the prior life survives it.
-// It carries the row's SYMBOLS rather than a sentence about them (gunbc.design_argument::source_annotations): the (board x firmware) key and the
-// behaviour arm as the vendor module serves them. It arrives only through the row admission, so no caller
-// can state this premise for a build the vendor module does not force. Consumers: the row's reason
-// (gunbc.machine_intake.arrival_converge ForcedFirstRotationPrecedesPriorLife), the context below, and
-// through it the established receipt -- so an established prior life says which premise it was established
-// on, and the operator decision below carries the same symbols.
 type ForcedWritePreservesArchiveInference sole_constructor {
-  write: AdmittedForcedFirstRotation
-  vendor_row: BmcCredentialPolicyKey
-  vendor_behaviour: FactoryLoginBehaviour
+  write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation
+  vendor_row: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey
+  vendor_behaviour: gunbc.machine_intake.bmc_credential_policy.FactoryLoginBehaviour
 }
 
-// THE ONE MINT, admitted only to the row admission that infers it: the premise cannot be stated by a
-// caller that has not been admitted to take the row.
-fn forced_write_preserves_archive_inference(write: AdmittedForcedFirstRotation, vendor_row: BmcCredentialPolicyKey, vendor_behaviour: FactoryLoginBehaviour) -> ForcedWritePreservesArchiveInference
+fn forced_write_preserves_archive_inference(write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation, vendor_row: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey, vendor_behaviour: gunbc.machine_intake.bmc_credential_policy.FactoryLoginBehaviour) -> ForcedWritePreservesArchiveInference
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "admit_forced_first_rotation_precedes_prior_life"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "admit_forced_first_rotation_precedes_prior_life"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
   ]
 {
   ForcedWritePreservesArchiveInference { write: write, vendor_row: vendor_row, vendor_behaviour: vendor_behaviour }
 }
 
-// THE FORCED WRITE'S EFFECT LEG, SEALED: the deadline carries the observer instant the write BEGAN, the
-// completion the instant it FINISHED inside that deadline. Minted only by forced_first_rotation_write_leg
-// below, the one function that runs this leg -- because AdmittedForcedFirstRotation is an ADMISSION, not a
-// completion: an approval cannot anchor the moment a write landed, and a caller-supplied EpochMs is an
-// independently supplied instant, which orders nothing. Both instants are stamped by THIS realization's dry
-// clock (dry_prior_life_instant), the same clock that stamps the two archive reads, so the ordering the
-// boundary enforces is one clock end to end (see forced_write_instants_share_clock). Consumers:
-// prior_life_forced_write_context and dry_archive_prior_life_across_forced_write.
 type ForcedFirstRotationWriteLeg sole_constructor {
-  write: AdmittedForcedFirstRotation
-  deadline: LegDeadline
-  completed: LegCompletedWithinDeadline
+  write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation
+  deadline: gunbc.fleet.convergence_fold.LegDeadline
+  completed: gunbc.fleet.convergence_fold.LegCompletedWithinDeadline
 }
 
-// THE LEG THE FORCED WRITE RUNS ON: the forced apply route's leg, named by the frontier that owes that
-// route (gunbc.machine_intake.bmc_rotation_route forced_first_rotation_apply_frontier). A budget can only
-// ever be declared for that leg, so the dry realization budgets exactly the effect the live route will run.
-data prior_life_forced_write_leg: DeclarationRef = decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "forced_first_rotation_apply_frontier")
+data prior_life_forced_write_leg: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "forced_first_rotation_apply_frontier")
 
-// THE WRITE LEG'S BUDGET: ten seconds for one Redfish password write, the same order as the archive write
-// leg's thirty. The one function that declares it, admitted by gunbc.fleet.convergence_fold leg_budget.
-fn prior_life_forced_write_budget() -> LegBudget {
-  leg_budget(leg: prior_life_forced_write_leg, budget: positive_millisecond(count: PositiveMeasureSuccessor { predecessor: 9999 }))
+fn prior_life_forced_write_budget() -> gunbc.fleet.convergence_fold.LegBudget {
+  gunbc.fleet.convergence_fold.leg_budget(leg: prior_life_forced_write_leg, budget: std.measure.positive_millisecond(count: std.measure.PositiveMeasureSuccessor { predecessor: 9999 }))
 }
 
-// RUNNING THE WRITE LEG: it began at began_millis and the observer read its finish at finished_millis, both
-// on this realization's clock. Refuses (none) when the leg did not complete inside its budget, finished
-// before it began, or its finish was unobservable: an attempted write with no grounded completion grounds
-// nothing downstream, and the boundary falls to the operator decision rather than inventing an order.
-// admit_callers: this realization's witnesses. The PRODUCTION caller is the apply route the leg is named
-// for -- bmc_rotation_route forced_first_rotation_apply_frontier (gunbc.design_argument::consumption); a witness minting it is the dry
-// realization of that leg, not its discharge.
-fn forced_first_rotation_write_leg(write: AdmittedForcedFirstRotation, began_millis: EpochMs, finished_millis: EpochMs) -> ForcedFirstRotationWriteLeg?
+fn forced_first_rotation_write_leg(write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation, began_millis: std.types.EpochMs, finished_millis: std.types.EpochMs) -> ForcedFirstRotationWriteLeg?
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
   ]
 {
-  let deadline = effect_leg_deadline(budget: prior_life_forced_write_budget(), started: dry_prior_life_instant(millis: began_millis))
-  match complete_effect_leg(deadline: deadline, finished: ObserverClockObserved { instant: dry_prior_life_instant(millis: finished_millis) }) {
-    LegCompletedWithin { completed: within } => Present { value: ForcedFirstRotationWriteLeg { write: write, deadline: deadline, completed: within } }
-    LegDeadlineElapsed { deadline: _, finished: _ } => none
-    LegFinishedBeforeItStarted { deadline: _, finished: _ } => none
-    LegCompletionUnobserved { deadline: _, detail: _ } => none
+  let deadline = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: prior_life_forced_write_budget(), started: dry_prior_life_instant(millis: began_millis))
+  match gunbc.fleet.convergence_fold.complete_effect_leg(deadline: deadline, finished: (gunbc.clock_read.ObserverClockObserved { instant: dry_prior_life_instant(millis: finished_millis) })) {
+    gunbc.fleet.convergence_fold.LegCompletedWithin { completed: within } => Present { value: ForcedFirstRotationWriteLeg { write: write, deadline: deadline, completed: within } }
+    gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => none
+    gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => none
+    gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => none
   }
 }
 
-// ORDERING THIS RUN'S TWO ARCHIVE READS AROUND ITS FORCED WRITE, through gunbc.clock_read's typed ordering.
-// A cross-clock comparison is refused BY THE ORDERING ITSELF (InstantClocksDiffer), not by a guard this module
-// remembers to ask first -- so a pre-capture from another observer source cannot be ordered into this window at
-// all (gunbc.design_argument::fail_closed: make the wrong state unwritable; gunbc.design_argument::earliest_unjustified_boundary: the rule lives with the clock, not at the call site). The two
-// leg instants are already ordered through the same operation by forced_first_rotation_write_transition, so
-// their agreement is transitive here and needs no separate check. The outcome keeps the two failure kinds
-// apart, so the refusal says which: instants from different clocks, or an ordering that points the wrong way.
-// Consumers: dry_archive_prior_life_across_forced_write (the pre-capture joins below).
 type ForcedWritePreCaptureOrdering
   = PreCaptureOrderingHolds
   | PreCaptureInstantsFromDifferentClocks
   | PreCaptureOrderingWrongWay
 
 fn forced_write_pre_capture_ordering(
-  pre_read: ObserverClockInstant,
-  write_began: ObserverClockInstant,
-  write_finished: ObserverClockInstant,
-  post_read: ObserverClockInstant,
+  pre_read: gunbc.clock_read.ObserverClockInstant,
+  write_began: gunbc.clock_read.ObserverClockInstant,
+  write_finished: gunbc.clock_read.ObserverClockInstant,
+  post_read: gunbc.clock_read.ObserverClockInstant,
 ) -> ForcedWritePreCaptureOrdering {
-  match order_observer_instants(left: pre_read, right: write_began) {
+  match gunbc.clock_read.order_observer_instants(left: pre_read, right: write_began) {
     InstantBefore =>
-      match order_observer_instants(left: write_finished, right: post_read) {
+      match gunbc.clock_read.order_observer_instants(left: write_finished, right: post_read) {
         InstantBefore => PreCaptureOrderingHolds
         InstantClocksDiffer { left: _, right: _ } => PreCaptureInstantsFromDifferentClocks
         _ => PreCaptureOrderingWrongWay
@@ -1180,62 +796,39 @@ fn forced_write_pre_capture_ordering(
   }
 }
 
-// THE WRITE TRANSITION THIS RUN PERFORMED, sealed and minted only below: the write's effect leg (begin and
-// completion on one observer clock), the record that the write LANDED (which account, stamped when on that
-// same clock), and the archive THIS RUN read before that write -- Absent when the pre-write read was refused,
-// which on a forced-change build is the rule, not the exception. The run supplies SEALED RECORDS, never a
-// classification of them: the standing and the ordering are derived inside the boundary, and the row's typed
-// inference is attached by the driver admitted to the row (below), never claimed here.
 type ForcedFirstRotationWriteTransition sole_constructor {
   leg: ForcedFirstRotationWriteLeg
   applied: ForcedFirstRotationWriteApplied
   pre_capture: PriorLifeArchive?
 }
 
-// WHICH ACCOUNT the admission licensed to change, and WHEN its write was read back. Minted only below.
 type ForcedFirstRotationWriteApplied sole_constructor {
-  account: NonEmptyStr
-  applied_at: ObserverClockInstant
+  account: std.types.NonEmptyStr
+  applied_at: gunbc.clock_read.ObserverClockInstant
 }
 
-// THE FORCED WRITE, LANDED. The completion record of the run's own admitted forced first write: the account
-// the admission licensed to change, and the observer instant the write was read back at, STAMPED ON THE SAME
-// modeled clock that stamps the leg's begin and completion and both archive reads -- so the ordering the
-// boundary enforces is one clock end to end, with no cross-realization comparison in it.
-//
-// WHY NOT the account plan's application (gunbc.machine_intake.bmc_secure BmcAccountApplication): on a
-// forcing build the controller answers the authenticated read with the build's own 403, so BmcSecure's
-// conjunction refuses and NO plan is due -- the write that unforces the controller is not planned by
-// BmcSecure, it is the write the forced admission licensed (gunbc.machine_intake.bmc_rotation_route
-// forced_first_rotation_apply_frontier). Minting a plan for it would put a second, invented plan beside the
-// admission that actually licensed the write (gunbc.design_argument::single_authority: one authority for why a write may happen).
-//
-// WHAT THE MINT REFUSES: a write the controller did not accept (the transport's own typed refusal), and a
-// world whose served Redfish census does not show the effect the admission names -- the account present and
-// flagged as needing a password change BEFORE, present, enabled, unlocked and no longer flagged AFTER. The
-// effect is read off the world the transport returned; it is not asserted by the caller.
 fn forced_first_rotation_write_applied(
   leg: ForcedFirstRotationWriteLeg,
-  step: BmcRedfishPasswordWriteDryStep,
-  before: BmcWorld,
-  after: BmcWorld,
-  applied_at_millis: EpochMs,
+  step: gunbc.machine_intake.bmc_secure.BmcRedfishPasswordWriteDryStep,
+  before: gunbc.bmc_model.BmcWorld,
+  after: gunbc.bmc_model.BmcWorld,
+  applied_at_millis: std.types.EpochMs,
 ) -> ForcedFirstRotationWriteApplied?
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
   ]
 {
   match leg.write.request {
-    RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => {
-      let held_before = bmc_redfish_account(world: before, name: account as String)
-      let written_after = bmc_redfish_account(world: after, name: account as String)
+    gunbc.machine_intake.bmc_rotation_route.RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => {
+      let held_before = gunbc.bmc_model.bmc_redfish_account(world: before, name: account as String)
+      let written_after = gunbc.bmc_model.bmc_redfish_account(world: after, name: account as String)
       match held_before {
         Absent => none
         Present { value: held } =>
           match written_after {
             Absent => none
             Present { value: written } =>
-              if !held.forced_password_change || !bmc_redfish_password_write_completed(step: step) || written.forced_password_change || !written.enabled || written.locked || written.name != (account as String) {
+              if !held.forced_password_change || !gunbc.machine_intake.bmc_secure.bmc_redfish_password_write_completed(step: step) || written.forced_password_change || !written.enabled || written.locked || written.name != (account as String) {
                 none
               } else {
                 Present {
@@ -1252,48 +845,35 @@ fn forced_first_rotation_write_applied(
   }
 }
 
-// THE JOINS, MADE AT THE MINT (gunbc.design_argument::fail_closed: make the wrong state unwritable, do not validate it): the completion record
-// must name the account THAT leg's admission licensed (a record minted under one leg cannot be paired with
-// another leg's write), and it must be stamped between the leg's start and its completion -- a write stamped
-// outside the window it was admitted under is a write that leg never carried. Consumers: the row admission
-// (gunbc.machine_intake.arrival_converge admit_forced_first_rotation_precedes_prior_life), which joins this to
-// the active run, and dry_archive_prior_life_across_forced_write, which orders the instants.
 fn forced_first_rotation_write_transition(leg: ForcedFirstRotationWriteLeg, applied: ForcedFirstRotationWriteApplied, pre_capture: PriorLifeArchive?) -> ForcedFirstRotationWriteTransition?
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
   ]
 {
   let leg_account = match leg.write.request {
-    RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => Present { value: account }
+    gunbc.machine_intake.bmc_rotation_route.RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => Present { value: account }
     _ => Absent
   }
   let lands_inside_the_leg = match leg_account {
     Absent => false
-    // THE WRITE LANDS INSIDE THE LEG IT WAS ADMITTED UNDER, ordered by gunbc.clock_read's typed ordering: an
-    // instant taken from another observer source refuses the ordering (InstantClocksDiffer), so a transition
-    // cannot be built across two clocks at all -- the mint below returns none rather than trusting millis.
     Present { value: account } =>
       (applied.account as String) == (account as String)
-        && (match order_observer_instants(left: leg.deadline.started, right: applied.applied_at) {
+        && (match gunbc.clock_read.order_observer_instants(left: leg.deadline.started, right: applied.applied_at) {
              InstantBefore =>
-               match order_observer_instants(left: applied.applied_at, right: leg.completed.finished) {
+               match gunbc.clock_read.order_observer_instants(left: applied.applied_at, right: leg.completed.finished) {
                  InstantBefore => true
                  _ => false
                }
              _ => false
            })
   }
-  if !declaration_ref_eq(a: leg_deadline_leg(d: leg.deadline), b: leg_completed_leg(c: leg.completed)) || !lands_inside_the_leg {
+  if !std.decl_ref.declaration_ref_eq(a: gunbc.fleet.convergence_fold.leg_deadline_leg(d: leg.deadline), b: gunbc.fleet.convergence_fold.leg_completed_leg(c: leg.completed)) || !lands_inside_the_leg {
     none
   } else {
     Present { value: ForcedFirstRotationWriteTransition { leg: leg, applied: applied, pre_capture: pre_capture } }
   }
 }
 
-// THE RUN'S FORCED-WRITE CONTEXT: the row's typed inference (item 4) over the transition the run performed,
-// so the established prior life can name the premise it was established on. Minted ONLY by the driver that
-// was admitted to the row -- a caller the row admission refused cannot state the premise, and the driver
-// re-checks that the transition it pairs with the row is that row's own write.
 type PriorLifeForcedWriteContext sole_constructor {
   inference: ForcedWritePreservesArchiveInference
   transition: ForcedFirstRotationWriteTransition
@@ -1301,48 +881,29 @@ type PriorLifeForcedWriteContext sole_constructor {
 
 fn prior_life_forced_write_context(inference: ForcedWritePreservesArchiveInference, transition: ForcedFirstRotationWriteTransition) -> PriorLifeForcedWriteContext
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_forced_through_bmc_secure"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_forced_through_bmc_secure"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
   ]
 {
   PriorLifeForcedWriteContext { inference: inference, transition: transition }
 }
 
-// A PRE-WRITE CAPTURE GROUNDS THIS RUN ONLY IF IT IS THIS RUN'S: captures sealed for another subject are
-// no pre-write evidence at all (they fall to nothing-grounds, the same as an absent capture). Consumer:
-// dry_archive_prior_life_across_forced_write.
-fn forced_pre_capture_is_of_subject(archive: PriorLifeArchive, subject: MachineIntakeSubject) -> Bool {
-  unit_key_equal(a: archive.subject.subject.unit_key, b: subject.subject.unit_key) && ((archive.subject.attempt_id as NonEmptyStr) == (subject.attempt_id as NonEmptyStr))
+fn forced_pre_capture_is_of_subject(archive: PriorLifeArchive, subject: gunbc.machine_intake.subject.MachineIntakeSubject) -> Bool {
+  gunbc.machine_intake.subject.unit_key_equal(a: archive.subject.subject.unit_key, b: subject.subject.unit_key) && ((archive.subject.attempt_id as std.types.NonEmptyStr) == (subject.attempt_id as std.types.NonEmptyStr))
 }
 
-// THE TYPED THIRD OUTCOME. Not a refusal, not a pass: it stops fleet admission and names the operator
-// decision. Minted only by the archive arm of a forced-write run (see the mint's admit_callers).
 type PriorLifeIndeterminateAcrossForcedWrite sole_constructor {
-  key: StepInstanceKey
-  consumed_identity: StepInstanceKey
-  subject: MachineIntakeSubject
-  // The write the obligation is about, as THIS run's observer clock timed it: when the leg began and when
-  // the observer read it finished. Not a caller-supplied EpochMs -- the same two sealed instants the
-  // ordering was checked against, carried to the operator so the decision is dated by the run's own clock.
-  write_began: ObserverClockInstant
-  write_finished: ObserverClockInstant
-  // WHY nothing pre-write is grounded, as the boundary derived it. The operator decision differs by it: a
-  // capture that is not this run's (another subject, another clock) is not evidence at all and says so; a
-  // capture that IS this run's but sits after the write is the erased-history shape; no capture at all is
-  // the 03.22.00 first-boot shape, where fresh and erased read alike.
+  key: gunbc.fleet.convergence_fold.StepInstanceKey
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  write_began: gunbc.clock_read.ObserverClockInstant
+  write_finished: gunbc.clock_read.ObserverClockInstant
   grounds: PreCaptureGroundsNothing
   standing: PostWriteEntryStanding
-  options: List<FactoryFreshOrQuarantine>
-  // THE DEBT THIS STOP IS WAITING ON, carried WITH the stop rather than left in a module the reader would
-  // have to open: the incomplete step that keeps the unit out of the fleet names its own dissolution
-  // trigger. This is also what READS the frontier row (gunbc.design_argument::consumption: a declaration names its consumer).
-  decision_frontier: DissolutionCondition
+  options: std.types.List<FactoryFreshOrQuarantine>
+  decision_frontier: std.dissolution.DissolutionCondition
 }
 
-// WHY NO PRE-WRITE ENTRY IS GROUNDED, derived by the boundary. Consumers: the verdict above; the REDs that
-// discriminate each arm (w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish,
-// a_pre_capture_on_another_clocks_instant_does_not_establish,
-// w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the_forced_write).
 type PreCaptureGroundsNothing
   = NoPreCapture {}
   | PreCaptureOfAnotherSubject {}
@@ -1352,16 +913,16 @@ type PreCaptureGroundsNothing
   | PreCaptureOrderedForThisRun {}
 
 fn prior_life_indeterminate_across_forced_write(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  write_began: ObserverClockInstant,
-  write_finished: ObserverClockInstant,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  write_began: gunbc.clock_read.ObserverClockInstant,
+  write_finished: gunbc.clock_read.ObserverClockInstant,
   grounds: PreCaptureGroundsNothing,
   standing: PostWriteEntryStanding,
 ) -> PriorLifeIndeterminateAcrossForcedWrite
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
   ]
 {
   PriorLifeIndeterminateAcrossForcedWrite {
@@ -1377,53 +938,23 @@ fn prior_life_indeterminate_across_forced_write(
   }
 }
 
-// THE ARCHIVE ARM FOR A RUN THAT TOOK THE FORCED-FIRST-ROTATION ROW. The archive is read AFTER the
-// admitted forced root write, so an established outcome is trustworthy only if the post-write archive still
-// grounds an entry from before the write. If it does, the establishment stands UNCHANGED -- the archive arm
-// is run in full and its sealed receipt is returned as any other unit's, never re-minted here. If it grounds
-// no such entry -- whether the controller is genuinely factory-fresh (no entries at all) or the write erased
-// its history -- the run takes the indeterminate third outcome instead of being silently established.
-//
-// TWO THINGS ARE DERIVED HERE, NEVER SUPPLIED. (1) The standing: derived from the run's own two sealed
-// archives, so a caller cannot claim a pre-write entry the archives do not hold, nor hide one they do.
-// (2) The ORDER, on one observer clock: the pre-capture must be this run's (same subject, same attempt as
-// the write's), stamped on the same clock as the write leg's begin and completion and the post-write read,
-// and it must sit BEFORE the leg began while the post-write read sits AFTER the leg finished. A "pre-capture"
-// that is really the post-write archive -- the shape the reviewer named -- fails the order and grounds
-// nothing, so it reaches the operator instead of establishing. The write's own completion instant is on THIS
-// same clock (gunbc.machine_intake.prior_life_boundary forced_first_rotation_write_applied stamps it here, not
-// on gunbc.machine_intake.bmc_secure's dry clock), and it is ordered against the leg at the transition mint;
-// the boundary orders the two archive reads against the leg. Cross-clock comparability of ObserverClockInstant
-// across realizations stays a declared follow-up for the live producers (see the PR note); nothing in this arm
-// compares instants from two realizations. A refusal or an incomplete from the archive is returned UNTOUCHED:
-// this arm only re-decides the ESTABLISHED arm, the one place where fresh and erased are indistinguishable
-// from this layer. With `across` Absent (every non-forced unit) the result is identical to
-// dry_archive_prior_life.
-//
-// (rung: pure re-decision of one arm over the run's own sealed archives and sealed write leg. The
-// discriminating REDs are w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the_forced_write,
-// w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish and
-// a_pre_capture_on_another_clocks_instant_does_not_establish, paired with the positive control
-// w_a_pre_write_entry_across_the_forced_write_establishes_normally in
-// test.claim.machine_intake.machine_intake_prior_life_boundary_witness, and with the real arrival-path
-// controls in test.claim.machine_intake.machine_intake_arrival_converge_witness.)
 fn dry_archive_prior_life_across_forced_write(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  platform: DeclarationRef,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  platform: std.decl_ref.DeclarationRef,
   world: DryPriorLifeWorld,
   across: PriorLifeForcedWriteContext?,
 ) -> DryPriorLifeStep
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_pre_write_entry_across_the_forced_write_establishes_normally"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the_forced_write"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_entries_present_none_before_the_write_are_indeterminate_across_the_forced_write"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_refusal_across_the_forced_write_stays_a_refusal"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_call_is_indeterminate"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_indeterminate_stop_carries_its_own_dissolution_trigger"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_pre_write_entry_across_the_forced_write_establishes_normally"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the_forced_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_entries_present_none_before_the_write_are_indeterminate_across_the_forced_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_refusal_across_the_forced_write_stays_a_refusal"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_call_is_indeterminate"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_indeterminate_stop_carries_its_own_dissolution_trigger"),
   ]
 {
   let forced_inference = match across {
@@ -1443,9 +974,6 @@ fn dry_archive_prior_life_across_forced_write(
           let grounds = match tr.pre_capture {
             Absent => NoPreCapture {}
             Present { value: a } =>
-              // ONE ORDERING CALL, typed by gunbc.clock_read: a read from another observer source is refused by
-              // the ordering itself (InstantClocksDiffer), so it cannot be ordered into this write's window at
-              // all; the three arms keep their own names, so the refusal says which kind of failure it is.
               let ordering = forced_write_pre_capture_ordering(
                 pre_read: a.read_at,
                 write_began: began,
@@ -1458,17 +986,12 @@ fn dry_archive_prior_life_across_forced_write(
                 WriteNotThisSubjectsAttempt {}
               } else {
                 match ordering {
-                  // Ordered, and this run's. Whether it establishes is then decided by the standing alone:
-                  // an archive that shares no entry with this run's pre-capture is the erased-then-refilled
-                  // shape, and it grounds nothing.
                   PreCaptureOrderingHolds => PreCaptureOrderedForThisRun {}
                   PreCaptureInstantsFromDifferentClocks => PreCaptureOnAnotherClock {}
                   PreCaptureOrderingWrongWay => PreCaptureNotBeforeTheWrite {}
                 }
               }
           }
-          // Only a pre-capture that PASSED every join above is this run's; any other arm leaves the
-          // pre-write side empty, which is exactly what makes the standing indeterminate.
           let pre = match tr.pre_capture {
             Present { value: a } => match grounds {
               PreCaptureOrderedForThisRun {} => archived_entry_identities(captures: a.captures)
@@ -1516,11 +1039,11 @@ fn dry_archive_prior_life_across_forced_write(
   }
 }
 
-fn established(key: StepInstanceKey, consumed: StepInstanceKey, subject: MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, application: PriorLifeApplication, readback: ArchiveReadBack, realization: PriorLifeRealization, forced_inference: ForcedWritePreservesArchiveInference?) -> PriorLifeArchiveOutcome
+fn established(key: gunbc.fleet.convergence_fold.StepInstanceKey, consumed: gunbc.fleet.convergence_fold.StepInstanceKey, subject: gunbc.machine_intake.subject.MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, application: PriorLifeApplication, readback: ArchiveReadBack, realization: PriorLifeRealization, forced_inference: ForcedWritePreservesArchiveInference?) -> PriorLifeArchiveOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
   ]
 {
   PriorLifeArchiveEstablished {
@@ -1539,20 +1062,17 @@ fn established(key: StepInstanceKey, consumed: StepInstanceKey, subject: Machine
   }
 }
 
-// THE WRITE AND ITS READBACK. The leg's completion is checked first: a write whose clock says it ran
-// past its deadline, finished before it started, or could not be timed is incomplete whatever the
-// store now holds. Then the store is re-read by digest, independently of what the write returned.
-fn write_then_read_back(key: StepInstanceKey, consumed: StepInstanceKey, subject: MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, world: DryPriorLifeWorld, forced_inference: ForcedWritePreservesArchiveInference?) -> DryPriorLifeStep
+fn write_then_read_back(key: gunbc.fleet.convergence_fold.StepInstanceKey, consumed: gunbc.fleet.convergence_fold.StepInstanceKey, subject: gunbc.machine_intake.subject.MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, world: DryPriorLifeWorld, forced_inference: ForcedWritePreservesArchiveInference?) -> DryPriorLifeStep
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
   ]
 {
   let written = dry_write_archive(store: world.store, plan: PriorLifeArchivePlan { archive: archive }, budget: prior_life_archive_write_budget(), started_millis: world.read_at_millis, returned_millis: world.write_returned_at_millis)
   let outcome = match written.receipt.completion {
-    LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
-    LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
-    LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
-    LegCompletedWithin { completed: within } =>
+    gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
+    gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
+    gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
+    gunbc.fleet.convergence_fold.LegCompletedWithin { completed: within } =>
       match read_back_archive(store: written.store, archive: archive) {
         ArchiveReadBackAbsent { digest: d } => PriorLifeArchiveIncomplete { cause: ArchiveWrittenButNotReadBack { write: written.receipt, digest: d } }
         ArchiveReadBackDiffers { digest: d, read: r } => PriorLifeArchiveIncomplete { cause: ArchiveReadBackDiffersFromWrite { write: written.receipt, digest: d, read: r } }
@@ -1563,33 +1083,28 @@ fn write_then_read_back(key: StepInstanceKey, consumed: StepInstanceKey, subject
   DryPriorLifeStep { outcome: outcome, store: written.store }
 }
 
-// THE PHASE, DRY. The platform's policy row is selected before the step (gunbc.design_argument::selection_precedes_convergence) by the caller's
-// platform; the controller is observed and assessed through the projection; Noop needs the store's
-// own held object, Apply writes and reads back, and every refusal writes nothing. Confined to the
-// arrival convergence's step and to the Bool claims of its witness that supply its inputs, so no
-// caller can mint this receipt for a subject or an identity instance of its own choosing.
 fn dry_archive_prior_life(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  platform: DeclarationRef,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  platform: std.decl_ref.DeclarationRef,
   world: DryPriorLifeWorld,
   forced_inference: ForcedWritePreservesArchiveInference?,
 ) -> DryPriorLifeStep
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_only_the_sel_final_record_with_the_other_carriers_absent_is_not_established"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_one_unmodeled_carrier_is_a_typed_gap_that_refuses"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_policy_refusal_writes_nothing"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_an_archive_already_held_is_a_noop_and_is_not_written_twice"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_pre_capture"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_lost_corrupted_or_late_write_is_incomplete_not_refused"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_baseline_cursor_is_derived_from_the_archive_it_was_read_from"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_virtual_media_connected_via_and_media_types_are_archived"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_locators_that_render_one_resource_path_archive_distinctly"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "pre_capture"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_only_the_sel_final_record_with_the_other_carriers_absent_is_not_established"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_one_unmodeled_carrier_is_a_typed_gap_that_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_policy_refusal_writes_nothing"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_an_archive_already_held_is_a_noop_and_is_not_written_twice"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_pre_capture"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_lost_corrupted_or_late_write_is_incomplete_not_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_baseline_cursor_is_derived_from_the_archive_it_was_read_from"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_virtual_media_connected_via_and_media_types_are_archived"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_locators_that_render_one_resource_path_archive_distinctly"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "pre_capture"),
   ]
 {
   match prior_life_policy_for(platform: platform) {
@@ -1597,101 +1112,68 @@ fn dry_archive_prior_life(
     Present { value: policy } => {
       let projection = prior_life_projection()
       let request = PriorLifeRequest { world: world, subject: subject, read_at: dry_prior_life_instant(millis: world.read_at_millis) }
-      match inspect_via_host_effect_projection(subject: key, goal: PriorLifeGoal { policy: policy }, request: request, projection: projection) {
-        GoalObservationRefused { subject: _, goal: _, request: _, cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeObservationRefused { cause: c } }, store: world.store }
-        GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: a } =>
+      match gunbc.host_convergence_protocol.inspect_via_host_effect_projection(subject: key, goal: PriorLifeGoal { policy: policy }, request: request, projection: projection) {
+        std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeObservationRefused { cause: c } }, store: world.store }
+        std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: a } =>
           match projection.decide(a) {
-            Refuse { reason: why } =>
+            std.upsert_decision.Refuse { reason: why } =>
               match a {
-                GoalAssessmentRefused { cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeAssessmentRefused { cause: c } }, store: world.store }
-                GoalSatisfied { evidence: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
-                GoalDiverged { deviations: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
-                GoalIndeterminate { known_deviations: _, unknowns: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
+                std.goal_assessment.GoalAssessmentRefused { cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeAssessmentRefused { cause: c } }, store: world.store }
+                std.goal_assessment.GoalSatisfied { evidence: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
+                std.goal_assessment.GoalDiverged { deviations: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
+                std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
               }
-            Noop =>
+            std.upsert_decision.Noop =>
               match read_back_archive(store: world.store, archive: o.archive) {
                 ArchiveReadBackHeld { readback: rb } =>
                   DryPriorLifeStep { outcome: established(key: key, consumed: consumed_identity, subject: subject, policy: policy, archive: o.archive, application: ArchiveAlreadyHeld, readback: rb, realization: PriorLifeRealizedDry, forced_inference: forced_inference), store: world.store }
                 ArchiveReadBackAbsent { digest: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeSatisfiedWithoutEvidence }, store: world.store }
                 ArchiveReadBackDiffers { digest: _, read: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeSatisfiedWithoutEvidence }, store: world.store }
               }
-            Apply { plan: _ } => write_then_read_back(key: key, consumed: consumed_identity, subject: subject, policy: policy, archive: o.archive, world: world, forced_inference: forced_inference)
+            std.upsert_decision.Apply { plan: _ } => write_then_read_back(key: key, consumed: consumed_identity, subject: subject, policy: policy, archive: o.archive, world: world, forced_inference: forced_inference)
           }
       }
     }
   }
 }
 
-// ── THE LIVE ARCHIVE ENTRY (PXE 1d-c) ──────────────────────────────────────────────────────────────
-// The dry phase above reads a supplied DryPriorLifeWorld. The live twin consumes carrier captures that
-// gunbc.machine_intake.prior_life_capture_live read from the CONTROLLER — each response committed
-// through gunbc.provider_wire_evidence and decoded from its READ-BACK bytes, the mint sealed to that
-// module — and the archive object the door committed to the real evidence store. Ruling C
-// (smart-crane-730, 2026-11-11): the live observe entry lives here, in the classifier's home, so there
-// is ONE policy interpretation; the gap types, the cursor math, the deadline rule and the receipt are
-// the same machinery the dry phase runs, never a second copy.
-//
-// WHAT THE DOOR SUPPLIES AND WHY IT CANNOT CHEAT: the door runs the ops, retains every response, and
-// commits the archive body THIS module's own live_archive_of computes (the door gets the body from
-// live_prior_life_archive_plan — it cannot pick one). The fold then RE-DERIVES the body from the
-// captures and recomputes digests; the door's claimed store bytes must match both, so no door-authored
-// archive reaches the receipt. The write leg's completion comes from the same budget
-// (prior_life_archive_write_budget) and the same complete_effect_leg rule as the dry path; a store read
-// that never happened is ArchiveWrittenButNotReadBack, exactly as a lost dry write is.
+data prior_life_live_realization_name: std.types.NonEmptyStr = "gunbc.machine_intake.prior_life_boundary live realization over gunbc.machine_intake.prior_life_capture_live read-back captures and the private evidence store" as std.types.NonEmptyStr
 
-data prior_life_live_realization_name: NonEmptyStr = "gunbc.machine_intake.prior_life_boundary live realization over gunbc.machine_intake.prior_life_capture_live read-back captures and the private evidence store" as NonEmptyStr
-
-// THE ARCHIVE, LIVE: the same canonical bytes as the dry archive_of, from captures the live mint sealed
-// rather than from a world. Sealed the same way — minted only by the live plan and the live phase.
-fn live_archive_of(subject: MachineIntakeSubject, captures: List<CarrierCapture>, read_at: ObserverClockInstant) -> PriorLifeArchive
+fn live_archive_of(subject: gunbc.machine_intake.subject.MachineIntakeSubject, captures: std.types.List<CarrierCapture>, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_prior_life_archive_plan"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_prior_life_archive_plan"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
   ]
 {
   build_prior_life_archive(subject: subject, captures: captures, read_at: read_at)
 }
 
-// THE PLAN THE DOOR COMMITTS FROM: the door calls this to learn WHICH bytes to retain and which digest
-// to read back at. Returning the sealed archive (not a copy) keeps the mint discipline: the door can
-// write these bytes, and only this module can decide what they mean.
-fn live_prior_life_archive_plan(subject: MachineIntakeSubject, captures: List<CarrierCapture>, read_at: ObserverClockInstant) -> PriorLifeArchive {
+fn live_prior_life_archive_plan(subject: gunbc.machine_intake.subject.MachineIntakeSubject, captures: std.types.List<CarrierCapture>, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive {
   live_archive_of(subject: subject, captures: captures, read_at: read_at)
 }
 
-// WHAT THE DOOR OBSERVED COMMITTING THE ARCHIVE: the read-back of the store after the door committed
-// the planned body (Absent when the store refused the read — never an empty string standing in for it),
-// and the observer-clock instants bracketing the write leg. The captures are the live mint's sealed
-// carrier captures; the fold never sees a door-selected body.
 type LiveArchiveWriteFacts {
-  write_started_at: ObserverClockInstant,
-  write_returned_at: ObserverClockInstant,
-  store_read_back: Optional<NonEmptyStr>,
+  write_started_at: gunbc.clock_read.ObserverClockInstant,
+  write_returned_at: gunbc.clock_read.ObserverClockInstant,
+  store_read_back: std.optional.Optional<std.types.NonEmptyStr>,
 }
 
 type LivePriorLifeFacts {
-  captures: List<CarrierCapture>,
-  read_at: ObserverClockInstant,
+  captures: std.types.List<CarrierCapture>,
+  read_at: gunbc.clock_read.ObserverClockInstant,
   write: LiveArchiveWriteFacts,
 }
 
-// THE PHASE, LIVE. Same order of effects as the dry phase and for the same reasons
-// (gunbc.design_argument::selection_precedes_convergence): policy row first, then the classifier over
-// the actual captures (the row cannot refuse what the fold has not seen), then the deadline rule on the
-// write leg's completion, then the independent re-check of the store's bytes against the body THIS
-// module re-derived. Established mints the same sealed PriorLifeBoundaryEstablished — the standing
-// BmcSecure requires does not care whether the world was dry or the controller was live, only that the
-// archive was written and independently read back.
 fn live_archive_prior_life(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  platform: DeclarationRef,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  platform: std.decl_ref.DeclarationRef,
   facts: LivePriorLifeFacts,
   forced_inference: ForcedWritePreservesArchiveInference?,
 ) -> PriorLifeArchiveOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_prior_life_step"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_prior_life_step"),
   ]
 {
   match prior_life_policy_for(platform: platform) {
@@ -1701,19 +1183,19 @@ fn live_archive_prior_life(
         Present { value: refusal } => PriorLifeArchiveRefused { cause: PriorLifeAssessmentRefused { cause: refusal } }
         Absent =>
           let archive = live_archive_of(subject: subject, captures: facts.captures, read_at: facts.read_at)
-          let deadline = effect_leg_deadline(budget: prior_life_archive_write_budget(), started: facts.write.write_started_at)
-          let completion = complete_effect_leg(deadline: deadline, finished: ObserverClockObserved { instant: facts.write.write_returned_at })
+          let deadline = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: prior_life_archive_write_budget(), started: facts.write.write_started_at)
+          let completion = gunbc.fleet.convergence_fold.complete_effect_leg(deadline: deadline, finished: gunbc.clock_read.ObserverClockObserved { instant: facts.write.write_returned_at })
           let receipt = ArchiveWriteReceipt { digest: archive.digest, completion: completion }
           match completion {
-            LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
-            LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
-            LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
-            LegCompletedWithin { completed: within } =>
+            gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
+            gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
+            gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
+            gunbc.fleet.convergence_fold.LegCompletedWithin { completed: within } =>
               match facts.write.store_read_back {
                 Absent => PriorLifeArchiveIncomplete { cause: ArchiveWrittenButNotReadBack { write: receipt, digest: archive.digest } }
                 Present { value: bytes } =>
-                  let recomputed = content_hash_of_value(value: bytes)
-                  if content_hash_equal(left: recomputed, right: archive.digest) && (bytes as String) == (archive.body as String) {
+                  let recomputed = std.content_hash.content_hash_of_value(value: bytes)
+                  if std.content_hash.content_hash_equal(left: recomputed, right: archive.digest) && (bytes as String) == (archive.body as String) {
                     established(
                       key: key,
                       consumed: consumed_identity,

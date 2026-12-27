@@ -1,0 +1,83 @@
+module test.claim.roadmap.roadmap_served_observation_fixtures
+
+
+
+fn fixture_source() -> gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+    source_head: "0123456789abcdef0123456789abcdef01234567",
+    release_identity: "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a",
+    acceptance_log_head: "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f",
+    acceptance_log_refusal: "",
+    release_record_standing: "matched",
+    release_record_source: "0123456789abcdef0123456789abcdef01234567",
+    release_record_artifact: "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a",
+  }
+}
+
+
+fn fixture_clock_at(secs: Int) -> extdeps.clock.ClockUnixMillisRead {
+  extdeps.clock.ClockUnixMillisObserved { millis: secs * 1000 }
+}
+
+
+fn fixture_source_wire_members() -> String {
+  let s = fixture_source()
+  join([
+    "\"source_head\":\"", s.source_head, "\",",
+    "\"release_identity\":\"", s.release_identity, "\",",
+    "\"acceptance_log_head\":\"", s.acceptance_log_head, "\",",
+    "\"acceptance_log_refusal\":\"", s.acceptance_log_refusal, "\",",
+    "\"release_record_standing\":\"", s.release_record_standing, "\",",
+    "\"release_record_source\":\"", s.release_record_source, "\",",
+    "\"release_record_artifact\":\"", s.release_record_artifact, "\",",
+  ], "")
+}
+
+
+fn fixture_snapshot() -> gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+    observed_at: "2026-09-04T18:00:00Z",
+    source: fixture_source(),
+    surfaces: [
+      gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.DailyPage, status: 200, body: fixture_daily_body },
+      gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.AttemptsJson, status: 200, body: "{\"attempts\":[]}" },
+      gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.WorkflowJson, status: 503, body: "{\"refused\":\"tmux unavailable\"}" },
+      gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.SessionsJson, status: 200, body: "{\"live\":[]}" },
+    ],
+  }
+}
+
+
+fn fixture_index() -> gunbc.roadmap.roadmap_served_observation.ServedObservationIndex {
+  gunbc.roadmap.roadmap_served_observation.served_observation_index_of_snapshot(snapshot: fixture_snapshot())
+}
+
+
+fn fixture_read() -> gunbc.roadmap.roadmap_served_observation.ServedObservationRead {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: fixture_index() }
+}
+
+
+fn fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.ServedObservationKind) -> gunbc.roadmap.roadmap_served_observation.ServedObservationEntry {
+  match gunbc.roadmap.roadmap_served_observation.served_observation_entry_for(read: fixture_read(), kind: kind) {
+    gunbc.roadmap.roadmap_served_observation.ServedObservationEntryFound { entry } => entry
+    gunbc.roadmap.roadmap_served_observation.ServedObservationEntryMissing => gunbc.roadmap.roadmap_served_observation.ServedObservationEntry { kind: kind, status: 500, digest: "" }
+  }
+}
+
+
+fn entry_is_missing(lookup: gunbc.roadmap.roadmap_served_observation.ServedObservationEntryLookup) -> Bool {
+  match lookup {
+    gunbc.roadmap.roadmap_served_observation.ServedObservationEntryMissing => true
+    gunbc.roadmap.roadmap_served_observation.ServedObservationEntryFound { entry: _ } => false
+  }
+}
+
+
+fn belt_horizon_fixture() -> std.measure.Second {
+  gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon
+}
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data fixture_daily_body: String = "<!doctype html><html><body>daily</body></html>"

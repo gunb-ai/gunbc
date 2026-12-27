@@ -1,98 +1,74 @@
 module v2.test.lens_unused_parameters.non_use_edges
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.lens.unused_parameters {
-  IsNonUseDependency,
-  IsStructuralComposition,
-  RequiresResolutionWitness,
-  UseClassificationFact,
-  use_classification_fact_eq,
-  use_classification_witness
-}
-import v2.std.dependency {
-  ClassifiedDependencyView,
-  Contains,
-  DataDependsOn,
-  DependencyView,
-  GeneratedFrom
-}
-import v2.std.node { Atom, Edge, Authored, Node, TypeNode, NotADeclaration }
-import v2.std.witness { Holds, Witness }
-import v2.test.lens_common.infer_fixture {
-  claim_atom_node,
-  claim_inferred_facts,
-  claim_inferred_tree
-}
 
-data unused_parameters_non_use_child: Node = claim_atom_node(s: ^unused_parameters_non_use_child_symbol)
+data unused_parameters_non_use_child: v2.std.node.Node = v2.test.lens_common.infer_fixture.claim_atom_node(s: ^unused_parameters_non_use_child_symbol)
 
-data unused_parameters_non_use_root: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^unused_parameters_non_use_root_symbol } },
+data unused_parameters_non_use_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^unused_parameters_non_use_root_symbol } },
   children: [
-    Edge { label: Authored { name: ^unused_parameters_non_use_edge_symbol }, target: unused_parameters_non_use_child, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^unused_parameters_non_use_edge_symbol }, target: unused_parameters_non_use_child, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data unused_parameters_contains_dependency: DependencyView = DependencyView {
+data unused_parameters_contains_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: unused_parameters_non_use_root,
   dependent: unused_parameters_non_use_child,
-  kind: Contains,
+  kind: v2.std.dependency.Contains,
   usage_site: unused_parameters_non_use_child
 }
 
-data unused_parameters_data_dependency: DependencyView = DependencyView {
+data unused_parameters_data_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: unused_parameters_non_use_root,
   dependent: unused_parameters_non_use_child,
-  kind: DataDependsOn,
+  kind: v2.std.dependency.DataDependsOn,
   usage_site: unused_parameters_non_use_child
 }
 
-data unused_parameters_generated_from_dependency: DependencyView = DependencyView {
+data unused_parameters_generated_from_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: unused_parameters_non_use_root,
   dependent: unused_parameters_non_use_child,
-  kind: GeneratedFrom,
+  kind: v2.std.dependency.GeneratedFrom,
   usage_site: unused_parameters_non_use_child
 }
 
-fn unused_parameters_non_use_facts() -> InferredFacts {
-  claim_inferred_facts(
+fn unused_parameters_non_use_facts() -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts(
     type_symbol: ^unused_parameters_non_use_type_symbol,
     algebra_symbol: ^unused_parameters_non_use_algebra_symbol,
     descent_symbol: ^unused_parameters_non_use_descent_symbol,
   )
 }
 
-fn unused_parameters_non_use_tree() -> InferredTree {
-  claim_inferred_tree(root: unused_parameters_non_use_root, facts: unused_parameters_non_use_facts())
+fn unused_parameters_non_use_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.test.lens_common.infer_fixture.claim_inferred_tree(root: unused_parameters_non_use_root, facts: unused_parameters_non_use_facts())
 }
 
 type LensUseClassificationPartitionClaim {
-  input: InferredTree
-  expected: UseClassificationFact
-  actual: Witness<UseClassificationFact>
+  input: v2.compiler.inferred_tree.InferredTree
+  expected: v2.lens.unused_parameters.UseClassificationFact
+  actual: v2.std.witness.Witness<v2.lens.unused_parameters.UseClassificationFact>
 }
 
 data unused_parameters_non_use_edges_claim: LensUseClassificationPartitionClaim = LensUseClassificationPartitionClaim {
   input: unused_parameters_non_use_tree(),
-  expected: UseClassificationFact {
+  expected: v2.lens.unused_parameters.UseClassificationFact {
     uses: [
-      ClassifiedDependencyView {
+      v2.std.dependency.ClassifiedDependencyView {
         dependency: unused_parameters_contains_dependency,
-        classification: IsStructuralComposition
+        classification: v2.lens.unused_parameters.IsStructuralComposition
       },
-      ClassifiedDependencyView {
+      v2.std.dependency.ClassifiedDependencyView {
         dependency: unused_parameters_data_dependency,
-        classification: IsNonUseDependency
+        classification: v2.lens.unused_parameters.IsNonUseDependency
       },
-      ClassifiedDependencyView {
+      v2.std.dependency.ClassifiedDependencyView {
         dependency: unused_parameters_generated_from_dependency,
-        classification: RequiresResolutionWitness
+        classification: v2.lens.unused_parameters.RequiresResolutionWitness
       }
     ]
   },
-  actual: use_classification_witness(
+  actual: v2.lens.unused_parameters.use_classification_witness(
     tree: unused_parameters_non_use_tree(),
     dependencies: [
       unused_parameters_contains_dependency,
@@ -104,8 +80,8 @@ data unused_parameters_non_use_edges_claim: LensUseClassificationPartitionClaim 
 
 fn unused_parameters_non_use_edges_claim_holds() -> Bool {
   match unused_parameters_non_use_edges_claim.actual {
-    Holds { value: actual } =>
-      use_classification_fact_eq(a: actual, b: unused_parameters_non_use_edges_claim.expected)
+    v2.std.witness.Holds { value: actual } =>
+      v2.lens.unused_parameters.use_classification_fact_eq(a: actual, b: unused_parameters_non_use_edges_claim.expected)
     Violates { diagnostic: _ } => false
   }
 }

@@ -1,86 +1,58 @@
 module v2.test.claim.generated.refinement_preservation
 
-import std.types { List }
-import v2.lens.testgen {
-  Generator,
-  RefinementPreservationSubject,
-  TestgenConcept,
-  refinement_preservation_list_node,
-  refinement_preservation_subject_nonempty_list_base,
-  refinement_label_nonempty_list_base,
-  testgen_emit_refinement_preservation_claim,
-  testgen_scheduled_refinement_preservation_generators
-}
-import std.algebra { zip_eq, length }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected,
-  bind_outcome_accepted
-}
-import v2.std.node { node_same_occurrence, Node }
-import v2.std.refinement { refined_base }
-import v2.std.verification {
-  TestClaim,
-  ManualRefinementNonEmptyListBase
-}
-import v2.test.claim.manual.connective_anchors {
-  stub_empty_conj
-}
 
 fn refinement_preservation_claim_from_testgen_emit(
-  subject: RefinementPreservationSubject
-) -> Outcome<TestClaim> {
-  testgen_emit_refinement_preservation_claim(
-    anchor: ManualRefinementNonEmptyListBase,
-    label: refinement_label_nonempty_list_base,
+  subject: v2.lens.testgen.RefinementPreservationSubject
+) -> v2.std.diagnostic.Outcome<v2.std.verification.TestClaim> {
+  v2.lens.testgen.testgen_emit_refinement_preservation_claim(
+    anchor: v2.std.verification.ManualRefinementNonEmptyListBase,
+    label: v2.lens.testgen.refinement_label_nonempty_list_base,
     subject: subject
   )
 }
 
-fn refinement_preservation_generated_nonempty_list_claim() -> Outcome<TestClaim> {
-  match refinement_preservation_subject_nonempty_list_base() {
-    Accepted { value: subject, diagnostics: ds } =>
-      bind_outcome_accepted(
+fn refinement_preservation_generated_nonempty_list_claim() -> v2.std.diagnostic.Outcome<v2.std.verification.TestClaim> {
+  match v2.lens.testgen.refinement_preservation_subject_nonempty_list_base() {
+    v2.std.diagnostic.Accepted { value: subject, diagnostics: ds } =>
+      v2.std.diagnostic.bind_outcome_accepted(
         od: ds,
         inner: match refinement_preservation_claim_from_testgen_emit(subject: subject) {
-          Accepted { value: claim, diagnostics: cd } => Accepted { value: claim, diagnostics: cd }
-          Rejected { diagnostics: d } => Rejected { diagnostics: d }
+          v2.std.diagnostic.Accepted { value: claim, diagnostics: cd } => v2.std.diagnostic.Accepted { value: claim, diagnostics: cd }
+          v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
         }
       )
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
-data claim_refinement_nonempty_list_base_preserved: Outcome<TestClaim> = refinement_preservation_generated_nonempty_list_claim()
+data claim_refinement_nonempty_list_base_preserved: v2.std.diagnostic.Outcome<v2.std.verification.TestClaim> = refinement_preservation_generated_nonempty_list_claim()
 
-data witness_refinement_preserves_nonempty_list_base: Bool = match refinement_preservation_subject_nonempty_list_base() {
-  Accepted { value: subject, diagnostics: _ } => zip_eq(a: refined_base(r: subject.refined), b: subject.original, eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
-  Rejected { diagnostics: _ } => false
+data witness_refinement_preserves_nonempty_list_base: Bool = match v2.lens.testgen.refinement_preservation_subject_nonempty_list_base() {
+  v2.std.diagnostic.Accepted { value: subject, diagnostics: _ } => std.algebra.zip_eq(a: v2.std.refinement.refined_base(r: subject.refined), b: subject.original, eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
+  v2.std.diagnostic.Rejected { diagnostics: _ } => false
 }
 
-fn refinement_preservation_subject_base_value() -> Outcome<Node> {
-  match refinement_preservation_subject_nonempty_list_base() {
-    Accepted { value: subject, diagnostics: ds } =>
-      Accepted {
-        value: refinement_preservation_list_node(xs: subject.original),
+fn refinement_preservation_subject_base_value() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.lens.testgen.refinement_preservation_subject_nonempty_list_base() {
+    v2.std.diagnostic.Accepted { value: subject, diagnostics: ds } =>
+      v2.std.diagnostic.Accepted {
+        value: v2.lens.testgen.refinement_preservation_list_node(xs: subject.original),
         diagnostics: ds
       }
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 data witness_refinement_preservation_subject_anchor: Bool = match refinement_preservation_subject_base_value() {
-  Accepted { value: base, diagnostics: _ } => node_same_occurrence(a: base, b: refinement_preservation_list_node(xs: [stub_empty_conj]))
-  Rejected { diagnostics: _ } => false
+  v2.std.diagnostic.Accepted { value: base, diagnostics: _ } => v2.std.node.node_same_occurrence(a: base, b: v2.lens.testgen.refinement_preservation_list_node(xs: [v2.test.claim.manual.connective_anchors.stub_empty_conj]))
+  v2.std.diagnostic.Rejected { diagnostics: _ } => false
 }
 
-fn scheduled_refinement_preservation_generators() -> Outcome<List<Generator<TestgenConcept>>> {
-  testgen_scheduled_refinement_preservation_generators()
+fn scheduled_refinement_preservation_generators() -> v2.std.diagnostic.Outcome<std.types.List<v2.lens.testgen.Generator<v2.lens.testgen.TestgenConcept>>> {
+  v2.lens.testgen.testgen_scheduled_refinement_preservation_generators()
 }
 
 data witness_refinement_preservation_scheduler_emits_one_generator: Bool = match scheduled_refinement_preservation_generators() {
-  Accepted { value: generators, diagnostics: _ } => length(xs: generators) == 1
-  Rejected { diagnostics: _ } => false
+  v2.std.diagnostic.Accepted { value: generators, diagnostics: _ } => std.algebra.length(xs: generators) == 1
+  v2.std.diagnostic.Rejected { diagnostics: _ } => false
 }

@@ -1,62 +1,17 @@
 module gunbc.compute.work_request
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.algebra { trim }
-import extdeps.rust.rustup { rustup_toolchain_file_channel, RustupChannelReading, RustupChannelNamed, RustupChannelAbsent, RustupChannelUnsupportedForm }
-import std.measure { Kibibyte, kibibyte_count }
-import std.content_hash { Fnv1a64Structural, Sha256Digest, sha256_digest_wire_form }
-import extdeps.systemd.systemd_run { SystemdRunOptionWordsRefusedCause, systemd_run_option_words_refused_cause_detail }
-import std.decl_ref { decl_ref }
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_null_sha1_object_id }
-import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsComposition }
-import gunbc.seed_build_inputs { seed_build_input_members }
-import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir }
-import extdeps.bazel.label { Label, render_label }
-import extdeps.languages.json.emit {
-  JsonValue, json_object, json_kv, json_string, json_int, json_array, serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  JsonString,
-}
-
-// THE EXACT WORK CONTRACT, FIRST SLICE (roadmap row compute-exact-work-contract). A request names
-// the exact tree it applies to, the operation, and the toolchain that will serve it; the answer is
-// one of five endings and never a sixth. This module is pure: it decides identity and shape. The
-// provider that runs work lives beside it (gunbc.compute.work_provider_local) and is one of N.
-//
-// WHY THIS EXISTS NOW: a roadmap worker's only tool is `timeout N /bin/sh -c` in its worktree, so
-// every worker that wants to check its work runs its own cargo build and its own gunbc compile into
-// its own target directory, and verify runs them again. One identity per (tree, operation,
-// toolchain) is what lets two callers share one build and lets a host cap how many cold builds it
-// carries; the identity is content, so a branch name or a working directory can never be a subject.
-
-// A SUBJECT IS THE SHA-256 OF AN EXACT SOURCE CONTENT MANIFEST, never a commit, branch, path or git
-// tree oid. It is a typed digest, not text, so the materialization store's digest rule applies to it
-// (std.materialization_provider identity_component_persistent_standing). A clean git tree and a dirty
-// worker worktree are two ADAPTERS that capture the same manifest from a directory
-// (gunbc.compute.work_provider_local compute_source_digest), so equal
-// bytes under equal declared roots are the same work however they were held. WHERE the bytes came
-// from is provenance: kept beside the identity for the outcome document and the belt's readers, and
-// never read by the key (compute_work_subject_component reads `manifest` only).
 type SourceProvenance
-  = GitTreeProvenance { tree: GitObjectId }
+  = GitTreeProvenance { tree: extdeps.git.object_store.GitObjectId }
   | WorktreeProvenance { path: String }
 
 type WorkSubject {
-  manifest: Sha256Digest
+  manifest: std.content_hash.Sha256Digest
   provenance: SourceProvenance
 }
 
-// THE DECLARED TOOLCHAIN REQUIREMENT is what the request ASKS for; the WorkToolchainIdentity below is
-// what a host OBSERVED. They are two facts. Observation never rewrites the request: the only way to
-// hold both in one request is AdmittedToolchain, whose sole constructor refuses a mismatch. The two
-// fixture mints in admit_callers are test-only: they build fixtures whose requirement is stated beside
-// their observation, not requests; no production caller is admitted.
 type WorkToolchainRequirement {
-  target_triple: NonEmptyStr
-  rustc_release_prefix: NonEmptyStr
+  target_triple: std.types.NonEmptyStr
+  rustc_release_prefix: std.types.NonEmptyStr
 }
 
 type ToolchainMismatchField = TargetTripleMismatch | RustcReleaseMismatch
@@ -75,7 +30,7 @@ type AdmittedToolchain sole_constructor {
 
 type ToolchainAdmission
   = ToolchainAdmitted { admitted: AdmittedToolchain }
-  | ToolchainMismatch { field: ToolchainMismatchField, declared: NonEmptyStr, observed: NonEmptyStr }
+  | ToolchainMismatch { field: ToolchainMismatchField, declared: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
 
 fn work_toolchain_admit(requirement: WorkToolchainRequirement, observed: WorkToolchainIdentity) -> ToolchainAdmission {
   if observed.target_triple != requirement.target_triple {
@@ -91,94 +46,73 @@ fn work_toolchain_admit(requirement: WorkToolchainRequirement, observed: WorkToo
 
 fn work_toolchain_admitted(requirement: WorkToolchainRequirement, observed: WorkToolchainIdentity) -> AdmittedToolchain
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.work_request", decl_name: "work_toolchain_admit"),
-    decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
-    decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.work_request", decl_name: "work_toolchain_admit"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
   ]
   = AdmittedToolchain { requirement: requirement, observed: observed }
 
-// THE BUILD SLICE: which paths of a tree the seed's binaries are a function of. It is DERIVED from
-// gunbc.seed_build_inputs seed_build_input_members -- the one declaration of what builds the seed, which the
-// seed's own build-slice identity (GUNBC_BUILD_SLICE_IDENTITY) mirrors -- and never re-spelled here. A
-// directory member is a declared root and a file member a declared file; a probe member is admitted as a
-// file, which digests its bytes as well as its presence (a superset of what a probe reads, never less).
-// A BuildGunbcBinaries request is keyed on the manifest of THIS composition, not of work_declared_source: the
-// binary does not read dag/, so a dag-only change is the same build and attaches to it.
-fn work_build_slice_directory(m: ReadSetMember) -> List<NonEmptyStr> {
+fn work_build_slice_directory(m: v2.std.read_set.ReadSetMember) -> std.types.List<std.types.NonEmptyStr> {
   match m {
-    ReadSetDir { path } => [path as NonEmptyStr]
-    ReadSetFile { path: _ } => []
-    ReadSetProbe { path: _ } => []
+    v2.std.read_set.ReadSetDir { path } => [path as std.types.NonEmptyStr]
+    v2.std.read_set.ReadSetFile { path: _ } => []
+    v2.std.read_set.ReadSetProbe { path: _ } => []
   }
 }
 
-fn work_build_slice_file(m: ReadSetMember) -> List<NonEmptyStr> {
+fn work_build_slice_file(m: v2.std.read_set.ReadSetMember) -> std.types.List<std.types.NonEmptyStr> {
   match m {
-    ReadSetDir { path: _ } => []
-    ReadSetFile { path } => [path as NonEmptyStr]
-    ReadSetProbe { path } => [path as NonEmptyStr]
+    v2.std.read_set.ReadSetDir { path: _ } => []
+    v2.std.read_set.ReadSetFile { path } => [path as std.types.NonEmptyStr]
+    v2.std.read_set.ReadSetProbe { path } => [path as std.types.NonEmptyStr]
   }
 }
 
-data work_build_slice_source: SourceComposition = DeclaredRootsComposition {
-  directory_roots: flat_map(seed_build_input_members, m => work_build_slice_directory(m: m)),
-  file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
+data work_build_slice_source: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition {
+  directory_roots: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_directory(m: m)),
+  file_paths: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
-// THE DECLARED SOURCE: which paths of a tree are the work's subject. A ROW, not a literal in either
-// adapter, so the clean-tree adapter and the dirty-worktree adapter cannot disagree about it and a
-// declared root is a fact of the identity (the roots are in the manifest body). It is dag/ and src/ PLUS
-// the whole build slice, so the build slice is a sub-composition of it: a dependent operation's key may
-// omit its build's key only because that build is a function of the operation's own subject
-// (compute_provide_dependent), and a slice member outside the declared source -- .cargo and rust-toolchain
-// were, before this derivation -- would be an input of the build the dependent's key does not name.
-data work_declared_source_roots: List<NonEmptyStr> = ["dag" as NonEmptyStr, "src" as NonEmptyStr]
+data work_declared_source_roots: std.types.List<std.types.NonEmptyStr> = ["dag" as std.types.NonEmptyStr, "src" as std.types.NonEmptyStr]
 
-fn work_root_covers(root: NonEmptyStr, path: NonEmptyStr) -> Bool {
+fn work_root_covers(root: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> Bool {
   (root as String) == (path as String) || starts_with(s: path as String, prefix: join([root as String, "/"], ""))
 }
 
-data work_declared_source: SourceComposition = DeclaredRootsComposition {
+data work_declared_source: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition {
   directory_roots: concat(
     work_declared_source_roots,
-    flat_map(seed_build_input_members, m => work_build_slice_directory(m: m))
+    flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_directory(m: m))
       |> filter(d => !any(work_declared_source_roots, r => work_root_covers(root: r, path: d))),
   ),
-  file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
+  file_paths: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
-// WHERE THE WORK IS DECLARED TO RUN. The target is a fact of the REQUEST, never a global: the fleet is
-// mixed (aarch64 and x86_64 hosts), so a constant target would refuse every request from the other
-// architecture. It is stated at every call site: a named triple (spelled through
-// extdeps.rust.target_triple by the caller that parses it), or TargetIsExecutingHost when the caller runs
-// the work on the host that is observing the toolchain (the target is then that host's own triple, and
-// only the release is a check). No arm is a default; a caller that states neither does not compile.
+data work_claim_run_source: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.fabric.fabric_source_snapshot.CommitTreeComposition
+
 type WorkTarget
-  = TargetDeclared { triple: NonEmptyStr }
+  = TargetDeclared { triple: std.types.NonEmptyStr }
   | TargetIsExecutingHost
 
-fn work_target_triple(target: WorkTarget, observed: WorkToolchainIdentity) -> NonEmptyStr {
+fn work_target_triple(target: WorkTarget, observed: WorkToolchainIdentity) -> std.types.NonEmptyStr {
   match target {
     TargetDeclared { triple } => triple
     TargetIsExecutingHost => observed.target_triple
   }
 }
 
-// `channel = "1.93.0"` in the subject's rust-toolchain.toml. A file absent from the subject, naming no
-// channel, or in a form the reader does not cover, yields a typed refusal CAUSE; it never defaults.
-// One function answers both, so the cause is carried from the one reading rather than re-derived.
 type WorkToolchainRequired
   = ToolchainRequired { requirement: WorkToolchainRequirement }
   | ToolchainRequirementRefused { cause: String }
 
-fn work_toolchain_requirement(toolchain_file: String?, target_triple: NonEmptyStr) -> WorkToolchainRequired {
+fn work_toolchain_requirement(toolchain_file: String?, target_triple: std.types.NonEmptyStr) -> WorkToolchainRequired {
   match toolchain_file {
     Absent => ToolchainRequirementRefused { cause: "the subject carries no rust-toolchain.toml" }
     Present { value: text } =>
-      match rustup_toolchain_file_channel(text: text) {
-        RustupChannelNamed { channel } => ToolchainRequired { requirement: WorkToolchainRequirement { target_triple: target_triple, rustc_release_prefix: channel } }
-        RustupChannelAbsent => ToolchainRequirementRefused { cause: "the subject's rust-toolchain.toml names no channel" }
-        RustupChannelUnsupportedForm { form } => ToolchainRequirementRefused { cause: join(["the subject's rust-toolchain.toml channel uses a form the reader does not cover: ", form], "") }
+      match extdeps.rust.rustup.rustup_toolchain_file_channel(text: text) {
+        extdeps.rust.rustup.RustupChannelNamed { channel } => ToolchainRequired { requirement: WorkToolchainRequirement { target_triple: target_triple, rustc_release_prefix: channel } }
+        extdeps.rust.rustup.RustupChannelAbsent => ToolchainRequirementRefused { cause: "the subject's rust-toolchain.toml names no channel" }
+        extdeps.rust.rustup.RustupChannelUnsupportedForm { form } => ToolchainRequirementRefused { cause: join(["the subject's rust-toolchain.toml channel uses a form the reader does not cover: ", form], "") }
       }
   }
 }
@@ -192,69 +126,32 @@ fn cargo_profile_wire(p: CargoProfile) -> String {
   }
 }
 
-// THE BINARIES A COMPUTE BUILD MAY PRODUCE ARE A CLOSED SET. Each is a declared output of the build's
-// record with its own output id (std.materialization_provider compute_work_binary_output), so which
-// part is which binary is a variant, never a name recovered from a string; and a bin name that is not
-// one of these has no constructor, so it cannot reach a command line or a key.
-//
-// The claim-execution cutover (gunbc.plans.claim_execution_consolidation) deleted the `claim_batch`
-// binary: claims execute through the `gunbc test` route, which the compiler driver itself carries,
-// so the closed set is the driver alone.
-//
-// THE EMPTY PAYLOAD `{}` IS NOT OPTIONAL. A `type T = Foo` with a bare RHS and no `|`/payload is an
-// ALIAS (v1.compiler cli_run module_self_declared_names: "a coproduct alternates (`|`) or carries a
-// record payload (`{`); an alias does neither", and its corpus census found ZERO single-alternative
-// coproducts spelled bare). When #16872 narrowed this set from `GunbcDriver | ClaimBatchRunner` to the
-// driver alone, dropping the `|` silently turned it into an alias with no constructor behind it, so a
-// `match` on it reduced to nothing at RUNTIME (PatternMatchFailure) while still typechecking. The empty
-// record payload keeps it a real one-constructor coproduct, which is the shape the interpreter reduces
-// and the shape every other single-member closed set on main uses (cf. extdeps version types).
 type GunbcBinary = GunbcDriver {}
 
-// The single constructor as a member the families above can import. The `{}` builds the empty-payload
-// constructor value; the match arms below key on the bare constructor name `GunbcDriver`.
 data GunbcDriver: GunbcBinary = GunbcDriver {}
 
-fn gunbc_binary_name(b: GunbcBinary) -> NonEmptyStr {
+fn gunbc_binary_name(b: GunbcBinary) -> std.types.NonEmptyStr {
   match b {
-    GunbcDriver => "gunbc" as NonEmptyStr
+    GunbcDriver => "gunbc" as std.types.NonEmptyStr
   }
 }
 
-// THE CARGO PACKAGE THAT BUILDS EACH BINARY — the ONE authority for `-p <package>`, read by every site
-// that asks cargo to build a gunbc binary (the worker's build route in gunbc.compute.work_provider_local,
-// and the serving converge's native BuildServeBinary). It lives beside gunbc_binary_name because a binary
-// and the package that owns it are one fact about the same closed set: the `-p`/`--bin` pair a build
-// carries must agree, and two literals that must agree is exactly what drifted when the native build
-// named package "gunbc" (a package that does not exist) while the worker named "v1-compiler", so cargo
-// answered `package ID specification gunbc did not match any packages` (exit 101) on ken's serve build.
-// The package is a property of the binary, keyed on the SAME closed set, so a future binary may live in
-// another package without any call site restating a name.
-fn gunbc_cargo_package(b: GunbcBinary) -> NonEmptyStr {
+fn gunbc_cargo_package(b: GunbcBinary) -> std.types.NonEmptyStr {
   match b {
-    GunbcDriver => "v1-compiler" as NonEmptyStr
+    GunbcDriver => "v1-compiler" as std.types.NonEmptyStr
   }
 }
 
-// Where cargo writes one binary under the target root for one profile.
 fn work_binary_declared_path(profile: CargoProfile, b: GunbcBinary) -> String {
   join([cargo_profile_wire(p: profile), "/", gunbc_binary_name(b: b) as String], "")
 }
 
-// The operations a worker may ask for. Each declares its outputs; a run whose declared output
-// is absent is WorkOutputMismatch, not success (compute-artifact-return-and-materialization's red).
-//
-// THE GATE SUBJECT IS AN OPERATION, NOT A SIDE DOOR. The required CI gate's subject step runs
-// `gunbc test <label>` for one row of gunbc.emitted_subject_build_gate::emitted_subject_build_rows;
-// naming it as an arm is what puts it under the SAME identity, grant, reservation, unit bound and
-// receipt as every other operation. Which labels exist is NOT decided here -- the gate module is the
-// authority and the remote adapter refuses anything it does not carry -- so this arm carries a typed
-// Label rather than a String the provider would have to re-adjudicate.
 type WorkOperation
-  = BuildGunbcBinaries { profile: CargoProfile, bins: List<GunbcBinary> }
-  | CompileEntry { entry: FilePath }
-  | RunClaims { entry: FilePath, functions: NonEmptyStr, hermetic: Bool, window: ClaimDiffWindow? }
-  | TestGateSubject { label: Label }
+  = BuildGunbcBinaries { profile: CargoProfile, bins: std.types.List<GunbcBinary> }
+  | CompileEntry { entry: std.types.FilePath }
+  | RunClaims { entry: std.types.FilePath, functions: std.types.NonEmptyStr, hermetic: Bool, window: ClaimDiffWindow? }
+  | TestGateSubject { label: extdeps.bazel.label.Label }
+  | RunDeclared { row: gunbc.compute.declared_operation_key.DeclaredOperationKey }
 
 fn work_operation_kind(op: WorkOperation) -> String {
   match op {
@@ -262,21 +159,15 @@ fn work_operation_kind(op: WorkOperation) -> String {
     CompileEntry { entry: _ } => "compile"
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => "claims"
     TestGateSubject { label: _ } => "gate"
+    RunDeclared { row: _ } => "declared"
   }
 }
 
-// THE AFFECTED-SET WINDOW A CLAIM RUN READS. A claim that reads GUNBC_DIFF_WINDOW_PATH answers
-// relative to that window -- the same tree under a different target generation is a different
-// question -- so the window is a DECLARED INPUT of the run: its identity (the window's own derived
-// window_identity, gunbc.git_diff_change_window GitExactDiffWindow) is in the canonical text, and its
-// path is only where the unit finds the file, a location that keys nothing.
 type ClaimDiffWindow {
-  identity: Fnv1a64Structural
-  path: FilePath
+  identity: std.content_hash.Fnv1a64Structural
+  path: std.types.FilePath
 }
 
-// Canonical text of an operation: the identity's payload, so any argument that changes what runs
-// changes the identity, and nothing else does.
 fn work_operation_canonical(op: WorkOperation) -> String {
   match op {
     BuildGunbcBinaries { profile, bins } =>
@@ -285,96 +176,53 @@ fn work_operation_canonical(op: WorkOperation) -> String {
     RunClaims { entry, functions, hermetic, window } =>
       join(["claims:", entry as String, ":", functions as String, ":", if hermetic { "hermetic" } else { "wet" },
         match window { Present { value: w } => join([":window=", w.identity.digest as String], "")  Absent => "" }], "")
-    TestGateSubject { label } => join(["gate:", render_label(l: label)], "")
+    TestGateSubject { label } => join(["gate:", extdeps.bazel.label.render_label(l: label)], "")
+    RunDeclared { row } => join(["declared:", gunbc.compute.declared_operation_key.declared_operation_word(key: row) as String, ":", join(gunbc.compute.declared_operation.declared_operation_arguments(key: row, realization: []), " ")], "")
   }
 }
 
-// The binaries the default build produces: the compiler driver, which the compile and the claims
-// operations of the SAME subject consume (claims via its `gunbc test` route --
-// gunbc.plans.claim_execution_consolidation).
-data work_default_bins: List<GunbcBinary> = [GunbcDriver]
+data work_default_bins: std.types.List<GunbcBinary> = [GunbcDriver]
 
 fn work_default_build() -> WorkOperation {
   BuildGunbcBinaries { profile: CargoRelease, bins: work_default_bins }
 }
 
-// The outputs an operation declares, each relative to a named root: cargo writes binaries under the
-// TARGET root (cargo --target-dir), not under the checkout -- the first wet run declared them under the
-// checkout and reported a mismatch on a build that had succeeded, which is the mismatch arm doing its
-// job and the declaration being wrong. The provider now gives each IDENTITY its own target root
-// (under that identity's work_dir, not a host-wide shared one), so an identity's declared TargetRoot
-// outputs are bytes only that identity's build wrote. Checking operations declare none: their
-// result is the verdict.
-type WorkOutputRoot = CheckoutRoot | TargetRoot
-
-type DeclaredOutput {
-  root: WorkOutputRoot
-  path: String
-}
-
-fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
+fn work_declared_outputs(op: WorkOperation) -> std.types.List<gunbc.compute.work_output.DeclaredOutput> {
   match op {
     BuildGunbcBinaries { profile, bins } =>
-      map(bins, b => DeclaredOutput { root: TargetRoot, path: work_binary_declared_path(profile: profile, b: b) })
+      map(bins, b => gunbc.compute.work_output.DeclaredOutput { root: gunbc.compute.work_output.TargetRoot, path: work_binary_declared_path(profile: profile, b: b) })
     CompileEntry { entry: _ } => []
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
-    // The gate subject declares NO output: the verdict is the run's exit and its memory receipt, not
-    // a file. A declared output that does not exist is WorkOutputMismatch, and there is no file whose
-    // absence should ever fake a gate failure.
     TestGateSubject { label: _ } => []
+    RunDeclared { row } => gunbc.compute.declared_operation.declared_operation_outputs(key: row)
   }
 }
 
-// THE EXECUTION HALF OF THE IDENTITY: everything that can change what the same tree and operation
-// produce on a host, OBSERVED rather than spelled. Hidden fleet uniformity is not an identity axis
-// (ruling on gunbc#13072, item 4): two hosts with the same rustc release line can still target
-// different triples, run a different cargo, or interpret the operation through a different provider.
-//   rustc_verbose     -- `rustc -vV` whole: release, commit hash, LLVM version and host triple
-//   target_triple     -- the `host:` line of that output, the platform every built binary targets
-//   cargo_version     -- `cargo --version` of the cargo the build actually runs
-//   cache             -- the compiler cache that wraps rustc: the sccache release a provider observed, or
-//                        the explicit statement that no compiler cache wraps it (WorkCompilerCache)
-//   provider_revision -- the git tree of the compute provider's own source in the repository the
-//                        provider runs from, which decides how an operation becomes a command without
-//                        changing the subject tree: dag/gunbc/compute on a shared host, the whole
-//                        service tree on the restricted compile route (gunbc.compute.restricted_compile_serve)
-//   environment       -- the restricted compile route's build environment digest (unit files, bundle
-//                        manifest, service program, package versions, kernel and running systemd), and
-//                        absent on every other route, so adding it moved no other host's key
-//
-// THE PROVENANCE WALL. sole_constructor and admit_callers are enforced on the native route
-// (v2.compiler.infer infer_sole_constructor_diags and infer_caller_admission_diags) and on the
-// seed for the forms the seed covers. The provider's observation fold is the mint's production
-// caller. Seed residual: coproduct variants (f13) and parameter defaults (f19).
 type WorkToolchainIdentity sole_constructor {
-  rustc_verbose: NonEmptyStr
-  target_triple: NonEmptyStr
-  cargo_version: NonEmptyStr
+  rustc_verbose: std.types.NonEmptyStr
+  target_triple: std.types.NonEmptyStr
+  cargo_version: std.types.NonEmptyStr
   cache: WorkCompilerCache
-  provider_revision: GitObjectId
-  environment: Sha256Digest?
+  provider_revision: extdeps.git.object_store.GitObjectId
+  environment: std.content_hash.Sha256Digest?
 }
 
-// THE COMPILER CACHE IS A FACT WITH TWO ARMS, NEVER A MADE-UP VERSION. A route that runs rustc with no
-// cache wrapper says so as its own arm, and the key encodes the two arms under two different declared
-// input refs (std.materialization_provider compute_work_judgment_contract), so no sccache version text can
-// ever spell "no cache" and a no-cache result never attaches to a cached request.
 type WorkCompilerCache
-  = CompilerCacheRelease { version: NonEmptyStr }
+  = CompilerCacheRelease { version: std.types.NonEmptyStr }
   | NoCompilerCache
 
 fn work_toolchain_observed(
-  rustc_verbose: NonEmptyStr,
-  target_triple: NonEmptyStr,
-  cargo_version: NonEmptyStr,
-  cache_release: NonEmptyStr,
-  provider_revision: GitObjectId,
+  rustc_verbose: std.types.NonEmptyStr,
+  target_triple: std.types.NonEmptyStr,
+  cargo_version: std.types.NonEmptyStr,
+  cache_release: std.types.NonEmptyStr,
+  provider_revision: extdeps.git.object_store.GitObjectId,
 ) -> WorkToolchainIdentity
   admit_callers: [
-    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_key_names_environment_at"),
-    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_toolchain_decide"),
-    decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
-    decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_key_names_environment_at"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_toolchain_decide"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
   ]
   = WorkToolchainIdentity {
     rustc_verbose: rustc_verbose,
@@ -385,19 +233,18 @@ fn work_toolchain_observed(
     environment: none,
   }
 
-// THE RESTRICTED COMPILE ROUTE'S MINT: no compiler cache, the whole service tree as the provider revision,
-// and the build environment digest read before the build. Its production caller is the route's own
-// toolchain decision; the witness mints a fixture through the same function.
 fn work_toolchain_observed_restricted(
-  rustc_verbose: NonEmptyStr,
-  target_triple: NonEmptyStr,
-  cargo_version: NonEmptyStr,
-  service_tree: GitObjectId,
-  environment: Sha256Digest,
+  rustc_verbose: std.types.NonEmptyStr,
+  target_triple: std.types.NonEmptyStr,
+  cargo_version: std.types.NonEmptyStr,
+  service_tree: extdeps.git.object_store.GitObjectId,
+  environment: std.content_hash.Sha256Digest,
 ) -> WorkToolchainIdentity
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_toolchain_decide"),
-    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_toolchain"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_toolchain_decide"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_toolchain"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.restricted_compile_build_receipt_wet_witness", decl_name: "rc_toolchain_observed"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.cut_remote_answer_head_and_tail_witness", decl_name: "w_toolchain_observed"),
   ]
   = WorkToolchainIdentity {
     rustc_verbose: rustc_verbose,
@@ -408,48 +255,24 @@ fn work_toolchain_observed_restricted(
     environment: Present { value: environment },
   }
 
-// The host triple a `rustc -vV` reports, read from its one `host: ` line; absent is a refusal.
 fn rustc_verbose_host_triple(verbose: String) -> String? {
   match verbose.split(sep: "\n") |> filter(l => starts_with(s: l, prefix: "host: ")) |> first() {
-    Present { value: l } => Present { value: trim(s: l.replace(from: "host: ", to: "")) }
+    Present { value: l } => Present { value: std.algebra.trim(s: l.replace(from: "host: ", to: "")) }
     Absent => none
   }
 }
 
-// THERE IS NO work_identity HERE ANY MORE. It was a second key for one computation -- a private
-// tagged hash beside std.materialization_provider's request_key -- and the identity of a compute
-// request is now that provider's derived key over the ComputeWorkRequest family
-// (gunbc.compute.work_provider_local compute_work_identity). This module keeps the work VOCABULARY;
-// the materialization contract owns the key.
-
-// One returned output: the declared path and the blob identity of its bytes (git's blob object id, a
-// content hash the same authority every subject already uses). WHERE the bytes are held is not a
-// field: it is a fact of one realization (the store's verified reading), and a location inside the
-// committed record would make the record differ by where it was stored.
 type WorkOutput {
   declared: String
   blob: String
 }
 
-// THE FIVE ENDINGS, and only five (compute-exact-work-contract's red control: a machine that killed
-// the work cannot render as the work having failed). Every arm carries the identity so a caller can
-// never attach a verdict to a different request.
-// A CANCELLATION CARRIES WHY, and the arm was a bare identity until a real run made the gap
-// visible. The only producer of this arm is a launch refused by the attempt gate -- somebody else
-// ended this attempt before it spawned -- and an ending of "cancelled" with no cause cannot be
-// told apart from any other cancellation by the caller who reads the document. The detail is in
-// the durable outcome for the same reason every other arm's is: the next reader of this identity
-// gets the same account the first caller got.
 type WorkOutcome
-  = WorkSucceeded { identity: String, outputs: List<WorkOutput>, log_path: String }
+  = WorkSucceeded { identity: String, outputs: std.types.List<WorkOutput>, log_path: String }
   | WorkFailed { identity: String, exit_code: Int, log_path: String }
   | WorkRefusedByInfrastructure { identity: String, cause: WorkInfrastructureRefusal }
   | WorkCancelled { identity: String, detail: String }
   | WorkOutputMismatch { identity: String, detail: String }
-  // THE SEAT'S LEASE RAN OUT, which is not the command failing. A compute seat is a termed lease (gunbc.design_ruling
-  // compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29), and the term ends the work wherever it has got to:
-  // before the unit was submitted, at the unit's own start check, or by the manager stopping a running unit at its
-  // RuntimeMaxSec=. Each is its own stage, because a caller retrying the request needs to know whether any work ran.
   | WorkLeaseExpired { identity: String, stage: WorkLeaseExpiryStage, detail: String }
 
 type WorkLeaseExpiryStage
@@ -465,85 +288,65 @@ fn work_lease_expiry_stage_wire(s: WorkLeaseExpiryStage) -> String {
   }
 }
 
-// Infrastructure refusals are typed and counted, never a widen: a producer already holds the lease
-// (the caller attaches later, it does not start a second build), the host cannot back the memory
-// this class reserves, the checkout or the store could not be prepared, or a dependency of this
-// operation (the build the compile consumes) did not succeed.
-//
-// THE MEMORY ARMS CARRY Kibibyte, NOT Int FIELDS NAMED _kib. A unit in a field NAME on a bare Int
-// is the unit modeled twice -- once in the name and once in the " KiB" this module then renders --
-// and modeled nowhere the compiler can see. The producer already had it right
-// (gunbc.compute.host_capacity ComputeHostBelowFloor carries Kibibyte) and the provider was calling
-// kibibyte_count to STRIP the carrier on the way in, which is the tell (review 69624). The deleted
-// arm this replaced, HostAtColdBuildCap { in_flight, cap }, was a dimensionless COUNT, so Int was
-// right there and is not right here.
-//
-// THREE CAPACITY ARMS WHERE THERE USED TO BE ONE COUNT. HostAtColdBuildCap { in_flight, cap } is
-// DELETED, and its disposition is that the fact it reported -- this host is already carrying as
-// much as it may -- is now HostComputeCapacityFull, measured in the memory the pool actually
-// appropriates rather than in producers. The other two are facts the count could not express at
-// all and that a caller must not confuse with it: the machine's LIVE availability being below what
-// this class needs is somebody else's memory, not this pool's commitments, and an unreadable
-// ledger is a store repair. One arm for three remedies is the conflation gunbc.design_argument::fail_closed forbids.
-// A UNIT KILLED FOR MEMORY IS THE MACHINE ENDING THE WORK, NOT THE WORK FAILING, and it has its
-// own arm for the reason this vocabulary has five endings rather than one: rendering an OOM kill as
-// WorkFailed { exit_code: 137 } tells the caller to fix its code when the remedy is a larger
-// reservation. The arm is reached only when no larger reservation remains -- a grant below the
-// ceiling that is exceeded retries at the ceiling first (gunbc.compute.work_provider_local
-// compute_run_opened), and that retry is counted per class.
+type UnitMemoryPeakReading
+  = UnitMemoryPeakAtMost { upper: std.measure.Kibibyte }
+  | UnitMemoryPeakAtLeast { lower: std.measure.Kibibyte, source: UnitMemoryPeakLowerSource }
+  | UnitMemoryPeakUnread { reason: String }
+
+type UnitMemoryPeakLowerSource
+  = UnitOwnCgroupPeak { own_limit_reached: Bool }
+  | CommandMaxResidentSet { command: String }
+
+fn unit_memory_peak_text(peak: UnitMemoryPeakReading) -> String {
+  match peak {
+    UnitMemoryPeakAtMost { upper } => join(["its manager reported a peak of at most ", to_string(value: std.measure.kibibyte_count(k: upper)), " KiB"], "")
+    UnitMemoryPeakAtLeast { lower, source } => match source {
+      UnitOwnCgroupPeak { own_limit_reached } =>
+        if own_limit_reached {
+          join(["its peak was at least the grant, ", to_string(value: std.measure.kibibyte_count(k: lower)), " KiB: the unit's own memory.peak reached it or its own memory.events.local counts an oom"], "")
+        } else {
+          join(["its own memory.peak read ", to_string(value: std.measure.kibibyte_count(k: lower)), " KiB, below the grant, and its own memory.events.local counts no oom, so the kill did not come from the unit's own limit but from an enclosing limit"], "")
+        }
+      CommandMaxResidentSet { command } => join(["its peak was at least ", to_string(value: std.measure.kibibyte_count(k: lower)), " KiB, the largest resident set GNU time recorded for one process (", command, "), which is a lower bound and not the unit's peak"], "")
+    }
+    UnitMemoryPeakUnread { reason } => concat("its peak is unread: ", reason)
+  }
+}
+
 type WorkInfrastructureRefusal
   = ProducerInFlight { lease_path: String }
   | HostComputeCapacityFull { wire: String }
-  | HostBelowMemoryFloor { requested: Kibibyte, available: Kibibyte }
+  | HostBelowMemoryFloor { requested: std.measure.Kibibyte, available: std.measure.Kibibyte }
   | ComputeCapacityLedgerUnavailable { detail: String }
   | CheckoutUnavailable { detail: String }
   | StoreUnavailable { detail: String }
+  | BuildEnvironmentMoved { before: String, after: String }
+  | BuildEnvironmentUnreread { reason: String }
   | MaterializationStoreUndeclared { instance_id: String }
   | ToolchainUnobserved { detail: String }
   | DependencyNotSucceeded { dependency_identity: String, ending: String }
   | SubjectUnresolved { detail: String }
-  // A CLAIM REQUEST WHOSE SUBJECT THE ONE ROUTE CANNOT NAME. `gunbc test` admits an operand by
-  // `claim_identity_operand`; a work request whose module path or function name does not denote a claim of
-  // the claim universe is not a run with a smaller subject, it is a request that never denoted a claim at
-  // all. The refusal is reported HERE, where the request is, with the row and the reason -- the alternative
-  // was to let the child decide, which turned "we did not run what the key said" into an exit code.
   | ClaimRequestSubjectUnnameable { entry: String, function: String, reason: String }
   | ToolchainMismatchRefused { field: String, declared: String, observed: String }
-  | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak_upper: Kibibyte?, grant_was_ceiling: Bool }
+  | UnitMemoryGrantExceeded { class: String, granted: std.measure.Kibibyte, peak: UnitMemoryPeakReading, grant_was_ceiling: Bool }
+  | UnitTimeGrantExceeded { class: String, granted_seconds_per_command: Int, elapsed_upper_seconds: Int? }
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
-  // THE UNIT'S MANAGER SAID HOW IT ENDED, AND IT IS NOT AN ENDING THE ROUTE READS A RESULT FROM (a timeout, a signal, a
-  // wrapper's own failure). Both facts are the manager's -- its result word (systemd.exec(5) $SERVICE_RESULT) and the main
-  // process's end as an exit WITH its status or a signal -- so a killed process is never reported as an exit it did not have.
-  | UnitEndedWithoutResult { result: String, process_end: String }
-  // A CLAIM MODULE THAT NEVER STARTED, because the module run before it in the same unit was killed at the unit's memory
-  // limit and that kill stopped the unit (gunbc.compute.restricted_compile_serve restricted_claim_run_outcomes). It names
-  // the killed module. It is not a verdict about this module: the module was never run, and a caller may ask again.
+  | UnitCommandEndedWithoutVerdict { command: String, exit_status: Int, max_rss_kib: Int? }
+  | UnitCommandKilledBySignal { command: String, signal: Int, max_rss_kib: Int? }
+  | UnitCommandRunnerEnded { runner_status: Int, meaning: String }
+  | ClaimModuleMadeNoObservation { entry: String, exit_status: Int, output: String }
+  | UnitEndedWithoutResult { result: String, process_end: String, reason: String? }
+  | UnitAnswerOverOutputBound { bound: Int, reached: Int }
+  | BuildServiceUnreachable { exit_code: Int }
   | ClaimModuleNotRun { killed_entry: String }
-  | UnitLaunchRefused { cause: SystemdRunOptionWordsRefusedCause }
-  // THE SEAT WAS NOT STARTED BECAUSE ITS OWN END COULD NOT BE MADE OBSERVABLE. The stop-hook arm of the
-  // unit's properties could not be rendered, and a seat started without one is a seat whose end no reading
-  // can ever show -- so the refusal is reported as itself, not folded into a systemd-run argument refusal
-  // that did not happen.
+  | UnitLaunchRefused { cause: extdeps.systemd.systemd_run.SystemdRunOptionWordsRefusedCause }
   | SeatStopObservationUnrenderable { detail: String }
-  // The seat's lease bound -- its start check, start and stop timeouts and runtime -- could not be rendered as unit
-  // settings, and a leased seat started without them is one the ledger may hand to another while it still runs.
   | SeatLeaseUnrenderable { detail: String }
-  // THE REQUEST NAMES ISOLATION NO REALIZATION OF THIS PROVIDER GIVES FOR ITS OPERATION. Refused before any lease or
-  // seat, and never produced under a weaker profile: `missing` is the guarantees the nearest realization lacks, and
-  // `reason` says why the realization that would give them does not serve this operation.
   | IsolationUnrealized { missing: String, reason: String }
-  // THE REQUEST'S ISOLATION PROFILE LISTS ONE GUARANTEE TWICE. A profile is a set carried as a list, so the repeat is an
-  // authoring defect rather than a second requirement; it is refused before any key is derived, never collapsed onto
-  // the profile that lists it once (product.fabric.isolation isolation_profile_canonicity).
   | IsolationRequirementDuplicated { guarantee: String }
-  // THE DEDICATED KERNEL WAS SELECTED AND DID NOT RUN THE WORK: its inputs could not be staged, the VMM could not open
-  // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
-  // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
   | DedicatedKernelRefused { readback: String, detail: String }
-  // THIS HOST SERVES ONLY THE RESTRICTED COMPILE ROUTE. Its general provider is closed: the build runs only through
-  // the root-owned unit (gunbc.compute.restricted_compile_serve), so a direct caller of the provider on such a host
-  // is refused before any checkout, lease, seat or store is touched.
   | ProviderClosedOnRestrictedHost { host: String }
+  | SubmittedSourcePredatesOutputPolicy { refusal: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
   match o {
@@ -556,59 +359,30 @@ fn work_outcome_identity(o: WorkOutcome) -> String {
   }
 }
 
-// HOW A WORK OUTCOME ENDED, WITH ITS PAYLOAD DROPPED. It is the closed set the ending words were
-// always drawn from, typed once so a reader that stores an ending (the attempt slot's terminal
-// generation) decodes against the set rather than accepting any word. work_outcome_ending is its
-// spelling, and work_ending_decode is the inverse of that one spelling, not a second vocabulary.
-type WorkEnding
-  = WorkEndedSucceeded
-  | WorkEndedFailed
-  | WorkEndedRefusedByInfrastructure
-  | WorkEndedCancelled
-  | WorkEndedOutputMismatch
-  | WorkEndedLeaseExpired
-
-fn work_outcome_ending_of(o: WorkOutcome) -> WorkEnding {
+fn work_outcome_ending_of(o: WorkOutcome) -> gunbc.compute.work_ending.WorkEnding {
   match o {
-    WorkSucceeded { identity: _, outputs: _, log_path: _ } => WorkEndedSucceeded
-    WorkFailed { identity: _, exit_code: _, log_path: _ } => WorkEndedFailed
-    WorkRefusedByInfrastructure { identity: _, cause: _ } => WorkEndedRefusedByInfrastructure
-    WorkCancelled { identity: _, detail: _ } => WorkEndedCancelled
-    WorkOutputMismatch { identity: _, detail: _ } => WorkEndedOutputMismatch
-    WorkLeaseExpired { identity: _, stage: _, detail: _ } => WorkEndedLeaseExpired
+    WorkSucceeded { identity: _, outputs: _, log_path: _ } => gunbc.compute.work_ending.WorkEndedSucceeded
+    WorkFailed { identity: _, exit_code: _, log_path: _ } => gunbc.compute.work_ending.WorkEndedFailed
+    WorkRefusedByInfrastructure { identity: _, cause: _ } => gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure
+    WorkCancelled { identity: _, detail: _ } => gunbc.compute.work_ending.WorkEndedCancelled
+    WorkOutputMismatch { identity: _, detail: _ } => gunbc.compute.work_ending.WorkEndedOutputMismatch
+    WorkLeaseExpired { identity: _, stage: _, detail: _ } => gunbc.compute.work_ending.WorkEndedLeaseExpired
   }
 }
 
-fn work_ending_wire(e: WorkEnding) -> String {
-  match e {
-    WorkEndedSucceeded => "succeeded"
-    WorkEndedFailed => "failed"
-    WorkEndedRefusedByInfrastructure => "refused_by_infrastructure"
-    WorkEndedCancelled => "cancelled"
-    WorkEndedOutputMismatch => "output_mismatch"
-    WorkEndedLeaseExpired => "lease_expired"
-  }
-}
-
-fn work_ending_decode(word: String) -> WorkEnding? {
-  if word == work_ending_wire(e: WorkEndedSucceeded) { Present { value: WorkEndedSucceeded } }
-  else if word == work_ending_wire(e: WorkEndedFailed) { Present { value: WorkEndedFailed } }
-  else if word == work_ending_wire(e: WorkEndedRefusedByInfrastructure) { Present { value: WorkEndedRefusedByInfrastructure } }
-  else if word == work_ending_wire(e: WorkEndedCancelled) { Present { value: WorkEndedCancelled } }
-  else if word == work_ending_wire(e: WorkEndedOutputMismatch) { Present { value: WorkEndedOutputMismatch } }
-  else if word == work_ending_wire(e: WorkEndedLeaseExpired) { Present { value: WorkEndedLeaseExpired } }
+fn work_ending_decode(word: String) -> gunbc.compute.work_ending.WorkEnding? {
+  if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedSucceeded) { Present { value: gunbc.compute.work_ending.WorkEndedSucceeded } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedFailed) { Present { value: gunbc.compute.work_ending.WorkEndedFailed } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure) { Present { value: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedCancelled) { Present { value: gunbc.compute.work_ending.WorkEndedCancelled } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedOutputMismatch) { Present { value: gunbc.compute.work_ending.WorkEndedOutputMismatch } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedLeaseExpired) { Present { value: gunbc.compute.work_ending.WorkEndedLeaseExpired } }
   else { none }
 }
 
 fn work_outcome_ending(o: WorkOutcome) -> String {
-  work_ending_wire(e: work_outcome_ending_of(o: o))
+  gunbc.compute.work_ending.work_ending_wire(e: work_outcome_ending_of(o: o))
 }
-
-// WHICH REFUSAL IT IS, AS ONE WORD ON THE OUTCOME DOCUMENT, so a reader can tell refusals apart without reading the
-// prose of work_refusal_detail. One word per variant; the out-of-memory word is named data because a reader
-// (gunbc.compute.remote_build_client remote_test_module_answer) compares it.
-data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
-data work_refusal_claim_module_not_run_word: NonEmptyStr = "claim-module-not-run"
 
 fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
   match r {
@@ -618,16 +392,25 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     ComputeCapacityLedgerUnavailable { detail: _ } => "capacity-ledger-unavailable"
     CheckoutUnavailable { detail: _ } => "checkout-unavailable"
     StoreUnavailable { detail: _ } => "store-unavailable"
+    BuildEnvironmentMoved { before: _, after: _ } => gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String
+    BuildEnvironmentUnreread { reason: _ } => "build-environment-unreread"
     MaterializationStoreUndeclared { instance_id: _ } => "materialization-store-undeclared"
     ToolchainUnobserved { detail: _ } => "toolchain-unobserved"
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => "dependency-not-succeeded"
     SubjectUnresolved { detail: _ } => "subject-unresolved"
     ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => "claim-subject-unnameable"
     ToolchainMismatchRefused { field: _, declared: _, observed: _ } => "toolchain-mismatch"
-    UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
+    UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String
+    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => gunbc.compute.work_ending.work_refusal_time_grant_exceeded_word as String
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
-    UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
-    ClaimModuleNotRun { killed_entry: _ } => work_refusal_claim_module_not_run_word as String
+    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => gunbc.compute.work_ending.work_refusal_command_ended_without_verdict_word as String
+    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => gunbc.compute.work_ending.work_refusal_command_killed_by_signal_word as String
+    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => gunbc.compute.work_ending.work_refusal_command_runner_ended_word as String
+    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => gunbc.compute.work_ending.work_refusal_claim_module_made_no_observation_word as String
+    UnitEndedWithoutResult { result: _, process_end: _, reason: _ } => "unit-ended-without-result"
+    UnitAnswerOverOutputBound { bound: _, reached: _ } => "unit-answer-over-output-bound"
+    BuildServiceUnreachable { exit_code: _ } => "build-service-unreachable"
+    ClaimModuleNotRun { killed_entry: _ } => gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String
     UnitLaunchRefused { cause: _ } => "unit-launch-refused"
     SeatStopObservationUnrenderable { detail: _ } => "seat-stop-observation-unrenderable"
     SeatLeaseUnrenderable { detail: _ } => "seat-lease-unrenderable"
@@ -635,6 +418,14 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     IsolationRequirementDuplicated { guarantee: _ } => "isolation-requirement-duplicated"
     DedicatedKernelRefused { readback: _, detail: _ } => "dedicated-kernel-refused"
     ProviderClosedOnRestrictedHost { host: _ } => "provider-closed-on-restricted-host"
+    SubmittedSourcePredatesOutputPolicy { refusal: _ } => "submitted-source-predates-output-policy"
+  }
+}
+
+fn work_refusal_peak_text(max_rss_kib: Int?) -> String {
+  match max_rss_kib {
+    Present { value: k } => join(["Its peak resident set was ", to_string(value: k), " KiB, as GNU time recorded it."], "")
+    Absent => "GNU time recorded no peak resident set for it."
   }
 }
 
@@ -642,10 +433,14 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
   match r {
     ProducerInFlight { lease_path } => join(["a producer already holds the lease at ", lease_path, "; attach later, do not start a second one"], "")
     HostComputeCapacityFull { wire } => join(["this host's compute memory pool has no room for another reservation: ", wire], "")
-    HostBelowMemoryFloor { requested, available } => join(["this class reserves ", to_string(value: kibibyte_count(k: requested)), " KiB and the host reports only ", to_string(value: kibibyte_count(k: available)), " KiB available, so the reservation would not have been backed by the machine"], "")
+    HostBelowMemoryFloor { requested, available } => join(["this class reserves ", to_string(value: std.measure.kibibyte_count(k: requested)), " KiB and the host reports only ", to_string(value: std.measure.kibibyte_count(k: available)), " KiB available, so the reservation would not have been backed by the machine"], "")
     ComputeCapacityLedgerUnavailable { detail } => join(["the host's compute capacity ledger could not be transacted: ", detail], "")
     CheckoutUnavailable { detail } => join(["checkout unavailable: ", detail], "")
     StoreUnavailable { detail } => join(["store unavailable: ", detail], "")
+    BuildEnvironmentMoved { before, after } =>
+      join(["the build environment moved while the build ran (its digest was ", before, " before and ", after, " after), so the result fits neither key and is not served; the remedy is to send the request again, which builds under one environment"], "")
+    BuildEnvironmentUnreread { reason } =>
+      join(["the build environment could not be read again after the build, so whether it moved is unknown and the result is not served: ", reason], "")
     MaterializationStoreUndeclared { instance_id } => join(["instance ", instance_id, " declares no materialization store, so it has nowhere to commit or read a result; declare one before it runs compute"], "")
     ToolchainUnobserved { detail } => join(["toolchain unobserved: ", detail], "")
     DependencyNotSucceeded { dependency_identity, ending } => join(["dependency ", dependency_identity, " ended ", ending], "")
@@ -657,12 +452,29 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     ToolchainMismatchRefused { field, declared, observed } => join(["the observed toolchain does not meet the declared requirement (", field, "): declared ", declared, ", observed ", observed], "")
     UnitEndingUnclassifiable { exit_code, cause } =>
       join(["the unit exited ", to_string(value: exit_code), " and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: ", cause], "")
-    UnitEndedWithoutResult { result, process_end } =>
-      join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
+    UnitCommandEndedWithoutVerdict { command, exit_status, max_rss_kib } =>
+      join(["the unit's command exited ", to_string(value: exit_status), " without stating a verdict of its own, so this is not a refusal by the compiler: the process ended without saying why. ",
+        work_refusal_peak_text(max_rss_kib: max_rss_kib), " The command was: ", command], "")
+    UnitCommandKilledBySignal { command, signal, max_rss_kib } =>
+      join(["the unit's command was killed by signal ", to_string(value: signal), ", so it stated no verdict and this is not a refusal by the compiler. ",
+        work_refusal_peak_text(max_rss_kib: max_rss_kib), " The command was: ", command], "")
+    UnitCommandRunnerEnded { runner_status, meaning } =>
+      join(["xargs, which runs each of the unit's commands, exited ", to_string(value: runner_status), ": ", meaning, ". No command's own ending is read from that status, so the result is not reported as the work's failure"], "")
+    ClaimModuleMadeNoObservation { entry, exit_status, output } =>
+      join(["gunbc test exited ", to_string(value: exit_status), " for ", entry, ", which is its own statement that it made no observation, and printed no claim line; what it printed instead was:\n", output], "")
+    UnitEndedWithoutResult { result, process_end, reason } =>
+      match reason {
+        std.optional.Present { value: why } => join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from. ", why], "")
+        std.optional.Absent => join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
+      }
+    UnitAnswerOverOutputBound { bound, reached } =>
+      join(["the unit's answer exceeded its output bound: it reached ", to_string(value: reached), " bytes against the bound of ", to_string(value: bound), " bytes and was cut there, so its end is missing and no result is read from it"], "")
+    BuildServiceUnreachable { exit_code } =>
+      join(["the build service accepted no connection: the transfer exited ", to_string(value: exit_code), " with an empty answer, so no build unit ran and its seat was released"], "")
     ClaimModuleNotRun { killed_entry } =>
-      join(["this module never started: the module run before it in the same unit, ", killed_entry, ", was killed at the unit's memory limit, and that stopped the unit"], "")
+      join(["this module never started: the module run before it in the same unit, ", killed_entry, ", was stopped at one of the unit's grants (its own refusal names which), and that stopped the unit"], "")
     UnitLaunchRefused { cause } =>
-      join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", systemd_run_option_words_refused_cause_detail(cause: cause)], "")
+      join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", extdeps.systemd.systemd_run.systemd_run_option_words_refused_cause_detail(cause: cause)], "")
     SeatStopObservationUnrenderable { detail } =>
       join(["the unit was never launched: its stop hook could not be rendered, and a seat that starts without an observable end is the defect this route exists to close, not a seat to start anyway: ", detail], "")
     SeatLeaseUnrenderable { detail } =>
@@ -675,94 +487,111 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
     ProviderClosedOnRestrictedHost { host } =>
       join(["host ", host, " serves only the restricted compile route; its general compute provider is closed, so nothing was checked out, leased or started"], "")
-    UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
-      join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
-        " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },
+    UnitTimeGrantExceeded { class, granted_seconds_per_command, elapsed_upper_seconds } =>
+      join(["the unit was stopped at its time grant (the manager ended it with result timeout), so this is not a refusal by the compiler: class ", class,
+        " is granted ", to_string(value: granted_seconds_per_command), " s for each command the unit runs, and the manager arms that timeout again at each command, so the build of gunbc and the compile are each bounded by it rather than the unit as a whole; ",
+        match elapsed_upper_seconds {
+          Present { value: e } => join(["the unit's answer was read ", to_string(value: e), " s after the host launched it (an upper bound on the unit's run, which includes any wait for a build slot)"], "")
+          Absent => "the host could not read its clock at the launch or at the answer, so the unit's run time is unobserved"
+        }], "")
+    SubmittedSourcePredatesOutputPolicy { refusal } =>
+      join(["merge main: submitted source predates the output-policy installer: the gunbc built from it refused --require-output-policy under the policy the unit installs, so its answer would carry every output channel and outgrow the bound derived for the channels its reader reads; it stopped before compiling or running claims: ", refusal], "")
+    UnitMemoryGrantExceeded { class, granted, peak, grant_was_ceiling } =>
+      join(["the unit was OOM-killed (its manager ended it with result oom-kill): class ", class, " was granted ", to_string(value: std.measure.kibibyte_count(k: granted)),
+        " KiB and ", unit_memory_peak_text(peak: peak),
         if grant_was_ceiling { "; the grant was this host's ceiling, so no larger reservation exists to retry under" } else { "; the grant was below the ceiling and the retry at the ceiling was not taken -- the consumption record says why" }], "")
   }
 }
 
-fn work_output_json(o: WorkOutput) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "declared", value: json_string(s: o.declared)),
-    json_kv(key: "blob", value: json_string(s: o.blob)),
+fn work_output_json(o: WorkOutput) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "declared", value: extdeps.languages.json.emit.json_string(s: o.declared)),
+    extdeps.languages.json.emit.json_kv(key: "blob", value: extdeps.languages.json.emit.json_string(s: o.blob)),
   ])
 }
 
-// The durable outcome document: what the store keeps beside the outputs and what the CLI prints.
-fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> JsonValue {
-  let provenance = match subject.provenance {
-    GitTreeProvenance { tree } => [json_kv(key: "subject_tree", value: json_string(s: git_object_id_wire_hex(oid: tree) as String))]
-    WorktreeProvenance { path } => [json_kv(key: "subject_worktree", value: json_string(s: path))]
-  }
-  work_outcome_json_with(o: o, subject_members: concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance), op: op)
+fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
+  work_outcome_json_with(o: o, subject_members: work_outcome_subject_members(subject: subject), op: op)
 }
 
-// A REFUSAL BEFORE ANY SUBJECT EXISTS has a document with no subject members: absence is stated by
-// absence, never by a placeholder manifest that could be mistaken for one.
-fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> JsonValue {
+fn work_outcome_subject_members(subject: WorkSubject) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  let provenance = match subject.provenance {
+    GitTreeProvenance { tree } => [extdeps.languages.json.emit.json_kv(key: "subject_tree", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String))]
+    WorktreeProvenance { path } => [extdeps.languages.json.emit.json_kv(key: "subject_worktree", value: extdeps.languages.json.emit.json_string(s: path))]
+  }
+  concat([extdeps.languages.json.emit.json_kv(key: "subject_manifest", value: extdeps.languages.json.emit.json_string(s: std.content_hash.sha256_digest_wire_form(digest: subject.manifest) as String))], provenance)
+}
+
+fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
   work_outcome_json_with(o: o, subject_members: [], op: op)
 }
 
-fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, op: WorkOperation) -> JsonValue {
+fn work_outcome_json_with(o: WorkOutcome, subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
+  work_outcome_json_with_extra(o: o, subject_members: subject_members, extra: [], op: op)
+}
+
+fn work_outcome_json_with_extra(
+  o: WorkOutcome,
+  subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+  extra: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+  op: WorkOperation,
+) -> extdeps.languages.json.emit.JsonValue {
   let base = concat([
-    json_kv(key: "ending", value: json_string(s: work_outcome_ending(o: o))),
-    json_kv(key: "identity", value: json_string(s: work_outcome_identity(o: o))),
-    json_kv(key: "operation", value: json_string(s: work_operation_canonical(op: op))),
+    extdeps.languages.json.emit.json_kv(key: "ending", value: extdeps.languages.json.emit.json_string(s: work_outcome_ending(o: o))),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: work_outcome_identity(o: o))),
+    extdeps.languages.json.emit.json_kv(key: "operation", value: extdeps.languages.json.emit.json_string(s: work_operation_canonical(op: op))),
   ], subject_members)
-  json_object(members: concat(base, match o {
+  extdeps.languages.json.emit.json_object(members: concat(base, concat(extra, match o {
     WorkSucceeded { identity: _, outputs, log_path } => [
-      json_kv(key: "outputs", value: json_array(elements: map(outputs, x => work_output_json(o: x)))),
-      json_kv(key: "log_path", value: json_string(s: log_path)),
+      extdeps.languages.json.emit.json_kv(key: "outputs", value: extdeps.languages.json.emit.json_array(elements: map(outputs, x => work_output_json(o: x)))),
+      extdeps.languages.json.emit.json_kv(key: "log_path", value: extdeps.languages.json.emit.json_string(s: log_path)),
     ]
     WorkFailed { identity: _, exit_code, log_path } => [
-      json_kv(key: "exit_code", value: json_int(n: exit_code)),
-      json_kv(key: "log_path", value: json_string(s: log_path)),
+      extdeps.languages.json.emit.json_kv(key: "exit_code", value: extdeps.languages.json.emit.json_int(n: exit_code)),
+      extdeps.languages.json.emit.json_kv(key: "log_path", value: extdeps.languages.json.emit.json_string(s: log_path)),
     ]
     WorkRefusedByInfrastructure { identity: _, cause } => [
-      json_kv(key: "refusal", value: json_string(s: work_refusal_kind_word(r: cause))),
-      json_kv(key: "cause", value: json_string(s: work_refusal_detail(r: cause))),
+      extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: work_refusal_kind_word(r: cause))),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: work_refusal_detail(r: cause))),
     ]
     WorkCancelled { identity: _, detail } => [
-      json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
     WorkOutputMismatch { identity: _, detail } => [
-      json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
     WorkLeaseExpired { identity: _, stage, detail } => [
-      json_kv(key: "stage", value: json_string(s: work_lease_expiry_stage_wire(s: stage))),
-      json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "stage", value: extdeps.languages.json.emit.json_string(s: work_lease_expiry_stage_wire(s: stage))),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
-  }))
+  })))
 }
 
 fn work_outcome_wire(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> String {
-  serialize_json(v: work_outcome_json(o: o, subject: subject, op: op))
+  extdeps.languages.json.emit.serialize_json(v: work_outcome_json(o: o, subject: subject, op: op))
 }
 
 fn work_outcome_wire_unresolved(o: WorkOutcome, op: WorkOperation) -> String {
-  serialize_json(v: work_outcome_json_unresolved(o: o, op: op))
+  extdeps.languages.json.emit.serialize_json(v: work_outcome_json_unresolved(o: o, op: op))
 }
 
-// Reading a stored outcome back: what an attaching caller needs is the ending and the identity, and
-// a document that does not carry both is unreadable, never "no outcome".
 type StoredOutcomeRead
   = StoredOutcomeFound { ending: String, identity: String, document: String }
   | StoredOutcomeUnreadable { reason: String }
 
-fn stored_outcome_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value } => match value { JsonString { value: s } => Present { value: s }  JsonNull => none  JsonBool { value: _ } => none  JsonNumber { lexeme: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated => none
-    JsonMemberNotAnObject => none
+fn stored_outcome_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } => match value { extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }  JsonNull => none  JsonBool { value: _ } => none  JsonNumber { lexeme: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 fn stored_outcome_decode(text: String) -> StoredOutcomeRead {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } => StoredOutcomeUnreadable { reason: json_document_gap_text(gap: gap) }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => StoredOutcomeUnreadable { reason: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match stored_outcome_member(doc: doc, key: "ending") {
         Absent => StoredOutcomeUnreadable { reason: "stored outcome carries no string `ending`" }
         Present { value: ending } =>
@@ -774,6 +603,232 @@ fn stored_outcome_decode(text: String) -> StoredOutcomeRead {
   }
 }
 
+type ProviderRefusalInvocationStanding
+  = RefusalEstablishesNeverInvoked
+  | RefusalReportsWorkRan { ended_as: String }
+  | RefusalLeavesInvocationUnestablished { reason: String }
+
+data work_refusal_never_invoked_words: std.types.List<String> = [
+  "producer-in-flight",
+  "checkout-unavailable",
+  "materialization-store-undeclared",
+  "toolchain-unobserved",
+  "dependency-not-succeeded",
+  "subject-unresolved",
+  "claim-subject-unnameable",
+  "toolchain-mismatch",
+  "unit-launch-refused",
+  "seat-stop-observation-unrenderable",
+  "seat-lease-unrenderable",
+  "isolation-unrealized",
+  "isolation-requirement-duplicated",
+  "provider-closed-on-restricted-host",
+]
+
+data work_refusal_ambiguous_invocation_words: std.types.List<String> = [
+  "host-capacity-full",
+  "host-below-memory-floor",
+  "capacity-ledger-unavailable",
+  "dedicated-kernel-refused",
+]
+
+fn work_refusal_establishes_never_invoked(word: String) -> Bool {
+  count(filter(work_refusal_never_invoked_words, w => w == word)) > 0
+    || word == gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String
+}
+
+fn work_refusal_ambiguously_follows_execution(word: String) -> Bool {
+  count(filter(work_refusal_ambiguous_invocation_words, w => w == word)) > 0
+}
+
+data work_invocation_phase_member_key: String = "invocation_phase"
+data work_invocation_phase_ran_word: String = "attempt-ran"
+data work_invocation_phase_before_word: String = "before-invocation"
+data work_attempt_ended_as_member_key: String = "attempt_ended_as"
+
+type WorkInvocationPhase
+  = PhaseNotStated
+  | PhaseBeforeInvocation
+  | PhaseAttemptRan { ended_as: String }
+  | PhaseUnreadable { reason: String }
+
+fn work_invocation_phase_decode(doc: extdeps.languages.json.emit.JsonValue) -> WorkInvocationPhase {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: work_invocation_phase_member_key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => PhaseNotStated
+    extdeps.languages.json.parse.JsonMemberDuplicated =>
+      PhaseUnreadable { reason: "the outcome document carries its `invocation_phase` member more than once" }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+    extdeps.languages.json.parse.JsonMemberFound { value } =>
+      match value {
+        extdeps.languages.json.emit.JsonString { value: word } =>
+          if word == work_invocation_phase_before_word {
+            PhaseBeforeInvocation
+          } else if word == work_invocation_phase_ran_word {
+            match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: work_attempt_ended_as_member_key) {
+              extdeps.languages.json.parse.JsonMemberFound { value: ended } =>
+                match ended {
+                  extdeps.languages.json.emit.JsonString { value: text } =>
+                    if text == "" {
+                      PhaseUnreadable { reason: "the outcome document says the attempt ran but names an empty `attempt_ended_as`" }
+                    } else {
+                      PhaseAttemptRan { ended_as: text }
+                    }
+                  _ => PhaseUnreadable { reason: "the outcome document says the attempt ran but its `attempt_ended_as` is not a string" }
+                }
+              extdeps.languages.json.parse.JsonMemberAbsent =>
+                PhaseUnreadable { reason: "the outcome document says the attempt ran but carries no `attempt_ended_as`" }
+              extdeps.languages.json.parse.JsonMemberDuplicated =>
+                PhaseUnreadable { reason: "the outcome document says the attempt ran with `attempt_ended_as` duplicated" }
+              extdeps.languages.json.parse.JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+            }
+          } else {
+            PhaseUnreadable { reason: join(["the outcome document names invocation phase ", word, ", which this vocabulary does not read"], "") }
+          }
+        _ => PhaseUnreadable { reason: "the outcome document's `invocation_phase` member is not a string" }
+      }
+  }
+}
+
+fn work_refusal_invocation_standing(word: String, phase: WorkInvocationPhase) -> ProviderRefusalInvocationStanding {
+  match phase {
+    PhaseAttemptRan { ended_as } => RefusalReportsWorkRan { ended_as: ended_as }
+    PhaseBeforeInvocation => RefusalEstablishesNeverInvoked
+    PhaseNotStated =>
+      if work_refusal_establishes_never_invoked(word: word) {
+        RefusalEstablishesNeverInvoked
+      } else if work_refusal_ambiguously_follows_execution(word: word) {
+        RefusalLeavesInvocationUnestablished {
+          reason: join([word, " is a refusal the provider emits both before and after execution, and this outcome states no invocation phase"], ""),
+        }
+      } else {
+        RefusalLeavesInvocationUnestablished {
+          reason: join(["the refusal kind ", word, " is not one this vocabulary reads as preceding the operation's turn"], ""),
+        }
+      }
+    PhaseUnreadable { reason } => RefusalLeavesInvocationUnestablished { reason: reason }
+  }
+}
+
+type ProviderRefusalObservation
+  = ProviderRefusalReported { kind: String, detail: String, standing: ProviderRefusalInvocationStanding }
+  | ProviderRefusalNotReported
+  | ProviderRefusalUnreadable { reason: String }
+
+fn provider_refusal_observation(document: String) -> ProviderRefusalObservation {
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      ProviderRefusalUnreadable { reason: join(["the outcome document is not readable as JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "refusal") {
+        extdeps.languages.json.parse.JsonMemberAbsent => ProviderRefusalNotReported
+        extdeps.languages.json.parse.JsonMemberDuplicated => ProviderRefusalUnreadable { reason: "the outcome document carries its `refusal` member more than once" }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+        extdeps.languages.json.parse.JsonMemberFound { value } =>
+          match value {
+            extdeps.languages.json.emit.JsonString { value: kind } =>
+              if kind == "" {
+                ProviderRefusalUnreadable { reason: "the outcome document names an empty refusal kind" }
+              } else {
+                match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "cause") {
+                  extdeps.languages.json.parse.JsonMemberFound { value: cause } =>
+                    match cause {
+                      extdeps.languages.json.emit.JsonString { value: detail } =>
+                        ProviderRefusalReported {
+                          kind: kind,
+                          detail: detail,
+                          standing: work_refusal_invocation_standing(word: kind, phase: work_invocation_phase_decode(doc: doc)),
+                        }
+                      _ => ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but its `cause` is not a string"], "") }
+                    }
+                  extdeps.languages.json.parse.JsonMemberAbsent =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but carries no `cause`"], "") }
+                  extdeps.languages.json.parse.JsonMemberDuplicated =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " with its `cause` member duplicated"], "") }
+                  extdeps.languages.json.parse.JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+                }
+              }
+            _ => ProviderRefusalUnreadable { reason: "the outcome document's `refusal` member is not a string" }
+          }
+      }
+  }
+}
+
+fn provider_refusal_establishes_never_invoked(observation: ProviderRefusalObservation) -> Bool {
+  match observation {
+    ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        RefusalEstablishesNeverInvoked => true
+        RefusalReportsWorkRan { ended_as: _ } => false
+        RefusalLeavesInvocationUnestablished { reason: _ } => false
+      }
+    ProviderRefusalNotReported => false
+    ProviderRefusalUnreadable { reason: _ } => false
+  }
+}
+
+fn provider_refusal_reports_work_ran(observation: ProviderRefusalObservation) -> String? {
+  match observation {
+    ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        RefusalReportsWorkRan { ended_as } => Present { value: ended_as }
+        RefusalEstablishesNeverInvoked => none
+        RefusalLeavesInvocationUnestablished { reason: _ } => none
+      }
+    ProviderRefusalNotReported => none
+    ProviderRefusalUnreadable { reason: _ } => none
+  }
+}
+
+fn work_outcome_json_refused_after_run(
+  o: WorkOutcome,
+  subject: WorkSubject,
+  op: WorkOperation,
+  ended_as: String,
+  log_path: String,
+) -> extdeps.languages.json.emit.JsonValue {
+  work_outcome_json_with_extra(
+    o: o,
+    subject_members: work_outcome_subject_members(subject: subject),
+    extra: concat([
+      extdeps.languages.json.emit.json_kv(key: work_invocation_phase_member_key, value: extdeps.languages.json.emit.json_string(s: work_invocation_phase_ran_word)),
+      extdeps.languages.json.emit.json_kv(key: work_attempt_ended_as_member_key, value: extdeps.languages.json.emit.json_string(s: ended_as)),
+    ], if log_path == "" { [] } else { [extdeps.languages.json.emit.json_kv(key: "log_path", value: extdeps.languages.json.emit.json_string(s: log_path))] }),
+    op: op,
+  )
+}
+
+fn work_outcome_wire_refused_after_run(
+  o: WorkOutcome,
+  subject: WorkSubject,
+  op: WorkOperation,
+  ended_as: String,
+  log_path: String,
+) -> String {
+  extdeps.languages.json.emit.serialize_json(v: work_outcome_json_refused_after_run(o: o, subject: subject, op: op, ended_as: ended_as, log_path: log_path))
+}
+
+fn work_outcome_ended_after_execution(o: WorkOutcome) -> Bool {
+  match o {
+    WorkSucceeded { identity: _, outputs: _, log_path: _ } => true
+    WorkFailed { identity: _, exit_code: _, log_path: _ } => true
+    WorkOutputMismatch { identity: _, detail: _ } => true
+    WorkLeaseExpired { identity: _, stage, detail: _ } => match stage {
+      ExpiredWhileRunning => true
+      _ => false
+    }
+    WorkRefusedByInfrastructure { identity: _, cause: _ } => false
+    WorkCancelled { identity: _, detail: _ } => false
+  }
+}
+
+fn work_outcome_ended_log(o: WorkOutcome) -> String {
+  match o {
+    WorkSucceeded { identity: _, outputs: _, log_path } => log_path
+    WorkFailed { identity: _, exit_code: _, log_path } => log_path
+    _ => ""
+  }
+}
+
 fn stored_outcome_is_success(r: StoredOutcomeRead) -> Bool {
   match r {
     StoredOutcomeFound { ending, identity: _, document: _ } => ending == "succeeded"
@@ -781,11 +836,9 @@ fn stored_outcome_is_success(r: StoredOutcomeRead) -> Bool {
   }
 }
 
-// The exact tree a stored outcome document names. A verification receipt cites it, so the verified
-// head and the compute subject are joined by the document the work itself wrote, not restated.
 fn stored_outcome_subject_tree(document: String) -> String? {
-  match parse_json_document(s: document) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: doc } => stored_outcome_member(doc: doc, key: "subject_tree")
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => stored_outcome_member(doc: doc, key: "subject_tree")
   }
 }

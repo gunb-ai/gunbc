@@ -4,14 +4,10 @@
 use self::PackageIdentOutcome::*;
 use self::PackageIdentRefusalCause::*;
 use self::PackageIdentSetOutcome::*;
-pub use crate::extdeps_languages_rust_emit::rust_reserved;
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{retires_dissolution, DissolutionCondition};
-pub use crate::std_host_text::chars;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -139,7 +135,10 @@ pub fn rust_crate_package_ident_unreserved(
 ) -> Rc<PackageIdentOutcome> {
     if ((ident.clone() == "_".to_string()) || {
         let mut __found = false;
-        for word in rust_reserved().iter().cloned() {
+        for word in crate::extdeps_languages_rust_emit::rust_reserved()
+            .iter()
+            .cloned()
+        {
             if (word.clone() == ident.clone()) {
                 __found = true;
                 break;
@@ -163,7 +162,7 @@ pub fn rust_crate_package_ident_unreserved(
 pub fn emit_rust_second_ident_projection_dissolve_on() -> Rc<DissolutionCondition> {
     thread_local! {
             static CACHED: Rc<DissolutionCondition> = {
-                crate::std_dissolution::retires_dissolution(Rc::new(DeclarationRef {
+                crate::std_dissolution::retires_dissolution(Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "v1.compiler.emit_rust".to_string(),
         decl_name: "stage0_package_name_to_crate_ident".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -201,53 +200,54 @@ pub fn package_ident_bound_to(bindings: Rc<Vec<Rc<PackageIdentBinding>>>, ident:
 pub fn package_ident_step(acc: Rc<PackageIdentFold>, package_name: String) -> Rc<PackageIdentFold> {
     match acc.refusal.clone() {
         Some(_) => acc.clone(),
-        std::option::Option::None => {
-            match (*rust_crate_package_ident(package_name.clone())).clone() {
-                PackageIdentOutcome::PackageIdentRefused { cause: cause, .. } => {
+        std::option::Option::None => match (*rust_crate_package_ident(package_name.clone())).clone()
+        {
+            crate::gunbc_rust_crate_package_ident::PackageIdentOutcome::PackageIdentRefused {
+                cause: cause,
+                ..
+            } => Rc::new(PackageIdentFold {
+                bindings: acc.bindings.clone(),
+                refusal: Some(cause.clone()),
+            }),
+            crate::gunbc_rust_crate_package_ident::PackageIdentOutcome::PackageIdentOk {
+                ident: ident,
+                ..
+            } => {
+                if {
+                    let mut __found = false;
+                    for binding in acc.bindings.clone().iter().cloned() {
+                        if (binding.ident.clone() == ident.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
                     Rc::new(PackageIdentFold {
                         bindings: acc.bindings.clone(),
-                        refusal: Some(cause.clone()),
+                        refusal: Some(Rc::new(PackageIdentRefusalCause::PackageIdentCollision {
+                            ident: ident.clone(),
+                            first_package: package_ident_bound_to(
+                                acc.bindings.clone(),
+                                ident.clone(),
+                            ),
+                            second_package: package_name.clone(),
+                        })),
+                    })
+                } else {
+                    Rc::new(PackageIdentFold {
+                        bindings: v1_rt::concat(
+                            acc.bindings.clone(),
+                            Rc::new(vec![Rc::new(PackageIdentBinding {
+                                package_name: package_name.clone(),
+                                ident: ident.clone(),
+                            })]),
+                        ),
+                        refusal: std::option::Option::None,
                     })
                 }
-                PackageIdentOutcome::PackageIdentOk { ident: ident, .. } => {
-                    if {
-                        let mut __found = false;
-                        for binding in acc.bindings.clone().iter().cloned() {
-                            if (binding.ident.clone() == ident.clone()) {
-                                __found = true;
-                                break;
-                            }
-                        }
-                        __found
-                    } {
-                        Rc::new(PackageIdentFold {
-                            bindings: acc.bindings.clone(),
-                            refusal: Some(Rc::new(
-                                PackageIdentRefusalCause::PackageIdentCollision {
-                                    ident: ident.clone(),
-                                    first_package: package_ident_bound_to(
-                                        acc.bindings.clone(),
-                                        ident.clone(),
-                                    ),
-                                    second_package: package_name.clone(),
-                                },
-                            )),
-                        })
-                    } else {
-                        Rc::new(PackageIdentFold {
-                            bindings: v1_rt::concat(
-                                acc.bindings.clone(),
-                                Rc::new(vec![Rc::new(PackageIdentBinding {
-                                    package_name: package_name.clone(),
-                                    ident: ident.clone(),
-                                })]),
-                            ),
-                            refusal: std::option::Option::None,
-                        })
-                    }
-                }
             }
-        }
+        },
     }
 }
 
@@ -292,67 +292,9 @@ pub fn package_ident_bound(
 
 pub fn package_ident_refusal_message(cause: Rc<PackageIdentRefusalCause>) -> String {
     match (*cause.clone()).clone() {
-        PackageIdentRefusalCause::PackageNameNotIdentSafe {
-            package_name: package_name,
-            ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "package name is not carriable to a rust identifier: ".to_string(),
-                        package_name.clone(),
-                    ),
-                    " (admitted characters: ".to_string(),
-                ),
-                package_ident_alphabet(),
-            ),
-            ")".to_string(),
-        ),
-        PackageIdentRefusalCause::PackageIdentNotLeadable {
-            package_name: package_name,
-            ..
-        } => v1_rt::concat(
-            "package name cannot begin a rust identifier (leading digit or hyphen): ".to_string(),
-            package_name.clone(),
-        ),
-        PackageIdentRefusalCause::PackageIdentReserved {
-            package_name,
-            ident,
-            ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "package name carries to a reserved rust word ".to_string(),
-                    ident.clone(),
-                ),
-                ": ".to_string(),
-            ),
-            package_name.clone(),
-        ),
-        PackageIdentRefusalCause::PackageIdentCollision {
-            ident,
-            first_package,
-            second_package,
-            ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "two packages project to one rust identifier ".to_string(),
-                                ident.clone(),
-                            ),
-                            ": ".to_string(),
-                        ),
-                        first_package.clone(),
-                    ),
-                    " and ".to_string(),
-                ),
-                second_package.clone(),
-            ),
-            " -- a crate facade would re-export the wrong crate or emit the same pub use twice"
-                .to_string(),
-        ),
-    }
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageNameNotIdentSafe { package_name: package_name, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("package name is not carriable to a rust identifier: ".to_string(), package_name.clone()), " (admitted characters: ".to_string()), package_ident_alphabet()), ")".to_string()),
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentNotLeadable { package_name: package_name, .. } => v1_rt::concat("package name cannot begin a rust identifier (leading digit or hyphen): ".to_string(), package_name.clone()),
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentReserved { package_name, ident, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("package name carries to a reserved rust word ".to_string(), ident.clone()), ": ".to_string()), package_name.clone()),
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentCollision { ident, first_package, second_package, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two packages project to one rust identifier ".to_string(), ident.clone()), ": ".to_string()), first_package.clone()), " and ".to_string()), second_package.clone()), " -- a crate facade would re-export the wrong crate or emit the same pub use twice".to_string()),
+}
 }

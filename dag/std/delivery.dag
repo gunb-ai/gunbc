@@ -1,0 +1,75 @@
+module std.delivery
+
+
+type Running
+  = Running
+  | Finished
+
+type Delivery<A, N>
+  = Answered { answer: A, running: Running }
+  | ProvenNotSent { cause: N }
+  | Uncertain { cause: N }
+
+type Readback<A, N>
+  = ObservedFinished { answer: A }
+  | ObservedRunning { at: N }
+  | ReadbackUnavailable { cause: N }
+
+fn may_resend_non_idempotent<A, N>(d: Delivery<A, N>) -> Bool {
+  match d {
+    ProvenNotSent { cause: _ } => true
+    Answered { answer: _, running: _ } => false
+    Uncertain { cause: _ } => false
+  }
+}
+
+fn is_settled<A, N>(d: Delivery<A, N>) -> Bool {
+  match d {
+    Answered { answer: _, running: Finished } => true
+    Answered { answer: _, running: Running } => false
+    ProvenNotSent { cause: _ } => false
+    Uncertain { cause: _ } => false
+  }
+}
+
+fn settled_by_answer<A, N>(answer: A) -> Delivery<A, N> {
+  Answered { answer: answer, running: Finished }
+}
+
+fn answered_running<A, N>(answer: A) -> Delivery<A, N> {
+  Answered { answer: answer, running: Running }
+}
+
+fn proven_not_sent<A, N>(cause: N) -> Delivery<A, N> {
+  ProvenNotSent { cause: cause }
+}
+
+fn uncertain<A, N>(cause: N) -> Delivery<A, N> {
+  Uncertain { cause: cause }
+}
+
+fn settle_by_readback<A, N>(d: Delivery<A, N>, rb: Readback<A, N>) -> Delivery<A, N> {
+  match d {
+    Uncertain { cause } => match rb {
+      ObservedFinished { answer } => Answered { answer: answer, running: Finished }
+      ObservedRunning { at: _ } => Uncertain { cause: cause }
+      ReadbackUnavailable { cause: rc } => Uncertain { cause: rc }
+    }
+    Answered { answer, running: Running } => match rb {
+      ObservedFinished { answer: obs } => Answered { answer: obs, running: Finished }
+      ObservedRunning { at: _ } => Answered { answer: answer, running: Running }
+      ReadbackUnavailable { cause: _ } => Answered { answer: answer, running: Running }
+    }
+    Answered { answer, running: Finished } => Answered { answer: answer, running: Finished }
+    ProvenNotSent { cause } => ProvenNotSent { cause: cause }
+  }
+}
+
+fn is_open<A, N>(d: Delivery<A, N>) -> Bool {
+  match d {
+    Uncertain { cause: _ } => true
+    Answered { answer: _, running: Running } => true
+    Answered { answer: _, running: Finished } => false
+    ProvenNotSent { cause: _ } => false
+  }
+}

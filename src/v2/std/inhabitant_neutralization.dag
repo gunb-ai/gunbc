@@ -1,118 +1,82 @@
 module v2.std.inhabitant_neutralization
 
-import std.types { List }
-import std.algebra { Empty, list_snoc_item }
-import std.optional { Absent, Present }
-import v2.std.compilers.target_model {
-  TargetModel,
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  Diagnostics,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Textual,
-  Unavailable,
-  WholeFile,
-  bind_outcome,
-  node_locus,
-  outcome_rejected
-}
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.node {
-  node_equal_ignoring_provenance,
-  Edge,
-  Node,
-  Symbol,
-  node_rebuild,
-  NotADeclaration
-}
-import v2.std.node_query { find_named_child, node_labeled_child_edges }
-import v2.std.passing_candidate_fold {
-  ManyPassingCandidates,
-  NoPassingCandidate,
-  OnePassingCandidate,
-  PassingCandidateFold
-}
 
-fn inhabitant_neutralization_std_projection_missing_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn inhabitant_neutralization_std_projection_missing_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^inhabitant_neutralization_std_projection_missing,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn inhabitant_neutralization_type_atom_missing_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn inhabitant_neutralization_type_atom_missing_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^inhabitant_neutralization_type_atom_missing,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn inhabitant_neutralization_surface_spelling_missing_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn inhabitant_neutralization_surface_spelling_missing_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^inhabitant_neutralization_surface_spelling_missing,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn inhabitant_neutralization_no_target_diagnostic(
-  std_projection: Symbol
-) -> Diagnostic {
-  Diagnostic {
+  std_projection: v2.std.node.Symbol
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^inhabitant_neutralization_no_target_inhabitant,
-    at: Textual { file: std_projection, extent: WholeFile },
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.Textual { file: std_projection, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn inhabitant_neutralization_ambiguous_target_diagnostic(
-  std_projection: Symbol
-) -> Diagnostic {
-  Diagnostic {
+  std_projection: v2.std.node.Symbol
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^inhabitant_neutralization_ambiguous_target_inhabitant,
-    at: Textual { file: std_projection, extent: WholeFile },
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.Textual { file: std_projection, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn inhabitant_facts_node_from_inhabitant(inhabitant: Node) -> Outcome<Node> {
+fn inhabitant_facts_node_from_inhabitant(inhabitant: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   fold(
-    node_labeled_child_edges(node: inhabitant),
-    init: outcome_rejected(
+    v2.std.node_query.node_labeled_child_edges(node: inhabitant),
+    init: v2.std.diagnostic.outcome_rejected(
       inhabitant_neutralization_std_projection_missing_diagnostic(node: inhabitant)
     ),
     f: fn(acc, edge) {
       match acc {
-        Accepted { value: _, diagnostics: _ } => acc
-        Rejected { diagnostics: _ } =>
-          match find_named_child(root: edge.target, name: ^facts_field_std_projection) {
-            Accepted { value: _, diagnostics: _ } =>
-              Accepted { value: edge.target, diagnostics: v2.std.diagnostic.None }
-            Rejected { diagnostics: _ } => acc
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => acc
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          match v2.std.node_query.find_named_child(root: edge.target, name: ^facts_field_std_projection) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+              v2.std.diagnostic.Accepted { value: edge.target, diagnostics: v2.std.diagnostic.None }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => acc
           }
       }
     }
   )
 }
 
-fn inhabitant_std_projection_symbol(inhabitant: Node) -> Outcome<Symbol> {
-  bind_outcome(
+fn inhabitant_std_projection_symbol(inhabitant: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  v2.std.diagnostic.bind_outcome(
     o: inhabitant_facts_node_from_inhabitant(inhabitant: inhabitant),
     f: fn(facts) {
-      bind_outcome(
-        o: find_named_child(root: facts, name: ^facts_field_std_projection),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.node_query.find_named_child(root: facts, name: ^facts_field_std_projection),
         f: fn(atom_node) {
-          match node_atom_identity_optional(node: atom_node) {
-            Present { value: sym } =>
-              Accepted { value: sym, diagnostics: None }
-            Absent =>
-              outcome_rejected(
+          match v2.std.grammar.node_atom_identity_optional(node: atom_node) {
+            std.optional.Present { value: sym } =>
+              v2.std.diagnostic.Accepted { value: sym, diagnostics: None }
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
                 inhabitant_neutralization_std_projection_missing_diagnostic(node: inhabitant)
               )
           }
@@ -122,42 +86,42 @@ fn inhabitant_std_projection_symbol(inhabitant: Node) -> Outcome<Symbol> {
   )
 }
 
-fn inhabitant_type_atom_symbol(inhabitant: Node) -> Outcome<Symbol> {
-  match find_named_child(root: inhabitant, name: ^inhabitant_field_atom) {
-    Accepted { value: atom_node, diagnostics: _ } =>
-      match node_atom_identity_optional(node: atom_node) {
-        Present { value: sym } =>
-          Accepted { value: sym, diagnostics: None }
-        Absent =>
-          outcome_rejected(
+fn inhabitant_type_atom_symbol(inhabitant: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  match v2.std.node_query.find_named_child(root: inhabitant, name: ^inhabitant_field_atom) {
+    v2.std.diagnostic.Accepted { value: atom_node, diagnostics: _ } =>
+      match v2.std.grammar.node_atom_identity_optional(node: atom_node) {
+        std.optional.Present { value: sym } =>
+          v2.std.diagnostic.Accepted { value: sym, diagnostics: None }
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
             inhabitant_neutralization_type_atom_missing_diagnostic(node: inhabitant)
           )
       }
-    Rejected { diagnostics: _ } =>
-      outcome_rejected(
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.outcome_rejected(
         inhabitant_neutralization_type_atom_missing_diagnostic(node: inhabitant)
       )
   }
 }
 
-fn inhabitant_surface_spelling_symbol(inhabitant: Node) -> Outcome<Symbol> {
-  bind_outcome(
+fn inhabitant_surface_spelling_symbol(inhabitant: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  v2.std.diagnostic.bind_outcome(
     o: inhabitant_facts_node_from_inhabitant(inhabitant: inhabitant),
     f: fn(facts) {
-      match find_named_child(root: facts, name: ^facts_field_surface_spelling) {
-        Accepted { value: atom_node, diagnostics: _ } =>
-          match node_atom_identity_optional(node: atom_node) {
-            Present { value: sym } =>
-              Accepted { value: sym, diagnostics: None }
-            Absent =>
-              outcome_rejected(
+      match v2.std.node_query.find_named_child(root: facts, name: ^facts_field_surface_spelling) {
+        v2.std.diagnostic.Accepted { value: atom_node, diagnostics: _ } =>
+          match v2.std.grammar.node_atom_identity_optional(node: atom_node) {
+            std.optional.Present { value: sym } =>
+              v2.std.diagnostic.Accepted { value: sym, diagnostics: None }
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
                 inhabitant_neutralization_surface_spelling_missing_diagnostic(
                   node: inhabitant
                 )
               )
           }
-        Rejected { diagnostics: _ } =>
-          outcome_rejected(
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          v2.std.diagnostic.outcome_rejected(
             inhabitant_neutralization_surface_spelling_missing_diagnostic(node: inhabitant)
           )
       }
@@ -165,84 +129,84 @@ fn inhabitant_surface_spelling_symbol(inhabitant: Node) -> Outcome<Symbol> {
   )
 }
 
-fn inhabitant_width_node(inhabitant: Node) -> Outcome<Node> {
-  bind_outcome(
+fn inhabitant_width_node(inhabitant: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: inhabitant_facts_node_from_inhabitant(inhabitant: inhabitant),
     f: fn(facts) {
-      find_named_child(root: facts, name: ^facts_field_width)
+      v2.std.node_query.find_named_child(root: facts, name: ^facts_field_width)
     }
   )
 }
 
-fn inhabitant_aligns_with_selection_policy(candidate: Node, selection: Node) -> Bool {
+fn inhabitant_aligns_with_selection_policy(candidate: v2.std.node.Node, selection: v2.std.node.Node) -> Bool {
   match inhabitant_type_atom_symbol(inhabitant: candidate) {
-    Accepted { value: candidate_atom, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: candidate_atom, diagnostics: _ } =>
       match inhabitant_type_atom_symbol(inhabitant: selection) {
-        Accepted { value: selection_atom, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: selection_atom, diagnostics: _ } =>
           if candidate_atom != selection_atom {
             false
           } else {
             match inhabitant_surface_spelling_symbol(inhabitant: candidate) {
-              Accepted { value: candidate_spelling, diagnostics: _ } =>
+              v2.std.diagnostic.Accepted { value: candidate_spelling, diagnostics: _ } =>
                 match inhabitant_surface_spelling_symbol(inhabitant: selection) {
-                  Accepted { value: selection_spelling, diagnostics: _ } =>
+                  v2.std.diagnostic.Accepted { value: selection_spelling, diagnostics: _ } =>
                     if candidate_spelling != selection_spelling {
                       false
                     } else {
                       match inhabitant_width_node(inhabitant: candidate) {
-                        Accepted { value: candidate_width, diagnostics: _ } =>
+                        v2.std.diagnostic.Accepted { value: candidate_width, diagnostics: _ } =>
                           match inhabitant_width_node(inhabitant: selection) {
-                            Accepted { value: selection_width, diagnostics: _ } =>
-                              node_equal_ignoring_provenance(a: candidate_width, b: selection_width)
-                            Rejected { diagnostics: _ } => false
+                            v2.std.diagnostic.Accepted { value: selection_width, diagnostics: _ } =>
+                              v2.std.node.node_equal_ignoring_provenance(a: candidate_width, b: selection_width)
+                            v2.std.diagnostic.Rejected { diagnostics: _ } => false
                           }
-                        Rejected { diagnostics: _ } => false
+                        v2.std.diagnostic.Rejected { diagnostics: _ } => false
                       }
                     }
-                  Rejected { diagnostics: _ } => false
+                  v2.std.diagnostic.Rejected { diagnostics: _ } => false
                 }
-              Rejected { diagnostics: _ } => false
+              v2.std.diagnostic.Rejected { diagnostics: _ } => false
             }
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn target_inhabitant_selection_policy_fold_step(
-  acc: PassingCandidateFold<Node>,
-  candidate: Node,
-  std_projection: Symbol,
-  selection_policy: Node
-) -> PassingCandidateFold<Node> {
+  acc: v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.node.Node>,
+  candidate: v2.std.node.Node,
+  std_projection: v2.std.node.Symbol,
+  selection_policy: v2.std.node.Node
+) -> v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.node.Node> {
   match inhabitant_std_projection_symbol(inhabitant: candidate) {
-    Accepted { value: proj, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: proj, diagnostics: _ } =>
       if (proj == std_projection)
         && inhabitant_aligns_with_selection_policy(
           candidate: candidate,
           selection: selection_policy
         ) {
         match acc {
-          NoPassingCandidate => OnePassingCandidate { candidate: candidate }
-          OnePassingCandidate { candidate: _ } => ManyPassingCandidates
-          ManyPassingCandidates => ManyPassingCandidates
+          v2.std.passing_candidate_fold.NoPassingCandidate => v2.std.passing_candidate_fold.OnePassingCandidate { candidate: candidate }
+          v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ } => v2.std.passing_candidate_fold.ManyPassingCandidates
+          v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.passing_candidate_fold.ManyPassingCandidates
         }
       } else {
         acc
       }
-    Rejected { diagnostics: _ } => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
   }
 }
 
 fn target_inhabitant_for_std_projection_with_selection_policy(
-  std_projection: Symbol,
-  inhabitants_root: Node,
-  selection_policy: Node
-) -> Outcome<Node> {
+  std_projection: v2.std.node.Symbol,
+  inhabitants_root: v2.std.node.Node,
+  selection_policy: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   let fold_result = fold(
     inhabitants_root.children,
-    init: NoPassingCandidate,
+    init: v2.std.passing_candidate_fold.NoPassingCandidate,
     f: fn(acc, edge) {
       target_inhabitant_selection_policy_fold_step(
         acc: acc,
@@ -253,14 +217,14 @@ fn target_inhabitant_for_std_projection_with_selection_policy(
     }
   )
   match fold_result {
-    NoPassingCandidate =>
-      outcome_rejected(
+    v2.std.passing_candidate_fold.NoPassingCandidate =>
+      v2.std.diagnostic.outcome_rejected(
         inhabitant_neutralization_no_target_diagnostic(std_projection: std_projection)
       )
-    OnePassingCandidate { candidate: c } =>
-      Accepted { value: c, diagnostics: None }
-    ManyPassingCandidates =>
-      outcome_rejected(
+    v2.std.passing_candidate_fold.OnePassingCandidate { candidate: c } =>
+      v2.std.diagnostic.Accepted { value: c, diagnostics: None }
+    v2.std.passing_candidate_fold.ManyPassingCandidates =>
+      v2.std.diagnostic.outcome_rejected(
         inhabitant_neutralization_ambiguous_target_diagnostic(
           std_projection: std_projection
         )
@@ -269,35 +233,35 @@ fn target_inhabitant_for_std_projection_with_selection_policy(
 }
 
 fn target_inhabitant_fold_step(
-  acc: PassingCandidateFold<Node>,
-  candidate: Node,
-  std_projection: Symbol
-) -> PassingCandidateFold<Node> {
+  acc: v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.node.Node>,
+  candidate: v2.std.node.Node,
+  std_projection: v2.std.node.Symbol
+) -> v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.node.Node> {
   match inhabitant_std_projection_symbol(inhabitant: candidate) {
-    Accepted { value: proj, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: proj, diagnostics: _ } =>
       if proj == std_projection {
         match acc {
-          NoPassingCandidate => OnePassingCandidate { candidate: candidate }
-          OnePassingCandidate { candidate: _ } => ManyPassingCandidates
-          ManyPassingCandidates => ManyPassingCandidates
+          v2.std.passing_candidate_fold.NoPassingCandidate => v2.std.passing_candidate_fold.OnePassingCandidate { candidate: candidate }
+          v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ } => v2.std.passing_candidate_fold.ManyPassingCandidates
+          v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.passing_candidate_fold.ManyPassingCandidates
         }
       } else {
         acc
       }
-    Rejected { diagnostics: _ } => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
   }
 }
 
 fn target_inhabitant_for_std_projection(
-  std_projection: Symbol,
-  target: TargetModel
-) -> Outcome<Node> {
-  bind_outcome(
-    o: find_named_child(root: target.bundle, name: ^target_model_edge_declared_inhabitants),
+  std_projection: v2.std.node.Symbol,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.node_query.find_named_child(root: target.bundle, name: ^target_model_edge_declared_inhabitants),
     f: fn(inhabitants_root) {
       let fold_result = fold(
         inhabitants_root.children,
-        init: NoPassingCandidate,
+        init: v2.std.passing_candidate_fold.NoPassingCandidate,
         f: fn(acc, edge) {
           target_inhabitant_fold_step(
             acc: acc,
@@ -307,17 +271,17 @@ fn target_inhabitant_for_std_projection(
         }
       )
       match fold_result {
-        NoPassingCandidate =>
-          outcome_rejected(
+        v2.std.passing_candidate_fold.NoPassingCandidate =>
+          v2.std.diagnostic.outcome_rejected(
             inhabitant_neutralization_no_target_diagnostic(
               std_projection: std_projection
             )
           )
-        OnePassingCandidate { candidate: c } =>
-          Accepted { value: c, diagnostics: None }
-        ManyPassingCandidates =>
-          bind_outcome(
-            o: find_named_child(
+        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: c } =>
+          v2.std.diagnostic.Accepted { value: c, diagnostics: None }
+        v2.std.passing_candidate_fold.ManyPassingCandidates =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.node_query.find_named_child(
               root: target.bundle,
               name: ^target_model_edge_selection_policy
             ),
@@ -335,10 +299,10 @@ fn target_inhabitant_for_std_projection(
 }
 
 fn neutralize_inhabitant_node(
-  inhabitant: Node,
-  target: TargetModel
-) -> Outcome<Node> {
-  bind_outcome(
+  inhabitant: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: inhabitant_std_projection_symbol(inhabitant: inhabitant),
     f: fn(proj) {
       target_inhabitant_for_std_projection(std_projection: proj, target: target)
@@ -347,23 +311,23 @@ fn neutralize_inhabitant_node(
 }
 
 fn neutralize_edges_for_target(
-  edges: List<Edge>,
-  target: TargetModel
-) -> Outcome<List<Edge>> {
+  edges: std.types.List<v2.std.node.Edge>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Edge>> {
   fold(
     edges,
-    init: Accepted { value: Empty, diagnostics: None },
+    init: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: None },
     f: fn(acc, edge) {
       match acc {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-        Accepted { value: rebuilt_edges, diagnostics: ad } =>
-          bind_outcome(
+        v2.std.diagnostic.Accepted { value: rebuilt_edges, diagnostics: ad } =>
+          v2.std.diagnostic.bind_outcome(
             o: neutralize_node_for_target(node: edge.target, target: target),
             f: fn(neutralized_target) {
-              Accepted {
-                value: list_snoc_item(
+              v2.std.diagnostic.Accepted {
+                value: std.algebra.list_snoc_item(
                   xs: rebuilt_edges,
-                  item: Edge { label: edge.label, target: neutralized_target, declaration: edge.declaration }
+                  item: v2.std.node.Edge { label: edge.label, target: neutralized_target, declaration: edge.declaration }
                 ),
                 diagnostics: ad
               }
@@ -375,18 +339,18 @@ fn neutralize_edges_for_target(
 }
 
 fn neutralize_node_for_target(
-  node: Node,
-  target: TargetModel
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match inhabitant_facts_node_from_inhabitant(inhabitant: node) {
-    Accepted { value: _, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       neutralize_inhabitant_node(inhabitant: node, target: target)
-    Rejected { diagnostics: _ } =>
-      bind_outcome(
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
         o: neutralize_edges_for_target(edges: node.children, target: target),
         f: fn(children) {
-          Accepted {
-            value: node_rebuild(n: node, children: children),
+          v2.std.diagnostic.Accepted {
+            value: v2.std.node.node_rebuild(n: node, children: children),
             diagnostics: None
           }
         }
@@ -395,8 +359,8 @@ fn neutralize_node_for_target(
 }
 
 fn neutralize_core_for_target(
-  core: Node,
-  target: TargetModel
-) -> Outcome<Node> {
+  core: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   neutralize_node_for_target(node: core, target: target)
 }

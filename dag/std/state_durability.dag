@@ -1,31 +1,9 @@
 module std.state_durability
 
-import extdeps.crypto.hash { Digest }
-import std.disposition { Disposition, Terminal }
-import std.measure { PositiveMillisecond, positive_millisecond_count }
-import std.types {
-  Bool,
-  EpochMs,
-  Int,
-  List,
-  NonEmptyStr,
-  String
-}
-import std.algebra { length }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-data state_durability_boundary_contract: Disposition = Terminal {
+data state_durability_boundary_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Desired world-state lifetime is explicit before realization: RuntimeLifetimeOnly or DurableAcross named lifecycle boundaries. The closed boundary coproduct prevents a generic Persistent label from standing in for service restart, control-plane restart, host restart, power loss, software replacement, or factory reset."
 }
-
-// State durability is neither extdeps.storage.types.PersistenceKind nor std.materialization_ladder.
-// PersistenceKind describes a storage device/medium; the materialization ladder decides where
-// redundant computation is retained. This module asks a different reconciliation question: across
-// WHICH lifecycle boundary must desired world state remain effective, can the selected realizer
-// provide that lifetime with a commit barrier, and has that exact target + desired state +
-// realization + capability generation been qualified by a perturbation and independent readback?
-// Keeping the facts separate prevents a writable filesystem, an extant file, current runtime
-// effectiveness, or a stale receipt from being misclassified as durable convergence.
 
 type LifecycleRestartMode
   = LifecycleGracefulRestart
@@ -56,25 +34,16 @@ type StateDurabilityIntent
 
 type StateDurabilityBoundaryRequirements {
   first: StateDurabilityBoundary
-  additional_unique: List<StateDurabilityBoundary>
+  additional_unique: std.types.List<StateDurabilityBoundary>
 }
 
-// 🟡 dissolve-on: docs/plans/hollow-alias-construction-wall.md makes refinement/bodyless
-// declarations construction-enforced after its lens-first corpus proof. Nonemptiness is already
-// unwritable through first + additional_unique. Uniqueness is decidable but remains a typed,
-// reachable, counted refusal because .dag record literals are public and refinements are not
-// construction-enforced; Set is the non-enumerable PointwisePower while durability qualification
-// must enumerate every boundary. This is a corpus-wide language gap also visible in bare proof
-// wrappers such as ValidatedGrammarRoot and ValidatedBmcFanCurve, not a license for a Map-as-set or
-// bitset nickname.
-
 type StateDurabilityBoundaryRequirementBuild {
-  ordered: List<StateDurabilityBoundary>
+  ordered: std.types.List<StateDurabilityBoundary>
 }
 
 fn state_durability_boundary_requirements(
   first: StateDurabilityBoundary,
-  additional: List<StateDurabilityBoundary>,
+  additional: std.types.List<StateDurabilityBoundary>,
 ) -> StateDurabilityBoundaryRequirements {
   let built = fold(
     additional,
@@ -98,7 +67,7 @@ fn state_durability_boundary_requirements(
 
 fn state_durability_boundary_requirement_list(
   requirements: StateDurabilityBoundaryRequirements,
-) -> List<StateDurabilityBoundary> {
+) -> std.types.List<StateDurabilityBoundary> {
   append([requirements.first], items: requirements.additional_unique)
 }
 
@@ -107,20 +76,16 @@ type DurabilityCommitBarrier
   | SynchronizedCommit
 
 type StateRealizationIdentity {
-  realization_id: NonEmptyStr
+  realization_id: std.types.NonEmptyStr
   definition_linkages: StateRealizationDefinitionLinkages
 }
 
-// Authored ONCE and projected through every row. The condition is one fact
-// about the whole class -- caller-asserted linkage retires when the namespace
-// lane lands its content-addressed SymbolIndex subtree digest -- so copying the
-// sentence per row would be the same prose duplication this migration removes.
-data symbol_index_subtree_digest_dissolution: DissolutionCondition = unbound_dissolution(description: "namespace content-addressed SymbolIndex subtree digest")
+data symbol_index_subtree_digest_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "namespace content-addressed SymbolIndex subtree digest")
 
 type StateDefinitionLinkage
   = CallerAssertedDefinitionLinkage {
-      reason: NonEmptyStr,
-      dissolution: DissolutionCondition,
+      reason: std.types.NonEmptyStr,
+      dissolution: std.dissolution.DissolutionCondition,
     }
 
 type StateDefinitionRole
@@ -133,8 +98,8 @@ type StateDefinitionRole
 
 type StateDefinitionCallerAssertion {
   role: StateDefinitionRole
-  reason: NonEmptyStr
-  dissolution: DissolutionCondition
+  reason: std.types.NonEmptyStr
+  dissolution: std.dissolution.DissolutionCondition
 }
 
 type StateRealizationDefinitionLinkages {
@@ -144,13 +109,6 @@ type StateRealizationDefinitionLinkages {
   transport: StateDefinitionLinkage
   actuator: StateDefinitionLinkage
 }
-
-// 🟡 dissolve-on: the namespace-only resolution lane lands its content-addressed SymbolIndex
-// containment tree. Until then, every realization and capability definition is
-// CallerAssertedDefinitionLinkage and durable qualification refuses with typed, located, counted
-// assertions. The future mechanically-hashed arm MUST carry an opaque subtree-digest type whose
-// only constructor is the SymbolIndex subtree-hashing operation; a bare ContentHash field is
-// forbidden because callers could forge it from a label and recreate the lie this frontier removes.
 
 type StateDefinitionLinkageVerdict
   = StateDefinitionLinkageEvidence {
@@ -163,7 +121,7 @@ type StateDefinitionLinkageVerdict
 type StateDefinitionLinkageAdmissionVerdict
   = StateDefinitionLinkageAdmissionPermitted
   | StateDefinitionLinkageAdmissionBlocked {
-      assertions: List<StateDefinitionCallerAssertion>,
+      assertions: std.types.List<StateDefinitionCallerAssertion>,
     }
 
 fn state_definition_linkage_verdict(
@@ -187,7 +145,7 @@ fn state_definition_linkage_verdict(
 
 fn state_durability_definition_linkage_verdicts<Target, ReadbackSubject>(
   admission: StateDurabilityAdmission<Target, ReadbackSubject>,
-) -> List<StateDefinitionLinkageVerdict> {
+) -> std.types.List<StateDefinitionLinkageVerdict> {
   [
     state_definition_linkage_verdict(
       role: RealizationProjectionDefinition,
@@ -217,8 +175,8 @@ fn state_durability_definition_linkage_verdicts<Target, ReadbackSubject>(
 }
 
 fn state_durability_definition_linkage_unavailable_assertions(
-  verdicts: List<StateDefinitionLinkageVerdict>,
-) -> List<StateDefinitionCallerAssertion> {
+  verdicts: std.types.List<StateDefinitionLinkageVerdict>,
+) -> std.types.List<StateDefinitionCallerAssertion> {
   fold(
     verdicts,
     init: [],
@@ -232,12 +190,12 @@ fn state_durability_definition_linkage_unavailable_assertions(
 }
 
 fn state_durability_definition_linkage_admission_verdict(
-  verdicts: List<StateDefinitionLinkageVerdict>,
+  verdicts: std.types.List<StateDefinitionLinkageVerdict>,
 ) -> StateDefinitionLinkageAdmissionVerdict {
   let unavailable = state_durability_definition_linkage_unavailable_assertions(
     verdicts: verdicts,
   )
-  if length(unavailable) > 0 {
+  if std.algebra.length(unavailable) > 0 {
     StateDefinitionLinkageAdmissionBlocked {
       assertions: unavailable,
     }
@@ -258,7 +216,7 @@ fn state_durability_definition_linkage_refusal<Target, ReadbackSubject>(
           realization: admission.realization,
           capability: admission.capability_version,
           assertions: assertions,
-          count: length(assertions),
+          count: std.algebra.length(assertions),
         },
       }
     StateDefinitionLinkageAdmissionPermitted => none
@@ -266,18 +224,18 @@ fn state_durability_definition_linkage_refusal<Target, ReadbackSubject>(
 }
 
 type StateDurabilityCapabilityVersion {
-  version: NonEmptyStr
+  version: std.types.NonEmptyStr
   definition_linkage: StateDefinitionLinkage
 }
 
 type StatePerturbationGeneration =
   Int where range(min: 1), brand("StatePerturbationGeneration")
 
-type StateDurabilityInstant = EpochMs
+type StateDurabilityInstant = std.types.EpochMs
 
 type StateDurabilityAdmission<Target, ReadbackSubject> {
   target: Target
-  desired_state_digest: Digest
+  desired_state_digest: extdeps.crypto.hash.Digest
   realization: StateRealizationIdentity
   capability_version: StateDurabilityCapabilityVersion
   perturbation_generation: StatePerturbationGeneration
@@ -287,40 +245,40 @@ type StateDurabilityAdmission<Target, ReadbackSubject> {
 type StateDurabilityCapability {
   realization: StateRealizationIdentity
   capability_version: StateDurabilityCapabilityVersion
-  supported_boundaries: List<StateDurabilityBoundary>
+  supported_boundaries: std.types.List<StateDurabilityBoundary>
   commit_barrier: DurabilityCommitBarrier
 }
 
 type StatePerturbationReceipt<Target> {
-  receipt_id: NonEmptyStr
+  receipt_id: std.types.NonEmptyStr
   target: Target
   boundary: StateDurabilityBoundary
   generation: StatePerturbationGeneration
-  started_after_before_readback: PositiveMillisecond
-  duration: PositiveMillisecond
+  started_after_before_readback: std.measure.PositiveMillisecond
+  duration: std.measure.PositiveMillisecond
 }
 
 type StateBeforeReadbackReceipt<Target, ReadbackSubject> {
-  perturbation_receipt_id: NonEmptyStr
+  perturbation_receipt_id: std.types.NonEmptyStr
   target: Target
   subject: ReadbackSubject
-  state_digest: Digest
+  state_digest: extdeps.crypto.hash.Digest
   observed_at: StateDurabilityInstant
 }
 
 type StateAfterReadbackReceipt<Target, ReadbackSubject> {
-  perturbation_receipt_id: NonEmptyStr
+  perturbation_receipt_id: std.types.NonEmptyStr
   target: Target
   subject: ReadbackSubject
-  state_digest: Digest
-  observed_after_perturbation_completion: PositiveMillisecond
+  state_digest: extdeps.crypto.hash.Digest
+  observed_after_perturbation_completion: std.measure.PositiveMillisecond
 }
 
 fn state_durability_perturbation_started_at<Target, ReadbackSubject>(
   before: StateBeforeReadbackReceipt<Target, ReadbackSubject>,
   perturbation: StatePerturbationReceipt<Target>,
 ) -> StateDurabilityInstant {
-  let instant = before.observed_at + positive_millisecond_count(
+  let instant = before.observed_at + std.measure.positive_millisecond_count(
     m: perturbation.started_after_before_readback,
   )
   instant
@@ -333,7 +291,7 @@ fn state_durability_perturbation_completed_at<Target, ReadbackSubject>(
   let instant = state_durability_perturbation_started_at(
     before: before,
     perturbation: perturbation,
-  ) + positive_millisecond_count(
+  ) + std.measure.positive_millisecond_count(
     m: perturbation.duration,
   )
   instant
@@ -347,17 +305,17 @@ fn state_durability_after_readback_at<Target, ReadbackSubject>(
   let instant = state_durability_perturbation_completed_at(
     before: before,
     perturbation: perturbation,
-  ) + positive_millisecond_count(
+  ) + std.measure.positive_millisecond_count(
     m: after.observed_after_perturbation_completion,
   )
   instant
 }
 
 type StateActivationReceipt<Target, ReadbackSubject> {
-  perturbation_receipt_id: NonEmptyStr
+  perturbation_receipt_id: std.types.NonEmptyStr
   target: Target
   subject: ReadbackSubject
-  desired_state_digest: Digest
+  desired_state_digest: extdeps.crypto.hash.Digest
   realization: StateRealizationIdentity
   capability_version: StateDurabilityCapabilityVersion
   perturbation_generation: StatePerturbationGeneration
@@ -402,7 +360,7 @@ type StateDurabilityRefusal<Target, ReadbackSubject>
   | DurabilityDefinitionLinkageUnavailable {
       realization: StateRealizationIdentity,
       capability: StateDurabilityCapabilityVersion,
-      assertions: List<StateDefinitionCallerAssertion>,
+      assertions: std.types.List<StateDefinitionCallerAssertion>,
       count: Int,
     }
   | DurabilityCapabilityAdmissionMismatch {
@@ -441,8 +399,8 @@ type StateDurabilityRefusal<Target, ReadbackSubject>
     }
   | DurabilityReadbackReceiptLinkMismatch {
       position: StateReadbackPosition,
-      expected_receipt_id: NonEmptyStr,
-      observed_receipt_id: NonEmptyStr,
+      expected_receipt_id: std.types.NonEmptyStr,
+      observed_receipt_id: std.types.NonEmptyStr,
     }
   | DurabilityReadbackTargetMismatch {
       position: StateReadbackPosition,
@@ -455,13 +413,13 @@ type StateDurabilityRefusal<Target, ReadbackSubject>
       observed: ReadbackSubject,
     }
   | DurabilityDesiredStateMismatch {
-      desired: Digest,
-      before: Digest,
-      after: Digest,
+      desired: extdeps.crypto.hash.Digest,
+      before: extdeps.crypto.hash.Digest,
+      after: extdeps.crypto.hash.Digest,
     }
   | DurabilityActivationReceiptLinkMismatch {
-      expected_receipt_id: NonEmptyStr,
-      observed_receipt_id: NonEmptyStr,
+      expected_receipt_id: std.types.NonEmptyStr,
+      observed_receipt_id: std.types.NonEmptyStr,
     }
   | DurabilityActivationScopeMismatch {
       expected: StateDurabilityAdmission<Target, ReadbackSubject>,
@@ -483,7 +441,7 @@ type StateDurabilityQualification<Target, ReadbackSubject>
       admission: StateDurabilityAdmission<Target, ReadbackSubject>,
       capability: StateDurabilityCapability,
       boundaries: StateDurabilityBoundaryRequirements,
-      evidence: List<StateDurabilityEvidence<Target, ReadbackSubject>>,
+      evidence: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>,
     }
 
 type StateDurabilityVerdict<Target, ReadbackSubject>
@@ -503,14 +461,14 @@ type StateDurabilityEvidenceCardinality<Target, ReadbackSubject>
 
 type StateDurabilityEvidenceVerdict<Target, ReadbackSubject>
   = StateDurabilityEvidenceAccepted {
-      evidence: List<StateDurabilityEvidence<Target, ReadbackSubject>>,
+      evidence: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>,
     }
   | StateDurabilityEvidenceRefused {
       cause: StateDurabilityRefusal<Target, ReadbackSubject>,
     }
 
 type StateDurabilityBoundaryUniquenessFold {
-  seen: List<StateDurabilityBoundary>
+  seen: std.types.List<StateDurabilityBoundary>
   duplicate: StateDurabilityBoundary?
   duplicate_count: Int
 }
@@ -589,7 +547,7 @@ fn state_durability_capability_matches_admission<Target, ReadbackSubject>(
 }
 
 fn state_durability_evidence_cardinality<Target, ReadbackSubject>(
-  evidence: List<StateDurabilityEvidence<Target, ReadbackSubject>>,
+  evidence: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>,
   admission: StateDurabilityAdmission<Target, ReadbackSubject>,
   boundary: StateDurabilityBoundary,
 ) -> StateDurabilityEvidenceCardinality<Target, ReadbackSubject> {
@@ -616,7 +574,7 @@ fn state_durability_evidence_cardinality<Target, ReadbackSubject>(
 }
 
 fn state_durability_admission_evidence_cardinality<Target, ReadbackSubject>(
-  evidence: List<StateDurabilityEvidence<Target, ReadbackSubject>>,
+  evidence: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>,
   admission: StateDurabilityAdmission<Target, ReadbackSubject>,
 ) -> StateDurabilityEvidenceCardinality<Target, ReadbackSubject> {
   fold(
@@ -786,7 +744,7 @@ fn state_durability_boundary_evidence_verdict<Target, ReadbackSubject>(
   boundary: StateDurabilityBoundary,
   admission: StateDurabilityAdmission<Target, ReadbackSubject>,
   capability: StateDurabilityCapability,
-  evidence: List<StateDurabilityEvidence<Target, ReadbackSubject>>,
+  evidence: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>,
 ) -> StateDurabilityEvidenceVerdict<Target, ReadbackSubject> {
   if !any(
     capability.supported_boundaries,
@@ -855,14 +813,14 @@ fn state_durability_boundary_evidence_verdict<Target, ReadbackSubject>(
 
 type StateDurabilityEvidenceFold<Target, ReadbackSubject> {
   refusal: StateDurabilityRefusal<Target, ReadbackSubject>?
-  accepted: List<StateDurabilityEvidence<Target, ReadbackSubject>>
+  accepted: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>
 }
 
 fn state_durability_boundaries_evidence_verdict<Target, ReadbackSubject>(
   required: StateDurabilityBoundaryRequirements,
   admission: StateDurabilityAdmission<Target, ReadbackSubject>,
   capability: StateDurabilityCapability,
-  evidence: List<StateDurabilityEvidence<Target, ReadbackSubject>>,
+  evidence: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>,
 ) -> StateDurabilityEvidenceVerdict<Target, ReadbackSubject> {
   let required_list = state_durability_boundary_requirement_list(
     requirements: required,
@@ -910,7 +868,7 @@ fn state_durability_verdict<Target, ReadbackSubject>(
   intent: StateDurabilityIntent,
   admission: StateDurabilityAdmission<Target, ReadbackSubject>,
   capability: StateDurabilityCapability?,
-  evidence: List<StateDurabilityEvidence<Target, ReadbackSubject>>,
+  evidence: std.types.List<StateDurabilityEvidence<Target, ReadbackSubject>>,
 ) -> StateDurabilityVerdict<Target, ReadbackSubject> {
   match intent {
     DurabilityUnspecified =>

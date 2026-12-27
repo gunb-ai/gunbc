@@ -17,7 +17,7 @@
 //! main is rendered, which would measure that refusal rather than the arm selection.
 
 use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::RenderTarget;
+use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
 
 use crate::helpers::workspace_root;
 
@@ -30,7 +30,13 @@ fn emitted_main() -> String {
         "src/v2".to_string(),
         "fixtures/unknown_pipeline_driver".to_string(),
     ];
-    let run = compile_entry_emission(&roots, PROBE_ENTRY, false, RenderTarget::Rust);
+    let run = compile_entry_emission(
+        &roots,
+        PROBE_ENTRY,
+        false,
+        RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
+    );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
             "the probe entry must reach emission; disposition: {}",

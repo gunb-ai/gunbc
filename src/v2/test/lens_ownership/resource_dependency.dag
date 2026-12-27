@@ -1,80 +1,59 @@
 module v2.test.lens_ownership.resource_dependency
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.lens.common.algebraic_composition { RequiresAccessWitness }
-import v2.lens.ownership {
-  OwnershipFact,
-  ownership_fact,
-  ownership_fact_eq,
-  ownership_witness
-}
-import v2.std.dependency {
-  ClassifiedDependencyView,
-  DependencyView,
-  ResourceDependsOn
-}
-import v2.std.node { Atom, Edge, Authored, Node, TypeNode, NotADeclaration }
-import v2.std.witness { Violates, Witness }
-import v2.test.lens_common.infer_fixture {
-  claim_atom_node,
-  claim_inferred_facts,
-  claim_inferred_tree
-}
 
-data ownership_child: Node = claim_atom_node(s: ^ownership_child_symbol)
+data ownership_child: v2.std.node.Node = v2.test.lens_common.infer_fixture.claim_atom_node(s: ^ownership_child_symbol)
 
-data ownership_root: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^ownership_root_symbol } },
+data ownership_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ownership_root_symbol } },
   children: [
-    Edge { label: Authored { name: ^ownership_edge_symbol }, target: ownership_child, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^ownership_edge_symbol }, target: ownership_child, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data ownership_dependency: DependencyView = DependencyView {
+data ownership_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: ownership_root,
   dependent: ownership_child,
-  kind: ResourceDependsOn,
+  kind: v2.std.dependency.ResourceDependsOn,
   usage_site: ownership_child
 }
 
-fn ownership_claim_facts() -> InferredFacts {
-  claim_inferred_facts(
+fn ownership_claim_facts() -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts(
     type_symbol: ^ownership_type_symbol,
     algebra_symbol: ^ownership_algebra_symbol,
     descent_symbol: ^ownership_descent_symbol,
   )
 }
 
-fn ownership_claim_tree() -> InferredTree {
-  claim_inferred_tree(root: ownership_root, facts: ownership_claim_facts())
+fn ownership_claim_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.test.lens_common.infer_fixture.claim_inferred_tree(root: ownership_root, facts: ownership_claim_facts())
 }
 
 type LensOwnershipClaim {
-  input: InferredTree
-  expected: OwnershipFact
-  actual: Witness<OwnershipFact>
+  input: v2.compiler.inferred_tree.InferredTree
+  expected: v2.lens.ownership.OwnershipFact
+  actual: v2.std.witness.Witness<v2.lens.ownership.OwnershipFact>
 }
 
 data ownership_resource_dependency_claim: LensOwnershipClaim = LensOwnershipClaim {
   input: ownership_claim_tree(),
-  expected: OwnershipFact {
+  expected: v2.lens.ownership.OwnershipFact {
     dependencies: [
-      ClassifiedDependencyView {
+      v2.std.dependency.ClassifiedDependencyView {
         dependency: ownership_dependency,
-        classification: RequiresAccessWitness
+        classification: v2.lens.common.algebraic_composition.RequiresAccessWitness
       }
     ]
   },
-  actual: ownership_witness(tree: ownership_claim_tree(), dependencies: [ownership_dependency])
+  actual: v2.lens.ownership.ownership_witness(tree: ownership_claim_tree(), dependencies: [ownership_dependency])
 }
 
 fn ownership_resource_dependency_claim_holds() -> Bool {
   match ownership_resource_dependency_claim.actual {
-    Violates { diagnostic: _ } =>
-      ownership_fact_eq(
-        a: ownership_fact(
+    v2.std.witness.Violates { diagnostic: _ } =>
+      v2.lens.ownership.ownership_fact_eq(
+        a: v2.lens.ownership.ownership_fact(
           tree: ownership_resource_dependency_claim.input,
           dependencies: [ownership_dependency]
         ),

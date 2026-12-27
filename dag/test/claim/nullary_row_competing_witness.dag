@@ -1,0 +1,54 @@
+module test.claim.nullary_row_competing_witness
+
+
+fn beta_discriminant(value: test.claim.nullary_row_competing_beta.BetaSum) -> v2.std.node.Symbol {
+  ^BetaIdle
+}
+
+fn alpha_discriminant(value: test.claim.nullary_row_competing_alpha.AlphaSum) -> v2.std.node.Symbol {
+  ^Idle
+}
+
+fn beta_tag(value: test.claim.nullary_row_competing_beta.BetaSum) -> v2.std.node.Symbol {
+  match value {
+    BetaIdle => ^beta_idle
+    BetaBusy => ^beta_busy
+    _ => ^competing_identity_mismatch
+  }
+}
+
+fn alpha_tag(value: test.claim.nullary_row_competing_alpha.AlphaSum) -> v2.std.node.Symbol {
+  match value {
+    Idle => ^alpha_idle
+    Busy => ^alpha_busy
+    Other => ^alpha_other
+    _ => ^competing_identity_mismatch
+  }
+}
+
+fn tag_sequence_matches(actual: std.types.List<v2.std.node.Symbol>, expected: std.types.List<v2.std.node.Symbol>) -> Bool {
+  match actual {
+    std.algebra.Cons { head: a, tail: rest } =>
+      match expected {
+        std.algebra.Cons { head: e, tail: es } => a == e && tag_sequence_matches(actual: rest, expected: es)
+        std.algebra.Empty => false
+      }
+    std.algebra.Empty => count(expected) == 0
+  }
+}
+
+test fn witness_nullary_row_spells_beta_arms_under_competition() -> Bool {
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^BetaSum, discriminant_of: beta_discriminant) {
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
+      tag_sequence_matches(actual: map(xs: inhabitants, f: fn(v) { beta_tag(value: v) }), expected: [^beta_idle, ^beta_busy])
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn witness_nullary_row_spells_alpha_arms_under_competition() -> Bool {
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^AlphaSum, discriminant_of: alpha_discriminant) {
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
+      tag_sequence_matches(actual: map(xs: inhabitants, f: fn(v) { alpha_tag(value: v) }), expected: [^alpha_idle, ^alpha_busy, ^alpha_other])
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}

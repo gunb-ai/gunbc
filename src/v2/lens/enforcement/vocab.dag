@@ -1,14 +1,9 @@
 module v2.lens.enforcement.vocab
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import std.algebra { contains, for_all }
-import v2.std.text { string_eq }
-import std.realization_schedule { ScheduleWitnessEntry }
-import v2.std.qualified_name { QualifiedName }
 
 
 type SubjectRoster {
-  entries: List<QualifiedName>
+  entries: List<v2.std.qualified_name.QualifiedName>
 }
 
 type ScopeRoster {
@@ -17,12 +12,6 @@ type ScopeRoster {
 
 type EnforcementMode = AuditOnly | Blocking
 
-// EnrollmentWitnessUnresolved is the TYPED REFUSAL of the silent green (gunbc#15236 line): a
-// consumer bound to a roster entry whose (entry, function) resolves to NO declaration in the
-// closure census is not enrolled, and it is not WitnessOnly either -- WitnessOnly says "a real
-// witness with no enforcement surface", while this says "the promised witness does not exist".
-// The two are countable apart because consumer_rank gives them different ranks and
-// consumer_kind_eq compares through that rank.
 type ConsumerKind
   = EnrolledInFloorRoster | MergeAdmission | PrePushHook | PeriodicActuator
   | RoadmapDriftGate | DeployReadback | WitnessOnly | NoConsumer
@@ -34,7 +23,7 @@ type ConsumerRequirement
   | Exact { kind: ConsumerKind }
 
 type ConsumerWitnessBinding
-  = BoundConsumerWitness { witness: ScheduleWitnessEntry }
+  = BoundConsumerWitness { witness: std.realization_schedule.ScheduleWitnessEntry }
   | NoConsumerWitness
 
 type NarrowingReason
@@ -77,15 +66,10 @@ fn consumer_rank(k: ConsumerKind) -> Int {
     DeployReadback => 6
     WitnessOnly => 7
     NoConsumer => 8
-    // Distinct rank from WitnessOnly (7) and NoConsumer (8): the refusal is its own countable
-    // state, not a synonym for either.
     EnrollmentWitnessUnresolved => 9
   }
 }
 
-// Rank equality is the one identity on ConsumerKind, and it is TOTAL over the arms: every arm
-// carries a distinct rank (EnrollmentWitnessUnresolved at 9 sits apart from WitnessOnly at 7 and
-// NoConsumer at 8), so a refusal is never equal to either of them.
 fn consumer_kind_eq(a: ConsumerKind, b: ConsumerKind) -> Bool {
   consumer_rank(k: a) == consumer_rank(k: b)
 }
@@ -100,7 +84,6 @@ fn consumer_is_live(k: ConsumerKind) -> Bool {
     DeployReadback => true
     WitnessOnly => false
     NoConsumer => false
-    // A binding to a witness that resolves to no declaration is NOT live: it enforces nothing.
     EnrollmentWitnessUnresolved => false
   }
 }
@@ -109,7 +92,7 @@ fn consumer_satisfies(actual: ConsumerKind, required: ConsumerRequirement) -> Bo
   match required {
     AnyLiveConsumer => consumer_is_live(k: actual)
     Exact { kind } => consumer_kind_eq(a: actual, b: kind)
-    OneOf { acceptable } => contains(xs: acceptable, item: actual, eq: consumer_kind_eq)
+    OneOf { acceptable } => std.algebra.contains(xs: acceptable, item: actual, eq: consumer_kind_eq)
   }
 }
 
@@ -130,12 +113,12 @@ fn self_application_ok(s: SelfApplicationStatus) -> Bool {
   }
 }
 
-data narrowing_reason_same_variant_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data narrowing_reason_same_variant_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.lens.enforcement.vocab",
     decl_name: "narrowing_reason_same_variant",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -168,14 +151,14 @@ fn narrowing_reason_same_variant(a: NarrowingReason, b: NarrowingReason) -> Bool
   }
 }
 
-fn qualified_name_eq(a: QualifiedName, b: QualifiedName) -> Bool {
+fn qualified_name_eq(a: v2.std.qualified_name.QualifiedName, b: v2.std.qualified_name.QualifiedName) -> Bool {
   a == b
 }
 
 fn subject_roster_covers(claimed: SubjectRoster, desired: SubjectRoster) -> Bool {
-  for_all(xs: desired.entries, predicate: fn(r) { contains(xs: claimed.entries, item: r, eq: qualified_name_eq) })
+  std.algebra.for_all(xs: desired.entries, predicate: fn(r) { std.algebra.contains(xs: claimed.entries, item: r, eq: qualified_name_eq) })
 }
 
 fn scope_roster_covers(claimed: ScopeRoster, desired: ScopeRoster) -> Bool {
-  for_all(xs: desired.roots, predicate: fn(r) { contains(xs: claimed.roots, item: r, eq: string_eq) })
+  std.algebra.for_all(xs: desired.roots, predicate: fn(r) { std.algebra.contains(xs: claimed.roots, item: r, eq: v2.std.text.string_eq) })
 }

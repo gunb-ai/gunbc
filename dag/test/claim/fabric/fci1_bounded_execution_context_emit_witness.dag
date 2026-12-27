@@ -1,16 +1,12 @@
 module test.claim.fabric.fci1_bounded_execution_context_emit_witness
 
-import std.types { Bool }
-import std.algebra { length }
-import gunbc.generated_artifact { Fci1BoundedExecutionContextArtifact, artifact_path, artifact_eq, artifact_commit_policy, CommitRequired, HostReconciler }
-import gunbc.generated_artifact_registry { committed_generated_artifacts }
 
 test fn fci1_bounded_context_fragment_is_registered_once() -> Bool {
-  length(xs: filter(xs: committed_generated_artifacts(), predicate: fn(a) { artifact_eq(a: a, b: Fci1BoundedExecutionContextArtifact) })) == 1
-    && artifact_path(a: Fci1BoundedExecutionContextArtifact)
+  std.algebra.length(xs: filter(xs: gunbc.generated_artifact_registry.committed_generated_artifacts(), predicate: fn(a) { gunbc.generated_artifact.artifact_eq(a: a, b: gunbc.generated_artifact.Fci1BoundedExecutionContextArtifact) })) == 1
+    && gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.Fci1BoundedExecutionContextArtifact)
       == "tools/fabric_ci_fci1_bounded_execution_context.env"
-    && match artifact_commit_policy(a: Fci1BoundedExecutionContextArtifact) {
-      CommitRequired { consumer: HostReconciler } => true
+    && match gunbc.generated_artifact.artifact_commit_policy(a: gunbc.generated_artifact.Fci1BoundedExecutionContextArtifact) {
+      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.HostReconciler } => true
       _ => false
     }
 }

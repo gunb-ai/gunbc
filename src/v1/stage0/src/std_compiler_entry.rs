@@ -10,11 +10,7 @@ use self::NativeDriverExclusiveRowKey::*;
 use self::NativeEffectClass::*;
 use self::NativeEffectRoute::*;
 use self::NativeEffectScope::*;
-pub use crate::std_algebra::collection_map_shape;
-pub use crate::std_decl_ref::{decl_ref, DeclarationRef};
-pub use crate::std_measure::{
-    millisecond, millisecond_to_nanosecond, nanosecond, nanosecond_count, Nanosecond, Second,
-};
+pub use crate::std_measure::Nanosecond;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -53,10 +49,12 @@ pub enum CompilerEntryDriver {
     SourceRootEvalDriver,
     NativeCliDriver,
     NativeClaimDriver,
-    NativeIngressDriver { program: Rc<DeclarationRef> },
+    NativeIngressDriver {
+        program: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
 }
 impl CompilerEntryDriver {
-    pub fn program(&self) -> Rc<DeclarationRef> {
+    pub fn program(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             CompilerEntryDriver::RetainedHostCliKernel => panic!("no program on unit variant"),
             CompilerEntryDriver::DirectIngestDriver => panic!("no program on unit variant"),
@@ -70,25 +68,27 @@ impl CompilerEntryDriver {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeIngressStartup {
-    pub fold: Rc<DeclarationRef>,
-    pub bound: Second,
+    pub fold: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub bound: crate::std_measure::Second,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeIngressProgram {
-    pub binding: Rc<DeclarationRef>,
-    pub handler: Rc<DeclarationRef>,
+    pub binding: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub handler: Rc<crate::std_decl_ref::DeclarationRef>,
     pub startup: Option<Rc<NativeIngressStartup>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum NativeEffectClass {
-    NativeEffectDeclaration { declaration: Rc<DeclarationRef> },
+    NativeEffectDeclaration {
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
     NativeOutgoingHttp,
 }
 impl NativeEffectClass {
-    pub fn declaration(&self) -> Rc<DeclarationRef> {
+    pub fn declaration(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             NativeEffectClass::NativeEffectDeclaration {
                 declaration: __val, ..
@@ -122,7 +122,7 @@ pub enum NativeEffectRoute {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeEffectDenominator {
     pub route: NativeEffectRoute,
-    pub ruling: Rc<DeclarationRef>,
+    pub ruling: Rc<crate::std_decl_ref::DeclarationRef>,
     pub scope: Rc<NativeEffectScope>,
 }
 
@@ -215,27 +215,45 @@ pub fn native_driver_exclusive_row_keys() -> Rc<Vec<NativeDriverExclusiveRowKey>
 
 pub fn native_driver_exclusive_row_name(key: NativeDriverExclusiveRowKey) -> String {
     match key.clone() {
-        NativeDriverExclusiveRowKey::ExclusiveLoad => "load".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveUniverseDerivation => {
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveLoad => "load".to_string(),
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveUniverseDerivation => {
             "universe_derivation".to_string()
         }
-        NativeDriverExclusiveRowKey::ExclusiveContext => "context".to_string(),
-        NativeDriverExclusiveRowKey::ExclusivePrepare => "prepare".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveEval => "eval".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveReceiptAdmission => "receipt_admission".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveRowSerialization => "row_serialization".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveModuleRelease => "module_release".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveRelayEmit => "relay_emit".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveDemandScheduling => "demand_scheduling".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveDriverCollection => "driver_collection".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveOccurrenceCensus => "occurrence_census".to_string(),
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveContext => {
+            "context".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusivePrepare => {
+            "prepare".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveEval => "eval".to_string(),
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveReceiptAdmission => {
+            "receipt_admission".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveRowSerialization => {
+            "row_serialization".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveModuleRelease => {
+            "module_release".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveRelayEmit => {
+            "relay_emit".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveDemandScheduling => {
+            "demand_scheduling".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveDriverCollection => {
+            "driver_collection".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveOccurrenceCensus => {
+            "occurrence_census".to_string()
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeDriverExclusiveRow {
     pub key: NativeDriverExclusiveRowKey,
-    pub nanos: Nanosecond,
+    pub nanos: crate::std_measure::Nanosecond,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -264,16 +282,16 @@ pub fn native_driver_exclusive_rows(
 #[serde(tag = "_variant")]
 pub enum NativeDriverCostAccounting {
     NativeDriverCostReconciled {
-        residual: Nanosecond,
-        tolerance: Nanosecond,
+        residual: crate::std_measure::Nanosecond,
+        tolerance: crate::std_measure::Nanosecond,
     },
     NativeDriverCostOverAttributed {
-        sum_exclusive: Nanosecond,
-        parent_span: Nanosecond,
+        sum_exclusive: crate::std_measure::Nanosecond,
+        parent_span: crate::std_measure::Nanosecond,
     },
     NativeDriverCostRemainderExceedsTolerance {
-        residual: Nanosecond,
-        tolerance: Nanosecond,
+        residual: crate::std_measure::Nanosecond,
+        tolerance: crate::std_measure::Nanosecond,
     },
 }
 
@@ -368,10 +386,13 @@ pub fn native_driver_cost_row_standing(
     child: Rc<NativeDriverChildStanding>,
 ) -> NativeDriverCostRowStanding {
     match (*child.clone()).clone() {
-        NativeDriverChildStanding::NativeDriverChildStillRunning => {
+        crate::std_compiler_entry::NativeDriverChildStanding::NativeDriverChildStillRunning => {
             NativeDriverCostRowStanding::NativeDriverCostRowsPending
         }
-        NativeDriverChildStanding::NativeDriverChildExited { stderr: stderr, .. } => {
+        crate::std_compiler_entry::NativeDriverChildStanding::NativeDriverChildExited {
+            stderr: stderr,
+            ..
+        } => {
             if v1_rt::string_contains(&stderr, "[native-cost-partition] ".to_string()) {
                 NativeDriverCostRowStanding::NativeDriverCostRowsObserved
             } else {

@@ -1,35 +1,25 @@
 module extdeps.tools.netcat_openbsd
 
-import std.types { String, List, NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-// OpenBSD netcat, the `nc` Debian and Ubuntu ship as netcat-openbsd: its own upstream, not GNU netcat or
-// ncat, whose flags differ (-N in particular is OpenBSD's).
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/nc.1"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.netcat_openbsd",
       decl_name: "nc_unix_stream_half_close_arguments",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-// CONNECT TO A UNIX-DOMAIN STREAM SOCKET AND SHUT DOWN THE WRITE SIDE AT END OF INPUT: -U names a Unix
-// socket path instead of a host and port, and -N calls shutdown(2) on the socket after EOF on stdin, so
-// the peer reads end-of-file while nc keeps reading the peer's reply until the peer closes (nc(1)).
-// The arguments only; the program path is the caller's.
-fn nc_unix_stream_half_close_arguments(socket_path: NonEmptyStr) -> List<String> {
+fn nc_unix_stream_half_close_arguments(socket_path: std.types.NonEmptyStr) -> std.types.List<String> {
   ["-N", "-U", socket_path as String]
 }

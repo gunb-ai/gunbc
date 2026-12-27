@@ -10,7 +10,6 @@
     clippy::clone_on_copy,  // 6
     clippy::type_complexity,  // 1
     dead_code,  // 2
-    unused_imports,  // 0 -- pre-existing
 )]
 // cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
 // under it -- the same cascade this commit removed at the crate root, one level down.
@@ -18,6 +17,7 @@
 // warn so `-D warnings` still judges them here. A name moves from this list to the
 // allow list above only with a counted site, never silently.
 #![warn(
+    unused_imports,
     clippy::assertions_on_constants,
     clippy::cloned_ref_to_slice_refs,
     clippy::collapsible_str_replace,
@@ -44,53 +44,14 @@
 )]
 
 use super::*;
-use im::HashMap;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
-
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::module_path_index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
-};
-use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{kernel_type_set, SourceSpan};
 use crate::v1_compiler_compile;
-use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
-use crate::v1_compiler_normalize;
 use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
 use crate::v1_compiler_tokenize;
-use crate::v1_interpreter;
-use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
-use crate::v1_rt;
 use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, Cardinality, CompilerDiagnostic, Connective,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern, NewlineIndex,
-    Node,
+    build_newline_index, diagnostic_to_message, InternTable, MatchPattern, NewlineIndex, Node,
 };
-use serde::Serialize;
+use im::HashMap;
+use std::rc::Rc;
 
 pub(crate) fn census_heads_module_node(module: Rc<Node>) -> Rc<Node> {
     crate::v1_compiler_compile::census_heads_module_node(module)
@@ -117,7 +78,7 @@ pub(crate) fn census_heads_both_readings(
 ) {
     let table = index.intern_table.borrow().clone();
     let read = |heads_only: bool| -> (Result<Rc<Node>, String>, u128) {
-        let tokens = v1_compiler_tokenize::tokenize(
+        let tokens = v1_compiler_tokenize::tokenize_module(
             source.content.clone(),
             source.path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -161,7 +122,7 @@ mod heads_reading_item_boundary_tests {
 
     fn heads_names(content: &str) -> Vec<String> {
         let path = "dag/test/fixture/heads_after_data_provider.dag".to_string();
-        let tokens = v1_compiler_tokenize::tokenize(
+        let tokens = v1_compiler_tokenize::tokenize_module(
             content.to_string(),
             path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -443,10 +404,14 @@ pub(crate) fn heads_projection_divergences(files: &[(String, String)]) -> (usize
     let mut projected = crate::v1_std_core::empty_intern_table();
     let mut divergent = Vec::new();
     for (path, content) in files {
-        let tokens = pool_acquire::tokens_for(path, content);
+        let (artifact, lines) = pool_acquire::artifact_for(path, content);
         let mut si = HashMap::new();
-        si.insert(path.clone(), pool_acquire::newline_index_for(path, content));
-        let old = v1_compiler_parse::parse_heads_with_table(tokens, Rc::new(si), threaded.clone());
+        si.insert(path.clone(), lines);
+        let old = v1_compiler_parse::parse_heads_with_table(
+            v1_compiler_tokenize::module_tokens(artifact),
+            Rc::new(si),
+            threaded.clone(),
+        );
         let local = pool_acquire::heads_reading_for(path, content);
         let (new, table) = match project_heads_reading(&local, &projected) {
             Ok(v) => v,
@@ -503,16 +468,18 @@ mod heads_projection_tests {
         let files = fixture();
         let (a, b) = (&files[0], &files[1]);
         let mut si = HashMap::new();
-        si.insert(a.0.clone(), pool_acquire::newline_index_for(&a.0, &a.1));
+        let (artifact, lines) = pool_acquire::artifact_for(&a.0, &a.1);
+        si.insert(a.0.clone(), lines);
         let first = v1_compiler_parse::parse_heads_with_table(
-            pool_acquire::tokens_for(&a.0, &a.1),
+            v1_compiler_tokenize::module_tokens(artifact),
             Rc::new(si),
             crate::v1_std_core::empty_intern_table(),
         );
         let mut si = HashMap::new();
-        si.insert(b.0.clone(), pool_acquire::newline_index_for(&b.0, &b.1));
+        let (artifact, lines) = pool_acquire::artifact_for(&b.0, &b.1);
+        si.insert(b.0.clone(), lines);
         let threaded = v1_compiler_parse::parse_heads_with_table(
-            pool_acquire::tokens_for(&b.0, &b.1),
+            v1_compiler_tokenize::module_tokens(artifact),
             Rc::new(si),
             first.intern_table.clone(),
         );

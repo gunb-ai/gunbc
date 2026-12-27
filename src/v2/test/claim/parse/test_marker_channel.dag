@@ -1,63 +1,48 @@
 module v2.test.claim.parse.test_marker_channel
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-// THE DESIGN gunbc.design_argument::source_annotations OBLIGATION, READ AT ONE INTERFACE: the `test` marker is captured on a
-// channel disjoint from the semantic tree. So a marked declaration must DIFFER from an unmarked one in
-// v2.compiler.test_marker_capture and be IDENTICAL to it in the semantic projection. The capture half
-// runs tokenize, parse_module and the capture. The projection half runs v2.compiler.normalize
-// normalize_node over the real parse of one marked declaration twice -- on the marked shell and on
-// the declaration inside it -- and compares the two through content_hash (occurrence ids are not
-// hashed). That is the marker's whole contribution to lowering, measured at the lowering interface
-// with ONE parse, because a second parse and normalize put the claim over the floor's new-witness
-// eval-step budget. It uses the `test data` form: `test fn` and `test data` share one production and
-// one lowering arm (v2.compiler.body_lowering_fold body_lower_test_fn_decl_to_member), and the data
-// form is the one that fits the budget.
-//
-// The equality half is vacuous if both sides refuse or both collapse to one constant, so the
-// hash-differs control below must stay red-capable: a different declaration moves the hash.
-
-fn test_marker_parsed(src: String, file: Symbol) -> Outcome<ParseArtifact> {
-  let lm = dag_language_model()
-  match tokenize_prepared(text: src, file: file, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: ts, diagnostics: _ } => parse_module(tokens: ts, grammar: lm.grammar)
+fn test_marker_parsed(src: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } => v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar)
   }
 }
 
-fn test_marker_capture_of(src: String, file: Symbol) -> Outcome<TestMarkerChannel> {
+fn test_marker_capture_of(src: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.declaration_marker.TestMarkerChannel> {
   match test_marker_parsed(src: src, file: file) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: artifact, diagnostics: _ } => test_marker_capture(tree: artifact.tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => v2.compiler.test_marker_capture.test_marker_capture(tree: artifact.tree)
   }
 }
 
-fn test_marker_marks_only(src: String, file: Symbol, name: Symbol) -> Bool {
+fn test_marker_marks_only(src: String, file: v2.std.node.Symbol, name: v2.std.node.Symbol) -> Bool {
   match test_marker_capture_of(src: src, file: file) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: channel, diagnostics: _ } =>
-      (test_marker_channel_count(channel: channel) == 1)
-        && test_marker_channel_marks(channel: channel, name: name)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: channel, diagnostics: _ } =>
+      (v2.std.declaration_marker.test_marker_channel_count(channel: channel) == 1)
+        && v2.std.declaration_marker.test_marker_channel_marks(channel: channel, name: name)
   }
 }
 
-fn test_marker_refusal_reason(src: String, file: Symbol) -> String {
+fn test_marker_refusal_reason(src: String, file: v2.std.node.Symbol) -> String {
   match test_marker_capture_of(src: src, file: file) {
-    Accepted { value: _, diagnostics: _ } => "ACCEPTED"
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal(d: d).reason)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal(d: d).reason)
   }
 }
 
-fn test_marker_find_emitted(n: Node, emitted: Symbol) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: n) {
+fn test_marker_find_emitted(n: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
     Present { value: e } =>
-      if e == emitted { optional_present(value: n) } else { test_marker_find_emitted_under(n: n, emitted: emitted) }
+      if e == emitted { std.optional.optional_present(value: n) } else { test_marker_find_emitted_under(n: n, emitted: emitted) }
     Absent => test_marker_find_emitted_under(n: n, emitted: emitted)
   }
 }
 
-fn test_marker_find_emitted_under(n: Node, emitted: Symbol) -> Optional<Node> {
-  fold(n.children, init: optional_absent(), f: fn(acc, e) {
+fn test_marker_find_emitted_under(n: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Optional<v2.std.node.Node> {
+  fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
     match acc {
       Present { value: _ } => acc
       Absent => test_marker_find_emitted(n: e.target, emitted: emitted)
@@ -65,75 +50,70 @@ fn test_marker_find_emitted_under(n: Node, emitted: Symbol) -> Optional<Node> {
   })
 }
 
-fn test_marker_lowered_hash(n: Node) -> Optional<Hash> {
-  match normalize_node(n: n) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: lowered, diagnostics: d } =>
-      match admit_retention_free(tree: lowered, diagnostics: d) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: root, diagnostics: _ } => optional_present(value: content_hash(n: root))
+fn test_marker_lowered_hash(n: v2.std.node.Node) -> Optional<v2.std.node.Hash> {
+  match v2.compiler.normalize.normalize_node(n: n) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: lowered, diagnostics: d } =>
+      match v2.compiler.normalized_tree.admit_retention_free(tree: lowered, diagnostics: d) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: root, diagnostics: _ } => std.optional.optional_present(value: v2.std.node.content_hash(n: root))
       }
   }
 }
 
-// Both lowered hashes compared, or Absent when either side refused -- so a refusal can never read as
-// a match.
-fn test_marker_lowered_pair_agrees(left: Node, right: Node) -> Optional<Bool> {
+fn test_marker_lowered_pair_agrees(left: v2.std.node.Node, right: v2.std.node.Node) -> Optional<Bool> {
   match test_marker_lowered_hash(n: left) {
-    Absent => optional_absent()
+    Absent => std.optional.optional_absent()
     Present { value: l } =>
       match test_marker_lowered_hash(n: right) {
-        Absent => optional_absent()
-        Present { value: r } => optional_present(value: l == r)
+        Absent => std.optional.optional_absent()
+        Present { value: r } => std.optional.optional_present(value: l == r)
       }
   }
 }
 
-// The declaration inside the marked shell: the right projection of its `sequence(marker, decl)`.
-fn test_marker_inner_declaration(shell: Node) -> Optional<Node> {
-  match parse_production_captured_child_optional(node: shell) {
-    Absent => optional_absent()
+fn test_marker_inner_declaration(shell: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: shell) {
+    Absent => std.optional.optional_absent()
     Present { value: captured } =>
-      match named_child_lookup(root: captured, name: ^grammar_sequence_right_node_projection) {
-        NamedChildFound { target: t } => optional_present(value: t)
-        NamedChildMissing => optional_absent()
-        NamedChildAmbiguous => optional_absent()
+      match v2.std.node_query.named_child_lookup(root: captured, name: ^grammar_sequence_right_node_projection) {
+        NamedChildFound { target: t } => std.optional.optional_present(value: t)
+        NamedChildMissing => std.optional.optional_absent()
+        NamedChildAmbiguous => std.optional.optional_absent()
       }
   }
 }
 
-// The marked shell of `projection_source` against the declaration inside it.
 fn test_marker_shell_agrees_with_its_declaration() -> Optional<Bool> {
   match test_marker_projection_parsed() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: artifact, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       match test_marker_find_emitted(n: artifact.tree, emitted: ^dag_surface_test_fn_decl) {
-        Absent => optional_absent()
+        Absent => std.optional.optional_absent()
         Present { value: shell } =>
           match test_marker_inner_declaration(shell: shell) {
-            Absent => optional_absent()
+            Absent => std.optional.optional_absent()
             Present { value: inner } => test_marker_lowered_pair_agrees(left: shell, right: inner)
           }
       }
   }
 }
 
-// The first two data declarations in source order, gathered in one walk.
 type TestMarkerDeclarationPair {
-  first: Optional<Node>
-  second: Optional<Node>
+  first: Optional<v2.std.node.Node>
+  second: Optional<v2.std.node.Node>
 }
 
-fn test_marker_gather_data_decls(n: Node, acc: TestMarkerDeclarationPair) -> TestMarkerDeclarationPair {
+fn test_marker_gather_data_decls(n: v2.std.node.Node, acc: TestMarkerDeclarationPair) -> TestMarkerDeclarationPair {
   match acc.second {
     Present { value: _ } => acc
     Absent =>
-      match parse_production_emitted_identity_optional(node: n) {
+      match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
         Present { value: id } =>
           if id == ^dag_surface_data_decl {
             match acc.first {
-              Absent => TestMarkerDeclarationPair { first: optional_present(value: n), second: optional_absent() }
-              Present { value: _ } => TestMarkerDeclarationPair { first: acc.first, second: optional_present(value: n) }
+              Absent => TestMarkerDeclarationPair { first: std.optional.optional_present(value: n), second: std.optional.optional_absent() }
+              Present { value: _ } => TestMarkerDeclarationPair { first: acc.first, second: std.optional.optional_present(value: n) }
             }
           } else {
             fold(n.children, init: acc, f: fn(a, e) { test_marker_gather_data_decls(n: e.target, acc: a) })
@@ -143,34 +123,23 @@ fn test_marker_gather_data_decls(n: Node, acc: TestMarkerDeclarationPair) -> Tes
   }
 }
 
-// ONE SOURCE AND ONE PRODUCER FOR BOTH PROJECTION CLAIMS: the real parse of `projection_source`,
-// read by the 4c equality (the marked shell against the declaration inside it) AND by its
-// discrimination control (the two declarations of that same module against each other). WHAT IS
-// SHARED IS THE SOURCE LITERAL, THIS PRODUCER AND THE FIXTURE SHAPE, NOT A MATERIALIZED PARSE: the
-// runner's claim frames are isolated, so each claim recomputes this parse, twice across the pair,
-// until a controlled measurement justifies enrolling it. It carries NO warm-share row: a row's admission is decided by the
-// required floor's shared-fill ledger and claim-cost table, and gunbc#11742 took those lanes off the
-// merge path, so no figure for one could be produced on any head. A row can be added when the lanes
-// return and can measure it.
-fn test_marker_projection_parsed() -> Outcome<ParseArtifact> {
+fn test_marker_projection_parsed() -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
   test_marker_parsed(src: projection_source, file: ^test_marker_projection_subject)
 }
 
-// The first two declarations of `projection_source` -- the marked module's own `w` and the unmarked
-// `v` beside it -- against each other.
 fn test_marker_distinct_declarations_agree() -> Optional<Bool> {
   match test_marker_projection_parsed() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: artifact, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       let pair = test_marker_gather_data_decls(
         n: artifact.tree,
-        acc: TestMarkerDeclarationPair { first: optional_absent(), second: optional_absent() }
+        acc: TestMarkerDeclarationPair { first: std.optional.optional_absent(), second: std.optional.optional_absent() }
       )
       match pair.first {
-        Absent => optional_absent()
+        Absent => std.optional.optional_absent()
         Present { value: first } =>
           match pair.second {
-            Absent => optional_absent()
+            Absent => std.optional.optional_absent()
             Present { value: second } => test_marker_lowered_pair_agrees(left: first, right: second)
           }
       }
@@ -190,63 +159,45 @@ data mixed_source: String = "module m.t\n\nfn serving() -> Bool {\n  true\n}\n\n
 data broken_test_body_source: String = "module m.t\n\ntest fn witness_holds() -> Bool {\n  )\n}\n"
 data non_test_marker_source: String = "module m.t\n\nprobe fn witness_holds() -> Bool {\n  true\n}\n"
 
-// TREATMENT: the marker survives lowering's erasure, keyed by the declared member.
 test fn test_fn_marker_is_captured_holds() -> Bool {
   test_marker_marks_only(src: marked_fn_source, file: ^test_marker_fn_subject, name: ^witness_holds)
 }
 
-// The second authored form the marker admits.
 test fn test_data_marker_is_captured_holds() -> Bool {
   test_marker_marks_only(src: marked_data_source, file: ^test_marker_data_subject, name: ^witness_value)
 }
 
-// CONTROL: a module mixing serving and test code marks exactly the test declaration.
 test fn only_the_marked_declaration_is_captured_holds() -> Bool {
   test_marker_marks_only(src: mixed_source, file: ^test_marker_mixed_subject, name: ^witness_holds)
 }
 
-// CONTROL: an unmarked fn is absent from the channel.
 test fn plain_fn_is_not_captured_holds() -> Bool {
   match test_marker_capture_of(src: plain_fn_source, file: ^test_marker_plain_subject) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: channel, diagnostics: _ } => test_marker_channel_count(channel: channel) == 0
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: channel, diagnostics: _ } => v2.std.declaration_marker.test_marker_channel_count(channel: channel) == 0
   }
 }
 
-// STANDING RED: an identifier in marker position that is not `test` is refused, never recorded as a
-// marker and never skipped. The marker is the grammar's exact word `test`
-// (v2.extdeps.languages.dag dag_grammar_test_fn_decl_expr), so the refusal is the parse's own, at the
-// category (DeclarationMarkerNotTest), not a reader's spelling check after it.
 test fn non_test_marker_is_refused_holds() -> Bool {
   test_marker_refusal_reason(src: non_test_marker_source, file: ^test_marker_non_test_subject)
     == "parse_declaration_marker_not_test"
 }
 
-// A VALID `test` MARKER IS NEVER REPORTED AS A WRONG ONE. When the marked declaration's own body fails to
-// parse, the items end just before its `test`, and the module's leftover guard used to read that
-// identifier-then-`fn` as a marker that is not `test`: parse_declaration_marker_not_test, located at a
-// marker that was correct, while the defect was in the body. The guard now excludes the word `test`, so the
-// module takes the generic leftover refusal at the furthest failure. Red before the exclusion (the reason
-// was the marker one); the standing red above keeps the guard firing for a true wrong marker.
 test fn a_test_marker_over_an_unparseable_body_is_not_reported_as_a_wrong_marker_holds() -> Bool {
   test_marker_refusal_reason(src: broken_test_body_source, file: ^test_marker_broken_body_subject) == "parse_g0_tokens_remain"
 }
 
-// The generic refusal is located at the stray `)` (byte 48), not at the
-// declaration head the marker guard would have named.
 test fn that_refusal_is_located_at_the_body_token_holds() -> Bool {
   match test_marker_parsed(src: broken_test_body_source, file: ^test_marker_broken_body_subject) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      match diagnostics_fatal(d: d).at {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      match v2.std.diagnostic.diagnostics_fatal(d: d).at {
         SourcePortLocus { anchor: _, file: _, extent: ByteRange { start: s, end: _ } } => s == 48
         _ => false
       }
   }
 }
 
-// THE 4c EQUALITY: the marker contributes nothing to lowering. The marked shell lowers to exactly
-// what the declaration inside it lowers to.
 test fn marked_and_plain_declaration_share_one_semantic_projection_holds() -> Bool {
   match test_marker_shell_agrees_with_its_declaration() {
     Present { value: agrees } => agrees
@@ -254,8 +205,6 @@ test fn marked_and_plain_declaration_share_one_semantic_projection_holds() -> Bo
   }
 }
 
-// CONTROL for the equality: the projection does discriminate declarations, so its agreement above
-// is a reading and not a constant -- two declarations with different names and values differ.
 test fn a_different_declaration_moves_the_semantic_projection_holds() -> Bool {
   match test_marker_distinct_declarations_agree() {
     Present { value: agrees } => !agrees

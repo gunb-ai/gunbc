@@ -1,82 +1,59 @@
 module test.claim.cursor_sdk_argv_projection_witness
 
-import std.types { Bool, NonEmptyStr, String, FilePath }
-import extdeps.llm.cursor_sdk {
-  CursorSdkCredentialProjectionRefused,
-  cursor_sdk_environment_api_key_materialization,
-  cursor_sdk_project_materialization,
-  cursor_sdk_refuse_argv_api_key_projection,
-  cursor_sdk_projection_argv_excludes_token,
-  cursor_sdk_projection_binds_environment,
-}
-import gunbc.host.cursor_agent_realization { cursor_agent_pinned_program }
-import extdeps.llm.cursor_cli {
-  CursorAuth,
-  CursorApiKeyArgument,
-  CursorInvocation,
-  CursorRunShape,
-  CursorDefaultEditMode,
-  CursorSandboxEnabled,
-  CursorStreamJson,
-  cursor_api_key_env_var,
-  cursor_model_auto,
-  shape_cursor_invocation,
-  cursor_argv_contains,
-}
 
-data witness_key: NonEmptyStr = "synthetic-not-a-real-key" as NonEmptyStr
+data witness_key: std.types.NonEmptyStr = "synthetic-not-a-real-key" as std.types.NonEmptyStr
 
-fn witness_invocation(auth: CursorAuth) -> CursorInvocation {
-  CursorInvocation {
+fn witness_invocation(auth: extdeps.llm.cursor_cli.CursorAuth) -> extdeps.llm.cursor_cli.CursorInvocation {
+  extdeps.llm.cursor_cli.CursorInvocation {
     auth: auth,
-    run: CursorRunShape {
-      model: cursor_model_auto,
-      mode: CursorDefaultEditMode,
-      sandbox: CursorSandboxEnabled,
-      output_format: CursorStreamJson,
+    run: extdeps.llm.cursor_cli.CursorRunShape {
+      model: extdeps.llm.cursor_cli.cursor_model_auto,
+      mode: extdeps.llm.cursor_cli.CursorDefaultEditMode,
+      sandbox: extdeps.llm.cursor_cli.CursorSandboxEnabled,
+      output_format: extdeps.llm.cursor_cli.CursorStreamJson,
       force: false,
       trust_workspace: true,
-      workspace: "/srv/attempt" as FilePath,
-      prompt: "do the work" as NonEmptyStr,
+      workspace: "/srv/attempt" as std.types.FilePath,
+      prompt: "do the work" as std.types.NonEmptyStr,
     },
   }
 }
 
 test fn environment_materialization_binds_env_not_argv() -> Bool {
-  let projection = cursor_sdk_project_materialization(
-    materialization: cursor_sdk_environment_api_key_materialization(),
+  let projection = extdeps.llm.cursor_sdk.cursor_sdk_project_materialization(
+    materialization: extdeps.llm.cursor_sdk.cursor_sdk_environment_api_key_materialization(),
     environment_key_plaintext: witness_key,
   )
-  cursor_sdk_projection_binds_environment(
+  extdeps.llm.cursor_sdk.cursor_sdk_projection_binds_environment(
     projection: projection,
-    env_var: cursor_api_key_env_var,
+    env_var: extdeps.llm.cursor_cli.cursor_api_key_env_var,
   )
-    && cursor_sdk_projection_argv_excludes_token(
+    && extdeps.llm.cursor_sdk.cursor_sdk_projection_argv_excludes_token(
       projection: projection,
       forbidden_token: witness_key as String,
     )
 }
 
 test fn argv_api_key_projection_refuses() -> Bool {
-  match cursor_sdk_refuse_argv_api_key_projection(key: witness_key) {
-    CursorSdkCredentialProjectionRefused { reason } =>
+  match extdeps.llm.cursor_sdk.cursor_sdk_refuse_argv_api_key_projection(key: witness_key) {
+    extdeps.llm.cursor_sdk.CursorSdkCredentialProjectionRefused { reason } =>
       string_contains(s: reason as String, pattern: "argv")
     _ => false
   }
 }
 
 test fn cli_argument_arm_leaks_key_into_argv_red_control() -> Bool {
-  cursor_argv_contains(
-    argv: shape_cursor_invocation(
-    program: cursor_agent_pinned_program(),
-      inv: witness_invocation(auth: CursorApiKeyArgument { key: witness_key }),
+  extdeps.llm.cursor_cli.cursor_argv_contains(
+    argv: extdeps.llm.cursor_cli.shape_cursor_invocation(
+    program: gunbc.host.cursor_agent_realization.cursor_agent_pinned_program(),
+      inv: witness_invocation(auth: extdeps.llm.cursor_cli.CursorApiKeyArgument { key: witness_key }),
     ).argv,
     token: witness_key as String,
   )
-    && cursor_argv_contains(
-      argv: shape_cursor_invocation(
-    program: cursor_agent_pinned_program(),
-        inv: witness_invocation(auth: CursorApiKeyArgument { key: witness_key }),
+    && extdeps.llm.cursor_cli.cursor_argv_contains(
+      argv: extdeps.llm.cursor_cli.shape_cursor_invocation(
+    program: gunbc.host.cursor_agent_realization.cursor_agent_pinned_program(),
+        inv: witness_invocation(auth: extdeps.llm.cursor_cli.CursorApiKeyArgument { key: witness_key }),
       ).argv,
       token: "--api-key",
     )

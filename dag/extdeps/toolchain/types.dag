@@ -1,34 +1,29 @@
 module extdeps.toolchain.types
 
-import std.types { String, NonEmptyStr }
-import std.cache_identity { CacheInterfaceId }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "wiki.debian.org/ArchitectureSpecificsMemo"
   }
 }
 
 type Architecture = X86_64 | X86 | Aarch64 | Arm | Armv7 | Mips | Mipsel | Mips64 | Mips64el | Riscv64 | Wasm32
 
-// A total variant name for Architecture, for DIAGNOSTICS ONLY — a refusal that cannot say which architecture it refused is typed but not located (gunbc.design_argument::fail_closed). Deliberately NOT a wire label: every upstream that names architectures does so differently (debian arm64, Go GOARCH, sccache's musl tarball token, grub EFI filenames), and each of those already lives with its own upstream as a partial projection that REFUSES the arches that upstream does not publish. Reusing this name as a wire label would re-coin those authorities and defeat their fail-closed arms, so it is named for its purpose.
-fn architecture_diagnostic_name(arch: Architecture) -> NonEmptyStr {
+fn architecture_diagnostic_name(arch: Architecture) -> std.types.NonEmptyStr {
   match arch {
-    X86_64 => "X86_64" as NonEmptyStr
-    X86 => "X86" as NonEmptyStr
-    Aarch64 => "Aarch64" as NonEmptyStr
-    Arm => "Arm" as NonEmptyStr
-    Armv7 => "Armv7" as NonEmptyStr
-    Mips => "Mips" as NonEmptyStr
-    Mipsel => "Mipsel" as NonEmptyStr
-    Mips64 => "Mips64" as NonEmptyStr
-    Mips64el => "Mips64el" as NonEmptyStr
-    Riscv64 => "Riscv64" as NonEmptyStr
-    Wasm32 => "Wasm32" as NonEmptyStr
+    X86_64 => "X86_64" as std.types.NonEmptyStr
+    X86 => "X86" as std.types.NonEmptyStr
+    Aarch64 => "Aarch64" as std.types.NonEmptyStr
+    Arm => "Arm" as std.types.NonEmptyStr
+    Armv7 => "Armv7" as std.types.NonEmptyStr
+    Mips => "Mips" as std.types.NonEmptyStr
+    Mipsel => "Mipsel" as std.types.NonEmptyStr
+    Mips64 => "Mips64" as std.types.NonEmptyStr
+    Mips64el => "Mips64el" as std.types.NonEmptyStr
+    Riscv64 => "Riscv64" as std.types.NonEmptyStr
+    Wasm32 => "Wasm32" as std.types.NonEmptyStr
   }
 }
 
@@ -51,25 +46,21 @@ type RuntimePlatform {
 
 type ToolchainEnvIsolation
   = SharedHomeAcrossJobs
-  | PerJobCargoHome { cargo_home_var: NonEmptyStr, rustup_home_var: NonEmptyStr }
+  | PerJobCargoHome { cargo_home_var: std.types.NonEmptyStr, rustup_home_var: std.types.NonEmptyStr }
   | HermeticContainer
 
 type ToolchainCapability {
-  name: NonEmptyStr
-  version: NonEmptyStr
+  name: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
   env_isolation: ToolchainEnvIsolation
-  linked_cache_interface: CacheInterfaceId?
+  linked_cache_interface: std.cache_identity.CacheInterfaceId?
 }
 
 type ToolchainRequirement {
-  name: NonEmptyStr
-  version: NonEmptyStr
+  name: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
 }
 
-// THE aarch64 PREDICATE, here rather than at each consumer. A consumer asking "is this arm64"
-// had been hand-enumerating all eleven variants to answer one bit, which is a second and
-// silently-driftable copy of this coproduct's shape: add a variant and every such match must be
-// found and edited, while this one function is the only place the question is answered.
 fn architecture_is_aarch64(a: Architecture) -> Bool {
   match a {
     Aarch64 => true

@@ -1,53 +1,9 @@
 module v2.test.claim.long.mandatory_tag_gate_witness
 
 
-import std.types { List }
-import v2.compiler.tokenize { tokenize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.normalize { normalize }
-import v2.compiler.compile {
-  CompileLens,
-  required_lenses_at_grain,
-  CompileLensRoot
-}
-import v2.compiler.infer { InferredTree }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.lens.mandatory_tag { mandatory_tag_compile_gate_with_provenance }
-import v2.compiler.resolve { member_kind_channel_of_tree }
-import v2.std.member_declaration_kind { MemberKindChannel }
-import v2.compiler.namespace_graft { namespace_graft_build_body_conj, namespace_graft_fold_spine, namespace_graft_wrap_module_shell }
-import std.algebra { Cons, Empty, empty_map }
 
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Outcome, Rejected }
-import v2.std.integer { Int }
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.witness { Witness }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// RED/GREEN controls for the mandatory-tag compile gate at the two grains the accumulator-copy
-// precedent fixed (gate grain = the tree shape the lens provably reads; door grain = the
-// CompileLensRoot partition of required_compile_lens_roster). LONG-lane resident (operator 5s rule 2026-07-12,
-// gunbc.ci.ci_layer_roots long_lane_exclusion_note): each witness tokenizes/parses a module through
-// the interpreted v2 frontend with the full dag language model, ~5s+ per witness, over the per-PR
-// fast-lane eval budget - discovery excludes test/claim/long/ at dir grain and the run-29892063728
-// receipt shows all 12 witnesses EvalBudgetExceeded in place. Recipe: gunbc run --source-root
-// src/v2 --source-root dag --entry src/v2/test/claim/long/mandatory_tag_gate_witness.dag
-// --function <test fn>, once per test fn; the interpreter reports each Bool in its refusal line
-// (the claim_batch recipe it replaces ran all 12 in ~2min, receipted green 2026-07-22, 12/12 PASS). Parse grain carries the full declaration (name lexeme, type annotation, value
-// vocabulary), so every arm is exercised there, including the misnamed-anchor control - the exact
-// #6991 regression class this wall makes unwritable. Normalize grain lowers a data declaration to a named
-// nullary Arrow member (body_lower_data_decl_to_member, #12197, 2026-09-24), which the gate reads
-// for name, type and value; the normalized controls cover clean/missing/misnamed (the wrong-type,
-// file-scheme and bogus-scheme reds at this grain were measured and each exceeds the new-witness
-// eval-step budget, so they are not enrolled; parse grain carries those arms). Regression receipt: the 2026-07-22 12/12 run predates that
-// lowering, after which the gate read no declaration at this grain and reported every tagged module
-// missing (eea7e8ea86); scheme enforcement at corpus scale rides the parse-grain corpus witness. The roster control
-// proves enrollment by execution: a violating module tree pushed through every enrolled root lens
-// yields a rejection whose head reason is mandatory_tag_missing_required_decl - a reason only this
-// lens emits.
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data src_clean: String = "module extdeps.gate_probe_clean\n\ndata extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {\n  uri: Uri {\n    scheme: Https\n    locator: \"example.org/authority\"\n  }\n}\n"
 
@@ -67,16 +23,16 @@ data src_exempt_fixture: String = "module extdeps.fixture.gate_probe_planted\n\n
 
 type GrainProbe
   = GrainStageRejected
-  | GrainTree { root: Node, channel: MemberKindChannel }
+  | GrainTree { root: v2.std.node.Node, channel: v2.std.member_declaration_kind.MemberKindChannel }
 
 fn parse_grain_tree(source: String) -> GrainProbe {
-  let lm = dag_language_model()
-  match tokenize(text: source, file: ^mandatory_tag_gate_witness_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => GrainStageRejected
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => GrainStageRejected
-        Accepted { value: artifact, diagnostics: _ } => GrainTree { root: artifact.tree, channel: no_member_declaration_kinds() }
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source, file: ^mandatory_tag_gate_witness_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => GrainStageRejected
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => GrainStageRejected
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => GrainTree { root: artifact.tree, channel: no_member_declaration_kinds() }
       }
   }
 }
@@ -85,12 +41,12 @@ fn normalized_grain_tree(source: String) -> GrainProbe {
   match parse_grain_tree(source: source) {
     GrainStageRejected => GrainStageRejected
     GrainTree { root: parse_root } =>
-      match normalize(parse_tree: parse_root) {
-        Rejected { diagnostics: _ } => GrainStageRejected
-        Accepted { value: normalized, diagnostics: _ } =>
-          match member_kind_channel_of_tree(tree: normalized) {
-            Rejected { diagnostics: _ } => GrainStageRejected
-            Accepted { value: channel, diagnostics: _ } => GrainTree { root: normalized.root, channel: channel }
+      match v2.compiler.normalize.normalize(parse_tree: parse_root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => GrainStageRejected
+        v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
+          match v2.compiler.resolve.member_kind_channel_of_tree(tree: normalized) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => GrainStageRejected
+            v2.std.diagnostic.Accepted { value: channel, diagnostics: _ } => GrainTree { root: normalized.root, channel: channel }
           }
       }
   }
@@ -100,20 +56,20 @@ fn gate_accepts_tree(probe: GrainProbe) -> Bool {
   match probe {
     GrainStageRejected => false
     GrainTree { root: root, channel: channel } =>
-      match mandatory_tag_compile_gate_with_provenance(node: root, channel: channel) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+      match v2.lens.mandatory_tag.mandatory_tag_compile_gate_with_provenance(node: root, channel: channel) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
-fn gate_rejects_tree_with(probe: GrainProbe, reason: Symbol) -> Bool {
+fn gate_rejects_tree_with(probe: GrainProbe, reason: v2.std.node.Symbol) -> Bool {
   match probe {
     GrainStageRejected => false
     GrainTree { root: root, channel: channel } =>
-      match mandatory_tag_compile_gate_with_provenance(node: root, channel: channel) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
+      match v2.lens.mandatory_tag.mandatory_tag_compile_gate_with_provenance(node: root, channel: channel) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           if d.head.reason == reason {
             true
           } else {
@@ -188,16 +144,16 @@ test fn mandatory_tag_normalized_grain_misnamed_rejects() -> Bool {
   )
 }
 
-fn roster_rejects_with(probe: GrainProbe, reason: Symbol) -> Bool {
+fn roster_rejects_with(probe: GrainProbe, reason: v2.std.node.Symbol) -> Bool {
   match probe {
     GrainStageRejected => false
     GrainTree { root: root, channel: _ } =>
-      let inferred = InferredTree { root: root, facts: empty_map() }
-      fold(required_lenses_at_grain(grain: CompileLensRoot), init: false, f: fn(acc, lens) {
+      let inferred = v2.compiler.inferred_tree.InferredTree { root: root, facts: std.algebra.empty_map() }
+      fold(v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensRoot), init: false, f: fn(acc, lens) {
         acc
           || match lens.gate(inferred) {
-            Accepted { value: _, diagnostics: _ } => false
-            Rejected { diagnostics: d } =>
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
               if d.head.reason == reason {
                 true
               } else {

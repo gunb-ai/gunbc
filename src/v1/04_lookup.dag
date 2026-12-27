@@ -1,143 +1,45 @@
 module v1.compiler.infer_lookup
 
-import std.induction { SubValueRelation }
-import v1.compiler.infer_items { ItemKind, FnItem, TypeItem, ServiceItem, ResourceItem, DataItem, OtherItem, item_kind }
-import std.types { is_kernel_type }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.primitive_projection {
-  PrimitiveProjection, PrimitiveIdentity, primitive_identity_runtime_name,
-  ProjectionFidelity, HostRealizedSeam, ModeledProjection, DivergentProjection,
-  primitive_projection_row_for_declaration
-}
 
-import v1.std.core {
-  DeclaredCallableIdentity,
-  Node, param_node_name_at, param_node_type_expr,
-  authored_name_at, NewlineIndex, find_child_named, has_child_named,
-  qualified_last_segment,
-  InferredNode, Resolved, TypeVariable,
-  Cardinality, Required,
-  is_interpreter_blocking_diagnostic,
-  MethodSemantics, PlainMethodSemantics, AlgebraMethodSemantics, ServiceMethodSemantics,
-  CallTargetIdentity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
-  FieldAccessStyle, OptionalUnwrap,
-  FieldValueShape, PlainValue, OptionalValue,
-  FieldSummary,
-  with_optional_cardinality, with_required_cardinality, preserve_outer_optional_cardinality,
-  Connective, Conj, Disj, NoConnective,
-  ErrorNode,
 
-  CardOptional,
-  error_type
-}
 
-import std.algebra {
-  CollectionSizeEffect, CostShape, AlgebraFieldTemplate,
-  AlgebraTypeTemplate, ReceiverSelf, ContainerOf, ContainerSource, SameAsReceiver, Named,
-  kernel_algebra_profile, algebra_templates_for_profile, algebra_method_template_name
-}
 
-import v1.compiler.infer_types {
-  child_type_node,
-  nominal_type_ref,
-  normalize_access_type_node, node_is_keyed_collection, node_is_set_collection,
-  method_receiver_element_node,
-  emit_map_has,
-  enrich_kernel_type, is_declared_container_alias_spelling, reground_alias_carrier_identity,
-  kernel_profile_lookup,
-  instantiate_algebra_type,
-  instantiate_algebra_field,
-  applied_field_type, type_node_is_callable
-}
 
-import v1.compiler.infer_env {
-  TypeEnv, TypeBinding, authored_name, census_declaration_type_env, declared_module_owner, declaration_substitution_basis,
-  is_recursive_type, lookup_type, lookup_type_for,
-  GlobalBareLookupState, GlobalBareCandidate, borrowed_generic_param_names, global_bare_policy_candidate, global_bare_declarer_in_scope, lookup_binding_by_name, lookup_binding_by_name_local, qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup,
-  listed_import_required_bare_call_blocked, import_visible_name
-}
 
-import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs }
 
-import v1.compiler.infer_emit_info {
-  build_struct_field_summaries, build_enum_field_summaries
-}
 
-import v1.compiler.infer_sigs {
-  ResolvedFuncSig, ResolvedFuncEnv, lookup_resolved_sig, ResolvedFormal,
-  DeclarationBoundFormals, KernelGroundedFormals,
-  FuncSigLookup, FuncSigResolved, FuncSigUnresolved, FuncSigAmbiguous,
-  CallableCandidate, CallableIdentity, DeclaredCallable, BuiltinCallable,
-  parent_closure_callable_candidates, owner_module_leaf_callable_candidates, decide_callable_candidates
-}
 
-import v1.compiler.infer_service {
-  OpEntry, ServiceMethodResult,
-  check_service_method_call_node
-}
 
-import v1.compiler.infer_method {
-  infer_builtin_call_type,
-  bare_call_non_declaration_binding, EmptyCollectionConstructor, BuiltinFunction,
-  KernelMethodOnly, DeclarationOnly
-}
-
-fn is_type_variable(inferred: InferredNode) -> Bool {
+fn is_type_variable(inferred: v1.std.core.InferredNode) -> Bool {
   match inferred {
-    TypeVariable { id: _ } => true
+    v1.std.core.TypeVariable { id: _ } => true
     _ => false
   }
 }
 
 type KnownMethodResolution {
-  semantics: MethodSemantics?
-  result_type: Node?
-  diagnostics: List<ErrorNode>
+  semantics: v1.std.core.MethodSemantics?
+  result_type: v1.std.core.Node?
+  diagnostics: List<v1.std.core.ErrorNode>
   rest_operation: Bool
 }
 
-fn lookup_in_scope(locals: Map<String, TypeBinding>, name: String) -> Node? {
+fn lookup_in_scope(locals: Map<String, v1.compiler.infer_env.TypeBinding>, name: String) -> v1.std.core.Node? {
   match map_get(locals, name) {
     Present { value: binding } => Present { value: binding.resolved }
     Absent => Absent
   }
 }
 
-// A REGISTERED BUILTIN IS A CANDIDATE, NOT A FALLBACK.
-//
-// This is half of gap-analysis row 30. `map_get` names two callables -- the builtin (contract at
-// `std.primitives` `map_get_contract`, returning Optional<V>) and `v2.std.collection.map_get`
-// (returning Outcome<Optional<V>>) -- and which one a bare call meant was decided by whether the
-// consumer's TRANSITIVE IMPORT CLOSURE happened to reach the declaration. One unrelated import
-// edge added to `extdeps.git` moved two unrelated modules' closures and silently re-typechecked
-// three untouched files. Making the builtin a candidate is what lets the collision be SEEN;
-// nothing here ranks it above or below a declaration, because any ranking answers the question
-// silently and the ranking is not the defect -- answering at all is.
-//
-// THE ADMISSION TEST IS THE REGISTRY, AND NOTHING ELSE. An earlier revision of this function
-// also excluded `algebra_method_template_name(name)`, reasoning that receiver-dispatched names
-// (`filter`, `any`, `contains`) belong to the known-method ExprCall arm and would make every
-// module declaring a collection-shaped name a collision. MEASURED, that guard was redundant for
-// the names it named and fatal for the ones it did not: of the ~50 algebra template names only
-// 19 carry a `builtin_function_registry` row, and `filter`/`any`/`contains`/`fold`/`map` are not
-// among them -- `infer_builtin_call_type` already answers Absent for those, so they were never
-// candidates and the guard changed nothing about them. What it DID exclude was the 19 names that
-// do have a free-call surface, `map_get` first among them -- the exact name gap-analysis row 30
-// is about. The wall could not fire for its own specimen, and the witness that should have shown
-// that returned `false` in a way indistinguishable from a broken fixture.
-//
-// A registry row is precisely "a bare call to this name types against a primitive", which IS the
-// admission question. The method surface is a different seam with a different dispatch and needs
-// no exclusion here, because a name without a registry row produces no candidate anyway.
-fn builtin_callable_candidates(name: String) -> List<CallableCandidate> {
-  match infer_builtin_call_type(name: name) {
+fn builtin_callable_candidates(name: String) -> List<v1.compiler.infer_sigs.CallableCandidate> {
+  match v1.compiler.infer_method.infer_builtin_call_type(name: name) {
     Present { value: builtin_return } =>
-      [CallableCandidate {
-        identity: BuiltinCallable { primitive_name: name },
-        sig: ResolvedFuncSig {
+      [v1.compiler.infer_sigs.CallableCandidate {
+        identity: v1.compiler.infer_sigs.BuiltinCallable { primitive_name: name },
+        sig: v1.compiler.infer_sigs.ResolvedFuncSig {
           name: name,
           params: [],
-          resolved_formals: KernelGroundedFormals { formals: [] },
+          resolved_formals: v1.compiler.infer_sigs.KernelGroundedFormals { formals: [] },
           inferred: builtin_return,
           output_provenance: [],
           variant_provenance: empty_map()
@@ -147,23 +49,12 @@ fn builtin_callable_candidates(name: String) -> List<CallableCandidate> {
   }
 }
 
-// DID THE AUTHOR NAME THIS DECLARATION, OR DID A CLOSURE SUPPLY IT?
-//
-// Three states, and the third must not collapse into either other. The authority is
-// `type_env.authored_import_names` -- the LISTED-import arm alone -- and NOT
-// `source_visible_names`, which is a union of both import arms and cannot answer this question.
-// An is_all import contributes every name in the imported module's interface plus every name
-// that module acquired through ancestry, so `import v2.std.collection` would put `map_get` in
-// source_visible_names without the author ever writing the word, and the ancestry half
-// contributes names transitively -- which IS the closure-supply case this wall exists to refuse,
-// arriving through a set whose name suggests the opposite. Membership in source_visible_names is
-// necessary for "the author named this" and not sufficient for it.
 type AuthorNamedVisibility
   = AuthorNamedThisName
   | AuthorNamedNothingForThisName
   | VisibilityUnobservable
 
-fn author_named_visibility(type_env: TypeEnv, name: String) -> AuthorNamedVisibility {
+fn author_named_visibility(type_env: v1.compiler.infer_env.TypeEnv, name: String) -> AuthorNamedVisibility {
   if map_is_empty(m: type_env.authored_import_names) {
     VisibilityUnobservable
   } else {
@@ -175,188 +66,50 @@ fn author_named_visibility(type_env: TypeEnv, name: String) -> AuthorNamedVisibi
   }
 }
 
-// IS THE BUILTIN A SECOND AUTHORITY, OR THE SAME ONE SEEN THROUGH A DECLARATION?
-//
-// A declared name that PROJECTS a primitive is not a rival authority for it -- it is the
-// primitive's modeled surface, and collecting both would refuse a corpus that is doing exactly
-// what the model says to do. `std.primitive_identity` (gunbc#8964) answers this per declaration,
-// and the three answers are not interchangeable:
-//
-//   HostRealizedSeam / ModeledProjection  -- ONE authority. The declaration is the primitive's
-//        surface (a self-call seam, or a real body the builtin arm intercepts ahead of), so the
-//        builtin is dropped and the declared population decides alone.
-//   DivergentProjection                   -- TWO authorities, and the divergence is the reason.
-//        `v2.std.collection.map_get` returns Outcome<Optional<V>> where the primitive returns
-//        Optional<V>. Both candidates are kept and the call REFUSES. This is row 30's specimen.
-//   no roster row (`Absent`)              -- SUPPRESS. See the arm note below: at this seam the
-//        two absence states are not distinguishable, and the direction is the safe one.
-//
-// The asymmetry is deliberate: the builtin is RETAINED only when a declared candidate positively
-// says the two are different authorities.
-//
-// THE `Absent` ARM IS A CONSUMER-SIDE POLICY CHOICE, NOT A FACT ABOUT THE PRIMITIVE, and it is
-// written down here rather than left implicit because an unexplained arm reads as an oversight.
-// This seam decides nothing about the taxonomy -- it never inspects a PrimitiveIdentity, compares
-// an authored symbol, or supplements a roster row; it asks one exact-declaration question and maps
-// the answer onto one local question. What it DOES decide is which way THIS consumer fails when
-// the roster has no row, and it fails toward today's behaviour.
-//
-// AND THAT ARM IS A NARROWER WALL THAN THE ONE THIS FILE ORIGINALLY CARRIED, which is stated
-// rather than smoothed over. `std.primitive_identity` answers a TOTAL three-arm question that
-// separates "classified as not a projection" from "nobody has classified this yet" -- and against
-// that answer this seam refused the first and suppressed the second. It cannot consume that answer:
-// the disposed/undisposed split is DERIVED from the five-surface census, whose interpreter roster
-// reaches v2 and so cannot enter the seed's closure (`std.primitive_projection`'s own boundary
-// note records this, and the 31 interpreter-only symbols are why the census cannot simply drop it).
-// The seed-safe leaf answers the EXACT question only -- is there a roster row -- so both absence
-// states arrive here as one `Absent`, and one direction has to cover both.
-//
-// SUPPRESS IS THE DIRECTION, and it is not a preference. 196 of 209 census symbols are undisposed,
-// so refusing on absence would make the wall strictest exactly where it knows least and scale its
-// strictness INVERSELY with how much census work remains done -- measured, that is 608 refusals
-// across 79 files on four names, none of them a genuine two-authority collision. Suppressing costs
-// the NoPrimitive half of the wall: a declared name unrelated to any primitive no longer rivals a
-// same-named builtin. That half was never a regression guard -- it is today's behaviour, which
-// already resolves such a call to the declaration -- and what survives is what row 30 is about:
-// a DivergentProjection still refuses, and two declared candidates still refuse on cardinality.
-//
-// NEXT-RUNG TRIGGER for restoring the NoPrimitive half: a seed-safe carrier for the disposed /
-// undisposed distinction. That is a census-shaped question, not a resolution-shaped one, and it
-// belongs to whoever owns the surface snapshot rather than to this file.
-fn declared_candidate_rivals_the_builtin(candidate: CallableCandidate) -> Bool {
+fn declared_candidate_rivals_the_builtin(candidate: v1.compiler.infer_sigs.CallableCandidate) -> Bool {
   match candidate.identity {
-    BuiltinCallable { primitive_name: _ } => false
-    DeclaredCallable { identity: identity } =>
-      match primitive_projection_row_for_declaration(
-        declaration: decl_ref(module_path: identity.owner_module_path, decl_name: identity.decl_name)
+    v1.compiler.infer_sigs.BuiltinCallable { primitive_name: _ } => false
+    v1.compiler.infer_sigs.DeclaredCallable { identity: identity } =>
+      match std.primitive_projection.primitive_projection_row_for_declaration(
+        declaration: std.decl_ref.decl_ref(module_path: identity.owner_module_path, decl_name: identity.decl_name)
       ) {
         Present { value: row } =>
           match row.fidelity {
-            HostRealizedSeam => false
-            ModeledProjection => false
-            DivergentProjection { divergence: _ } => true
+            std.primitive_projection.HostRealizedSeam => false
+            std.primitive_projection.ModeledProjection => false
+            std.primitive_projection.DivergentProjection { divergence: _ } => true
           }
         Absent => false
       }
   }
 }
 
-fn builtin_is_a_rival_authority(declared: List<CallableCandidate>) -> Bool {
+fn builtin_is_a_rival_authority(declared: List<v1.compiler.infer_sigs.CallableCandidate>) -> Bool {
   declared |> any(c => declared_candidate_rivals_the_builtin(candidate: c))
 }
 
-// A DECLARATION'S IDENTITY IS ITS LAST SEGMENT, NEVER THE SPELLING THE CALLER USED.
-//
-// The four DeclaredCallableIdentity constructions in this module took `decl_name` from the
-// authored name. For a qualified call that name is the whole dotted path, so `v2.std.grammar.f(..)`
-// resolved with owner `v2.std.grammar` AND decl_name `v2.std.grammar.f`, and 05_emit_rust rendered
-// `crate::v2_std_grammar::v2.std.grammar.f(..)` -- 102 E0425s in the v2 compiler closure. The same
-// pair also keys `lookup_item` for default-argument filling and `decl_ref` for the primitive
-// projection roster, so both silently missed on every qualified call.
-//
-// `qualified_last_segment` is the idiom `constructor_declaration_for_admission` already uses for
-// exactly this, and it is the identity on a bare name -- so it is applied at all four sites rather
-// than at the one that was measured failing, which removes the class instead of an instance.
-//
-// TARGET SELECTION, DECIDED HERE AND CONSUMED VERBATIM BY EMISSION.
-//
-// A call's target is chosen once, from the declaration resolution actually bound, and 05_emit
-// reads the answer instead of re-deriving one from the authored leaf spelling. The projection
-// roster is the authority for whether a declaration IS a primitive: HostRealizedSeam and
-// ModeledProjection both mean the declaration and the primitive are one authority, so the call
-// lowers through the v1_rt bridge; DivergentProjection means they are genuinely two, and the
-// declaration is what the author called, so it stays a source call.
-//
-// The runtime NAME comes from the roster row's primitive identity, never from the call's leaf
-// spelling. That is the whole repair: a bare `contains` resolving to a v2 declaration no longer
-// reaches the bridge merely because `contains` is also a v1_rt name.
-//
-// BOTH PROJECTED CLASSES CARRY `projected_from`: THE RECORD IS THE ONLY CALL BINDING THE TWO
-// REALIZATIONS SHARE. `projected_from` names the declaration the primitive was projected from.
-// The Rust emitter reads it when the identity-keyed bridge inventory has no row for the primitive
-// and emits the
-// declaration (`call_target_projected_declaration`, 05_emit_rust); the seed interpreter realizes
-// the primitive from its host table and otherwise binds this declaration (v1_interpreter.rs, the
-// record's primitive arm). Left `None` on a seam, the interpreter had nothing in the record to
-// bind and answered the call from its own by-name search -- a callable the checker never named,
-// which is the per-realization divergence this retires (gunbc.recurring_failure_mode
-// .an_unimported_bare_name_binds_differently_per_realization). `std.algebra.length`
-// (ModeledProjection) has always carried it; a host seam (`fn X(..) { X(..) }` at v2.std.node,
-// std.algebra, std.host_text) is the same shape with a host realization where the model is, so
-// ONE RULE covers both classes: the row's declaration goes into the record, no per-name list.
-// A call whose primitive has NEITHER a realization in the target NOR a projected declaration
-// refuses, located, in both realizations: the interpreter says so, and 05_emit_rust writes the
-// `no v1_rt realization and no declaration to emit` refusal. The self-call hazard that once
-// argued against carrying it on a seam is unchanged in kind: a seam emitted without a registry
-// row calls a declaration whose body re-enters the primitive, where it previously panicked on
-// the refusal -- both unreachable in the measured sources (every seam the seed evaluates has a
-// registry row; the interpreter refuses the combination outright, `primitive_call_disposition`),
-// and closing it in the emitter is the filed follow-up.
-fn resolved_declaration_call_target(declared: DeclaredCallableIdentity) -> CallTargetIdentity {
-  match primitive_projection_row_for_declaration(
-    declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name)
+fn resolved_declaration_call_target(declared: v1.std.core.DeclaredCallableIdentity) -> v1.std.core.CallTargetIdentity {
+  match std.primitive_projection.primitive_projection_row_for_declaration(
+    declaration: std.decl_ref.decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name)
   ) {
     Present { value: row } =>
       match row.fidelity {
-        // ONE RULE OVER BOTH PROJECTED CLASSES (see the block above): the record carries the
-        // declaration the primitive was projected from, whichever way the target realizes it.
-        HostRealizedSeam => RuntimePrimitiveCall { primitive_name: primitive_identity_runtime_name(identity: row.primitive), projected_from: Present { value: declared } }
-        ModeledProjection => RuntimePrimitiveCall { primitive_name: primitive_identity_runtime_name(identity: row.primitive), projected_from: Present { value: declared } }
-        DivergentProjection { divergence: _ } =>
-          SourceDeclarationCall { owner_module_path: declared.owner_module_path, decl_name: declared.decl_name }
+        std.primitive_projection.HostRealizedSeam => v1.std.core.RuntimePrimitiveCall { primitive_name: std.primitive_projection.primitive_identity_runtime_name(identity: row.primitive), projected_from: Present { value: declared } }
+        std.primitive_projection.ModeledProjection => v1.std.core.RuntimePrimitiveCall { primitive_name: std.primitive_projection.primitive_identity_runtime_name(identity: row.primitive), projected_from: Present { value: declared } }
+        std.primitive_projection.DivergentProjection { divergence: _ } =>
+          v1.std.core.SourceDeclarationCall { owner_module_path: declared.owner_module_path, decl_name: declared.decl_name }
       }
-    Absent => SourceDeclarationCall { owner_module_path: declared.owner_module_path, decl_name: declared.decl_name }
+    Absent => v1.std.core.SourceDeclarationCall { owner_module_path: declared.owner_module_path, decl_name: declared.decl_name }
   }
 }
 
-// THE UNRESOLVED ARM IS NOT A FALLBACK TO NAME MATCHING. A registered builtin is the one thing a
-// bare name may legitimately BE when no declaration answered -- `infer_builtin_call_type` is the
-// same registry the ExprCall arm already routes such calls through -- and anything else is
-// genuinely undetermined. Ambiguity is refused upstream and carries no single target, so it is
-// Undetermined here rather than a guess at which candidate emission should prefer.
-// THE CENSUS DECLARATION BEHIND AN UNRESOLVED SIGNATURE, AS AN IDENTITY AND NOTHING MORE.
-//
-// This answers the producer, not a downstream consumer: `call_target_for_direct_call` calls it at
-// the point that would otherwise construct CallableUnresolved, AFTER body-local, declared-sig,
-// builtin-registry, and empty-collection constructor classification. Resolving it below the
-// seam instead would leave other consumers of the same outcome reading "unresolved" while this one
-// reads "declared" -- the authority-substitution geometry the outcome type exists to remove.
-//
-// THE KIND GATE EXCLUDES WHAT IS NOT CALLABLE; IT DOES NOT DEMAND PROOF OF WHAT IS.
-// `item_kind` reads FnItem off the presence of a BODY, and a census node is a
-// borrowed declaration surface that carries a signature without one -- so a nullary fn reached
-// this way reads as OtherItem, and an admit-list of the callable kind refuses every member
-// of the population this arm exists to serve. The call position is what establishes that the name
-// is being called; what the kind can still tell us is that the declaration is a TYPE, a SERVICE, a
-// RESOURCE or a DATA row, none of which a call may target. The match names every arm, so a kind
-// added later must be answered here rather than fall into the callable side.
-// THE CENSUS NEVER SERVES AN ALGEBRA METHOD-TEMPLATE NAME. `func_sig_from_global_bare` already
-// answers Unresolved for those names so the ExprCall known-method bridge types them. Returning a
-// census identity here made CallTargetOutcome look like a declaration, so constructor admission
-// ran on an owner the product did not acquire and the method bridge never ran (public main
-// regression after pool_qualified_fill deletion: bare `map`/`join` as InternalError not-found,
-// plus borrowed generic T field misses).
-fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> BorrowedCensusDecl? {
-  // The method-template gate keeps a receiver-dispatched name (bare `map`/`join`) from binding to a
-  // census declaration and short-circuiting the known-method bridge. It must NOT suppress a name the
-  // calling module has *listed-imported* as a free function: under namespace-only resolution imports
-  // are not carried in the func env, so a bare call to such an imported function is answered only by
-  // this census authority, and blanket-bailing on the method-template spelling left it with no callee
-  // identity (the effect join then refused for `skip`, a std.algebra free fn that is also a method
-  // template name). Yield the gate exactly when the name is import-visible.
-  if algebra_method_template_name(name: func_name) && !import_visible_name(env: type_env, name: func_name) {
+fn census_declaration_identity(type_env: v1.compiler.infer_env.TypeEnv, func_name: String) -> BorrowedCensusDecl? {
+  if std.algebra.algebra_method_template_name(name: func_name) && !v1.compiler.infer_env.import_visible_name(env: type_env, name: func_name) {
     Absent
   } else {
   match borrowed_census_decl(type_env: type_env, name: func_name) {
     BorrowedCensusDeclFound { declaration: bd } =>
-      match item_kind(item: bd.node) {
-        TypeItem => Absent
-        ServiceItem => Absent
-        ResourceItem => Absent
-        DataItem => Absent
-        FnItem => Present { value: bd }
-        OtherItem => Present { value: bd }
-      }
+      if callable_kind_admits(node: bd.node, admit_data_values: false) { Present { value: bd } } else { Absent }
     BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
     BorrowedCensusDeclNotFound => Absent
   }
@@ -364,116 +117,56 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
 }
 
 
-// THE SAME MAPPING resolved_plain_call_target MAKES, READ OFF THE PARTITIONED OUTCOME.
-//
-// Behaviour is identical by construction: FuncSigResolved answered the declaration target and
-// still does; FuncSigUnresolved consulted builtin_call_target_or_undetermined, and the builtin
-// half of that question is now decided one seam earlier by infer_builtin_call_type -- THE SAME
-// AUTHORITY, asked once instead of twice -- so BuiltinCallableResolved answers the primitive.
-//
-// CallableUnresolved NO LONGER ANSWERS UNDETERMINED. That arm used to inherit the signature
-// lookup's silence, and the sig is silent about a nullary borrowed declaration for a reason that
-// has nothing to do with identity: `func_sig_from_global_bare` admits a census declaration only
-// when it can also produce a RETURN TYPE, evidenced by `params > 0 || inferred != none ||
-// type_annotation != none`, and a nullary census node carries none of the three. Identity does not
-// depend on the return type -- the census already names the owning module -- so this arm asks the
-// census directly instead.
-fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTargetIdentity {
+fn callable_kind_admits(node: v1.std.core.Node, admit_data_values: Bool) -> Bool {
+  if node.connective == v1.std.core.Disj {
+    false
+  } else if node.match_pattern != none {
+    false
+  } else {
+    match v1.compiler.infer_items.item_kind(item: node) {
+      v1.compiler.infer_items.TypeItem => false
+      v1.compiler.infer_items.ServiceItem => false
+      v1.compiler.infer_items.ResourceItem => false
+      v1.compiler.infer_items.DataItem => admit_data_values
+      v1.compiler.infer_items.FnItem => true
+      v1.compiler.infer_items.OtherItem => true
+    }
+  }
+}
+
+fn resolved_plain_call_target_for_outcome(outcome: v1.compiler.infer_sigs.CallTargetOutcome) -> v1.std.core.CallTargetIdentity {
   match outcome {
     DeclaredCallableResolved { sig: _, declared: d } => resolved_declaration_call_target(declared: d)
     DeclaredCallableIdentityResolved { declared: d } => resolved_declaration_call_target(declared: d)
-    // THE BUILTIN ARM CARRIES THE DECLARATION THE PRODUCER FOUND, when it found one: same field, same
-    // meaning as the seam rule above, so one answer is shared by the interpreter and the Rust emitter.
-    BuiltinCallableResolved { primitive_name: n, declared: d } => RuntimePrimitiveCall { primitive_name: n, projected_from: d }
-    LocallyBoundCallee { name: n, binding: _ } => LocallyBoundCall { name: n }
-    CallableUnresolved { name: _ } => CallableTargetUndetermined
-    CallableAmbiguous { candidates: _ } => CallableTargetUndetermined
-    LocallyBoundBindingMissing { name: _ } => CallableTargetUndetermined
+    BuiltinCallableResolved { primitive_name: n, declared: d } => v1.std.core.RuntimePrimitiveCall { primitive_name: n, projected_from: d }
+    LocallyBoundCallee { name: n, binding: _ } => v1.std.core.LocallyBoundCall { name: n }
+    CallableUnresolved { name: _ } => v1.std.core.CallableTargetUndetermined
+    CallableAmbiguous { candidates: _ } => v1.std.core.CallableTargetUndetermined
+    LocallyBoundBindingMissing { name: _ } => v1.std.core.CallableTargetUndetermined
   }
 }
 
 
 
-// COLLECT EVERY ADMISSIBLE CANDIDATE, THEN DECIDE.
-//
-// THE LEVELS, and they are lexical scope rather than precedence between authorities. This
-// distinction is the whole difference between a correctness wall and a corpus-wide
-// false-positive storm, so it is stated before the code:
-//
-//   level 0 -- THE MODULE'S OWN DECLARATION (`func_env.local`). A module declaring a name and
-//              calling it is an explicit scope relation the author wrote. It wins, and it is not
-//              a candidate in any decision. (Body-scope binders -- let, match binders, fn and
-//              lambda parameters -- shadow even this, one seam up, in
-//              `body_shadow_aware_func_sig`.)
-//   level 1a - AN AUTHORED SOURCE BINDING REMOVES THE IMPLICIT BUILTIN CO-CANDIDATE, AND DOES
-//              NOTHING ELSE. `type_env.authored_import_names` (the specific_names arm alone --
-//              an is_all import names a MODULE and belongs at 1b) carries NAME MEMBERSHIP, not
-//              selected declaration identity: it is a Map<String, Bool>, so it can say "the
-//              author wrote this word in an import list" and cannot say WHICH declaration they
-//              meant. So the only thing it licenses is dropping the implicit builtin rival.
-//              THE REMAINING DECLARED POPULATION STILL UNDERGOES EXACT CARDINALITY ADMISSION:
-//              one visible name plus one declaration candidate resolves; one visible name plus
-//              SEVERAL still refuses. That is conservative and never silently selects the wrong
-//              declared function, and it is strictly weaker than "the listed import names one
-//              exact declaration" -- a claim this mechanism does not support and must not be
-//              written as though it did. Narrowing the declared set to the actually-imported
-//              declaration needs an exact-binding carrier (identity, not Map<String, Bool>);
-//              that is NOT required to keep the explicitly-importing consumers resolving and is
-//              deliberately out of this cut.
-//   level 1b - THE TRANSITIVE CLOSURE AND THE BUILTIN SURFACE, TOGETHER. Both are visible to
-//              this module without the author naming either anywhere, so two answers here are
-//              two answers at ONE level and nothing ranks them. THIS IS THE ROW-30 INCIDENT:
-//              `dag/extdeps/git/object_store.dag` names `v2.std.collection` zero times; the
-//              declaration reached it through somebody else's edge, and one added import moved
-//              the closure under three untouched files.
-//   level 2 -- THE CORPUS-WIDE BARE-NAME CENSUS (`func_sig_from_global_bare`), consulted only
-//              when level 1 answered nothing at all. It is strictly outside the module's own
-//              visibility -- it resolves names the author never imported -- and it runs its own
-//              0/1/many decision internally over the referencing module's containment chain.
-//
-// WHAT 1a RANKS, and why it is not the precedence this cut exists to remove: it does not rank
-// CANDIDATES -- there is no first-imported-wins, no declared-beats-builtin, no import-order
-// fallback. It distinguishes WHAT THE AUTHOR NAMED from WHAT A CLOSURE HAPPENED TO SUPPLY, and
-// that distinction IS the defect, not a tiebreak between kinds of callable. An UNLISTED
-// declaration still does not beat the builtin; that is exactly the case that refuses.
-//
-// AN EMPTY authored-names MAP IS A COMPATIBILITY FALLBACK, NOT AN AUTHORED-BINDING VERDICT, and
-// it may never serve as a resolution authority for anything downstream: it reports that THIS
-// SEAM CANNOT SEE source visibility, not that the author named nothing. A consumer needing the
-// binding must take the source-resolved identity carried on the node rather than re-running
-// callable lookup at a grain where source visibility has vanished. It is built at resolve time
-// and is not persisted onto TypedModule.type_env, so the emit-side consumer reads an empty map
-// cannot tell listed from transitive at all. An empty map therefore means THIS SEAM CANNOT
-// DISTINGUISH and takes the 1a arm (no builtin co-candidate, today's behaviour) -- never
-// "nothing was named", which would make the wall strictest exactly where it knows least.
-// The class's rung is therefore per path and its minimum governs (gunbc.design_argument::guarantee_ladder): refuses on the
-// resolve path, silent on the emit path. Next-rung trigger for the emit row: persisting
-// authored_import_names onto TypedModule.type_env.
-//
-// ORDER-INDEPENDENCE: within a level the answer is a function of the candidate SET. Import
-// order, parent-list order, map insertion order, and whether a module was reached through one
-// path or several change which order the candidates are collected in and cannot change the
-// verdict, because the verdict is taken on the population and a position is read only after the
-// count has proven the population is a singleton.
 fn census_fallback_skips_non_declaration_binding(name: String) -> Bool {
-  match bare_call_non_declaration_binding(name: name) {
-    EmptyCollectionConstructor => true
-    BuiltinFunction => false
-    KernelMethodOnly => false
-    DeclarationOnly => false
+  match v1.compiler.infer_method.bare_call_non_declaration_binding(name: name) {
+    v1.compiler.infer_method.EmptyCollectionConstructor => true
+    v1.compiler.infer_method.BuiltinFunction => false
+    v1.compiler.infer_method.KernelMethodOnly => false
+    v1.compiler.infer_method.DeclarationOnly => false
   }
 }
 
 fn callable_lookup_over_candidates(
-  func_env: ResolvedFuncEnv,
-  type_env: TypeEnv,
+  func_env: v1.compiler.infer_sigs.ResolvedFuncEnv,
+  type_env: v1.compiler.infer_env.TypeEnv,
   name: String
-) -> FuncSigLookup {
+) -> v1.compiler.infer_sigs.FuncSigLookup {
   match map_get(func_env.local, name) {
     Present { value: sig } =>
-      FuncSigResolved { sig: sig, declared: DeclaredCallableIdentity { owner_module_path: func_env.name, decl_name: qualified_last_segment(name: name) } }
+      v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: func_env.name, decl_name: v1.std.core.qualified_last_segment(name: name) } }
     Absent =>
-      let declared = parent_closure_callable_candidates(env: func_env, name: name)
+      let declared = v1.compiler.infer_sigs.parent_closure_callable_candidates(env: func_env, name: name)
       let builtin_admissible = match author_named_visibility(type_env: type_env, name: name) {
         AuthorNamedThisName => []
         VisibilityUnobservable => []
@@ -485,42 +178,36 @@ fn callable_lookup_over_candidates(
           }
       }
       let admissible = concat(declared, builtin_admissible)
-      match decide_callable_candidates(candidates: admissible) {
-        FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
-        FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
-        FuncSigUnresolved =>
+      match v1.compiler.infer_sigs.decide_callable_candidates(candidates: admissible) {
+        v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared } => v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared }
+        v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands } => v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands }
+        v1.compiler.infer_sigs.FuncSigUnresolved =>
           if census_fallback_skips_non_declaration_binding(name: name) {
-            FuncSigUnresolved
+            v1.compiler.infer_sigs.FuncSigUnresolved
           } else {
             if (admissible |> count) == 0 {
               func_sig_from_global_bare(type_env: type_env, name: name)
             } else {
-              FuncSigUnresolved
+              v1.compiler.infer_sigs.FuncSigUnresolved
             }
           }
       }
   }
 }
 
-// THE ImportScoped ARM OF `lookup_func_sig` BELOW IS THE LEGACY RESOLVER, kept byte-for-byte
-// until the compatibility bankruptcy step deletes the policy fork (namespace-unique-on-chain
-// operational plan, step 11). It is not the production path -- the host bracket defaults to
-// namespace-only -- and widening the candidate set under it would change the very answers
-// that arm exists to reproduce.
-
-fn lookup_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -> FuncSigLookup {
-  if listed_import_required_bare_call_blocked(env: type_env, name: name) {
-    FuncSigUnresolved
+fn lookup_func_sig(func_env: v1.compiler.infer_sigs.ResolvedFuncEnv, type_env: v1.compiler.infer_env.TypeEnv, name: String) -> v1.compiler.infer_sigs.FuncSigLookup {
+  if v1.compiler.infer_env.listed_import_required_bare_call_blocked(env: type_env, name: name) {
+    v1.compiler.infer_sigs.FuncSigUnresolved
   } else {
     if name_resolution_policy_is_namespace_only() {
       callable_lookup_over_candidates(func_env: func_env, type_env: type_env, name: name)
     } else {
-      match lookup_resolved_sig(env: func_env, name: name) {
-        FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
-        FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
-        FuncSigUnresolved =>
+      match v1.compiler.infer_sigs.lookup_resolved_sig(env: func_env, name: name) {
+        v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared } => v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared }
+        v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands } => v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands }
+        v1.compiler.infer_sigs.FuncSigUnresolved =>
           if census_fallback_skips_non_declaration_binding(name: name) {
-            FuncSigUnresolved
+            v1.compiler.infer_sigs.FuncSigUnresolved
           } else {
             func_sig_from_global_bare(type_env: type_env, name: name)
           }
@@ -529,43 +216,72 @@ fn lookup_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -
   }
 }
 
-// Direct-call target selection must not consult the whole-tree census before builtin /
-// empty-collection classification. Census fallback is skipped only for empty_map / empty_set
-// so an unimported same-spelled census declaration cannot bind them; an imported declaration
-// in the func-env closure still binds, and kernel empty_map is Builtin only after that miss.
-// This lookup is func-env / import-closure declarations only.
-fn func_env_declared_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -> FuncSigLookup {
-  if listed_import_required_bare_call_blocked(env: type_env, name: name) {
-    FuncSigUnresolved
-  } else if declared_module_owner(index: type_env.symbol_index, name: name) != none {
-    decide_callable_candidates(candidates: owner_module_leaf_callable_candidates(
+fn qualified_owner_callable_candidates(
+  env: v1.compiler.infer_sigs.ResolvedFuncEnv,
+  type_env: v1.compiler.infer_env.TypeEnv,
+  owner: String,
+  leaf: String
+) -> List<v1.compiler.infer_sigs.CallableCandidate> {
+  if env.name == owner {
+    match map_get(env.local, leaf) {
+      Present { value: sig } =>
+        [v1.compiler.infer_sigs.CallableCandidate {
+          identity: v1.compiler.infer_sigs.DeclaredCallable { identity: v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf } },
+          sig: sig
+        }]
+      Absent => []
+    }
+  } else {
+    match v1.compiler.infer_env.symbol_index_lookup(index: type_env.symbol_index, qualified_name: concat(concat(owner, "."), leaf)) {
+      Present { value: node } =>
+        if callable_kind_admits(node: node, admit_data_values: true) && ((node.params |> count) > 0 || node.inferred != none) {
+          [callable_candidate_from_declaration(
+            type_env: type_env,
+            name: concat(concat(owner, "."), leaf),
+            owner_module_path: owner,
+            node: node
+          )]
+        } else {
+          []
+        }
+      Absent => []
+    }
+  }
+}
+
+fn func_env_declared_func_sig(func_env: v1.compiler.infer_sigs.ResolvedFuncEnv, type_env: v1.compiler.infer_env.TypeEnv, name: String) -> v1.compiler.infer_sigs.FuncSigLookup {
+  if v1.compiler.infer_env.listed_import_required_bare_call_blocked(env: type_env, name: name) {
+    v1.compiler.infer_sigs.FuncSigUnresolved
+  } else if v1.compiler.infer_env.declared_module_owner(index: type_env.symbol_index, name: name) != none {
+    v1.compiler.infer_sigs.decide_callable_candidates(candidates: qualified_owner_callable_candidates(
       env: func_env,
-      owner: qualified_all_but_last(name: name),
-      leaf: qualified_last_segment(name: name)
+      type_env: type_env,
+      owner: v1.compiler.infer_env.qualified_all_but_last(name: name),
+      leaf: v1.std.core.qualified_last_segment(name: name)
     ))
   } else {
     if name_resolution_policy_is_namespace_only() {
       match map_get(func_env.local, name) {
         Present { value: sig } =>
-          FuncSigResolved {
+          v1.compiler.infer_sigs.FuncSigResolved {
             sig: sig,
-            declared: DeclaredCallableIdentity {
+            declared: v1.std.core.DeclaredCallableIdentity {
               owner_module_path: func_env.name,
-              decl_name: qualified_last_segment(name: name)
+              decl_name: v1.std.core.qualified_last_segment(name: name)
             }
           }
         Absent =>
-          match decide_callable_candidates(candidates: parent_closure_callable_candidates(env: func_env, name: name)) {
-            FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
-            FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
-            FuncSigUnresolved => FuncSigUnresolved
+          match v1.compiler.infer_sigs.decide_callable_candidates(candidates: v1.compiler.infer_sigs.parent_closure_callable_candidates(env: func_env, name: name)) {
+            v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared } => v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared }
+            v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands } => v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands }
+            v1.compiler.infer_sigs.FuncSigUnresolved => v1.compiler.infer_sigs.FuncSigUnresolved
           }
       }
     } else {
-      match lookup_resolved_sig(env: func_env, name: name) {
-        FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
-        FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
-        FuncSigUnresolved => FuncSigUnresolved
+      match v1.compiler.infer_sigs.lookup_resolved_sig(env: func_env, name: name) {
+        v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared } => v1.compiler.infer_sigs.FuncSigResolved { sig: sig, declared: declared }
+        v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands } => v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands }
+        v1.compiler.infer_sigs.FuncSigUnresolved => v1.compiler.infer_sigs.FuncSigUnresolved
       }
     }
   }
@@ -573,32 +289,32 @@ fn func_env_declared_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name
 
 type BorrowedCensusDecl {
   owner_module_path: String
-  node: Node
+  node: v1.std.core.Node
 }
 
 type BorrowedCensusDeclLookup
   = BorrowedCensusDeclFound { declaration: BorrowedCensusDecl }
-  | BorrowedCensusDeclAmbiguous { candidates: List<GlobalBareCandidate> }
+  | BorrowedCensusDeclAmbiguous { candidates: List<v1.compiler.infer_env.GlobalBareCandidate> }
   | BorrowedCensusDeclNotFound
 
-fn borrowed_census_decl(type_env: TypeEnv, name: String) -> BorrowedCensusDeclLookup {
-  if declared_module_owner(index: type_env.symbol_index, name: name) != none {
-    match symbol_index_lookup(index: type_env.symbol_index, qualified_name: name) {
+fn borrowed_census_decl(type_env: v1.compiler.infer_env.TypeEnv, name: String) -> BorrowedCensusDeclLookup {
+  if v1.compiler.infer_env.declared_module_owner(index: type_env.symbol_index, name: name) != none {
+    match v1.compiler.infer_env.symbol_index_lookup(index: type_env.symbol_index, qualified_name: name) {
       Present { value: node } =>
-        BorrowedCensusDeclFound { declaration: BorrowedCensusDecl { owner_module_path: qualified_all_but_last(name: name), node: node } }
+        BorrowedCensusDeclFound { declaration: BorrowedCensusDecl { owner_module_path: v1.compiler.infer_env.qualified_all_but_last(name: name), node: node } }
       Absent => BorrowedCensusDeclNotFound
     }
   } else {
-    if listed_import_required_bare_call_blocked(env: type_env, name: name) {
+    if v1.compiler.infer_env.listed_import_required_bare_call_blocked(env: type_env, name: name) {
       BorrowedCensusDeclNotFound
     } else {
       match map_get(type_env.symbol_index.global_bare, name) {
         Present { value: GlobalBareUniqueBinding { module_path: mp, binding: b } } =>
-          if global_bare_declarer_in_scope(env: type_env, name: name, declarer: mp) {
+          if v1.compiler.infer_env.global_bare_declarer_in_scope(env: type_env, name: name, declarer: mp) {
             BorrowedCensusDeclFound { declaration: BorrowedCensusDecl { owner_module_path: mp, node: b.resolved } }
           } else { BorrowedCensusDeclNotFound }
         Present { value: GlobalBareAmbiguousBinding { candidates: cands } } =>
-          match global_bare_policy_candidate(env_module_path: type_env.module_path, candidates: cands) {
+          match v1.compiler.infer_env.global_bare_policy_candidate(env_module_path: type_env.module_path, candidates: cands) {
             Present { value: cand } =>
               BorrowedCensusDeclFound { declaration: BorrowedCensusDecl { owner_module_path: cand.module_path, node: cand.binding.resolved } }
             Absent => BorrowedCensusDeclAmbiguous { candidates: cands }
@@ -609,29 +325,6 @@ fn borrowed_census_decl(type_env: TypeEnv, name: String) -> BorrowedCensusDeclLo
   }
 }
 
-// Admission reads declaration metadata (admit_callers) off the node this lookup returns, so
-// the node must be the DECLARATION. Four of the five node sources feeding this lookup were
-// binding-resolved VALUE nodes -- b.resolved, cand.binding.resolved, binding.resolved --
-// which carry no declaration properties, so fn_admit_callers found nothing and the wall
-// admitted every caller of any name resolving through one of them. Zero-arity sealed
-// constructors were the live population: an unlisted caller could reference or invoke one
-// with no diagnostic, in both the bare-reference and explicit-call spellings, while a
-// one-arity name happened to resolve through the symbol index and refused correctly. Arity
-// was a correlate of which path ran, never the distinguishing fact, so the repair is
-// uniform rather than arity-specific.
-// THE OWNER MUST BE THE IDENTITY CALL RESOLUTION SELECTED, NOT A SPELLING RECONSTRUCTION.
-// constructor_declaration_for_admission is handed an exact owner+name from CallTargetOutcome;
-// it must not guess the referencing module. A located declaration the product index cannot
-// produce stays AdmissionBearingDeclarationUnavailable and must never be projected to
-// NotAdmissionBearingReference. A name no locating authority claims is
-// NotAdmissionBearingReference.
-// THE VALUE NODE IS NOT AN ADMISSION FALLBACK. An earlier revision kept it as one and argued
-// the change could only add refusals; that is not sufficient, because a fabricated refusal is
-// a wrong answer exactly as a fabricated success is (gunbc.design_argument::fail_closed), and keeping it would
-// leave one policy with two metadata sources -- the fork this de-fork exists to remove. So
-// the outcome is typed three ways and an unrecoverable declaration REFUSES rather than
-// falling back to a provenance-losing node. Typing is unaffected: the value node remains the
-// fallback for inference, just never for reading admission facts.
 type ExactDeclarationIdentity {
   owner_module_path: String
   decl_name: String
@@ -641,19 +334,19 @@ type DeclarationLookupFailure
   = DeclarationNotIndexedAtQualifiedName { qualified_name: String }
 
 type ConstructorDeclarationLookup
-  = ExactConstructorDeclaration { identity: ExactDeclarationIdentity, declaration: Node }
+  = ExactConstructorDeclaration { identity: ExactDeclarationIdentity, declaration: v1.std.core.Node }
   | NotAdmissionBearingReference {}
   | AdmissionBearingDeclarationUnavailable { identity: ExactDeclarationIdentity, cause: DeclarationLookupFailure }
 
 fn constructor_declaration_for_admission(
-  type_env: TypeEnv,
+  type_env: v1.compiler.infer_env.TypeEnv,
   owner_module_path: String,
   name: String
 ) -> ConstructorDeclarationLookup {
-  let decl_name = qualified_last_segment(name: name)
+  let decl_name = v1.std.core.qualified_last_segment(name: name)
   let qualified = concat(owner_module_path, ".", decl_name)
   let identity = ExactDeclarationIdentity { owner_module_path: owner_module_path, decl_name: decl_name }
-  match symbol_index_lookup(index: type_env.symbol_index, qualified_name: qualified) {
+  match v1.compiler.infer_env.symbol_index_lookup(index: type_env.symbol_index, qualified_name: qualified) {
     Present { value: node } =>
       ExactConstructorDeclaration { identity: identity, declaration: node }
     Absent =>
@@ -664,37 +357,59 @@ fn constructor_declaration_for_admission(
   }
 }
 
-// Census precedence law (main-parity): the whole-pool census never serves an algebra
-// method-template name (filter/any/contains/…) as a bare fn sig or tail callable. Those names
-// belong to the known-method bridge in the ExprCall arm — a census sig for the UNLOADED
-// std.algebra typed filter(xs, f) as a plain call and the runtime died NoSuchFunction where main
-// rewrote to the builtin method. Loaded providers are unaffected: lookup_resolved_sig runs before
-// the census fallback.
+fn census_qualified_return_type(type_env: v1.compiler.infer_env.TypeEnv, owner_module_path: String, node: v1.std.core.Node, raw_return: v1.std.core.Node) -> v1.std.core.Node {
+  let tp_names = v1.compiler.infer_resolve.fn_type_param_names(item: node, source_indices: type_env.source_indices)
+  let env = v1.compiler.infer_env.census_declaration_type_env(
+    census: type_env.symbol_index,
+    module_path: owner_module_path,
+    tp_names: tp_names,
+    source_indices: type_env.source_indices
+  )
+  let r = v1.compiler.infer_resolve.resolve_node(n: raw_return, env: env, module_name: owner_module_path)
+  if !(r.diagnostics |> any(d => v1.std.core.is_error_diagnostic(d: d.diagnostic))) {
+    let preserved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
+      identity: raw_return,
+      structural: r.resolved,
+      brand_name: v1.std.core.authored_name_at(source_indices: type_env.source_indices, node: raw_return),
+      source_indices: type_env.source_indices,
+      env: env
+    )
+    let typed = match preserved.declaration {
+      Present { value: _ } => preserved
+      Absent =>
+        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: r.resolved, source_indices: type_env.source_indices, env: env) {
+          Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
+          Absent =>
+            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: raw_return, source_indices: type_env.source_indices, env: env) {
+              Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
+              Absent => preserved
+            }
+        }
+    }
+    typed
+  } else if v1.compiler.infer_env.qualified_all_but_last(name: v1.std.core.authored_name_at(source_indices: type_env.source_indices, node: raw_return)) != "" {
+    v1.std.core.error_type
+  } else {
+    raw_return
+  }
+}
 
-// A whole-pool census node is not a callee module context. Refuse at application instead of
-// manufacturing formal authority through this caller's TypeEnv.
-fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate: GlobalBareCandidate) -> CallableCandidate {
-  let node = candidate.binding.resolved
-  let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
+fn callable_candidate_from_declaration(type_env: v1.compiler.infer_env.TypeEnv, name: String, owner_module_path: String, node: v1.std.core.Node) -> v1.compiler.infer_sigs.CallableCandidate {
+  let excluded = v1.compiler.infer_env.borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
   let raw_return = match node.inferred {
-    Present { value: Resolved { node: inferred } } => inferred
+    Present { value: v1.std.core.Resolved { node: inferred } } => inferred
     _ => match node.type_annotation {
       Present { value: ann } => ann
-      Absent => error_type
+      Absent => v1.std.core.error_type
     }
   }
-  let return_type = qualify_borrowed_type_names(
-    n: raw_return,
-    owner_module_path: candidate.module_path,
-    env: type_env,
-    excluded: excluded
-  )
-  CallableCandidate {
-    identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: candidate.module_path, decl_name: qualified_last_segment(name: name) } },
-    sig: ResolvedFuncSig {
+  let return_type = census_qualified_return_type(type_env: type_env, owner_module_path: owner_module_path, node: node, raw_return: raw_return)
+  v1.compiler.infer_sigs.CallableCandidate {
+    identity: v1.compiler.infer_sigs.DeclaredCallable { identity: v1.std.core.DeclaredCallableIdentity { owner_module_path: owner_module_path, decl_name: v1.std.core.qualified_last_segment(name: name) } },
+    sig: v1.compiler.infer_sigs.ResolvedFuncSig {
       name: name,
       params: node.params,
-      resolved_formals: DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: candidate.module_path, node: node) },
+      resolved_formals: v1.compiler.infer_sigs.DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: owner_module_path, node: node) },
       inferred: return_type,
       output_provenance: [],
       variant_provenance: empty_map()
@@ -702,60 +417,63 @@ fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate
   }
 }
 
-// THE ROSTER IS THE UNION OF TWO FACTS AND NEITHER SUBSUMES THE OTHER. fn_type_param_names reads
-// the DECLARED <T> clause; borrowed_generic_param_names reads params whose type expression is a
-// childless NoConnective leaf spelled as the parameter or its type name. The second is wider on one
-// axis and NARROWER on two -- it drops any declared type param whose type expression is not such a
-// leaf, and any with an empty name -- so passing it alone would reclassify such a param as a
-// concrete unresolved name: the exact failure the negative control below exists to prevent,
-// arriving through the other door. Review finding, tidy-lynx-804, 2026-09-07. The union is what the
-// pre-repair code passed and it is what is passed here; only the ABSENCE disjunct is deleted.
-fn census_declaration_bound_formals(type_env: TypeEnv, owner_module_path: String, node: Node) -> List<ResolvedFormal> {
-  let tp_names = fn_type_param_names(item: node, source_indices: type_env.source_indices)
-  let declaration_env = census_declaration_type_env(
+fn borrowed_census_callable_candidate(type_env: v1.compiler.infer_env.TypeEnv, name: String, candidate: v1.compiler.infer_env.GlobalBareCandidate) -> v1.compiler.infer_sigs.CallableCandidate {
+  callable_candidate_from_declaration(
+    type_env: type_env,
+    name: name,
+    owner_module_path: candidate.module_path,
+    node: candidate.binding.resolved
+  )
+}
+
+fn nullary_owner_import_stamp(n: v1.std.core.Node, owner_module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  if n.declaration != none || (n.children |> count) > 0 {
+    n
+  } else {
+    match v1.compiler.infer_env.census_owner_import_decl(census: census, owner_module_path: owner_module_path, name: v1.std.core.authored_name_at(source_indices: source_indices, node: n)) {
+      v1.compiler.infer_env.OwnerImportFound { node: d, declaring_module: declaring_module } =>
+        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: d, source_indices: source_indices, env: v1.compiler.infer_env.census_declaration_type_env(census: census, module_path: declaring_module, tp_names: [], source_indices: source_indices)) {
+          Present { value: r } => v1.compiler.infer_resolve.node_with_declaration(n: n, declaration: r)
+          Absent => n
+        }
+      v1.compiler.infer_env.OwnerImportAbsent => n
+      v1.compiler.infer_env.OwnerImportAmbiguous => n
+    }
+  }
+}
+
+fn census_declaration_bound_formals(type_env: v1.compiler.infer_env.TypeEnv, owner_module_path: String, node: v1.std.core.Node) -> List<v1.std.core.ResolvedFormal> {
+  let tp_names = v1.compiler.infer_resolve.fn_type_param_names(item: node, source_indices: type_env.source_indices)
+  let declaration_env = v1.compiler.infer_env.census_declaration_type_env(
     census: type_env.symbol_index,
     module_path: owner_module_path,
     tp_names: tp_names,
     source_indices: type_env.source_indices
   )
-  let declaration_generic_names = borrowed_generic_param_names(
+  let declaration_generic_names = v1.compiler.infer_env.borrowed_generic_param_names(
     params: node.params, source_indices: type_env.source_indices)
   node.params
-    |> filter(p => !(tp_names |> any(tp => tp == param_node_name_at(n: p, source_indices: type_env.source_indices))))
+    |> filter(p => !(tp_names |> any(tp => tp == v1.std.core.param_node_name_at(n: p, source_indices: type_env.source_indices))))
     |> map(p => {
-      let declared_type = param_node_type_expr(n: p)
-      ResolvedFormal {
-        parameter_identity: param_node_name_at(n: p, source_indices: type_env.source_indices),
+      let declared_type = nullary_owner_import_stamp(
+        n: v1.compiler.infer_resolve.reference_with_declaration(n: v1.std.core.param_node_type_expr(n: p), env: declaration_env),
+        owner_module_path: owner_module_path,
+        census: type_env.symbol_index,
+        source_indices: type_env.source_indices)
+      v1.std.core.ResolvedFormal {
+        parameter_identity: v1.std.core.param_node_name_at(n: p, source_indices: type_env.source_indices),
         declared_type: declared_type,
-        declaration_bound_conformance: preserve_outer_optional_cardinality(
+        declaration_bound_conformance: v1.std.core.preserve_outer_optional_cardinality(
           outer: declared_type,
-          inner: expand_nominal_alias_rhs(n: declared_type, env: declaration_env, module_name: owner_module_path)),
-        substitution_basis: declaration_substitution_basis(
+          inner: v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: declared_type, env: declaration_env, module_name: owner_module_path)),
+        substitution_basis: v1.compiler.infer_env.declaration_substitution_basis(
           n: declared_type, env: declaration_env,
           generic_names: concat(tp_names, map_keys(declaration_generic_names)))
       }
     })
 }
 
-// A BINDING IN THIS MODULE'S ENVIRONMENT IS NOT A DECLARATION BY THIS MODULE.
-//
-// The arm below reads `lookup_binding_by_name_local`, which searches `env.str_bindings` and
-// `env.bindings` -- the module's type environment, which is exactly where an IMPORT puts a name. It
-// then stamped `type_env.module_path` as the declaration's owner, so every imported callable was
-// identified as belonging to the module that imported it. That is the owner-discarding join this
-// branch exists to remove, surviving one level up: the effect registry is keyed on the DECLARING
-// module, so an identity naming the importer addresses a key that cannot exist, and the callee's
-// summary silently contributed nothing. Measured on the corpus it produced 13 such identities --
-// v1.compiler.parse.make_file_span among them, whose declaration is in v1.std.core.
-//
-// The census already knows the declaring module, so it is asked. The importer is used only where
-// the census has no answer at all, which is the genuinely-local case: a module that declares a name
-// and calls it, where the environment binding and the declaration are the same thing.
-//
-// Only the OWNER is taken from the census. The node stays the local binding, so this changes which
-// module the callee is identified as, and changes nothing about how the call is typed.
-//
-fn declaring_module_for_local_binding(type_env: TypeEnv, name: String) -> String {
+fn declaring_module_for_local_binding(type_env: v1.compiler.infer_env.TypeEnv, name: String) -> String {
   match borrowed_census_decl(type_env: type_env, name: name) {
     BorrowedCensusDeclFound { declaration: bd } => bd.owner_module_path
     BorrowedCensusDeclAmbiguous { candidates: _ } => type_env.module_path
@@ -763,17 +481,14 @@ fn declaring_module_for_local_binding(type_env: TypeEnv, name: String) -> String
   }
 }
 
-fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
-  // Mirror of the census_declaration_identity gate: a method-template name that the module has
-  // listed-imported as a free function is a genuine declaration and must be answered here, not left
-  // unresolved for the method bridge. Non-imported method-template names (`map`/`join`) still yield.
-  if algebra_method_template_name(name: name) && !import_visible_name(env: type_env, name: name) {
-    FuncSigUnresolved
+fn func_sig_from_global_bare(type_env: v1.compiler.infer_env.TypeEnv, name: String) -> v1.compiler.infer_sigs.FuncSigLookup {
+  if std.algebra.algebra_method_template_name(name: name) && !v1.compiler.infer_env.import_visible_name(env: type_env, name: name) {
+    v1.compiler.infer_sigs.FuncSigUnresolved
   } else {
-  match infer_builtin_call_type(name: name) {
-    Present { value: _ } => FuncSigUnresolved
+  match v1.compiler.infer_method.infer_builtin_call_type(name: name) {
+    Present { value: _ } => v1.compiler.infer_sigs.FuncSigUnresolved
     Absent =>
-  let borrowed = match lookup_binding_by_name_local(env: type_env, name: name) {
+  let borrowed = match v1.compiler.infer_env.lookup_binding_by_name_local(env: type_env, name: name) {
     Present { value: binding } => BorrowedCensusDeclFound { declaration: BorrowedCensusDecl {
       owner_module_path: declaring_module_for_local_binding(type_env: type_env, name: name),
       node: binding.resolved
@@ -783,51 +498,51 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   match borrowed {
     BorrowedCensusDeclFound { declaration: bd } =>
       let node = bd.node
-      match (node.params |> count) > 0 || node.inferred != none || node.type_annotation != none {
-        false => FuncSigUnresolved
+      match callable_kind_admits(node: node, admit_data_values: false) && ((node.params |> count) > 0 || node.inferred != none || node.type_annotation != none) {
+        false => v1.compiler.infer_sigs.FuncSigUnresolved
         true =>
-        let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
+        let excluded = v1.compiler.infer_env.borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
         let raw_return = match node.inferred {
-          Present { value: Resolved { node: inferred } } => inferred
+          Present { value: v1.std.core.Resolved { node: inferred } } => inferred
           _ => match node.type_annotation {
             Present { value: ann } => ann
-            Absent => error_type
+            Absent => v1.std.core.error_type
           }
         }
         if bd.owner_module_path == type_env.module_path {
-          FuncSigResolved { sig: ResolvedFuncSig {
+          v1.compiler.infer_sigs.FuncSigResolved { sig: v1.compiler.infer_sigs.ResolvedFuncSig {
             name: name,
             params: node.params,
-            resolved_formals: DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: bd.owner_module_path, node: node) },
+            resolved_formals: v1.compiler.infer_sigs.DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: bd.owner_module_path, node: node) },
             inferred: raw_return,
             output_provenance: [],
             variant_provenance: empty_map()
-          }, declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: name) } }
+          }, declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: v1.std.core.qualified_last_segment(name: name) } }
         } else {
-          let qualified_return = qualify_borrowed_type_names(n: raw_return, owner_module_path: bd.owner_module_path, env: type_env, excluded: excluded)
-          FuncSigResolved { sig: ResolvedFuncSig {
+          let qualified_return = v1.compiler.infer_env.qualify_borrowed_type_names(n: raw_return, owner_module_path: bd.owner_module_path, env: type_env, excluded: excluded, keep_existing_occurrence: false)
+          v1.compiler.infer_sigs.FuncSigResolved { sig: v1.compiler.infer_sigs.ResolvedFuncSig {
             name: name,
             params: node.params,
-            resolved_formals: DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: bd.owner_module_path, node: node) },
+            resolved_formals: v1.compiler.infer_sigs.DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: bd.owner_module_path, node: node) },
             inferred: qualified_return,
             output_provenance: [],
             variant_provenance: empty_map()
-          }, declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: name) } }
+          }, declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: v1.std.core.qualified_last_segment(name: name) } }
         }
       }
     BorrowedCensusDeclAmbiguous { candidates: cands } =>
-      FuncSigAmbiguous { candidates: cands |> map(c => borrowed_census_callable_candidate(type_env: type_env, name: name, candidate: c)) }
-    BorrowedCensusDeclNotFound => FuncSigUnresolved
+      v1.compiler.infer_sigs.FuncSigAmbiguous { candidates: cands |> map(c => borrowed_census_callable_candidate(type_env: type_env, name: name, candidate: c)) }
+    BorrowedCensusDeclNotFound => v1.compiler.infer_sigs.FuncSigUnresolved
   }
   }
   }
 }
 
-fn global_bare_callable_node(type_env: TypeEnv, name: String) -> Node? {
-  if algebra_method_template_name(name: name) {
+fn global_bare_callable_node(type_env: v1.compiler.infer_env.TypeEnv, name: String) -> v1.std.core.Node? {
+  if std.algebra.algebra_method_template_name(name: name) {
     return none
   }
-  match lookup_binding_by_name(env: type_env, name: name) {
+  match v1.compiler.infer_env.lookup_binding_by_name(env: type_env, name: name) {
     Present { value: binding } =>
       if (binding.resolved.params |> count) > 0 || binding.resolved.inferred != none { Present { value: binding.resolved } }
       else { none }
@@ -835,33 +550,33 @@ fn global_bare_callable_node(type_env: TypeEnv, name: String) -> Node? {
   }
 }
 
-fn lookup_field_type_node(n: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  let is_optional = n.return_cardinality == CardOptional
+fn lookup_field_type_node(n: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  let is_optional = n.return_cardinality == v1.std.core.CardOptional
   if is_optional {
-    let inner = with_required_cardinality(n: n)
+    let inner = v1.std.core.with_required_cardinality(n: n)
     if field_name == "value" {
       Present { value: inner }
     } else {
       match lookup_field_type_node(n: inner, field_name: field_name, source_indices: source_indices) {
-        Present { value: inner_result } => Present { value: with_optional_cardinality(n: inner_result) }
+        Present { value: inner_result } => Present { value: v1.std.core.with_optional_cardinality(n: inner_result) }
         Absent => none
       }
     }
   } else {
-    let has_structure = n.connective != NoConnective
+    let has_structure = n.connective != v1.std.core.NoConnective
     if has_structure {
-      let is_product = n.connective == Conj
+      let is_product = n.connective == v1.std.core.Conj
       if is_product {
-        match find_child_named(n: n, name: field_name, source_indices: source_indices) {
+        match v1.std.core.find_child_named(n: n, name: field_name, source_indices: source_indices) {
           Present { value: field_child } =>
-            if node_is_keyed_collection(n: n, source_indices: source_indices) && field_name == "lookup" {
+            if v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: source_indices) && field_name == "lookup" {
               let value_child = match n.children |> skip(1) |> first {
-                Present { value: child } => child_type_node(ch: child)
-                Absent => nominal_type_ref(name: "V")
+                Present { value: child } => v1.compiler.infer_types.child_type_node(ch: child)
+                Absent => v1.compiler.infer_types.nominal_type_ref(name: "V")
               }
-              Present { value: with_optional_cardinality(n: value_child) }
+              Present { value: v1.std.core.with_optional_cardinality(n: value_child) }
             } else {
-              Present { value: child_type_node(ch: field_child) }
+              Present { value: v1.compiler.infer_types.child_type_node(ch: field_child) }
             }
           Absent => none
         }
@@ -871,7 +586,7 @@ fn lookup_field_type_node(n: Node, field_name: String, source_indices: Map<Strin
     } else {
 
       match n.inferred {
-        Present { value: Resolved { node: target } } =>
+        Present { value: v1.std.core.Resolved { node: target } } =>
           lookup_field_type_node(n: target, field_name: field_name, source_indices: source_indices)
         _ => none
       }
@@ -879,36 +594,36 @@ fn lookup_field_type_node(n: Node, field_name: String, source_indices: Map<Strin
   }
 }
 
-fn lookup_coproduct_common_field_node(variants: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
+fn lookup_coproduct_common_field_node(variants: List<v1.std.core.Node>, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
   let found_in_all = variants |> all(v =>
-    has_child_named(n: v, name: field_name, source_indices: source_indices)
+    v1.std.core.has_child_named(n: v, name: field_name, source_indices: source_indices)
   )
   let first_field = if found_in_all {
     match variants |> first {
       Present { value: first_variant } =>
-        find_child_named(n: first_variant, name: field_name, source_indices: source_indices)
+        v1.std.core.find_child_named(n: first_variant, name: field_name, source_indices: source_indices)
       Absent => none
     }
   } else { none }
   match first_field {
     Present { value: field_child } =>
-      Present { value: child_type_node(ch: field_child) }
+      Present { value: v1.compiler.infer_types.child_type_node(ch: field_child) }
     Absent => none
   }
 }
 
-fn resolve_scrutinee_type_node(env: TypeEnv, n: Node) -> Node {
+fn resolve_scrutinee_type_node(env: v1.compiler.infer_env.TypeEnv, n: v1.std.core.Node) -> v1.std.core.Node {
   resolve_scrutinee_type_node_seen(env: env, n: n, seen: empty_map())
 }
 
-fn resolve_method_receiver_type(receiver_type: Node, env: TypeEnv) -> Node {
-  let raw_name = authored_name_at(source_indices: env.source_indices, node: receiver_type)
-  if receiver_type.connective == Conj || is_declared_container_alias_spelling(name: raw_name) {
+fn resolve_method_receiver_type(receiver_type: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  let raw_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: receiver_type)
+  if receiver_type.connective == v1.std.core.Conj || v1.compiler.infer_types.is_declared_container_alias_spelling(name: raw_name) {
     receiver_type
   } else {
-    let resolved = reground_alias_carrier_identity(n: resolve_scrutinee_type_node(env: env, n: receiver_type), source_indices: env.source_indices)
-    let resolved_name = authored_name_at(source_indices: env.source_indices, node: resolved)
-    if resolved.connective == Conj || (resolved_name != raw_name && is_declared_container_alias_spelling(name: resolved_name)) {
+    let resolved = v1.compiler.infer_types.reground_alias_carrier_identity(n: resolve_scrutinee_type_node(env: env, n: receiver_type), source_indices: env.source_indices)
+    let resolved_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: resolved)
+    if resolved.connective == v1.std.core.Conj || (resolved_name != raw_name && v1.compiler.infer_types.is_declared_container_alias_spelling(name: resolved_name)) {
       resolved
     } else {
       receiver_type
@@ -916,38 +631,38 @@ fn resolve_method_receiver_type(receiver_type: Node, env: TypeEnv) -> Node {
   }
 }
 
-fn resolve_scrutinee_type_node_seen(env: TypeEnv, n: Node, seen: Map<String, Bool>) -> Node {
+fn resolve_scrutinee_type_node_seen(env: v1.compiler.infer_env.TypeEnv, n: v1.std.core.Node, seen: Map<String, Bool>) -> v1.std.core.Node {
   let n_is_type_var = if n.inferred != none { is_type_variable(inferred: n.inferred.value) } else { false }
   if n_is_type_var { return n }
-  let normed = normalize_access_type_node(n: n)
-  if normed.connective == NoConnective && normed.children |> count > 0 && normed.inferred != none {
+  let normed = v1.compiler.infer_types.normalize_access_type_node(n: n)
+  if normed.connective == v1.std.core.NoConnective && normed.children |> count > 0 && normed.inferred != none {
     match normed.inferred {
-      Present { value: Resolved { node: target } } => preserve_outer_optional_cardinality(outer: normed, inner: resolve_scrutinee_type_node_seen(env: env, n: target, seen: seen))
+      Present { value: v1.std.core.Resolved { node: target } } => v1.std.core.preserve_outer_optional_cardinality(outer: normed, inner: resolve_scrutinee_type_node_seen(env: env, n: target, seen: seen))
       _ => normed
     }
-  } else if normed.connective == NoConnective && normed.children |> count == 0 {
-    let canonical = authored_name(env: env, node: normed)
+  } else if normed.connective == v1.std.core.NoConnective && normed.children |> count == 0 {
+    let canonical = v1.compiler.infer_env.authored_name(env: env, node: normed)
     if normed.inferred != none {
       let next_seen = if canonical == "" { seen } else { map_insert(seen, canonical, true) }
       match normed.inferred {
-        Present { value: Resolved { node: target } } =>
-          if authored_name(env: env, node: target) == canonical && target.inferred == none && target.connective == NoConnective && target.children |> count == 0 {
+        Present { value: v1.std.core.Resolved { node: target } } =>
+          if v1.compiler.infer_env.authored_name(env: env, node: target) == canonical && target.inferred == none && target.connective == v1.std.core.NoConnective && target.children |> count == 0 {
             normed
           } else {
-            preserve_outer_optional_cardinality(outer: normed, inner: resolve_scrutinee_type_node_seen(env: env, n: target, seen: next_seen))
+            v1.std.core.preserve_outer_optional_cardinality(outer: normed, inner: resolve_scrutinee_type_node_seen(env: env, n: target, seen: next_seen))
           }
         _ => normed
       }
-    } else if canonical != "" && emit_map_has(m: seen, key: canonical) {
-      nominal_type_ref(name: canonical)
+    } else if canonical != "" && v1.compiler.infer_types.emit_map_has(m: seen, key: canonical) {
+      v1.compiler.infer_types.nominal_type_ref(name: canonical)
     } else {
       let next_seen = if canonical == "" { seen } else { map_insert(seen, canonical, true) }
-      match lookup_type_for(env: env, node: normed) {
+      match v1.compiler.infer_env.lookup_type_for(env: env, node: normed) {
         Present { value: resolved } =>
-          if authored_name(env: env, node: resolved) == canonical && resolved.inferred == none && resolved.connective == NoConnective && resolved.children |> count == 0 {
+          if v1.compiler.infer_env.authored_name(env: env, node: resolved) == canonical && resolved.inferred == none && resolved.connective == v1.std.core.NoConnective && resolved.children |> count == 0 {
             normed
           } else {
-            preserve_outer_optional_cardinality(outer: normed, inner: resolve_scrutinee_type_node_seen(env: env, n: resolved, seen: next_seen))
+            v1.std.core.preserve_outer_optional_cardinality(outer: normed, inner: resolve_scrutinee_type_node_seen(env: env, n: resolved, seen: next_seen))
           }
         Absent => normed
       }
@@ -955,11 +670,11 @@ fn resolve_scrutinee_type_node_seen(env: TypeEnv, n: Node, seen: Map<String, Boo
   } else { normed }
 }
 
-fn map_value_type_in_env(type_node: Node, env: TypeEnv) -> Node? {
-  let normed = normalize_access_type_node(n: type_node)
+fn map_value_type_in_env(type_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+  let normed = v1.compiler.infer_types.normalize_access_type_node(n: type_node)
   let resolved = resolve_scrutinee_type_node(env: env, n: normed)
-  let map_type = normalize_access_type_node(n: resolved)
-  if node_is_keyed_collection(n: map_type, source_indices: env.source_indices) && map_type.children |> count >= 2 {
+  let map_type = v1.compiler.infer_types.normalize_access_type_node(n: resolved)
+  if v1.compiler.infer_types.node_is_keyed_collection(n: map_type, source_indices: env.source_indices) && map_type.children |> count >= 2 {
     match map_type.children |> skip(1) |> first {
       Present { value: value_type } => Present { value: value_type }
       Absent => none
@@ -969,11 +684,11 @@ fn map_value_type_in_env(type_node: Node, env: TypeEnv) -> Node? {
   }
 }
 
-fn map_key_type_in_env(type_node: Node, env: TypeEnv) -> Node? {
-  let normed = normalize_access_type_node(n: type_node)
+fn map_key_type_in_env(type_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+  let normed = v1.compiler.infer_types.normalize_access_type_node(n: type_node)
   let resolved = resolve_scrutinee_type_node(env: env, n: normed)
-  let map_type = normalize_access_type_node(n: resolved)
-  if node_is_keyed_collection(n: map_type, source_indices: env.source_indices) && map_type.children |> count >= 1 {
+  let map_type = v1.compiler.infer_types.normalize_access_type_node(n: resolved)
+  if v1.compiler.infer_types.node_is_keyed_collection(n: map_type, source_indices: env.source_indices) && map_type.children |> count >= 1 {
     match map_type.children |> first {
       Present { value: key_type } => Present { value: key_type }
       Absent => none
@@ -983,11 +698,11 @@ fn map_key_type_in_env(type_node: Node, env: TypeEnv) -> Node? {
   }
 }
 
-fn set_element_type_in_env(type_node: Node, env: TypeEnv) -> Node? {
-  let normed = normalize_access_type_node(n: type_node)
+fn set_element_type_in_env(type_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+  let normed = v1.compiler.infer_types.normalize_access_type_node(n: type_node)
   let resolved = resolve_scrutinee_type_node(env: env, n: normed)
-  let set_type = normalize_access_type_node(n: resolved)
-  if node_is_set_collection(n: set_type, source_indices: env.source_indices) && set_type.children |> count >= 1 {
+  let set_type = v1.compiler.infer_types.normalize_access_type_node(n: resolved)
+  if v1.compiler.infer_types.node_is_set_collection(n: set_type, source_indices: env.source_indices) && set_type.children |> count >= 1 {
     match set_type.children |> first {
       Present { value: elem_type } => Present { value: elem_type }
       Absent => none
@@ -997,59 +712,48 @@ fn set_element_type_in_env(type_node: Node, env: TypeEnv) -> Node? {
   }
 }
 
-fn field_summary_for_type(base_type: Node, env: TypeEnv, field: String) -> FieldSummary? {
+fn field_summary_for_type(base_type: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, field: String) -> v1.std.core.FieldSummary? {
   let resolved = resolve_scrutinee_type_node(env: env, n: base_type)
-  let normed = normalize_access_type_node(n: resolved)
-  let normed_opt = normed.return_cardinality == CardOptional
+  let normed = v1.compiler.infer_types.normalize_access_type_node(n: resolved)
+  let normed_opt = normed.return_cardinality == v1.std.core.CardOptional
   if field == "value" && normed_opt {
-    Present { value: FieldSummary { access_style: OptionalUnwrap, value_shape: PlainValue } }
+    Present { value: v1.std.core.FieldSummary { access_style: v1.std.core.OptionalUnwrap, value_shape: v1.std.core.PlainValue } }
   } else if normed_opt {
-    let inner = with_required_cardinality(n: normed)
+    let inner = v1.std.core.with_required_cardinality(n: normed)
     match field_summary_for_type(base_type: inner, env: env, field: field) {
       Present { value: inner_summary } =>
-        Present { value: FieldSummary {
+        Present { value: v1.std.core.FieldSummary {
           access_style: inner_summary.access_style,
-          value_shape: OptionalValue
+          value_shape: v1.std.core.OptionalValue
         } }
       Absent => none
     }
+  } else if resolved.connective == v1.std.core.NoConnective {
+    none
+  } else if resolved.connective == v1.std.core.Conj {
+    v1.compiler.infer_emit_info.struct_field_summary(parent: resolved, field_name: field, source_indices: env.source_indices)
   } else {
-    let no_structure = resolved.connective == NoConnective
-    if no_structure {
-      none
-    } else {
-      let is_product = resolved.connective == Conj
-      if is_product {
-        map_get(build_struct_field_summaries(parent: resolved, source_indices: env.source_indices), field)
-      } else {
-        map_get(build_enum_field_summaries(variants: resolved.children, source_indices: env.source_indices), field)
-      }
-    }
+    v1.compiler.infer_emit_info.enum_field_summary(variants: resolved.children, field_name: field, source_indices: env.source_indices)
   }
 }
 
 type MethodFieldResult {
-  field_node: Node
-  result_type: Node
-  size_effect: CollectionSizeEffect?
-  cost_shape: CostShape?
-  algebra_template: AlgebraFieldTemplate?
+  field_node: v1.std.core.Node
+  result_type: v1.std.core.Node
+  size_effect: std.algebra.CollectionSizeEffect?
+  cost_shape: std.algebra.CostShape?
+  algebra_template: std.algebra.AlgebraFieldTemplate?
 }
 
 type StructuralMethodLookup {
   resolution: MethodFieldResult?
-  kernel_diagnostics: List<ErrorNode>
+  kernel_diagnostics: List<v1.std.core.ErrorNode>
 }
 
-// A FIELD READ AS AN OPERATION PRODUCES ITS FIELD TYPE'S APPLICATION, decided by callability
-// (`type_node_is_callable`), never by arity. This read used `params |> count > 0`, so a nullary
-// `f: fn() -> T` field answered its own Arrow and `x.f()` was typed `Callable(-> T)` wherever the
-// position checked the type (gunbc.recurring_failure_mode a_nullary_callable_field_call_is_typed_as_the_callable,
-// a sibling leaf of arity_proxy_for_callability_misroutes_a_found_local).
-fn product_field_result_type(field: Node) -> Node? {
+fn product_field_result_type(field: v1.std.core.Node) -> v1.std.core.Node? {
   match field.inferred {
-    Present { value: Resolved { node: rt } } =>
-      match applied_field_type(field_type: rt) {
+    Present { value: v1.std.core.Resolved { node: rt } } =>
+      match v1.compiler.infer_types.applied_field_type(field_type: rt) {
         Present { value: applied } => Present { value: applied }
         Absent => Present { value: rt }
       }
@@ -1057,14 +761,14 @@ fn product_field_result_type(field: Node) -> Node? {
   }
 }
 
-fn map_lookup_result_type(product: Node, field: Node, source_indices: Map<String, NewlineIndex>) -> Node? {
-  if authored_name_at(source_indices: source_indices, node: product) == "Map" {
+fn map_lookup_result_type(product: v1.std.core.Node, field: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  if v1.std.core.authored_name_at(source_indices: source_indices, node: product) == "Map" {
     match product_field_result_type(field: field) {
       Present { value: raw } =>
-        if (raw.return_cardinality == CardOptional) {
+        if (raw.return_cardinality == v1.std.core.CardOptional) {
           Present { value: raw }
         } else {
-          Present { value: with_optional_cardinality(n: raw) }
+          Present { value: v1.std.core.with_optional_cardinality(n: raw) }
         }
       Absent => none
     }
@@ -1073,8 +777,8 @@ fn map_lookup_result_type(product: Node, field: Node, source_indices: Map<String
   }
 }
 
-fn lookup_field_in_product(product: Node, method_name: String, source_indices: Map<String, NewlineIndex>) -> MethodFieldResult? {
-  let matching = product.children |> filter(c => authored_name_at(source_indices: source_indices, node: c) == method_name)
+fn lookup_field_in_product(product: v1.std.core.Node, method_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> MethodFieldResult? {
+  let matching = product.children |> filter(c => v1.std.core.authored_name_at(source_indices: source_indices, node: c) == method_name)
   match matching |> first {
     Present { value: field } =>
       match if method_name == "lookup" { map_lookup_result_type(product: product, field: field, source_indices: source_indices) } else { none } {
@@ -1090,29 +794,29 @@ fn lookup_field_in_product(product: Node, method_name: String, source_indices: M
   }
 }
 
-fn lookup_structural_method(receiver_type: Node, method_name: String, source_indices: Map<String, NewlineIndex>) -> StructuralMethodLookup {
-  let is_product = receiver_type.connective == Conj
+fn lookup_structural_method(receiver_type: v1.std.core.Node, method_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> StructuralMethodLookup {
+  let is_product = receiver_type.connective == v1.std.core.Conj
   if is_product {
     let direct = lookup_field_in_product(product: receiver_type, method_name: method_name, source_indices: source_indices)
     StructuralMethodLookup { resolution: direct, kernel_diagnostics: [] }
   } else {
-    let receiver_name = authored_name_at(source_indices: source_indices, node: receiver_type)
-    let enriched = enrich_kernel_type(name: receiver_name, base: receiver_type, source_indices: source_indices)
-    let profile = kernel_profile_lookup(name: receiver_name)
+    let receiver_name = v1.std.core.authored_name_at(source_indices: source_indices, node: receiver_type)
+    let enriched = v1.compiler.infer_types.enrich_kernel_type(name: receiver_name, base: receiver_type, source_indices: source_indices)
+    let profile = v1.compiler.infer_types.kernel_profile_lookup(name: receiver_name)
     let template_match = match profile {
       Present { value: p } =>
-        let templates = algebra_templates_for_profile(profile: p)
+        let templates = std.algebra.algebra_templates_for_profile(profile: p)
         templates |> filter(t => t.name == method_name) |> first
       Absent => none
     }
     let method_diagnostics = match template_match {
       Present { value: t } =>
-        let field_type = instantiate_algebra_field(template: t, base: receiver_type, source_indices: source_indices)
+        let field_type = v1.compiler.infer_types.instantiate_algebra_field(template: t, base: receiver_type, source_indices: source_indices)
         field_type.diagnostics
       Absent => []
     }
-    let blocking_method_diagnostics = method_diagnostics |> filter(d => is_interpreter_blocking_diagnostic(d.diagnostic))
-    if (blocking_method_diagnostics |> count) == 0 && enriched.ty.connective == Conj && (enriched.ty.children |> count) > 0 {
+    let blocking_method_diagnostics = method_diagnostics |> filter(d => v1.std.core.is_interpreter_blocking_diagnostic(d.diagnostic))
+    if (blocking_method_diagnostics |> count) == 0 && enriched.ty.connective == v1.std.core.Conj && (enriched.ty.children |> count) > 0 {
       let base_result = lookup_field_in_product(product: enriched.ty, method_name: method_name, source_indices: source_indices)
       match base_result {
         Present { value: mfr } =>
@@ -1131,11 +835,11 @@ fn lookup_structural_method(receiver_type: Node, method_name: String, source_ind
 }
 
 type DeclaredArgContract
-  = ContractKnown { types: List<Node> }
+  = ContractKnown { types: List<v1.std.core.Node> }
   | MethodUnresolved
   | ContractUnavailable
 
-fn declared_arg_types_for_method(receiver_type: Node, method_name: String, source_indices: Map<String, NewlineIndex>, expand_field_type: fn(Node) -> Node) -> DeclaredArgContract {
+fn declared_arg_types_for_method(receiver_type: v1.std.core.Node, method_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>, expand_field_type: fn(v1.std.core.Node) -> v1.std.core.Node) -> DeclaredArgContract {
   let lookup = lookup_structural_method(receiver_type: receiver_type, method_name: method_name, source_indices: source_indices)
   match lookup.resolution {
     Absent => MethodUnresolved
@@ -1143,17 +847,17 @@ fn declared_arg_types_for_method(receiver_type: Node, method_name: String, sourc
       match mfr.algebra_template {
         Present { value: t } =>
           let first_is_self = match t.param_types |> first {
-            Present { value: tp } => match tp { ReceiverSelf => true  _ => false }
+            Present { value: tp } => match tp { std.algebra.ReceiverSelf => true  _ => false }
             Absent => false
           }
           let non_receiver_templates = if first_is_self { t.param_types |> skip(1) } else { t.param_types }
-          ContractKnown { types: non_receiver_templates |> map(tp => instantiate_algebra_type(template: tp, base: receiver_type, source_indices: source_indices).ty) }
+          ContractKnown { types: non_receiver_templates |> map(tp => v1.compiler.infer_types.instantiate_algebra_type(template: tp, base: receiver_type, source_indices: source_indices).ty) }
         Absent =>
           match mfr.field_node.inferred {
-            Present { value: Resolved { node: callable } } =>
-              let expanded = if type_node_is_callable(n: callable) { callable } else { expand_field_type(callable) }
-              if type_node_is_callable(n: expanded) {
-                ContractKnown { types: expanded.params |> map(p => param_node_type_expr(n: p)) }
+            Present { value: v1.std.core.Resolved { node: callable } } =>
+              let expanded = if v1.compiler.infer_types.type_node_is_callable(n: callable) { callable } else { expand_field_type(callable) }
+              if v1.compiler.infer_types.type_node_is_callable(n: expanded) {
+                ContractKnown { types: expanded.params |> map(p => v1.std.core.param_node_type_expr(n: p)) }
               } else {
                 ContractUnavailable
               }
@@ -1163,12 +867,12 @@ fn declared_arg_types_for_method(receiver_type: Node, method_name: String, sourc
   }
 }
 
-fn resolve_known_method_node(receiver: Node, receiver_type: Node, method_name: String, fold_accumulator_type: Node?, service_registry: Map<String, List<OpEntry>>, source_indices: Map<String, NewlineIndex>) -> KnownMethodResolution {
+fn resolve_known_method_node(receiver: v1.std.core.Node, receiver_type: v1.std.core.Node, method_name: String, fold_accumulator_type: v1.std.core.Node?, service_registry: Map<String, List<v1.compiler.infer_service.OpEntry>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KnownMethodResolution {
 
   let tier0 = lookup_structural_method(receiver_type: receiver_type, method_name: method_name, source_indices: source_indices)
   match tier0.resolution {
     Present { value: mfr } =>
-      let semantics = AlgebraMethodSemantics { method_def: mfr.field_node, fold_accumulator_type: fold_accumulator_type, size_effect: mfr.size_effect, cost_shape: mfr.cost_shape, algebra_template: mfr.algebra_template }
+      let semantics = v1.std.core.AlgebraMethodSemantics { method_def: mfr.field_node, fold_accumulator_type: fold_accumulator_type, size_effect: mfr.size_effect, cost_shape: mfr.cost_shape, algebra_template: mfr.algebra_template }
       KnownMethodResolution {
         semantics: Present { value: semantics },
         result_type: Present { value: mfr.result_type },
@@ -1176,10 +880,10 @@ fn resolve_known_method_node(receiver: Node, receiver_type: Node, method_name: S
         rest_operation: false
       }
     Absent =>
-  match check_service_method_call_node(receiver_type: receiver_type, method: method_name, service_registry: service_registry, source_indices: source_indices) {
+  match v1.compiler.infer_service.check_service_method_call_node(receiver_type: receiver_type, method: method_name, service_registry: service_registry, source_indices: source_indices) {
     Present { value: svc_result } =>
       KnownMethodResolution {
-        semantics: Present { value: ServiceMethodSemantics { service_name: authored_name_at(source_indices: source_indices, node: receiver_type), op_params: svc_result.op_params } },
+        semantics: Present { value: v1.std.core.ServiceMethodSemantics { service_name: v1.std.core.authored_name_at(source_indices: source_indices, node: receiver_type), op_params: svc_result.op_params } },
         result_type: Present { value: svc_result.result_type },
         diagnostics: tier0.kernel_diagnostics,
         rest_operation: svc_result.rest

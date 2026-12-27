@@ -1,0 +1,15 @@
+module gunbc.planning.piece.fabric_worker_event_log
+
+
+data fabric_worker_event_log_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fabric.fabric_worker_event_log_witness")
+
+data fabric_worker_event_log: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "fabric-worker-event-log"),
+  identity: gunbc.planning.piece.minted(s: "rn_TCZ82BX9PRSBAW1Z4WVSFQT023"),
+  owner: gunbc.planning.piece.HarnessOwner,
+  name: "Each attempt's worker events are readable from the fabric event log",
+  produces: [gunbc.planning.piece.creates(module_path: fabric_worker_event_log_witness_module)],
+  delivers: [],
+  needs: [gunbc.planning.piece.factory_attempt_execution_on_fabric_lease.factory_attempt_execution_on_fabric_lease.id],
+  checks: [gunbc.planning.piece.seed_tests(module_path: "test.claim.fabric.fabric_event_log_wet_witness", anchor: "three_chained_appends_read_back_whole_oldest_first_by_real_execution"), gunbc.planning.piece.owed_tests(module_path: fabric_worker_event_log_witness_module)],
+}

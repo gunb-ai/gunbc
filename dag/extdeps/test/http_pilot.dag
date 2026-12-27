@@ -1,15 +1,9 @@
 module extdeps.test.http_pilot
 
-import extdeps.ietf.http_semantics { GET }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.resources { Network }
-import extdeps.ietf.http_semantics { GET }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "jsonplaceholder.typicode.com/posts"
   }
 }
@@ -27,7 +21,7 @@ service test.HttpPilot {
   }
 
   operation GetPost {
-    requires Network
+    requires std.resources.Network
     input { post_id: Int }
     output {
       title: String from "title"
@@ -35,7 +29,7 @@ service test.HttpPilot {
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/posts/{post_id}"
     }
     response {

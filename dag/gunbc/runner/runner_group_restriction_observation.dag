@@ -1,69 +1,30 @@
 module gunbc.runner.runner_group_restriction_observation
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import extdeps.github.actions_jit_runner { JitRunnerGroupId }
-import extdeps.git { git_ref_component_admitted }
-import gunbc.repository { gunbc_repository }
-import gunbc.generated_artifact { artifact_path, MicrovmShakedownYamlArtifact }
-import gunbc.fleet.org_actions_inspection {
-  RunnerGroupIdentity, RunnerGroupListDecode, RunnerGroupListDecoded, RunnerGroupListDecodeRefused,
-}
 
-// THE ONE READING THAT AUTHORIZES A MICROVM MINT, AND THE ONLY PLACE IT CAN BE WRITTEN.
-//
-// gunbc.runner.runner_jit_mint plan_jit_mint mints a JIT runner only into a group OBSERVED restricted to
-// the shakedown workflow file, because GitHub may hand a JIT registration its OS and architecture
-// default labels and a runner in an unrestricted group would then match witnesses.yml, heal.yml and
-// fleet-converge jobs. That authorization is only as good as the path that constructs it, so the
-// restriction is a sole_constructor record: nothing outside this module can write a
-// RestrictedRunnerGroup by literal or cast, and the only function here that mints one is
-// the observer below, which does so only on a decoded GitHub reading. A witness or a controller that
-// wants the authorized arm has to hand this observer a body GitHub could have sent.
-//
-// The reading is GitHub's own runner-group shape (extdeps.github.org_actions OrgRunnerGroup,
-// restricted_to_workflows and selected_workflows), read by gunbc.fleet.org_actions_inspection
-// read_runner_groups -- the one read the org-actions inspection, the ensure run and the controller
-// all go through, not a second one.
-
-// THE WORKFLOW IDENTIFIER THE GROUP MUST SELECT, derived rather than spelled. GitHub identifies a
-// workflow in selected_workflows as `<owner>/<repo>/<path>@<ref>` (docs.github.com/en/rest/actions/
-// self-hosted-runner-groups, REST API version 2022-11-28, read 2026-09-23). The repository and its
-// default branch are gunbc.repository gunbc_repository and the path is the shakedown workflow's
-// generated location, so a rename of either reaches this string. The ref is the full branch ref:
-// the shakedown is dispatched from the default branch, and a ref-less or other-branch entry would
-// admit a workflow file this repository did not review.
-fn microvm_shakedown_selected_workflow() -> NonEmptyStr {
+fn microvm_shakedown_selected_workflow() -> std.types.NonEmptyStr {
   join([
-    gunbc_repository.full_name as String, "/",
-    artifact_path(a: MicrovmShakedownYamlArtifact),
-    "@refs/heads/", gunbc_repository.default_branch as String,
-  ], "") as NonEmptyStr
+    gunbc.repository.gunbc_repository.full_name as String, "/",
+    gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.MicrovmShakedownYamlArtifact),
+    "@refs/heads/", gunbc.repository.gunbc_repository.default_branch as String,
+  ], "") as std.types.NonEmptyStr
 }
 
-// THE GROUP IS NAMED, AND ITS ID IS READ. The microVM mint's group is one this repository creates
-// (gunbc.runner.runner_group_restriction_ensure), and GitHub assigns its id at creation -- so the name is
-// the only identity the repository can author, and the id reaches the mint only through a reading
-// that found exactly one group holding that name. A name held by two groups is refused, never
-// resolved to either.
-data microvm_shakedown_runner_group_name: NonEmptyStr = "microvm-shakedown"
+data microvm_shakedown_runner_group_name: std.types.NonEmptyStr = "microvm-shakedown"
 
 type RestrictedRunnerGroup sole_constructor {
-  group: JitRunnerGroupId
-  name: NonEmptyStr
-  selected_workflow: NonEmptyStr
+  group: extdeps.github.actions_jit_runner.JitRunnerGroupId
+  name: std.types.NonEmptyStr
+  selected_workflow: std.types.NonEmptyStr
 }
 
-// EVERY READING BUT ONE REFUSES, EACH BY ITS OWN NAME, so an operator reading the controller's
-// refusal learns which fact of the group is wrong rather than that "the group" is. The id is
-// carried by the causes that found a group; the causes that found none have no id to carry.
 type RunnerGroupRestrictionRefusal
   = RunnerGroupRestrictionNotYetObserved
-  | RunnerGroupListUnreadable { reason: NonEmptyStr }
+  | RunnerGroupListUnreadable { reason: std.types.NonEmptyStr }
   | RunnerGroupAbsent
   | RunnerGroupDuplicated { count: Int }
-  | RunnerGroupNotRestrictedToWorkflows { group: JitRunnerGroupId }
-  | RunnerGroupSelectsOtherWorkflows { group: JitRunnerGroupId, selected: List<NonEmptyStr>, expected: NonEmptyStr }
-  | RunnerGroupSelectsOutsidePrefix { group: JitRunnerGroupId, selected: List<NonEmptyStr>, prefix: NonEmptyStr }
+  | RunnerGroupNotRestrictedToWorkflows { group: extdeps.github.actions_jit_runner.JitRunnerGroupId }
+  | RunnerGroupSelectsOtherWorkflows { group: extdeps.github.actions_jit_runner.JitRunnerGroupId, selected: std.types.List<std.types.NonEmptyStr>, expected: std.types.NonEmptyStr }
+  | RunnerGroupSelectsOutsidePrefix { group: extdeps.github.actions_jit_runner.JitRunnerGroupId, selected: std.types.List<std.types.NonEmptyStr>, prefix: std.types.NonEmptyStr }
 
 fn runner_group_restriction_refusal_text(cause: RunnerGroupRestrictionRefusal) -> String {
   match cause {
@@ -82,17 +43,10 @@ fn runner_group_restriction_refusal_text(cause: RunnerGroupRestrictionRefusal) -
 
 type MicrovmRunnerGroupStanding
   = RunnerGroupRestrictedToWorkflow { restriction: RestrictedRunnerGroup }
-  | RunnerGroupRestrictionRefused { name: NonEmptyStr, cause: RunnerGroupRestrictionRefusal }
+  | RunnerGroupRestrictionRefused { name: std.types.NonEmptyStr, cause: RunnerGroupRestrictionRefusal }
 
-// A group that selects the shakedown workflow AND another one is refused, not admitted: exactly one
-// entry is the whole restriction, and a second entry is a second workflow whose jobs the guest takes.
-// THE EXPECTED WORKFLOW IS THE CALLER'S, because the restricted groups are a roster
-// (gunbc.runner.runner_group_restriction_ensure restricted_runner_groups): the shakedown's and gunbc-private's
-// heal publisher's. The authorization record still has one constructor -- this observer -- and it
-// carries the workflow it was observed restricted to, so a mint cannot be handed a group observed
-// for another workflow.
-fn restriction_of(name: NonEmptyStr, selected_workflow: NonEmptyStr, row: RunnerGroupIdentity) -> MicrovmRunnerGroupStanding {
-  let group = JitRunnerGroupId { value: row.id }
+fn restriction_of(name: std.types.NonEmptyStr, selected_workflow: std.types.NonEmptyStr, row: gunbc.fleet.org_actions_inspection.RunnerGroupIdentity) -> MicrovmRunnerGroupStanding {
+  let group = extdeps.github.actions_jit_runner.JitRunnerGroupId { value: row.id }
   if !row.restricted_to_workflows {
     RunnerGroupRestrictionRefused { name: name, cause: RunnerGroupNotRestrictedToWorkflows { group: group } }
   } else {
@@ -109,44 +63,34 @@ fn restriction_of(name: NonEmptyStr, selected_workflow: NonEmptyStr, row: Runner
   }
 }
 
-fn observe_runner_group_restriction(name: NonEmptyStr, selected_workflow: NonEmptyStr, listed: RunnerGroupListDecode) -> MicrovmRunnerGroupStanding {
+fn observe_runner_group_restriction(name: std.types.NonEmptyStr, selected_workflow: std.types.NonEmptyStr, listed: gunbc.fleet.org_actions_inspection.RunnerGroupListDecode) -> MicrovmRunnerGroupStanding {
   observe_runner_group_admission(name: name, admission: AdmitsExactWorkflow { workflow: selected_workflow }, listed: listed)
 }
 
-// The shakedown's own reading, which the microVM mint and controller consume.
-fn observe_shakedown_runner_group_restriction(name: NonEmptyStr, listed: RunnerGroupListDecode) -> MicrovmRunnerGroupStanding {
+fn observe_shakedown_runner_group_restriction(name: std.types.NonEmptyStr, listed: gunbc.fleet.org_actions_inspection.RunnerGroupListDecode) -> MicrovmRunnerGroupStanding {
   observe_runner_group_restriction(name: name, selected_workflow: microvm_shakedown_selected_workflow(), listed: listed)
 }
 
-// THE STANDING A CALLER HOLDS BEFORE ANY READ. It is a refusal, named, so a caller that has not
-// read the groups still carries a cause through to its operator rather than a bare "no".
-fn runner_group_restriction_not_yet_observed(name: NonEmptyStr) -> MicrovmRunnerGroupStanding {
+fn runner_group_restriction_not_yet_observed(name: std.types.NonEmptyStr) -> MicrovmRunnerGroupStanding {
   RunnerGroupRestrictionRefused { name: name, cause: RunnerGroupRestrictionNotYetObserved }
 }
 
-// A GROUP WHOSE ONE WORKFLOW MOVES WITH EACH ATTEMPT. The qualification group
-// (gunbc.runner.runner_qualification_ref_pin) is re-pinned to the qualification workflow at the attempt's own
-// branch on every attempt, so no fixed workflow describes it between attempts. What stays fixed is the CLASS:
-// exactly one selected workflow, that is the prefix itself (as created, matching no branch) or the prefix plus
-// ONE ref component (extdeps.git git_ref_component_admitted). Anything else -- the default branch, another
-// file, a nested branch, a second entry -- names a workflow no attempt pinned, so it refuses. The record this
-// mints carries the workflow actually observed, so a mint is never handed the class in place of a workflow.
 type RunnerGroupWorkflowAdmission
-  = AdmitsExactWorkflow { workflow: NonEmptyStr }
-  | AdmitsOneBranchUnder { prefix: NonEmptyStr }
+  = AdmitsExactWorkflow { workflow: std.types.NonEmptyStr }
+  | AdmitsOneBranchUnder { prefix: std.types.NonEmptyStr }
 
 fn selected_under_prefix(selected: String, prefix: String) -> Bool {
   if selected == prefix {
     true
   } else if starts_with(s: selected, prefix: prefix) {
-    git_ref_component_admitted(component: substring(s: selected, start: string_length(s: prefix), end: string_length(s: selected)))
+    extdeps.git.git_ref_component_admitted(component: substring(s: selected, start: string_length(s: prefix), end: string_length(s: selected)))
   } else {
     false
   }
 }
 
-fn restriction_under_prefix(name: NonEmptyStr, prefix: NonEmptyStr, row: RunnerGroupIdentity) -> MicrovmRunnerGroupStanding {
-  let group = JitRunnerGroupId { value: row.id }
+fn restriction_under_prefix(name: std.types.NonEmptyStr, prefix: std.types.NonEmptyStr, row: gunbc.fleet.org_actions_inspection.RunnerGroupIdentity) -> MicrovmRunnerGroupStanding {
+  let group = extdeps.github.actions_jit_runner.JitRunnerGroupId { value: row.id }
   if !row.restricted_to_workflows {
     RunnerGroupRestrictionRefused { name: name, cause: RunnerGroupNotRestrictedToWorkflows { group: group } }
   } else {
@@ -162,13 +106,11 @@ fn restriction_under_prefix(name: NonEmptyStr, prefix: NonEmptyStr, row: RunnerG
   }
 }
 
-// THE ONE READ, BY ADMISSION: one complete, duplicate-refusing lookup of the name, then the row is judged by
-// its class -- an exact workflow, or one branch under a prefix.
-fn observe_runner_group_admission(name: NonEmptyStr, admission: RunnerGroupWorkflowAdmission, listed: RunnerGroupListDecode) -> MicrovmRunnerGroupStanding {
+fn observe_runner_group_admission(name: std.types.NonEmptyStr, admission: RunnerGroupWorkflowAdmission, listed: gunbc.fleet.org_actions_inspection.RunnerGroupListDecode) -> MicrovmRunnerGroupStanding {
   match listed {
-    RunnerGroupListDecodeRefused { reason } =>
+    gunbc.fleet.org_actions_inspection.RunnerGroupListDecodeRefused { reason } =>
       RunnerGroupRestrictionRefused { name: name, cause: RunnerGroupListUnreadable { reason: reason } }
-    RunnerGroupListDecoded { groups } => {
+    gunbc.fleet.org_actions_inspection.RunnerGroupListDecoded { groups } => {
       let rows = filter(groups, g => (g.name as String) == (name as String))
       if count(rows) > 1 {
         RunnerGroupRestrictionRefused { name: name, cause: RunnerGroupDuplicated { count: count(rows) } }

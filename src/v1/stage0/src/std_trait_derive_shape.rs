@@ -6,14 +6,13 @@ use self::PairCompletionComponent::*;
 use self::PairCompletionOp::*;
 use self::PairCompletionOperand::*;
 use self::ReprGroundingDeriveElemShape::*;
-pub use crate::std_algebra::FreeMonoid;
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-use crate::std_disposition::ConstructionMechanism::SingleAuthority;
-use crate::std_disposition::Disposition::Scaffold;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
+use crate::std_disposition::ConstructionMechanism::*;
+use crate::std_disposition::Disposition::*;
 pub use crate::std_disposition::{ConstructionMechanism, Disposition};
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -358,12 +357,9 @@ pub fn pair_completion_arm_uses_rhs(arm: Rc<PairCompletionArm>) -> bool {
                 let mut __found = false;
                 for f in term.factors.clone().iter().cloned() {
                     if match f.operand.clone() {
-                        PairCompletionOperand::PairCompletionRhs => true,
-                        PairCompletionOperand::PairCompletionSelf => false,
-                    } {
-                        __found = true;
-                        break;
-                    }
+    crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionRhs => true,
+    crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionSelf => false,
+} { __found = true; break; }
                 }
                 __found
             } {
@@ -377,11 +373,15 @@ pub fn pair_completion_arm_uses_rhs(arm: Rc<PairCompletionArm>) -> bool {
 
 pub fn pair_completion_body_uses_rhs(body: Rc<PairCompletionBody>) -> bool {
     match (*body.clone()).clone() {
-        PairCompletionBody::PairCompletionSumOfProducts { pos, neg, .. } => {
+        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionSumOfProducts {
+            pos,
+            neg,
+            ..
+        } => {
             (pair_completion_arm_uses_rhs(pos.clone()) || pair_completion_arm_uses_rhs(neg.clone()))
         }
-        PairCompletionBody::PairCompletionNegatedAddend => true,
-        PairCompletionBody::PairCompletionCanonicalQuotient => true,
+        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionNegatedAddend => true,
+        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionCanonicalQuotient => true,
     }
 }
 
@@ -390,7 +390,7 @@ pub fn repr_grounding_group_completion_carrier_trigger() -> Rc<Disposition> {
             static CACHED: Rc<Disposition> = {
                 Rc::new(Disposition::Scaffold {
         dissolves_to: ConstructionMechanism::SingleAuthority,
-        bind: Rc::new(DeclarationRef {
+        bind: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "std.algebra".to_string(),
         decl_name: "Ring".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),

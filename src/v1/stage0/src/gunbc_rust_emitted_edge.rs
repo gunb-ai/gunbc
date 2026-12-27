@@ -3,8 +3,6 @@
 
 use self::EmittedEdgeProvenance::*;
 use self::EmittedEdgeTarget::*;
-pub use crate::std_algebra::collection_join_shape;
-pub use crate::std_types::List;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -153,10 +151,13 @@ pub fn service_runtime_surface_edge(from: String) -> Rc<EmittedEdge> {
 
 pub fn emitted_edge_target_module(edge: Rc<EmittedEdge>) -> Rc<Vec<String>> {
     match (*edge.to.clone()).clone() {
-        EmittedEdgeTarget::EmittedModuleTarget { module: target, .. } => {
-            Rc::new(vec![target.clone()])
+        crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedModuleTarget {
+            module: target,
+            ..
+        } => Rc::new(vec![target.clone()]),
+        crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedCrateRootTarget => {
+            Rc::new(vec![])
         }
-        EmittedEdgeTarget::EmittedCrateRootTarget => Rc::new(vec![]),
     }
 }
 

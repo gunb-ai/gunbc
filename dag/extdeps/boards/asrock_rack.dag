@@ -1,148 +1,69 @@
 module extdeps.boards.asrock_rack
 
-import extdeps.boards.types { HeldManualRevision,
-  BaseboardCatalogRow, DimmPopulation,
-  BaseboardPhysicalProfile,
-  PowerInputPopulationStanding, PowerInputMinimumOneStated,
-  BoardFunction, BmcManagementFunction, BmcGraphicsController, PcieErrorFirmwareFirstHandling,
-  BoardFunctionSwitch, JumperSwitch, FirmwareSetupSwitch, SwitchNotStated,
-  OnboardEthernetPort, OnboardEthernetPortRow, BmcSharingStated, BmcSharingNotStated, PortRowsStated,
-  BoardExpansionSlot, BoardExpansionSlots, SlotLaneObstacle,
-}
-import extdeps.vendor.asrock_rack { asrock_rack }
-import extdeps.boards.asrock_altrad8ud_setup_varstore { ras_menu, ras_pcie_aer_firmware_first_item }
-import extdeps.bmc.webui.nbd_proxy { BmcwebNbdProxyEndpointVariant, VmSlotIndexEndpoint, NbdSlotEndpoint }
-import extdeps.bmc.types {
-  BmcRedfishSurfaceRow,
-  BmcRedfishSurfaceShape,
-  RedfishFanControlResourceAbsent,
-  RedfishInitialDutyControlResource,
-  RedfishLegacyChassisThermal,
-  RedfishThermalSubsystemSensorCollection,
-  BmcFanControllerShape,
-  BmcFanCurve,
-  BmcFanCurveStep,
-  BmcFanPolicyObservation,
-  FanPidAggregatedEntry,
-  FanPidIndependentEntries,
-}
-import extdeps.bmc.capability { BmcCapability, BmcFirmwareCapabilityRow, BmcFirmwareVersion, HistoricalEvidenceSnapshot }
-import extdeps.bmc.redfish { RedfishFirstLoginPasswordChange }
-import extdeps.firmware.types {
-  FirmwarePrerequisiteObservation,
-  PushAcceptedByTarget,
-  PushRefusedByTarget,
-  BmcController,
-  NoFirmwarePrerequisite,
-  RequiresMinimumTargetFirmware,
-  FirmwareReleaseRow,
-  FirmwareSemanticVersion,
-  HostBios,
-  InstantFlashRom,
-  firmware_semantic_version,
-}
-import std.measure {
-  Micrometer, micrometer, ByteSize, MegatransfersPerSecond, byte_size, celsius, megatransfers_per_second, percent, positive_celsius_delta, positive_measure_count,
-  Watt, watt, Millimeter, millimeter, Celsius, Ampere, Volt, volt,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.cited_field { RowField, FromCitedFigure, NeedsReading }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
-import std.affine_space { point2 }
-import std.orthogonal_geometry { AxisAlignedRectangle2, OrthogonalConstruction, axis_aligned_rectangle2 }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.board_authority { BoardAuthorityRef }
-import extdeps.standards.motherboard_mounting_location { LocB, LocC, LocF, LocH, LocJ, LocL, LocM, LocR, LocS }
-import extdeps.boards.types {
-  HoleCorrespondenceInferred, HoleAbsenceExplicitlyDirected, HoleNotObservedInDrawing,
-  BoardStandardLocationCorrespondence, board_location_correspondence,
-  BoardStandardLocationRoster, board_standard_location_roster,
-}
-import extdeps.standards.motherboard_mounting_grid { MicroAtxMountingGrid }
-import extdeps.cpu.types { CpuSocket }
-import extdeps.cpu.ampere { ampere_lga4926_socket }
-import extdeps.uri { Uri, Https }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import std.nat { Nat }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/Manual/ALTRAD8UD-1L2T.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boards.asrock_rack",
       decl_name: "LayoutConnectorEdge",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data asrock_altrad8ud_download_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_download_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.asrockrack.com/general/productdetail.asp?Model=ALTRAD8UD-1L2T"
   }
 }
 
-data asrock_altrad8ud_bmc_manual_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_bmc_manual_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/Manual/BMC/ALTRAD8UD-1L2T.pdf"
   }
 }
 
-data asrock_altrad8ud_srv3_nbd_proxy_ws_dry_run_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_srv3_nbd_proxy_ws_dry_run_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/blob/main/docs/runbooks/srv3-nbd-proxy-ws-upgrade-dry-run.md"
   }
 }
 
-data asrock_altrad8ud_board_authority: BoardAuthorityRef = BoardAuthorityRef {
-  subject: DeclarationRef {
-    module_path: "extdeps.boards.asrock_rack",
-    decl_name: "asrock_altrad8ud_1l2t_catalog",
-    field: WholeDeclaration
-  }
-}
+data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)" }
+data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)" }
+data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)" }
 
-// The rear-panel LAN ports (manual v1.20 section 1.6, I/O panel items 2, 3 and 5; controllers from
-// section 1.2): LAN1 and LAN2 are the X550's two 10GbE ports, ALTRAD8UD-1L2T only, and LAN1 is marked
-// "shared NIC"; LAN3 is the I210's one 1GbE port. The UEFI setup chapter states no item that disables
-// an onboard LAN controller, so every port's switch is SwitchNotStated.
-data asrock_altrad8ud_1l2t_lan1: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: BmcSharingStated, switch: SwitchNotStated { coarser: Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)" }
-data asrock_altrad8ud_1l2t_lan2: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: BmcSharingNotStated, switch: SwitchNotStated { coarser: Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)" }
-data asrock_altrad8ud_1l2t_lan3: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: BmcSharingNotStated, switch: SwitchNotStated { coarser: Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)" }
-
-data asrock_altrad8ud_1l2t_catalog: BaseboardCatalogRow = BaseboardCatalogRow {
-  model: asrock_altrad8ud_board_authority,
+data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = extdeps.boards.types.BaseboardCatalogRow {
+  model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   model_label: "ASRock Rack ALTRAD8UD-1L2T",
-  vendor: asrock_rack,
+  vendor: extdeps.vendor.asrock_rack.asrock_rack,
   bmc_firmware: OpenBmc,
-  onboard_ethernet_ports: PortRowsStated { rows: [asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3] },
+  onboard_ethernet_ports: extdeps.boards.types.PortRowsStated { rows: [asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3] },
 }
 
-data asrock_altrad8ud_redfish_system_id: NonEmptyStr = "system"
-data asrock_altrad8ud_redfish_chassis_id: NonEmptyStr = "ALTRAD8UD_1L2T"
-data asrock_altrad8ud_redfish_manager_id: NonEmptyStr = "bmc"
+data asrock_altrad8ud_redfish_system_id: std.types.NonEmptyStr = "system"
+data asrock_altrad8ud_redfish_chassis_id: std.types.NonEmptyStr = "ALTRAD8UD_1L2T"
+data asrock_altrad8ud_redfish_manager_id: std.types.NonEmptyStr = "bmc"
 
-data altrad8ud_openbmc_base_capabilities: List<BmcCapability> = [
+data altrad8ud_openbmc_base_capabilities: std.types.List<extdeps.bmc.capability.BmcCapability> = [
   CapabilityPowerControl,
   CapabilityBootSourceOverride,
   CapabilityAccountManagement,
   CapabilityFirmwareUpdate,
 ]
 
-data altrad8ud_openbmc_2_07_00_capabilities_list: List<BmcCapability> = [
+data altrad8ud_openbmc_2_07_00_capabilities_list: std.types.List<extdeps.bmc.capability.BmcCapability> = [
   CapabilityPowerControl,
   CapabilityBootSourceOverride,
   CapabilityAccountManagement,
@@ -151,114 +72,99 @@ data altrad8ud_openbmc_2_07_00_capabilities_list: List<BmcCapability> = [
   CapabilitySerialConsole,
 ]
 
-data altrad8ud_openbmc_2_07_00_serial_console_probe: NonEmptyStr = "Historical pre-upgrade observation: IPMI SOL Enabled=true, Privilege=ADMINISTRATOR, Payload Port=623 — confirmed live 2026-07-21 via ipmitool -I lanplus sol info against srv4 (192.168.1.195, then OpenBMC 2.07.00). The current version is a separate temporal observation, never inferred from this receipt."
+data altrad8ud_openbmc_2_07_00_serial_console_probe: std.types.NonEmptyStr = "Historical pre-upgrade observation: IPMI SOL Enabled=true, Privilege=ADMINISTRATOR, Payload Port=623 — confirmed live 2026-07-21 via ipmitool -I lanplus sol info against srv4 (192.168.1.195, then OpenBMC 2.07.00). The current version is a separate temporal observation, never inferred from this receipt."
 
-data asrock_altrad8ud_openbmc_2_07_00_capabilities: BmcFirmwareCapabilityRow = BmcFirmwareCapabilityRow {
-  firmware: BmcFirmwareVersion {
+data asrock_altrad8ud_openbmc_2_07_00_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = extdeps.bmc.capability.BmcFirmwareCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: OpenBmc,
-    version: firmware_semantic_version(major: 2, minor: 7, patch: 0),
+    version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
   },
   capabilities: altrad8ud_openbmc_2_07_00_capabilities_list,
 }
 
-data asrock_altrad8ud_openbmc_3_06_00_capabilities: BmcFirmwareCapabilityRow = BmcFirmwareCapabilityRow {
-  firmware: BmcFirmwareVersion {
+data asrock_altrad8ud_openbmc_3_06_00_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = extdeps.bmc.capability.BmcFirmwareCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: OpenBmc,
-    version: firmware_semantic_version(major: 3, minor: 6, patch: 0),
+    version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 6, patch: 0),
   },
   capabilities: altrad8ud_openbmc_base_capabilities,
 }
 
-data asrock_altrad8ud_openbmc_3_06_00_catalog_authority: ExternalAuthority = asrock_altrad8ud_bmc_manual_authority
+data asrock_altrad8ud_openbmc_3_06_00_catalog_authority: extdeps.external_authority.ExternalAuthority = asrock_altrad8ud_bmc_manual_authority
 
-data asrock_altrad8ud_openbmc_3_22_00_capabilities: BmcFirmwareCapabilityRow = BmcFirmwareCapabilityRow {
-  firmware: BmcFirmwareVersion {
+data asrock_altrad8ud_openbmc_3_22_00_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = extdeps.bmc.capability.BmcFirmwareCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: OpenBmc,
-    version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+    version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   },
   capabilities: altrad8ud_openbmc_base_capabilities,
 }
 
-data asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog: List<BmcFirmwareCapabilityRow> = [
+data asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog: std.types.List<extdeps.bmc.capability.BmcFirmwareCapabilityRow> = [
   asrock_altrad8ud_openbmc_2_07_00_capabilities,
   asrock_altrad8ud_openbmc_3_06_00_capabilities,
   asrock_altrad8ud_openbmc_3_22_00_capabilities,
 ]
 
-data asrock_altrad8ud_shipped_bmc_firmware_capabilities: BmcFirmwareCapabilityRow = asrock_altrad8ud_openbmc_2_07_00_capabilities
+data asrock_altrad8ud_shipped_bmc_firmware_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = asrock_altrad8ud_openbmc_2_07_00_capabilities
 
-// REDFISH SURFACE BY IMAGE. One row per catalogued OpenBMC build for this
-// board; the surface a host presents is derived from its observed version
-// rather than authored beside it (see BmcRedfishSurfaceShape).
-data asrock_altrad8ud_openbmc_2_07_00_redfish_surface: BmcRedfishSurfaceRow = BmcRedfishSurfaceRow {
+data asrock_altrad8ud_openbmc_2_07_00_redfish_surface: extdeps.bmc.types.BmcRedfishSurfaceRow = extdeps.bmc.types.BmcRedfishSurfaceRow {
   firmware: asrock_altrad8ud_openbmc_2_07_00_capabilities.firmware,
-  shape: BmcRedfishSurfaceShape {
-    thermal_surface: RedfishThermalSubsystemSensorCollection,
-    fan_control_surface: RedfishFanControlResourceAbsent,
+  shape: extdeps.bmc.types.BmcRedfishSurfaceShape {
+    thermal_surface: extdeps.bmc.types.RedfishThermalSubsystemSensorCollection,
+    fan_control_surface: extdeps.bmc.types.RedfishFanControlResourceAbsent,
   },
 }
 
-data asrock_altrad8ud_openbmc_3_22_00_redfish_surface: BmcRedfishSurfaceRow = BmcRedfishSurfaceRow {
+data asrock_altrad8ud_openbmc_3_22_00_redfish_surface: extdeps.bmc.types.BmcRedfishSurfaceRow = extdeps.bmc.types.BmcRedfishSurfaceRow {
   firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
-  shape: BmcRedfishSurfaceShape {
-    thermal_surface: RedfishLegacyChassisThermal,
-    fan_control_surface: RedfishInitialDutyControlResource,
+  shape: extdeps.bmc.types.BmcRedfishSurfaceShape {
+    thermal_surface: extdeps.bmc.types.RedfishLegacyChassisThermal,
+    fan_control_surface: extdeps.bmc.types.RedfishInitialDutyControlResource,
   },
 }
 
-data asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog: List<BmcRedfishSurfaceRow> = [
+data asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog: std.types.List<extdeps.bmc.types.BmcRedfishSurfaceRow> = [
   asrock_altrad8ud_openbmc_2_07_00_redfish_surface,
   asrock_altrad8ud_openbmc_3_22_00_redfish_surface,
 ]
 
-// Each row is the surface an OpenBMC build for this board serves, keyed by version alone, because
-// bmcweb's compiled resource set is a property of the image. The 3.22.00 row was MEASURED on both
-// fleet hosts simultaneously on 2026-08-12 by authenticated BMC SSH and loopback Redfish, which
-// makes it a catalog row rather than a per-host note — srv3 (192.168.1.192) and srv4
-// (192.168.1.195), independently flashed on different days, returned legacy Chassis Thermal 200,
-// ThermalSubsystem 404, ThermalSubsystem/Fans 404, a 9-member Sensors collection, and a
-// byte-identical Thermal key shape (12974 and 12975 bytes, differing only in a reading value). Two
-// independently-arrived-at hosts agreeing on every axis is what shows the shape is a function of
-// the image; one host would only establish what that host does. The 2.07.00 row is the historical
-// pre-upgrade snapshot for srv3, retained because the catalog must still answer for an un-upgraded
-// host, not because any fleet member currently runs it.
-
-data asrock_altrad8ud_factory_temp_soc_fan_curve_steps: List<BmcFanCurveStep> = [
-  BmcFanCurveStep { at_or_above: celsius(40), duty: percent(30) },
-  BmcFanCurveStep { at_or_above: celsius(55), duty: percent(40) },
-  BmcFanCurveStep { at_or_above: celsius(65), duty: percent(50) },
-  BmcFanCurveStep { at_or_above: celsius(75), duty: percent(75) },
-  BmcFanCurveStep { at_or_above: celsius(85), duty: percent(100) },
+data asrock_altrad8ud_factory_temp_soc_fan_curve_steps: std.types.List<extdeps.bmc.types.BmcFanCurveStep> = [
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(40), duty: std.measure.percent(30) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(55), duty: std.measure.percent(40) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(65), duty: std.measure.percent(50) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(75), duty: std.measure.percent(75) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(85), duty: std.measure.percent(100) },
 ]
 
-data asrock_altrad8ud_factory_temp_soc_fan_curve: BmcFanCurve = BmcFanCurve {
+data asrock_altrad8ud_factory_temp_soc_fan_curve: extdeps.bmc.types.BmcFanCurve = extdeps.bmc.types.BmcFanCurve {
   control_sensor: "TEMP_SOC",
   steps: asrock_altrad8ud_factory_temp_soc_fan_curve_steps,
-  minimum_duty: percent(30),
-  sensor_unavailable_duty: percent(75),
-  zone_failsafe_duty: percent(30),
-  positive_hysteresis: positive_celsius_delta(
-    count: positive_measure_count(predecessor: 0),
+  minimum_duty: std.measure.percent(30),
+  sensor_unavailable_duty: std.measure.percent(75),
+  zone_failsafe_duty: std.measure.percent(30),
+  positive_hysteresis: std.measure.positive_celsius_delta(
+    count: std.measure.positive_measure_count(predecessor: 0),
   ),
-  negative_hysteresis: positive_celsius_delta(
-    count: positive_measure_count(predecessor: 0),
+  negative_hysteresis: std.measure.positive_celsius_delta(
+    count: std.measure.positive_measure_count(predecessor: 0),
   ),
 }
 
-data asrock_altrad8ud_factory_fan_config_digest: Digest = sha256_digest(
+data asrock_altrad8ud_factory_fan_config_digest: extdeps.crypto.hash.Digest = extdeps.crypto.hash.sha256_digest(
   hex: "d8bfd424085001709228abdd5c19decb53e7da36f51001200b4ff5519dcc6d02",
 )
 
-data asrock_altrad8ud_openbmc_2_07_00_fan_policy_observation: BmcFanPolicyObservation = BmcFanPolicyObservation {
+data asrock_altrad8ud_openbmc_2_07_00_fan_policy_observation: extdeps.bmc.types.BmcFanPolicyObservation = extdeps.bmc.types.BmcFanPolicyObservation {
   firmware: asrock_altrad8ud_openbmc_2_07_00_capabilities.firmware,
-  evidence_scope: HistoricalEvidenceSnapshot,
+  evidence_scope: extdeps.bmc.capability.HistoricalEvidenceSnapshot,
   curve: asrock_altrad8ud_factory_temp_soc_fan_curve,
   active_config_digest: asrock_altrad8ud_factory_fan_config_digest,
   selected_config_path: "/usr/share/swampd/config.json",
   board_config_path: "/usr/share/swampd/config-asrr.json",
   controller_service: "phosphor-pid-control.service",
   controller_binary: "/usr/bin/swampd",
-  controller_shape: FanPidIndependentEntries {
+  controller_shape: extdeps.bmc.types.FanPidIndependentEntries {
     entry_names: [
       "FAN1",
       "FAN1_2",
@@ -275,45 +181,37 @@ data asrock_altrad8ud_openbmc_2_07_00_fan_policy_observation: BmcFanPolicyObserv
   observed_at: 1785110400000,
 }
 
-data asrock_altrad8ud_openbmc_3_22_00_fan_policy_observation: BmcFanPolicyObservation = BmcFanPolicyObservation {
+data asrock_altrad8ud_openbmc_3_22_00_fan_policy_observation: extdeps.bmc.types.BmcFanPolicyObservation = extdeps.bmc.types.BmcFanPolicyObservation {
   firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
-  evidence_scope: HistoricalEvidenceSnapshot,
+  evidence_scope: extdeps.bmc.capability.HistoricalEvidenceSnapshot,
   curve: asrock_altrad8ud_factory_temp_soc_fan_curve,
   active_config_digest: asrock_altrad8ud_factory_fan_config_digest,
   selected_config_path: "/usr/share/swampd/config.json",
   board_config_path: "/usr/share/swampd/config-asrr.json",
   controller_service: "phosphor-pid-control.service",
   controller_binary: "/usr/bin/swampd",
-  controller_shape: FanPidAggregatedEntry {
+  controller_shape: extdeps.bmc.types.FanPidAggregatedEntry {
     entry_name: "FAN1",
     tach_inputs: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5"],
   },
   observed_at: 1785110400000,
 }
 
-// Authenticated read-only observations on srv3 (OpenBMC 2.07.00) and srv4 (OpenBMC 3.22.00),
-// 2026-07-27: both select /usr/share/swampd/config-asrr.json through /usr/share/swampd/config.json
-// and run /usr/bin/swampd under phosphor-pid-control.service. Both factory images carried the same
-// TEMP_SOC curve. That curve is an observation owned here, not fleet intent. What changed between
-// versions is the PID-entry topology and Redfish resource shape, not the five factory points. The
-// 3.22 web UI /Managers/bmc/FanControl resource exposes InitialDuty; it does not own these thermal
-// curve points.
+data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint: extdeps.bmc.webui.nbd_proxy.BmcwebNbdProxyEndpointVariant = extdeps.bmc.webui.nbd_proxy.VmSlotIndexEndpoint
 
-data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint: BmcwebNbdProxyEndpointVariant = VmSlotIndexEndpoint
-
-data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_absent_endpoints: List<BmcwebNbdProxyEndpointVariant> = [NbdSlotEndpoint]
+data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_absent_endpoints: std.types.List<extdeps.bmc.webui.nbd_proxy.BmcwebNbdProxyEndpointVariant> = [extdeps.bmc.webui.nbd_proxy.NbdSlotEndpoint]
 
 type BmcReadOnlyProbeVerdict = ProbePresent | ProbeAbsent | ProbeInconclusive
 
 type BmcLiveReadOnlyProbeRow {
-  locator: NonEmptyStr
+  locator: std.types.NonEmptyStr
   verdict: BmcReadOnlyProbeVerdict
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
-data asrock_srv3_live_bmc_host: NonEmptyStr = "192.168.1.192"
+data asrock_srv3_live_bmc_host: std.types.NonEmptyStr = "192.168.1.192"
 
-data asrock_srv3_live_readonly_probe_rows: List<BmcLiveReadOnlyProbeRow> = [
+data asrock_srv3_live_readonly_probe_rows: std.types.List<BmcLiveReadOnlyProbeRow> = [
   BmcLiveReadOnlyProbeRow {
     locator: "/redfish/v1/Managers/bmc FirmwareVersion",
     verdict: ProbePresent,
@@ -351,7 +249,7 @@ data asrock_srv3_live_readonly_probe_rows: List<BmcLiveReadOnlyProbeRow> = [
   },
 ]
 
-data asrock_srv3_live_probe_firmware_version: FirmwareSemanticVersion = firmware_semantic_version(
+data asrock_srv3_live_probe_firmware_version: extdeps.firmware.types.FirmwareSemanticVersion = extdeps.firmware.types.firmware_semantic_version(
   major: 2,
   minor: 7,
   patch: 0,
@@ -362,8 +260,8 @@ fn live_probe_confirms_shipped_firmware_version() -> Bool {
 }
 
 fn live_probe_row_is_redfish_vm_absent(row: BmcLiveReadOnlyProbeRow) -> Bool {
-  if row.locator == ("/redfish/v1/Systems/system/VirtualMedia" as NonEmptyStr)
-      || row.locator == ("/redfish/v1/Managers/bmc/VirtualMedia" as NonEmptyStr) {
+  if row.locator == ("/redfish/v1/Systems/system/VirtualMedia" as std.types.NonEmptyStr)
+      || row.locator == ("/redfish/v1/Managers/bmc/VirtualMedia" as std.types.NonEmptyStr) {
     row.verdict == ProbeAbsent
   } else {
     true
@@ -378,11 +276,11 @@ fn live_probe_confirms_redfish_virtual_media_absent() -> Bool {
   )
 }
 
-fn live_probe_row_matches(locator: NonEmptyStr, verdict: BmcReadOnlyProbeVerdict, row: BmcLiveReadOnlyProbeRow) -> Bool {
+fn live_probe_row_matches(locator: std.types.NonEmptyStr, verdict: BmcReadOnlyProbeVerdict, row: BmcLiveReadOnlyProbeRow) -> Bool {
   row.locator == locator && row.verdict == verdict
 }
 
-fn live_probe_has_ws_upgrade_row(locator: NonEmptyStr, verdict: BmcReadOnlyProbeVerdict) -> Bool {
+fn live_probe_has_ws_upgrade_row(locator: std.types.NonEmptyStr, verdict: BmcReadOnlyProbeVerdict) -> Bool {
   fold(
     asrock_srv3_live_readonly_probe_rows,
     init: false,
@@ -392,560 +290,308 @@ fn live_probe_has_ws_upgrade_row(locator: NonEmptyStr, verdict: BmcReadOnlyProbe
 
 fn live_probe_confirms_nbd_proxy_vm_slot_ws_present() -> Bool {
   live_probe_has_ws_upgrade_row(
-    locator: "/vm/0/0 ws-upgrade" as NonEmptyStr,
+    locator: "/vm/0/0 ws-upgrade" as std.types.NonEmptyStr,
     verdict: ProbePresent
   )
-    && asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint == VmSlotIndexEndpoint
+    && asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint == extdeps.bmc.webui.nbd_proxy.VmSlotIndexEndpoint
 }
 
 fn live_probe_confirms_nbd_slot_ws_absent() -> Bool {
   live_probe_has_ws_upgrade_row(
-    locator: "/nbd/0 ws-upgrade" as NonEmptyStr,
+    locator: "/nbd/0 ws-upgrade" as std.types.NonEmptyStr,
     verdict: ProbeAbsent
   )
 }
 
-// Vendor firmware releases for this board, cited to the product download page.
-// BMC and BIOS are separate FirmwareTarget rows because they are separately
-// versioned and separately flashed: srv4 runs BMC 03.22.00 and still fails to
-// boot, so "this host is on the current firmware" is not a single fact.
-data asrock_altrad8ud_bios_3_10_instant_flash_release: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: asrock_altrad8ud_board_authority,
-  target: HostBios,
-  version: firmware_semantic_version(major: 3, minor: 10, patch: 0),
+data asrock_altrad8ud_bios_3_10_instant_flash_release: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  target: extdeps.firmware.types.HostBios,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 10, patch: 0),
   released_on: 1776124800000,
-  image_kind: InstantFlashRom,
-  image_uri: Uri {
-    scheme: Https
+  image_kind: extdeps.firmware.types.InstantFlashRom,
+  image_uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/BIOS/Server/ALTRAD8UD-1L2T(3.10)ROM.zip"
   },
-  image_bytes: byte_size(count: 5359089),
-  image_digest: Present {
-    value: sha256_digest(
+  image_bytes: std.measure.byte_size(count: 5359089),
+  image_digest: std.optional.Present {
+    value: extdeps.crypto.hash.sha256_digest(
       hex: "4338f8f23c86ca8fe1a27267153739893b3c27d72f6c09c7af8fbfd22347a223",
     ),
   },
   release_notes: "1. Updated RC to 0ACRB_021  2. Enhanced system compatibility",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: asrock_altrad8ud_download_authority,
 }
 
-data asrock_altrad8ud_bios_3_10_openbmc_release: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: asrock_altrad8ud_board_authority,
-  target: HostBios,
-  version: firmware_semantic_version(major: 3, minor: 10, patch: 0),
+data asrock_altrad8ud_bios_3_10_openbmc_release: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  target: extdeps.firmware.types.HostBios,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 10, patch: 0),
   released_on: 1776124800000,
   image_kind: OpenBmcWebUiTar,
-  image_uri: Uri {
-    scheme: Https
+  image_uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/BIOS/Server/ALTRAD8UD-1L2T(3.10)TAR.zip"
   },
-  image_bytes: byte_size(count: 5359341),
-  image_digest: Present {
-    value: sha256_digest(
+  image_bytes: std.measure.byte_size(count: 5359341),
+  image_digest: std.optional.Present {
+    value: extdeps.crypto.hash.sha256_digest(
       hex: "7693421cd665dd674f919856b1d3a46ecdbd80df2626665dcf0376f9cb7b7eb4",
     ),
   },
   release_notes: "1. Updated RC to 0ACRB_021  2. Enhanced system compatibility",
-  prerequisite: RequiresMinimumTargetFirmware {
-    target: BmcController,
-    minimum: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+  prerequisite: extdeps.firmware.types.RequiresMinimumTargetFirmware {
+    target: extdeps.firmware.types.BmcController,
+    minimum: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   },
   authority: asrock_altrad8ud_download_authority,
 }
 
-// The bytes the BMC UpdateService actually consumes: the OpenBMC-packaged tar
-// INSIDE the distribution zip above, carrying its own MANIFEST. Modeled apart
-// from the zip because the push artifact and the download artifact are two
-// different byte sequences with two different digests, and pushing the zip
-// (or the raw .ROM) to the UpdateService is a different act from pushing this.
-data asrock_altrad8ud_bios_3_10_obmc_push_artifact_name: NonEmptyStr = "obmc-bios-altrad8ud-1l2t-3.10.all.tar"
+data asrock_altrad8ud_bios_3_10_obmc_push_artifact_name: std.types.NonEmptyStr = "obmc-bios-altrad8ud-1l2t-3.10.all.tar"
 
-data asrock_altrad8ud_bios_3_10_obmc_push_artifact_bytes: ByteSize = byte_size(count: 33566720)
+data asrock_altrad8ud_bios_3_10_obmc_push_artifact_bytes: std.measure.ByteSize = std.measure.byte_size(count: 33566720)
 
-data asrock_altrad8ud_bios_3_10_obmc_push_artifact_digest: Digest = sha256_digest(
+data asrock_altrad8ud_bios_3_10_obmc_push_artifact_digest: extdeps.crypto.hash.Digest = extdeps.crypto.hash.sha256_digest(
   hex: "e3bb2a26b863f24045e9e3bc950a89cbe3f8a86d7dc1c6c7a243f3afe35416ec",
 )
 
-data asrock_altrad8ud_bios_3_10_obmc_manifest_purpose: NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.Host"
+data asrock_altrad8ud_bios_3_10_obmc_manifest_purpose: std.types.NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.Host"
 
-data asrock_altrad8ud_bios_3_10_obmc_manifest_machine_name: NonEmptyStr = "altrad8ud-1l2t"
+data asrock_altrad8ud_bios_3_10_obmc_manifest_machine_name: std.types.NonEmptyStr = "altrad8ud-1l2t"
 
-data asrock_altrad8ud_bmc_3_22_00_release: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: asrock_altrad8ud_board_authority,
-  target: BmcController,
-  version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+data asrock_altrad8ud_bmc_3_22_00_release: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  target: extdeps.firmware.types.BmcController,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   released_on: 1776124800000,
   image_kind: OpenBmcWebUiTar,
-  image_uri: Uri {
-    scheme: Https
+  image_uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.asrockrack.com/general/productdetail.asp?Model=ALTRAD8UD-1L2T"
   },
-  image_bytes: byte_size(count: 29060210),
-  image_digest: Present {
-    value: sha256_digest(
+  image_bytes: std.measure.byte_size(count: 29060210),
+  image_digest: std.optional.Present {
+    value: extdeps.crypto.hash.sha256_digest(
       hex: "0c1f458c396aff76ae0259509ea05c53eef57809fa202721875586792fa807bb",
     ),
   },
   release_notes: "1. A password change is enforced upon the first login to the WebUI  2. Improved BMC web information  3. Enhanced BMC system compatibility",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: asrock_altrad8ud_download_authority,
 }
 
-// The push member inside the 03.22.00 distribution zip: a static-layout OpenBMC image
-// (u-boot, kernel, rofs, rwfs, each RSA-SHA256 signed) whose MANIFEST declares
-// purpose BMC, version 3.22.00, BuildId 20260217040008, MachineName altrad8ud-1l2t.
-// The zip's own bytes are the release row's image_digest; these are the bytes the
-// UpdateService consumes. Measured 2026-10-08 and pushed to srv13, which then
-// reported BMC image 3.22.00 in its firmware inventory.
-data asrock_altrad8ud_bmc_3_22_00_push_artifact_name: NonEmptyStr = "altrad8ud-1l2t_3.22.00.static.mtd.tar"
+data asrock_altrad8ud_bmc_3_22_00_push_artifact_name: std.types.NonEmptyStr = "altrad8ud-1l2t_3.22.00.static.mtd.tar"
 
-data asrock_altrad8ud_bmc_3_22_00_push_artifact_bytes: ByteSize = byte_size(count: 29347840)
+data asrock_altrad8ud_bmc_3_22_00_push_artifact_bytes: std.measure.ByteSize = std.measure.byte_size(count: 29347840)
 
-data asrock_altrad8ud_bmc_3_22_00_push_artifact_digest: Digest = sha256_digest(
+data asrock_altrad8ud_bmc_3_22_00_push_artifact_digest: extdeps.crypto.hash.Digest = extdeps.crypto.hash.sha256_digest(
   hex: "cb8b8e727174b8383f90f36e967838c46105bd42bc76cc08c4ac1383a88ca9de",
 )
 
-data asrock_altrad8ud_bmc_3_22_00_manifest_purpose: NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.BMC"
+data asrock_altrad8ud_bmc_3_22_00_manifest_purpose: std.types.NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.BMC"
 
-data asrock_altrad8ud_bmc_3_22_00_manifest_machine_name: NonEmptyStr = "altrad8ud-1l2t"
+data asrock_altrad8ud_bmc_3_22_00_manifest_machine_name: std.types.NonEmptyStr = "altrad8ud-1l2t"
 
-// 03.22.00 FORCES THE PUBLISHED CREDENTIAL'S CHANGE ON FIRST LOGIN. The release note says so for the WebUI
-// (note 1 of asrock_altrad8ud_bmc_3_22_00_release). On Redfish the build answers every authenticated
-// request under the published credential with HTTP 403 carrying this MessageId (DMTF Base registry,
-// extdeps.bmc.redfish), read on 3.22.00; a wrong password is a bare 401. The unit it was read on is the
-// observing layer's receipt (gunbc.machine_intake.bmc_credential_policy).
-data asrock_altrad8ud_bmc_3_22_00_first_login_password_change: RedfishFirstLoginPasswordChange = RedfishFirstLoginPasswordChange {
-  message_id: "Base.1.16.0.PasswordChangeRequired" as NonEmptyStr,
+data asrock_altrad8ud_bmc_3_22_00_first_login_password_change: extdeps.bmc.redfish.RedfishFirstLoginPasswordChange = extdeps.bmc.redfish.RedfishFirstLoginPasswordChange {
+  message_id: "Base.1.16.0.PasswordChangeRequired" as std.types.NonEmptyStr,
   read_on: asrock_altrad8ud_bmc_3_22_00_release.version,
   authority: asrock_altrad8ud_download_authority,
 }
 
-data asrock_altrad8ud_firmware_release_catalog: List<FirmwareReleaseRow> = [
+data asrock_altrad8ud_firmware_release_catalog: std.types.List<extdeps.firmware.types.FirmwareReleaseRow> = [
   asrock_altrad8ud_bios_3_10_instant_flash_release,
   asrock_altrad8ud_bios_3_10_openbmc_release,
   asrock_altrad8ud_bmc_3_22_00_release,
 ]
 
-// Cited from the ALTRAD8UD-1L2T product download table; all rows dated 2026-04-14. The BIOS rows
-// are load-bearing for the 2026-08-11 fleet incident: 'Updated RC to 0ACRB_021' is the MEMORY
-// REFERENCE CODE, and srv3 fails DDR training on Samsung M386A4G40DM0-CPB 32GB 4Rx4 LRDIMMs while
-// running DRAM FW 220414 (2022) under BL1 built 2023-05-17, emitting per-controller WRLVL errors
-// and 'DDR initialization failure. Can't fall back!' on all eight controllers. ONE RELEASE, TWO
-// PACKAGINGS, not interchangeable: the ROM zip carries a bare 33554432-byte ALTRAD8UD-1L2T_3.10.ROM
-// applied from BIOS setup by Instant Flash, unreachable on a host that cannot POST; the TAR zip
-// carries obmc-bios-altrad8ud-1l2t-3.10.all.tar, whose MANIFEST declares
-// purpose=...VersionPurpose.Host, version=3.10, MachineName=altrad8ud-1l2t, Type=bios, and which
-// the BMC UpdateService consumes out-of-band. Every byte count and digest here was MEASURED on
-// 2026-08-11 by acquiring the artifact and hashing it, never transcribed: ROM zip 5359089 bytes,
-// TAR zip 5359341, inner push tar 33566720. The TAR locator was not published on the product page —
-// it was found by probing the vendor download host and confirmed by HTTP 200 plus successful
-// extraction, so it is weaker provenance than a page-published link and should be re-derived if
-// the vendor reorganizes. The BMC 03.22.00 row remains digest-Absent with an unobserved locator:
-// its image_bytes is the page's stated 27.71MB converted, NOT a Content-Length, so it must not be
-// treated as a fetchable artifact until its own locator is observed.
-
-// THE EXECUTED PAIR that establishes the BIOS-tar prerequisite. Same 33566720
-// bytes, two hosts of this board model, opposite outcomes — which is what makes
-// the minimum evidence rather than an inference from the vendor page (which
-// states no such dependency at all).
-data asrock_altrad8ud_bios_310_push_refused_at_bmc_207: FirmwarePrerequisiteObservation = FirmwarePrerequisiteObservation {
-  board: asrock_altrad8ud_board_authority,
-  subject: HostBios,
+data asrock_altrad8ud_bios_310_push_refused_at_bmc_207: extdeps.firmware.types.FirmwarePrerequisiteObservation = extdeps.firmware.types.FirmwarePrerequisiteObservation {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  subject: extdeps.firmware.types.HostBios,
   image_kind: OpenBmcWebUiTar,
-  gating_target: BmcController,
-  gating_version: firmware_semantic_version(major: 2, minor: 7, patch: 0),
-  outcome: PushRefusedByTarget {
+  gating_target: extdeps.firmware.types.BmcController,
+  gating_version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
+  outcome: extdeps.firmware.types.PushRefusedByTarget {
     diagnostic: "Invalid ExtendedVersion: primary-all. Please check MANIFEST file!",
   },
   observed_at: 1786579200000,
 }
 
-data asrock_altrad8ud_bios_310_push_accepted_at_bmc_322: FirmwarePrerequisiteObservation = FirmwarePrerequisiteObservation {
-  board: asrock_altrad8ud_board_authority,
-  subject: HostBios,
+data asrock_altrad8ud_bios_310_push_accepted_at_bmc_322: extdeps.firmware.types.FirmwarePrerequisiteObservation = extdeps.firmware.types.FirmwarePrerequisiteObservation {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  subject: extdeps.firmware.types.HostBios,
   image_kind: OpenBmcWebUiTar,
-  gating_target: BmcController,
-  gating_version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
-  outcome: PushAcceptedByTarget,
+  gating_target: extdeps.firmware.types.BmcController,
+  gating_version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
+  outcome: extdeps.firmware.types.PushAcceptedByTarget,
   observed_at: 1786582800000,
 }
 
-data asrock_altrad8ud_bios_openbmc_prerequisite_evidence: List<FirmwarePrerequisiteObservation> = [
+data asrock_altrad8ud_bios_openbmc_prerequisite_evidence: std.types.List<extdeps.firmware.types.FirmwarePrerequisiteObservation> = [
   asrock_altrad8ud_bios_310_push_refused_at_bmc_207,
   asrock_altrad8ud_bios_310_push_accepted_at_bmc_322,
 ]
 
-// Irreducible rationale only; the executed pair is carried as FirmwarePrerequisiteObservation rows
-// above, and prerequisite_evidence_verdict checks the declared minimum against them. What those
-// rows cannot express: the vendor product page states NO such dependency, so the minimum is an
-// executed finding, not a documented one; the refusal on srv3 arrived only AFTER a 33 MB upload
-// and a host power-off, and Redfish reported TaskState=Exception with no machine-readable cause,
-// so the vendor diagnostic in the refusal row was readable only from the BMC journal over
-// authenticated SSH; and the Instant Flash ROM packaging carries NoFirmwarePrerequisite because it
-// never passes through the BMC, which is why the prerequisite belongs to the PACKAGING rather
-// than the release.
-
-// The DOCUMENTED DIMM populations. A population absent from this list is an
-// unsupported configuration whose boot failure proves nothing about the
-// modules installed in it — note in particular that the four-module
-// population is A1+B1+E1+F1 and is NOT one module per channel.
-data asrock_altrad8ud_documented_dimm_populations: List<DimmPopulation> = [
-  DimmPopulation { board: asrock_altrad8ud_board_authority, slots: ["A1"], authority: extdeps_external_authority_anchor },
-  DimmPopulation { board: asrock_altrad8ud_board_authority, slots: ["A1", "E1"], authority: extdeps_external_authority_anchor },
-  DimmPopulation { board: asrock_altrad8ud_board_authority, slots: ["A1", "B1", "E1", "F1"], authority: extdeps_external_authority_anchor },
-  DimmPopulation {
-    board: asrock_altrad8ud_board_authority,
+data asrock_altrad8ud_documented_dimm_populations: std.types.List<extdeps.boards.types.DimmPopulation> = [
+  extdeps.boards.types.DimmPopulation { board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority, slots: ["A1"], authority: extdeps_external_authority_anchor },
+  extdeps.boards.types.DimmPopulation { board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority, slots: ["A1", "E1"], authority: extdeps_external_authority_anchor },
+  extdeps.boards.types.DimmPopulation { board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority, slots: ["A1", "B1", "E1", "F1"], authority: extdeps_external_authority_anchor },
+  extdeps.boards.types.DimmPopulation {
+    board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
     slots: ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"],
     authority: extdeps_external_authority_anchor,
   },
 ]
 
-// Board integration facts only: HOW the Ampere consoles are routed. The board
-// does not own the meanings of Ampere SCP tokens, and its ordinary AMI POST
-// code table is a different namespace that does not decode P012/E588/P029.
-data asrock_altrad8ud_scp_console_tcp_port: Nat = 2202
+data asrock_altrad8ud_dimm_slot_rows: extdeps.cited_field.RowField<std.types.List<extdeps.boards.types.DimmSlotRow>> = extdeps.cited_field.FromCitedFigure {
+  value: [
+    extdeps.boards.types.DimmSlotRow { slots: ["A1", "B1", "C1", "D1"] },
+    extdeps.boards.types.DimmSlotRow { slots: ["H1", "G1", "F1", "E1"] },
+  ],
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
 
-// ---------------------------------------------------------------------------
-// THE BOARD'S MECHANICAL FACTS, converged here from the former extdeps.boards.asrock module. Both
-// modules described the SAME physical board against two public surfaces of the same vendor — the
-// product page and the manual PDF — the section 3 fork: one concept, two authorities, nothing
-// structural keeping their slot counts, socket rows or vendor edges in agreement. The mechanical
-// facts are rows in this subject module now, and the product page they were read from is the
-// authority this module ALREADY declared as asrock_altrad8ud_download_authority, so the
-// convergence removes a module without adding a second citation of one page.
-// ---------------------------------------------------------------------------
+data asrock_altrad8ud_scp_console_tcp_port: std.nat.Nat = 2202
 
-data asrock_altrad8ud_mechanical_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data asrock_altrad8ud_mechanical_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boards.asrock_rack",
       decl_name: "asrock_altrad8ud_1l2t_mechanical",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: asrock_altrad8ud_download_authority,
   further_citations: []
 }
 
-// ASRock Rack ALTRAD8UD-1L2T, read 2026-08-18 from the vendor product page: the commodity
-// single-socket Ampere Altra board. When a shared baseboard-profile authority lands on main,
-// this row re-grounds onto it.
 type AsrockAltrad8ud1l2tMechanical {
-  board_label: NonEmptyStr
-  form_factor_label: NonEmptyStr
-  processor_socket_count: Nat
-  socket: CpuSocket
-  processor_support_label: NonEmptyStr
-  dimm_slots_total: Nat
-  dimms_per_channel: Nat
-  ddr4_max_data_rate: MegatransfersPerSecond
-  network_label: NonEmptyStr
-  citation: NonEmptyStr
+  board_label: std.types.NonEmptyStr
+  form_factor_label: std.types.NonEmptyStr
+  processor_socket_count: std.nat.Nat
+  socket: extdeps.cpu.types.CpuSocket
+  processor_support_label: std.types.NonEmptyStr
+  dimm_slots_total: std.nat.Nat
+  dimms_per_channel: std.nat.Nat
+  ddr4_max_data_rate: std.measure.MegatransfersPerSecond
+  network_label: std.types.NonEmptyStr
+  citation: std.types.NonEmptyStr
 }
 
 data asrock_altrad8ud_1l2t_mechanical: AsrockAltrad8ud1l2tMechanical = AsrockAltrad8ud1l2tMechanical {
   board_label: "ASRock Rack ALTRAD8UD-1L2T",
   form_factor_label: "deep micro-ATX (9.6 x 10.5 in)",
   processor_socket_count: 1,
-  socket: ampere_lga4926_socket,
+  socket: extdeps.cpu.ampere.ampere_lga4926_socket,
   processor_support_label: "LGA 4926, Ampere Altra / Altra Max",
   dimm_slots_total: 8,
   dimms_per_channel: 1,
-  ddr4_max_data_rate: megatransfers_per_second(count: 3200),
+  ddr4_max_data_rate: std.measure.megatransfers_per_second(count: 3200),
   network_label: "2x 10GbE (Intel X550) + 1x 1GbE (Intel i210) per the vendor page",
   citation: "asrockrack.com product page for ALTRAD8UD-1L2T, read 2026-08-18",
 }
 
-data asrock_altrad8ud_channel_note: NonEmptyStr = "Eight DIMM slots at one DIMM per channel on the vendor page - the board exposes eight of the SoC's memory channels, so the one-DIMM-per-channel population IS the full population; there is no second-DIMM headroom on this platform, unlike the 16-slot dual-socket boards and the 32-slot 2DPC systems."
+data asrock_altrad8ud_channel_note: std.types.NonEmptyStr = "Eight DIMM slots at one DIMM per channel on the vendor page - the board exposes eight of the SoC's memory channels, so the one-DIMM-per-channel population IS the full population; there is no second-DIMM headroom on this platform, unlike the 16-slot dual-socket boards and the 32-slot 2DPC systems."
 
-// ---------------------------------------------------------------------------------------------
-// BOARD GEOMETRY, read first-party from the vendor manual this module already cites.
-//
-// PROVENANCE, stated before the numbers because it is the fact that decides how they may be used.
-// extdeps_external_authority_anchor names download.asrock.com/Manual/ALTRAD8UD-1L2T.pdf. That
-// document was FETCHED AND READ by the authoring session — download.asrock.com answers 200 from
-// this environment, unlike the general web, which is refused — so these are a first-party read of
-// the manual and not the relayed grade extdeps.climbing_holds.atomik is stamped with. Section 1.4
-// "Motherboard Layout" carries the outline as leader dimensions: 26.7 cm (10.5 in) by 24.4 cm
-// (9.6 in).
-//
-// WHAT THIS REPLACES. asrock_altrad8ud_1l2t_mechanical carries form_factor_label, a String reading
-// "deep micro-ATX (9.6 x 10.5 in)". That row states a MEASUREMENT in prose, which gunbc.design_argument::source_annotations names
-// as the thing a typed carrier must hold instead — a String cannot be asked whether a chassis panel
-// clears the board. The label is left standing because it also carries a FORM-FACTOR CLAIM, which
-// is a different fact from an outline and is not established by these two lengths.
-//
-// THE AXES, AND AN ERROR THIS FILE SHIPPED ONCE. The board is 244 mm ALONG THE REAR I/O EDGE and
-// 267 mm DEEP: the manual prints 24.4 cm (9.6 in) and 26.7 cm (10.5 in), and the vendor calls the
-// form factor "deep micro-ATX (9.6 x 10.5 in)".
-//
-// An earlier revision transposed these and asserted the board was 267 mm WIDE against micro-ATX's
-// 244 mm, concluding that a micro-ATX hole pattern would be laid out 23 mm too narrow. That was
-// backwards and the conclusion inverts. The board is 244 mm along the rear I/O edge — the micro-ATX
-// width exactly — and deeper. The error mattered: it is the difference between "the standard pattern
-// does not apply" and "the standard pattern applies except at known positions".
-//
-// THIS PARAGRAPH CARRIED THREE DEAD CLAIMS UNTIL THE STANDARD SPLIT FORCED THEM INTO VIEW, and they
-// are recorded because the way they survived is more instructive than any of them.
-//
-// It cited `extdeps.standards.atx_2_2 deep_micro_atx_axis_note`, a symbol DELETED earlier in this
-// same program. It said that module "deliberately does not supply that grid", which became false the
-// moment the grid was added. And it repeated the retracted claim that the FRONT ROW MOVES OUTWARD BY
-// THE EXTRA 0.9 IN — retracted in the standard module hours before, and still asserted here.
-//
-// All three are the same failure: a correction was applied where it was pointed out and the CLASS
-// was treated as closed. The front row does not move. 8.950 in is measured from Datum B, itself
-// 0.400 in from the edge, so L and M sit at 9.350 in on a deep board and a standard-depth board
-// alike; the extra depth extends the board PAST them, which is what the front-overhang row records.
-//
-// The outline is still NOT a conformance claim. Matching two edge dimensions is not the same as
-// carrying the specification's hole grid, and populating that grid is not envelope conformance
-// either — extdeps.standards.micro_atx records why those are separate claims.
-// ---------------------------------------------------------------------------------------------
-fn asrock_altrad8ud_board_frame() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 31) }
+fn asrock_altrad8ud_board_frame() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 31) }
 
-// Micrometres, for the reason std.spatial_frame records and extdeps.printing.fdm repeats: the
-// quantum is chosen from the smallest distinction the frame must preserve, not from the largest
-// value it must hold. Whole millimetres are sufficient for these two extents and are NOT sufficient
-// for what will be drawn in this frame next — DIMM slot pitch and standoff positions — and a frame
-// whose quantum is retro-fitted after coordinates exist in it silently rescales every one of them.
-// x is ALONG THE REAR I/O EDGE, y is DEPTH FROM THAT EDGE. The axis assignment is stated here
-// because the frame carries no axis names and the numbers alone do not disclose which is which —
-// which is exactly how the transposition above survived review the first time.
-//
-// THE EXTENTS ARE THE INCH FIGURES CONVERTED EXACTLY, NOT THE ROUNDED MILLIMETRES, and an earlier
-// revision got this wrong in a way that produced a live contradiction inside this one module.
-//
-// The vendor states 9.6 x 10.5 in and presents 244 x 267 mm beside it. Those mm are rounded: the
-// exact conversions are 243.840 and 266.700. The earlier outline carried 244000 and 267000 µm while
-// asrock_altrad8ud_front_overhang below carried 29210 µm, which derives from 266700 − 237490. So the
-// module asserted a depth of 267000 and an overhang computed from 266700, disagreeing by 300 µm —
-// both spellings treated as exact in different rows, which is the same defect this session had
-// already fixed once in extdeps.standards.atx_2_2 and failed to sweep for here.
-//
-// One representation owns it, and it is the exact one: a micrometre frame can hold 243840 and
-// 266700 losslessly, so there is no reason to spend precision on a presentational rounding. The
-// overhang is now derivable from the rows above it rather than merely consistent with them, and
-// w_the_overhang_derives_from_the_outline asserts exactly that subtraction.
-fn asrock_altrad8ud_board_outline() -> OrthogonalConstruction<AxisAlignedRectangle2> {
-  axis_aligned_rectangle2(
-    min: point2(frame: asrock_altrad8ud_board_frame(), x: 0, y: 0),
-    max: point2(frame: asrock_altrad8ud_board_frame(), x: 243840, y: 266700)
+fn asrock_altrad8ud_board_outline() -> std.orthogonal_geometry.OrthogonalConstruction<std.orthogonal_geometry.AxisAlignedRectangle2> {
+  std.orthogonal_geometry.axis_aligned_rectangle2(
+    min: std.affine_space.point2(frame: asrock_altrad8ud_board_frame(), x: 0, y: 0),
+    max: std.affine_space.point2(frame: asrock_altrad8ud_board_frame(), x: 243840, y: 266700)
   )
 }
 
-data asrock_altrad8ud_board_outline_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data asrock_altrad8ud_board_outline_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.boards.asrock_rack",
     decl_name: "asrock_altrad8ud_board_outline",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: extdeps_external_authority_anchor
 }
 
-// THE MOUNTING-HOLE POSITION IS SUPPLIED, AND WHAT IS REFUSED IS NARROWER THAN IT ONCE WAS.
-//
-// This paragraph previously said "THE MOUNTING HOLES ARE NOT HERE, AND THEIR ABSENCE IS THE POINT",
-// that the module "refuses to hold them rather than deriving them from the micro-ATX pattern", and
-// that deriving them "would place standoffs against a 244 mm-wide pattern on a 267 mm-wide board".
-// By the time it was read, all three were false: the correspondence roster below supplies exactly
-// which standard locations this board populates, and the 267-mm-wide clause is the AXIS
-// TRANSPOSITION that was retracted in two other modules while surviving verbatim here. The board is
-// 244 mm along the rear I/O edge and 266.700 mm deep.
-//
-// IT WAS CITED BY A REVIEW AS EVIDENCE OF DISCIPLINE, which is the part worth recording. A stale
-// annotation does not merely rot quietly; it is read, and a refusal that no longer holds gets
-// counted as a wall. That is strictly worse than no annotation, because it earns credit for a
-// property the module does not have. This is the fourth stale-claim instance in this program and the
-// class is the same each time: the correction is applied where it was pointed out and the CLASS is
-// treated as closed. A retraction is not done until the retracted WORDING is swept for.
-//
-// WHAT IS ACTUALLY REFUSED, stated at the grain that is still true: the exact hole positions on THIS
-// PHYSICAL BOARD are not measured. Section 1.4 draws the standoffs as unlabelled circles and
-// dimensions none of them, so the manual establishes no coordinate. What the roster below carries is
-// a CORRESPONDENCE -- which named standard location each drawn hole is -- inferred from a to-scale
-// figure and discharged physically at FIT. The standard's coordinates are exact and are
-// extdeps.standards.micro_atx's; the claim that this board sits on them is an inference; and the
-// board's own hole diameter and underside keep-outs remain unmeasured, which is what
-// asrock_altrad8ud_open_mounting_unknowns enumerates.
-//
-// The absorbing fallback the old paragraph warned about is still a real hazard and is still refused:
-// substituting the nearby standard for a measurement nobody took. The difference is that the refusal
-// now sits on the product-specific facts that are genuinely absent, rather than on a grid that this
-// module does supply.
-
-data asrock_altrad8ud_standoff_figure_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_standoff_figure_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "drive.google.com/file/d/1z36tmUWAwOwXWy6ASmaPWJNzKoZggBs8/view"
   }
 }
 
-// THE CORRESPONDENCE VOCABULARY (BoardLocationStanding, standoff_placement,
-// BoardStandardLocationCorrespondence) moved to extdeps.boards.types when a second vendor's board
-// needed it: a Supermicro row must not import an ASRock module to say which standard holes it has.
-// Coordinates are deliberately ABSENT from these rows. A correspondence names a location; the
-// location owns its position. Copying the coordinates here would fork the grid — the exact defect
-// this session already paid for once, where the coupon's holes were computed a second time instead
-// of being read from the ladder that defined them.
-// HOW THE CORRESPONDENCE BELOW WAS ESTABLISHED, and its exact strength.
-//
-// A scale reading of the section 1.4 motherboard-layout figure over the operator-supplied grid
-// overlay cited above. The figure is to scale: its measured outline aspect ratio agrees with
-// 10.5/9.6 to within a thousandth, which is the check that makes reading positions off it legitimate
-// at all. Seven marked holes then land on micro-ATX grid values, J is marked on the figure as a
-// standoff to remove, and S is not drawn.
-//
-// What that establishes is WHICH standard locations this board populates. It does NOT establish the
-// coordinates — those are the standard's — and it is not a vendor statement of conformance. The
-// aspect-ratio agreement is deliberately not carried as a datum: it was a one-off sanity check with
-// no instrument behind it, and gunbc.design_argument::how_to_work says a number worth re-deriving is worth an entry
-// point while one that is not is not an instrument at all.
-data asrock_altrad8ud_standard_location_correspondence: List<BoardStandardLocationCorrespondence> = [
-  board_location_correspondence(location: LocF, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocM, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocC, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocH, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocL, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocB, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocR, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocJ, standing: HoleAbsenceExplicitlyDirected),
-  board_location_correspondence(location: LocS, standing: HoleNotObservedInDrawing),
+data asrock_altrad8ud_standard_location_correspondence: std.types.List<extdeps.boards.types.BoardStandardLocationCorrespondence> = [
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocF, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocM, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocC, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocH, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocL, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocB, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocR, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocJ, standing: extdeps.boards.types.HoleAbsenceExplicitlyDirected),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocS, standing: extdeps.boards.types.HoleNotObservedInDrawing),
 ]
 
-// The roster binds this correspondence to the microATX grid its letters are read against.
-data asrock_altrad8ud_standard_location_roster: BoardStandardLocationRoster? = board_standard_location_roster(
-  grid: MicroAtxMountingGrid,
+data asrock_altrad8ud_standard_location_roster: extdeps.boards.types.BoardStandardLocationRoster? = extdeps.boards.types.board_standard_location_roster(
+  grid: extdeps.standards.motherboard_mounting_grid.MicroAtxMountingGrid,
   locations: asrock_altrad8ud_standard_location_correspondence,
 )
 
-
-// THE CPU SOCKET'S PLACE ON THE BOARD, read off the same section 1.4 layout figure as the holes above
-// (manual v1.20, asrock_altrad8ud_manual_held, page 12), from its vector drawing rather than a raster.
-// The figure is a CAD export: one scale (1.11197 pt/mm) and one proper rotation put all seven drawn
-// standoff circles on their microATX coordinates with 0.00 mm residual, and the same transform reads the
-// outline as 243.86 x 266.74 mm against 243.84 x 266.70. Read through that transform, three concentric
-// hole patterns surround the socket: 94 x 60 mm (circles about 9.4 mm across), 106 x 72 mm (about 5.5 mm)
-// and 98.5 x 40 mm (about 8 mm). The first and the 72 of the second are callouts of the community-posted
-// LGA4926 retention-frame drawing (extdeps.cpu_attachment.ilm4926: 2X94.00, 2X60.00, 2X72.00), which is the
-// cross-check that these are the retention assembly's holes. The fields below are the socket centre and
-// the extent of every hole centre in those patterns, in this module's board frame (along the rear I/O edge
-// from the F/J/M end, depth from the rear edge). What it does NOT give: the backplate's own outline, its
-// thickness, or how far it stands below the board -- Lotes AZIF0222's drawing is requested and not held
-// (extdeps.cpu_attachment.ilm4926 azif0222_retention_drawing_request).
 type Altrad8udSocketPlacement {
-  centre_along_rear_edge: Micrometer
-  centre_depth_from_rear_edge: Micrometer
-  attachment_holes_along_min: Micrometer
-  attachment_holes_along_max: Micrometer
-  attachment_holes_depth_min: Micrometer
-  attachment_holes_depth_max: Micrometer
-  largest_attachment_hole_diameter: Micrometer
-  standing: CitedFigureStanding
+  centre_along_rear_edge: std.measure.Micrometer
+  centre_depth_from_rear_edge: std.measure.Micrometer
+  attachment_holes_along_min: std.measure.Micrometer
+  attachment_holes_along_max: std.measure.Micrometer
+  attachment_holes_depth_min: std.measure.Micrometer
+  attachment_holes_depth_max: std.measure.Micrometer
+  largest_attachment_hole_diameter: std.measure.Micrometer
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 data asrock_altrad8ud_socket_placement: Altrad8udSocketPlacement = Altrad8udSocketPlacement {
-  centre_along_rear_edge: micrometer(count: 75980),
-  centre_depth_from_rear_edge: micrometer(count: 146900),
-  attachment_holes_along_min: micrometer(count: 39980),
-  attachment_holes_along_max: micrometer(count: 111980),
-  attachment_holes_depth_min: micrometer(count: 93900),
-  attachment_holes_depth_max: micrometer(count: 199900),
-  largest_attachment_hole_diameter: micrometer(count: 9360),
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  centre_along_rear_edge: std.measure.micrometer(count: 75980),
+  centre_depth_from_rear_edge: std.measure.micrometer(count: 146900),
+  attachment_holes_along_min: std.measure.micrometer(count: 39980),
+  attachment_holes_along_max: std.measure.micrometer(count: 111980),
+  attachment_holes_depth_min: std.measure.micrometer(count: 93900),
+  attachment_holes_depth_max: std.measure.micrometer(count: 199900),
+  largest_attachment_hole_diameter: std.measure.micrometer(count: 9360),
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
-// THE DEEP EXTENSION, and the cassette requirement that falls out of it.
-//
-// The front mounting row L/M sits at 9.350 in from the rear edge — the ORDINARY micro-ATX position,
-// not a moved one. An earlier revision of this file claimed the extra depth pushed that row outward
-// from a nominal 8.95; it does not. 8.950 is measured from Datum B, which is itself 0.400 in from
-// the board edge, so 0.400 + 8.950 = 9.350 on a standard-depth board and on this one alike.
-//
-// What the extra depth does is leave board hanging PAST the last mounting row: 10.500 - 9.350 =
-// 1.150 in, 29.21 mm, against 0.250 in on an ordinary micro-ATX board. Power and SlimSAS connectors
-// sit near that edge and take insertion force on unsupported PCB. A non-conductive front-edge
-// support is therefore a cassette candidate rather than a nicety — gated on an underside-component
-// keep-out measurement, since a support that fouls a solder joint is worse than none.
-// THE AXIS ASSIGNMENT IS A CONSTRUCTOR, NOT A COMMENT, and this program earned that the hard way.
-//
-// The extents of this board were transposed once and the error survived review, three separate
-// retractions, and an approving review that quoted the stale prose back as evidence of discipline.
-// Every one of those defences was a SENTENCE. The annotation above the outline said "x is along the
-// rear I/O edge, y is depth" and it was true and it prevented nothing, because no Accepted program
-// can read it -- gunbc.design_argument::source_annotations says exactly that about annotations, and a fact that only prose
-// carries is a fact the compiler cannot check.
-//
-// So the assignment moves into the type system. There are exactly two ways to lay a rectangular
-// board into a 2-D frame, and they are the two arms below. A transposition is then a DIFFERENT
-// CONSTRUCTOR rather than a different comment: it cannot be introduced by editing prose, and every
-// consumer that reads an extent must say which axis it means.
-//
-// Why a two-arm coproduct rather than a record of two roles: a record permits x and y to carry the
-// SAME role, which is not a transposition but a nonsense state, and gunbc.design_argument::guarantee_ladder prefers the
-// invalid state to have no constructor over having a validator.
 type BoardPlaneOrientation
   = XAlongRearIoYDepth
   | XDepthYAlongRearIo
 
-// The readouts. These are the only sanctioned way to ask this module for an extent, and they are
-// named for the PHYSICAL EDGE rather than for an axis letter, so a caller cannot ask for "x" and
-// receive whatever x happens to mean today.
-fn board_extent_along_rear_io(orientation: BoardPlaneOrientation, x: Micrometer, y: Micrometer) -> Micrometer {
+fn board_extent_along_rear_io(orientation: BoardPlaneOrientation, x: std.measure.Micrometer, y: std.measure.Micrometer) -> std.measure.Micrometer {
   match orientation {
     XAlongRearIoYDepth => x
     XDepthYAlongRearIo => y
   }
 }
 
-fn board_extent_depth(orientation: BoardPlaneOrientation, x: Micrometer, y: Micrometer) -> Micrometer {
+fn board_extent_depth(orientation: BoardPlaneOrientation, x: std.measure.Micrometer, y: std.measure.Micrometer) -> std.measure.Micrometer {
   match orientation {
     XAlongRearIoYDepth => y
     XDepthYAlongRearIo => x
   }
 }
 
-// This board's orientation, declared once. The outline's max point is authored in this orientation
-// and the readouts below are the accessors every consumer should use.
 data asrock_altrad8ud_orientation: BoardPlaneOrientation = XAlongRearIoYDepth
 
-data asrock_altrad8ud_extent_along_rear_io: Micrometer = board_extent_along_rear_io(
+data asrock_altrad8ud_extent_along_rear_io: std.measure.Micrometer = board_extent_along_rear_io(
   orientation: asrock_altrad8ud_orientation,
-  x: micrometer(count: 243840),
-  y: micrometer(count: 266700)
+  x: std.measure.micrometer(count: 243840),
+  y: std.measure.micrometer(count: 266700)
 )
 
-data asrock_altrad8ud_extent_depth: Micrometer = board_extent_depth(
+data asrock_altrad8ud_extent_depth: std.measure.Micrometer = board_extent_depth(
   orientation: asrock_altrad8ud_orientation,
-  x: micrometer(count: 243840),
-  y: micrometer(count: 266700)
+  x: std.measure.micrometer(count: 243840),
+  y: std.measure.micrometer(count: 266700)
 )
 
-// NOMINAL, NOT AS-MANUFACTURED, and the distinction is the difference between arithmetic and
-// physics. 243840 x 266700 um is the EXACT CONVERSION of the vendor's published nominal 9.6 x 10.5
-// in. It is not the exact as-built extent of any board on the operator's desk: PCB routing carries a
-// real tolerance, and no board here has been measured. Naming these "exact" without qualification
-// invites the promotion that matters -- exact ARITHMETIC silently read as ZERO PHYSICAL TOLERANCE --
-// and a cassette clearance derived on that reading would be tight by an unknown amount.
-//
-// So: these are nominal-profile facts, admissible for layout and for deciding which standard grid
-// applies. Any clearance that depends on the board's real edge needs a product tolerance or an
-// as-held measurement, which asrock_altrad8ud_open_mounting_unknowns already tracks as unmeasured.
-data asrock_altrad8ud_board_depth_nominal_exact: Micrometer = micrometer(count: 266700)
-data asrock_altrad8ud_front_mounting_row_offset: Micrometer = micrometer(count: 237490)
-data asrock_altrad8ud_front_overhang: Micrometer = micrometer(count: 29210)
+data asrock_altrad8ud_board_depth_nominal_exact: std.measure.Micrometer = std.measure.micrometer(count: 266700)
+data asrock_altrad8ud_front_mounting_row_offset: std.measure.Micrometer = std.measure.micrometer(count: 237490)
+data asrock_altrad8ud_front_overhang: std.measure.Micrometer = std.measure.micrometer(count: 29210)
 
-// THE OPEN MOUNTING UNKNOWNS, AS A CLOSED TYPE RATHER THAN A PARAGRAPH.
-//
-// An earlier revision carried these five as one NonEmptyStr. gunbc.design_argument::source_annotations names a dissolution
-// condition as something that belongs in a typed carrier specifically, and the reason is mechanical:
-// a paragraph cannot be counted, cannot be discharged one item at a time, and cannot refuse. This
-// can. Each arm names one product-specific fact that the standard does not supply, and the total
-// derivation beside it names what discharges it — so an arm added later cannot be left without a
-// route, and the roster going empty is a real, checkable event rather than someone editing prose.
-//
-// Note what is NOT in here: the standard LOCATIONS. Those are exact. Everything below is a fact
-// about this physical product that no specification can answer.
 type Altrad8udMountingUnknown
   = HoleCorrespondencePhysicallyUnconfirmed
   | ProductHoleDiameterUnmeasured
@@ -958,7 +604,6 @@ type MountingUnknownDischarge
   | DischargedByCalipers
   | DischargedByContinuityMeter
 
-// Total by construction: a new unknown must be given a discharge route here or fail to compile.
 fn mounting_unknown_discharge(u: Altrad8udMountingUnknown) -> MountingUnknownDischarge {
   match u {
     HoleCorrespondencePhysicallyUnconfirmed => DischargedByMountingTheBoard
@@ -969,10 +614,7 @@ fn mounting_unknown_discharge(u: Altrad8udMountingUnknown) -> MountingUnknownDis
   }
 }
 
-// MountingHoleGroundBondUnknown governs the FUNCTIONAL board-to-chassis bond only. Protective earth
-// is bolted to rack metal and must survive board, standoff and cassette removal, so no entry in this
-// roster sits on the safety path — see the grounding section of the printed-chassis program.
-data asrock_altrad8ud_open_mounting_unknowns: List<Altrad8udMountingUnknown> = [
+data asrock_altrad8ud_open_mounting_unknowns: std.types.List<Altrad8udMountingUnknown> = [
   HoleCorrespondencePhysicallyUnconfirmed,
   ProductHoleDiameterUnmeasured,
   UndersideKeepOutUnmeasured,
@@ -980,87 +622,48 @@ data asrock_altrad8ud_open_mounting_unknowns: List<Altrad8udMountingUnknown> = [
   StandoffHeightAndPadUnmeasured,
 ]
 
-
-// =============================================================================================
-// THE VENDOR MANUAL, READ FIRST-PARTY ON 2026-10-04 FROM AN OPERATOR-SUPPLIED COPY.
-//
-// extdeps_external_authority_anchor has named download.asrock.com/Manual/ALTRAD8UD-1L2T.pdf since
-// this module was written, and until today every row below this line that cited it was either a
-// relayed reading (the power-interface figures came from a routed review, as the former gigabyte
-// co-location recorded) or a reading of the geometry pages only. The copy read today is Version
-// 1.20, published Jul. 2025, 95 pages. Every row in this section names the manual section it was
-// read from, so a later revision of the manual can be diffed against the row rather than against
-// a memory of it.
-// =============================================================================================
-data asrock_altrad8ud_manual_held: HeldManualRevision = HeldManualRevision {
-  title: Absent,
+data asrock_altrad8ud_manual_held: extdeps.boards.types.HeldManualRevision = extdeps.boards.types.HeldManualRevision {
+  title: std.optional.Absent,
   version_label: "1.20",
   published_label: "Jul. 2025",
   page_count: 95,
-  sha256_hex: Present { value: "2160675a09583bbd62e4d1223628f38cbf6c59b8fecc1cc32ec3b8be1f953848" },
+  sha256_hex: std.optional.Present { value: "2160675a09583bbd62e4d1223628f38cbf6c59b8fecc1cc32ec3b8be1f953848" },
   authority: extdeps_external_authority_anchor,
 }
 
-// The digest above is of the operator's copy read again on 2026-11-02 (Version 1.20, Jul. 2025, 95
-// pages, so the same revision as the 2026-10-04 reading); the earlier reading recorded none.
-
-// ---- 1.2 Specifications and 2.5 Expansion Slots: the four PCIe slots, PCIE4 to PCIE7, SLOT7 nearest
-// the CPU. Section 1.2: "SLOT7: PCIe4.0 x16*, SLOT6: PCIe4.0 x16*, SLOT5: PCIe4.0 x16, SLOT4: PCIe4.0
-// x16**", with "*Supports PCIe4.0 x8 when using Ampere Altra processors" and "**SLOT4 does not support
-// full-length card". Section 1.4's layout draws the four slots as an evenly spaced run with no empty
-// position between them.
-//
-// THE POSITIONS ARE AN INFERENCE, and they are typed as one. The manual numbers the slots 4 to 7, which
-// is the numbering of the four ATX expansion positions a micro-ATX board keeps, and that makes them
-// adjacent positions one CEM pitch apart. The manual prints no slot dimension. Scaled against its own
-// printed board dimensions (26.7 cm and 24.4 cm, read off the section 1.4 drawing's vector layer on
-// 2026-11-02), the slot outlines sit 22.54, 22.60 and 22.65 points apart, about 20.9 mm, against 20.32 mm
-// for one CEM pitch: consistent with adjacency to about 3 %, and a drawing that is not dimensioned cannot
-// do better. A ruler settles it, so the standing names that reading.
-// THE RTC COIN CELL, read by the operator on 2026-11-04 on the board in the A2 chassis after a blower design
-// that ignored it had already been drawn: the cell stands vertically, its holder 17 mm above the board, in
-// PCIE4's lane -- the slot farthest from the CPU (SLOT7 is nearest, above) -- in the row of the FAN headers near
-// the front edge, and it is the tallest component in that row. It was read 66.44 mm beyond the far end of an
-// NVIDIA A2 in PCIE4; with the A2's stated 167.6 mm length (extdeps.gpu.nvidia_a2) that is 234.04 mm from the
-// bracket plane. Whether 66.44 mm is to the cell's near face or its centre was not said, so half_extent is
-// generous (a 20 mm cell in a holder, either side, plus the ambiguity).
-data asrock_altrad8ud_coin_cell: SlotLaneObstacle = SlotLaneObstacle {
+data asrock_altrad8ud_coin_cell: extdeps.boards.types.SlotLaneObstacle = extdeps.boards.types.SlotLaneObstacle {
   label: "RTC coin cell (vertical holder)",
   slot: "PCIE4",
-  depth_from_bracket_plane: micrometer(count: 234040),
-  half_extent: micrometer(count: 13000),
-  height_above_board: micrometer(count: 17000),
-  standing: TranscribedUncited {
+  depth_from_bracket_plane: std.measure.micrometer(count: 234040),
+  half_extent: std.measure.micrometer(count: 13000),
+  height_above_board: std.measure.micrometer(count: 17000),
+  standing: extdeps.external_authority.TranscribedUncited {
     read_obligation: "operator, on the board: the coin-cell holder's footprint and its centre's depth from the rear bracket plane, read directly (this row is 66.44 mm read beyond an installed A2's far end plus the A2's stated length), and its designator from the manual's section 1.4 layout",
   },
 }
 
-data asrock_altrad8ud_expansion_slots: BoardExpansionSlots = BoardExpansionSlots {
+data asrock_altrad8ud_expansion_slots: extdeps.boards.types.BoardExpansionSlots = extdeps.boards.types.BoardExpansionSlots {
   lane_obstacles: [asrock_altrad8ud_coin_cell],
   slots: [
-    BoardExpansionSlot { designator: "PCIE4", position: 4 },
-    BoardExpansionSlot { designator: "PCIE5", position: 5 },
-    BoardExpansionSlot { designator: "PCIE6", position: 6 },
-    BoardExpansionSlot { designator: "PCIE7", position: 7 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE4", position: 4 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE5", position: 5 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE6", position: 6 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE7", position: 7 },
   ],
-  positions: TranscribedUncited {
+  positions: extdeps.external_authority.TranscribedUncited {
     read_obligation: "operator, on the board, with a caliper: the centre-to-centre distance from PCIE4 to PCIE7 (or across the four card brackets). Adjacent positions predict 60.96 mm (three CEM pitches of 20.32 mm); the manual's undimensioned section 1.4 drawing scales to about 62.7 mm.",
   },
 }
 
-// ---- 1.2 Specifications, the comparison profile. Moved here from extdeps.boards.gigabyte, where
-// it was co-located for a two-board comparison and carried a routed-review reading. The manual
-// confirms that reading on every field it covers: one 4-pin ATX PSU signal connector with a
-// 24-pin adapter cable, three 8-pin ATX 12V connectors supporting 12 V DC-in, no 24-pin socket.
-data asrock_altrad8ud_1l2t_physical_profile: BaseboardPhysicalProfile = BaseboardPhysicalProfile {
+data asrock_altrad8ud_1l2t_physical_profile: extdeps.boards.types.BaseboardPhysicalProfile = extdeps.boards.types.BaseboardPhysicalProfile {
   model_label: "ASRock Rack ALTRAD8UD-1L2T",
   socket_count: 1,
-  max_tdp_per_socket: watt(count: 250),
+  max_tdp_per_socket: std.measure.watt(count: 250),
   form_factor_label: "Deep Micro-ATX",
-  width: millimeter(count: 244),
-  depth: millimeter(count: 267),
+  width: std.measure.millimeter(count: 244),
+  depth: std.measure.millimeter(count: 267),
   dimm_slots: 8,
-  max_data_rate: megatransfers_per_second(count: 3200),
+  max_data_rate: std.measure.megatransfers_per_second(count: 3200),
   atx_24pin_count: 0,
   eps_8pin_count: 3,
   onboard_10gbe_ports: 2,
@@ -1068,27 +671,10 @@ data asrock_altrad8ud_1l2t_physical_profile: BaseboardPhysicalProfile = Baseboar
   pcie_slots: 4,
 }
 
-// max_tdp_per_socket is NOT in the manual. Section 1.2 names the processor family and socket and
-// states no socket power; the 250 W figure arrived with the relayed profile and is kept as the
-// value the comparison witness already consumes, graded below so no reader takes it for a manual
-// row. pcie_slots is 4 per section 2.5 (PCIE4..PCIE7), correcting the relayed 3.
-data asrock_altrad8ud_max_tdp_standing: CitedFigureStanding = TranscribedUncited {
+data asrock_altrad8ud_max_tdp_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Section 1.2 of manual v1.20 states no socket power limit. Ground 250 W against the ASRock Rack product page or the Ampere Altra Max datasheet's socket TDP ceiling, or delete the field from the comparison.",
 }
 
-// ---- 2.8 ATX PSU / DC-IN power connections, the section this program was blocked on.
-//
-// Verbatim, section 2.8: "This motherboard supports both +12V DC and ATX power input." The table
-// then marks the 12V 8pin connector O under DC-IN and O under ATX PSU, and the ATX 4pin X under
-// DC-IN and O under ATX PSU "(with the bundled ATX 24pin-to-4pin converter cable)".
-//
-// Verbatim, section 2.7 (ATX 12V Power Connectors): "This motherboard provides three 8-pin ATX
-// 12V power connectors. Under the lowest power supply, user can freely use ATX12V1, ATX12V2 or
-// ATX12V3 connector."
-//
-// Verbatim, section 2.7 (Micro-Fit ATX 4Pin Power Connector): "The motherboard provides one 4-pin
-// power/signal connector which is a required input for ATX power source. ... For DC-IN 12V
-// application, it is not necessary to use this ATX 4-PIN power connector."
 type BoardPowerInputMode = DcIn12V | AtxPsu
 
 type PowerInputRequirement
@@ -1098,8 +684,6 @@ type PowerInputRequirement
 
 type BoardPowerConnectorKind = Atx12V8Pin | MicroFitAtx4PinSignal
 
-// The 2.8 table as a total function: every (mode, connector) cell is one arm, so a fourth cell
-// cannot appear without a decision.
 fn asrock_altrad8ud_power_input_requirement(mode: BoardPowerInputMode, kind: BoardPowerConnectorKind) -> PowerInputRequirement {
   match mode {
     DcIn12V => match kind { Atx12V8Pin => InputRequired MicroFitAtx4PinSignal => InputNotUsed }
@@ -1107,52 +691,35 @@ fn asrock_altrad8ud_power_input_requirement(mode: BoardPowerInputMode, kind: Boa
   }
 }
 
-// Pinout of each 8-pin ATX 12V connector, section 2.7 figure: pins 1-4 GND, pins 5-8 12V. Four
-// 12 V contacts per connector is the fact a current-per-connector derivation needs.
-data asrock_altrad8ud_atx12v_ground_pins: List<Nat> = [1, 2, 3, 4]
-data asrock_altrad8ud_atx12v_twelve_volt_pins: List<Nat> = [5, 6, 7, 8]
-data asrock_altrad8ud_atx12v_nominal_input: Volt = volt(count: 12)
+data asrock_altrad8ud_atx12v_ground_pins: std.types.List<std.nat.Nat> = [1, 2, 3, 4]
+data asrock_altrad8ud_atx12v_twelve_volt_pins: std.types.List<std.nat.Nat> = [5, 6, 7, 8]
+data asrock_altrad8ud_atx12v_nominal_input: std.measure.Volt = std.measure.volt(count: 12)
 
-// Pinout of ATX4PIN1, section 2.7 figure: pin 1 ATX_PWROK, pin 2 GND, pin 3 ATX_+5VSB, pin 4 PSON#.
 type MicroFit4PinSignal = AtxPwrOk | SignalGround | Atx5Vsb | PsOnActiveLow
-fn asrock_altrad8ud_atx4pin_signal(pin: Nat) -> MicroFit4PinSignal? {
-  if pin == 1 { Present { value: AtxPwrOk } }
-  else { if pin == 2 { Present { value: SignalGround } }
-  else { if pin == 3 { Present { value: Atx5Vsb } }
-  else { if pin == 4 { Present { value: PsOnActiveLow } } else { none } } } }
+fn asrock_altrad8ud_atx4pin_signal(pin: std.nat.Nat) -> MicroFit4PinSignal? {
+  if pin == 1 { std.optional.Present { value: AtxPwrOk } }
+  else { if pin == 2 { std.optional.Present { value: SignalGround } }
+  else { if pin == 3 { std.optional.Present { value: Atx5Vsb } }
+  else { if pin == 4 { std.optional.Present { value: PsOnActiveLow } } else { none } } } }
 }
 
-// The population standing, upgraded from Unresolved by the quote above and no further: one input
-// suffices "under the lowest power supply", and the manual states no rule for higher power. What
-// a given processor needs above one is a derivation from the connector's rated current, owned by
-// the consumer (product.printed_chassis.node_power_feed), never a number authored here.
-data asrock_altrad8ud_required_input_population: PowerInputPopulationStanding = PowerInputMinimumOneStated {
+data asrock_altrad8ud_required_input_population: extdeps.boards.types.PowerInputPopulationStanding = extdeps.boards.types.PowerInputMinimumOneStated {
   available_inputs: 3,
   stated_condition: "Under the lowest power supply, user can freely use ATX12V1, ATX12V2 or ATX12V3 connector. (manual v1.20 section 2.7)",
 }
 
-// STANDBY UNDER DC-IN IS AN INFERENCE, typed as one. The 4-pin carries ATX_+5VSB as an INPUT in
-// ATX mode and is not used in DC-IN mode; section 1.2 lists a Standby Power LED (5VSB) and section
-// 1.5 names SB_PWR1 "STB PWR Ready"; section 3.3.8 reads a 5VSB rail. So under DC-IN the board must
-// derive its standby rail from the 12 V input on-board. The manual never says so in those words.
-data asrock_altrad8ud_dc_in_standby_standing: CitedFigureStanding = TranscribedUncited {
+data asrock_altrad8ud_dc_in_standby_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Confirm on a held board under 12 V DC-IN with ATX4PIN1 unconnected that SB_PWR1 lights and the BMC boots; that observation is the receipt, recorded in the fleet layer.",
 }
 
-// Package contents, section 1.1: the ATX 4P-to-24P cable is 8 cm, so an ATX-mode supply must sit
-// within that reach of ATX4PIN1 or the converter is extended. DC-IN mode has no such tether.
-data asrock_altrad8ud_bundled_converter_cable_length: Millimeter = millimeter(count: 80)
+data asrock_altrad8ud_bundled_converter_cable_length: std.measure.Millimeter = std.measure.millimeter(count: 80)
 
-// ---- 2.7 System fan connectors: five 6-pin headers FAN1..FAN5 (layout items 17-21). Pinout from
-// the figure, pin 1 first: GND, FAN_VOLTAGE, FAN_SPEED_SENSOR1, FAN_SPEED_CONTROL,
-// FAN_SPEED_SENSOR2, NC. A 4-pin PWM fan occupies pins 1-4. Header current limit is NOT stated.
-data asrock_altrad8ud_system_fan_header_count: Nat = 5
-data asrock_altrad8ud_fan_header_pin_count: Nat = 6
-data asrock_altrad8ud_fan_header_current_limit_standing: CitedFigureStanding = TranscribedUncited {
+data asrock_altrad8ud_system_fan_header_count: std.nat.Nat = 5
+data asrock_altrad8ud_fan_header_pin_count: std.nat.Nat = 6
+data asrock_altrad8ud_fan_header_current_limit_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Manual v1.20 states no per-header current limit for FAN1-FAN5. Ground against an ASRock Rack support statement before loading one header with a daisy-chained fan bank.",
 }
 
-// ---- 1.6 Rear I/O, left to right as the panel figure numbers them.
 type RearIoPort
   = RearVga
   | RearLan2TenGbe
@@ -1162,52 +729,33 @@ type RearIoPort
   | RearUsb3Pair34
   | RearIpmiLan
   | RearUidSwitch
-data asrock_altrad8ud_rear_io_ports: List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
+data asrock_altrad8ud_rear_io_ports: std.types.List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
 
-// ---- Switching a board function off (manual v1.20). Section 2.6 states one jumper, the 3-pin
-// BMC_DIS (layout item 22), "BMC Enabled (Default)" / "BMC Disabled": it removes the whole AST2500,
-// so for the controller's graphics function it is a COARSER switch, not this function's switch. No
-// section states a graphics-only disable, and section 3.3.3's PCIE Link Width/Speed items name the
-// slots, Slimline, OCuLink and M.2 ports, not the controller's link. Section 3.3.2 (RAS Configuration)
-// states: "PCIe AER Firmware First: Use this item to enable firmware to detect PCIe AER first.
-// Otherwise OS detects AER." The setting's value labels are not printed, so the off arm is carried
-// as the manual's own words rather than a guessed label.
-fn asrock_altrad8ud_function_switch(f: BoardFunction) -> BoardFunctionSwitch {
+fn asrock_altrad8ud_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {
-    BmcManagementFunction => JumperSwitch { designator: "BMC_DIS", off_position: "BMC Disabled (BMC Enabled is the default)", citation: "manual v1.20 section 2.6, layout item 22" }
-    BmcGraphicsController => SwitchNotStated { coarser: Present { value: "BMC_DIS (section 2.6, layout item 22) disables the whole BMC" } }
-    PcieErrorFirmwareFirstHandling => FirmwareSetupSwitch {
-      menu: ras_menu,
-      item: ras_pcie_aer_firmware_first_item,
+    extdeps.boards.types.BmcManagementFunction => extdeps.boards.types.JumperSwitch { designator: "BMC_DIS", off_position: "BMC Disabled (BMC Enabled is the default)", citation: "manual v1.20 section 2.6, layout item 22" }
+    extdeps.boards.types.BmcGraphicsController => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Present { value: "BMC_DIS (section 2.6, layout item 22) disables the whole BMC" } }
+    extdeps.boards.types.PcieErrorFirmwareFirstHandling => extdeps.boards.types.FirmwareSetupSwitch {
+      menu: extdeps.boards.asrock_altrad8ud_setup_varstore.ras_menu,
+      item: extdeps.boards.asrock_altrad8ud_setup_varstore.ras_pcie_aer_firmware_first_item,
       off_meaning: "Otherwise OS detects AER",
       citation: "manual v1.20 section 3.3.2",
     }
-    OnboardEthernetPort { port } => port.switch
+    extdeps.boards.types.OnboardEthernetPort { port } => port.switch
   }
 }
 
+data asrock_altrad8ud_rear_rj45_count: std.nat.Nat = 4
 
-
-// Which rear ports carry an Ethernet cable in service. The 1L2T has two 10GbE (LAN1 shared with
-// the BMC NC-SI path), one 1GbE and one dedicated IPMI port; how many a deployment plugs is a
-// fleet decision, so the row carries the available count and nothing about the plugged count.
-data asrock_altrad8ud_rear_rj45_count: Nat = 4
-
-// ---- 1.4 Layout: WHICH EDGE each service connector sits on, read from the to-scale layout figure
-// the standoff correspondence above already relies on. The board frame is x along the rear I/O
-// edge and y the depth from that edge (asrock_altrad8ud_orientation). The figure shows the rear
-// I/O at the left and the three ATX12V connectors, ATX4PIN1 and FAN1-FAN5 at the RIGHT edge, i.e.
-// the edge FARTHEST from rear I/O. That is the fact the cassette harness inherits: in a cassette
-// whose rear I/O faces the rear fan bank, the board's power and fan headers are at the FRONT.
 type BoardEdge = RearIoEdge | FrontEdge | SideEdgeNearDimmBankA | SideEdgeNearPcieSlots
 
 type LayoutConnectorEdge {
-  designator: NonEmptyStr
-  layout_item: Nat
+  designator: std.types.NonEmptyStr
+  layout_item: std.nat.Nat
   edge: BoardEdge
 }
 
-data asrock_altrad8ud_service_connector_edges: List<LayoutConnectorEdge> = [
+data asrock_altrad8ud_service_connector_edges: std.types.List<LayoutConnectorEdge> = [
   LayoutConnectorEdge { designator: "ATX4PIN1", layout_item: 6, edge: FrontEdge },
   LayoutConnectorEdge { designator: "ATX12V1", layout_item: 7, edge: FrontEdge },
   LayoutConnectorEdge { designator: "PSU_SMB1", layout_item: 8, edge: FrontEdge },
@@ -1222,36 +770,58 @@ data asrock_altrad8ud_service_connector_edges: List<LayoutConnectorEdge> = [
   LayoutConnectorEdge { designator: "AUX_PANEL1", layout_item: 26, edge: SideEdgeNearPcieSlots },
 ]
 
-fn asrock_altrad8ud_connector_edge(designator: NonEmptyStr) -> BoardEdge? {
+fn asrock_altrad8ud_connector_edge(designator: std.types.NonEmptyStr) -> BoardEdge? {
   fold(asrock_altrad8ud_service_connector_edges, init: none, f: (acc, row) =>
-    if row.designator == designator { Present { value: row.edge } } else { acc })
+    if row.designator == designator { std.optional.Present { value: row.edge } } else { acc })
 }
 
-// ---- 1.2 Environment: operation 10-35 C, non-operation -40-70 C. The ambient ceiling is an
-// input to the exhaust-temperature derivation, not a chassis target.
-data asrock_altrad8ud_operating_ambient_min: Celsius = celsius(count: 10)
-data asrock_altrad8ud_operating_ambient_max: Celsius = celsius(count: 35)
+data asrock_altrad8ud_operating_ambient_min: std.measure.Celsius = std.measure.celsius(count: 10)
+data asrock_altrad8ud_operating_ambient_max: std.measure.Celsius = std.measure.celsius(count: 35)
 
-// ---- 2.7 PSU SMBus header PSU_SMB1 (5-pin: ALERT, SMBCLK, +3V, SMBDATA, GND), "PSU SMBus
-// monitors the status of the power supply, fan and system temperature." One board can host a
-// PMBus supply; a supply shared by several boards can be monitored by at most one of them through
-// this header, which is a station design fact rather than a board one.
-data asrock_altrad8ud_psu_smbus_header_pin_count: Nat = 5
+data asrock_altrad8ud_psu_smbus_header_pin_count: std.nat.Nat = 5
 
-// VOLTAGE-REGULATOR TEMPERATURE LIMITS of the ALTRAD8UD board: two independently limited components, so two
-// rows (the CPU0_SOC_VRDTemp and CPU0_DIMMVRDTemp sensors read different regulators whose controllers and
-// power stages may publish different junction limits). The board manual held here (v1.20) states no
-// regulator ceiling, so none is authored. A single conservative threshold for a shared guard role is a
-// downstream policy derivation (B5), not a board fact. Once the parts are identified the limits move to
-// their vendors' own authorities and these rows reference them.
-// Consumer: declared frontier, the P5 hard constraints and the B5 guard, whose VoltageRegulator ceiling in
-// gunbc.machine_intake.megarac_fan_thermal_guard is Absent today (trigger: P5 landing).
-// Consumer: P5 hard constraint on the SoC regulator, and the B5 guard VoltageRegulator ceiling (megarac_guard_component_ceiling, Absent today). Trigger: P5 landing.
-data asrock_altrad8ud_soc_vrd_temperature_limit: RowField<Celsius> = NeedsReading {
+data asrock_altrad8ud_soc_vrd_temperature_limit: extdeps.cited_field.RowField<std.measure.Celsius> = extdeps.cited_field.NeedsReading {
   read_obligation: "Identify the SoC-rail VRM controller and power stages of the ALTRAD8UD-1L2T (board BOM or ASRock Rack support) and read their datasheets for maximum junction temperature, relating it to the CPU0_SOC_VRDTemp sensor location; manual v1.20 gives no regulator limit."
 }
 
-// Consumer: P5 hard constraint on the DIMM regulator, and the B5 guard VoltageRegulator ceiling (megarac_guard_component_ceiling, Absent today). Trigger: P5 landing.
-data asrock_altrad8ud_dimm_vrd_temperature_limit: RowField<Celsius> = NeedsReading {
+data asrock_altrad8ud_dimm_vrd_temperature_limit: extdeps.cited_field.RowField<std.measure.Celsius> = extdeps.cited_field.NeedsReading {
   read_obligation: "Identify the DIMM-rail VRM controller and power stages of the ALTRAD8UD-1L2T (board BOM or ASRock Rack support) and read their datasheets for maximum junction temperature, relating it to the CPU0_DIMMVRDTemp sensor location; manual v1.20 gives no regulator limit."
 }
+
+type BoardDrawingWindow {
+  rear_px: Int, front_px: Int, memory_edge_px: Int, pcie_edge_px: Int,
+  manual: extdeps.external_authority.ExternalAuthority, printed_page: std.nat.Nat,
+  pixels_per_pdf_point: std.nat.Nat, standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data altrad8ud_layout_figure: BoardDrawingWindow = BoardDrawingWindow {
+  rear_px: 114, front_px: 708, memory_edge_px: 229, pcie_edge_px: 771,
+  manual: extdeps_external_authority_anchor, printed_page: 6, pixels_per_pdf_point: 2,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "Estimated from ALTRAD8UD-1L2T manual v1.20 section 1.4, page origin at upper left. Confirm socket centers from rear and non-PCIe edges on a dimensioned mechanical drawing or fitted board before fixing a rigid mating interface."
+  }
+}
+
+type PowerSocketEstimate {
+  connector: LayoutConnectorEdge, kind: BoardPowerConnectorKind,
+  from_rear: std.measure.Micrometer, from_memory_edge: std.measure.Micrometer,
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn altrad8ud_power_center(item: std.nat.Nat, u_px: Int, v_px: Int, kind: BoardPowerConnectorKind) -> std.types.List<PowerSocketEstimate> {
+  let f = altrad8ud_layout_figure
+  let depth = std.measure.micrometer_count(m: asrock_altrad8ud_extent_depth) as Int
+  let width = std.measure.micrometer_count(m: asrock_altrad8ud_extent_along_rear_io) as Int
+  map(filter(asrock_altrad8ud_service_connector_edges, c => c.layout_item == item), c => PowerSocketEstimate {
+    connector: c, kind: kind,
+    from_rear: std.measure.micrometer(count: (u_px - f.rear_px) * depth / (f.front_px - f.rear_px)),
+    from_memory_edge: std.measure.micrometer(count: (v_px - f.memory_edge_px) * width / (f.pcie_edge_px - f.memory_edge_px)),
+    standing: f.standing
+  })
+}
+
+data altrad8ud_power_estimates: std.types.List<PowerSocketEstimate> = concat(
+  altrad8ud_power_center(item: 6, u_px: 618, v_px: 242, kind: MicroFitAtx4PinSignal),
+  concat(altrad8ud_power_center(item: 7, u_px: 626, v_px: 275, kind: Atx12V8Pin),
+    concat(altrad8ud_power_center(item: 13, u_px: 687, v_px: 518, kind: Atx12V8Pin),
+           altrad8ud_power_center(item: 15, u_px: 687, v_px: 558, kind: Atx12V8Pin))))

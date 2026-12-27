@@ -2,22 +2,13 @@
 // Source module: extdeps.languages.rust.capabilities
 
 use self::RustCapability::*;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{collection_concat_shape, FreeMonoid};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::{
-    ReprDeriveElemKernelBool, ReprDeriveElemKernelInt, ReprDeriveElemKernelString,
-    ReprDeriveElemKernelUnit, ReprDeriveElemNullaryEnumCopy, ReprDeriveElemPayloadCoproduct,
-    ReprDeriveElemSymbolWrappedOrdCarrier, ReprDeriveElemUnknown,
-};
-pub use crate::std_trait_derive_shape::{
-    ReprGroundingDeriveElemShape, TargetCapabilityShapeRow, TargetCapabilityShapeTable,
-};
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
+pub use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape;
+use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -28,8 +19,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "doc.rust-lang.org/reference/attributes/derive.html".to_string(),
     }),
@@ -42,9 +33,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
-        subject: Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
+        subject: Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.languages.rust.capabilities".to_string(),
         decl_name: "RustCapability".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -58,19 +49,11 @@ pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     CACHED.with(|c: &Rc<ExternalModelScope>| c.clone())
 }
 
-pub fn rust_capabilities_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Rust and serde CAPABILITY ROWS for the B1 capability-keyed model (operator ruling 2026-08-19, option b). std.trait_derive_shape holds the AGNOSTIC half -- the source-shape vocabulary and a table lookup PARAMETERIZED on the capability carrier, naming no carrier itself. THIS module holds the RUST-SPECIFIC half: the closed RustCapability alphabet, the shape-by-capability rows instantiated at K = RustCapability, and the derive-trait list builders. A new target language adds a sibling module of rows here and edits neither the fold nor std -- gunbc.design_argument::closed_grounded_substrate: a new target language is ROWS in extdeps/languages, never an edit to the fold. WHY THE COPRODUCT WAS THE WRONG CARRIER FOR THE INTERFACE: Serialize and Deserialize are serde names, not Rust language names -- an independently versioned upstream -- and their spellings were ALREADY cited in extdeps.languages.rust.emit, so the std coproduct was a redundant KEY SET forked from a key extdeps already spelled out. WHY IT IS STILL THE RIGHT CARRIER FOR THE REALIZATION: an open Symbol brand cannot be matched exhaustively, and rust_trait_derive_spelling is TOTAL by exhaustive match. So the alphabet is re-homed here rather than deleted, and because the std predicate is generic the seed path speaks the alphabet END TO END -- v1.compiler.trait_derive_emit instantiates the predicate at K = RustCapability and needs no lift into the open key space at all. An earlier revision of this migration carried rust_capability_key and rust_capability_keys to perform exactly that lift; parameterizing std deleted both, which is the usual tell that the decomposition is right. ROW FIDELITY: the rows below were extracted mechanically from the predecessor nested match and verified cell-for-cell -- 71 admitted pairs extracted against 71 in the source -- rather than re-derived by hand. WHAT IS DELIBERATELY ABSENT: sixteen one-line data rows binding each key name to its symbol literal, and a rust_capability_emission_order list, were authored in this migration and NEVER REFERENCED -- experimental residue by gunbc.design_argument::how_to_work, deleted rather than left to read as authority. Emission order is carried by the list builders, which is where it was before this migration.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
-pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapability>> {
-    Rc::new(TargetCapabilityShapeTable {
+pub fn rust_capability_shape_table(
+) -> Rc<crate::std_trait_derive_shape::TargetCapabilityShapeTable<RustCapability>> {
+    Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeTable {
         rows: Rc::new(vec![
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelString,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -85,7 +68,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelInt,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -107,7 +90,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelBool,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -123,7 +106,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelUnit,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -139,7 +122,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemNullaryEnumCopy,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -155,7 +138,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemSymbolWrappedOrdCarrier,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -170,7 +153,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemPayloadCoproduct,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -183,7 +166,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemUnknown,
                 capabilities: Rc::new(vec![]),
                 _phantom: std::marker::PhantomData,
@@ -214,15 +197,6 @@ pub enum RustCapability {
     RustDiv,
     RustRem,
     RustNeg,
-}
-
-pub fn rust_capability_alphabet_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "CLOSED Rust capability alphabet. The B1 keyed contract makes TargetCapabilityKey an OPEN Symbol brand so unrelated modules can share one key space without a coproduct edit -- but an open brand cannot be matched exhaustively, and rust_trait_derive_spelling was TOTAL by exhaustive match before this migration. Deleting the coproduct outright would have traded a structural guarantee (gunbc.design_argument::guarantee_ladder: no Accepted program can spell an unknown capability) for a runtime refusal, which is a rung DROP dressed as a migration. So the coproduct is RE-HOMED rather than deleted: this closed alphabet is Rust s own realization vocabulary, exhaustive at every spelling site, and rust_capability_key is the single total producer that lifts it into the shared open key space. Interface speaks keys; realization speaks the alphabet (gunbc.design_argument::single_authority).".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
 }
 
 pub fn record_derive_traits_heap() -> Rc<Vec<RustCapability>> {
@@ -288,22 +262,22 @@ pub fn record_derive_traits_copy() -> Rc<Vec<RustCapability>> {
 
 pub fn rust_capability_is_deserialize(capability: RustCapability) -> bool {
     match capability.clone() {
-        RustCapability::RustDeserialize => true,
-        RustCapability::RustDebug => false,
-        RustCapability::RustClone => false,
-        RustCapability::RustCopy => false,
-        RustCapability::RustPartialEq => false,
-        RustCapability::RustEq => false,
-        RustCapability::RustPartialOrd => false,
-        RustCapability::RustOrd => false,
-        RustCapability::RustHash => false,
-        RustCapability::RustSerialize => false,
-        RustCapability::RustAdd => false,
-        RustCapability::RustSub => false,
-        RustCapability::RustMul => false,
-        RustCapability::RustDiv => false,
-        RustCapability::RustRem => false,
-        RustCapability::RustNeg => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustDeserialize => true,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustDebug => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustClone => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustCopy => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustPartialEq => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustEq => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustPartialOrd => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustOrd => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustHash => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustSerialize => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustAdd => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustSub => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustMul => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustDiv => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustRem => false,
+        crate::extdeps_languages_rust_capabilities::RustCapability::RustNeg => false,
     }
 }
 

@@ -1,0 +1,326 @@
+module test.claim.mt_collins_board_survey_witness
+
+
+fn recorded() -> product.printed_chassis.mt_collins_board_survey.CollinsBoardSurvey { product.printed_chassis.mt_collins_board_survey.collins_board_survey_2026_12_21.value }
+
+fn with_spans(spans: std.types.List<product.printed_chassis.mt_collins_board_survey.SurveySpan>) -> product.printed_chassis.mt_collins_board_survey.CollinsBoardSurvey {
+  let s = recorded()
+  product.printed_chassis.mt_collins_board_survey.CollinsBoardSurvey { outline: s.outline, holes: s.holes, x_datum: s.x_datum, y_datum: s.y_datum, spans: spans, resolution: s.resolution }
+}
+
+fn keeps(f: product.printed_chassis.mt_collins_board_survey.SurveyFeature, holes: std.types.List<product.printed_chassis.mt_collins_board_survey.CollinsMountingHole>) -> Bool {
+  match f { product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: _ } => true product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: h } => count(filter(holes, k => k == h)) == 1 }
+}
+
+fn keeping(holes: std.types.List<product.printed_chassis.mt_collins_board_survey.CollinsMountingHole>, spans: std.types.List<product.printed_chassis.mt_collins_board_survey.SurveySpan>) -> product.printed_chassis.mt_collins_board_survey.CollinsBoardSurvey {
+  let s = recorded()
+  product.printed_chassis.mt_collins_board_survey.CollinsBoardSurvey { outline: s.outline, holes: holes, x_datum: s.x_datum, y_datum: s.y_datum, spans: filter(spans, x => keeps(f: x.low, holes: holes) && keeps(f: x.high, holes: holes)), resolution: s.resolution }
+}
+
+fn is_edge(f: product.printed_chassis.mt_collins_board_survey.SurveyFeature, e: product.printed_chassis.mt_collins_board_survey.CollinsBoardEdge) -> Bool {
+  match f { product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: x } => x == e product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: _ } => false }
+}
+fn is_hole(f: product.printed_chassis.mt_collins_board_survey.SurveyFeature, h: product.printed_chassis.mt_collins_board_survey.CollinsMountingHole) -> Bool {
+  match f { product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: _ } => false product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: x } => x == h }
+}
+fn is_overall_width(s: product.printed_chassis.mt_collins_board_survey.SurveySpan) -> Bool {
+  std.orthogonal_geometry.axis2_eq(a: s.axis, b: std.orthogonal_geometry.Axis2X) && is_edge(f: s.low, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeJ) && is_edge(f: s.high, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeB)
+}
+
+fn edge_is(es: std.types.List<product.printed_chassis.mt_collins_board_survey.SurveyedEdge>, e: product.printed_chassis.mt_collins_board_survey.CollinsBoardEdge, low: Int, high: Int) -> Bool {
+  count(filter(es, x => x.edge == e && x.position.low_nm == low && x.position.high_nm == high)) == 1
+}
+fn hole_is(hs: std.types.List<product.printed_chassis.mt_collins_board_survey.SurveyedHole>, h: product.printed_chassis.mt_collins_board_survey.CollinsMountingHole, xl: Int, xh: Int, yl: Int, yh: Int) -> Bool {
+  count(filter(hs, x => x.hole == h && x.from_left.low_nm == xl && x.from_left.high_nm == xh && x.from_front.low_nm == yl && x.from_front.high_nm == yh)) == 1
+}
+
+test fn a_sixteenth_of_an_inch_is_exact_in_nanometres() -> Bool {
+  product.printed_chassis.mt_collins_board_survey.reading_nanometres(r: product.printed_chassis.mt_collins_board_survey.TapeInchSixteenths { sixteenths: 23 }) == 36512500
+    && product.printed_chassis.mt_collins_board_survey.reading_half_width_nanometres(r: product.printed_chassis.mt_collins_board_survey.TapeInchSixteenths { sixteenths: 23 }) == 793750
+    && product.printed_chassis.mt_collins_board_survey.reading_nanometres(r: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 81 }) == 81000000
+}
+
+test fn the_recorded_survey_solves_to_its_derived_intervals() -> Bool {
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: recorded()) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: es, holes: hs, outline: _, envelope: e } =>
+      edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeJ, low: 0, high: 0)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeA, low: 0, high: 0)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeB, low: 427831250, high: 428675000)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeH, low: 155525000, high: 156368750)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeD, low: 274331250, high: 275175000)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeC, low: 510381250, high: 511968750)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeG, low: 509881250, high: 512468750)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeI, low: 321762500, high: 325937500)
+        && edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeE, low: 394881250, high: 397468750)
+        && hole_is(hs: hs, h: product.printed_chassis.mt_collins_board_survey.CollinsMh3, xl: 163775000, xh: 165118750, yl: 357262500, yh: 362437500)
+        && hole_is(hs: hs, h: product.printed_chassis.mt_collins_board_survey.CollinsMh12, xl: 416331250, xh: 418175000, yl: 268287500, yh: 271462500)
+        && hole_is(hs: hs, h: product.printed_chassis.mt_collins_board_survey.CollinsMh5, xl: 415331250, xh: 417175000, yl: 26500000, yh: 27500000)
+        && hole_is(hs: hs, h: product.printed_chassis.mt_collins_board_survey.CollinsMh1, xl: 165025000, xh: 166749232, yl: 474381250, yh: 477968750)
+        && hole_is(hs: hs, h: product.printed_chassis.mt_collins_board_survey.CollinsMh8, xl: 294950768, xh: 296675000, yl: 475881250, yh: 478468750)
+        && count(hs) == 10 && count(es) == 10
+        && std.measure.micrometer_count(m: e.width) == 428675 && std.measure.micrometer_count(m: e.depth) == 512469
+  }
+}
+
+test fn the_overall_width_reading_tightens_the_chained_right_edge() -> Bool {
+  let without = match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: filter(recorded().spans, s => !is_overall_width(s: s) && !is_centre_reading(s: s)))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: es, holes: _, outline: _, envelope: _ } => edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeB, low: 423500000, high: 428675000)
+  }
+  let with_centre = match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: filter(recorded().spans, s => !is_overall_width(s: s)))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: es, holes: _, outline: _, envelope: _ } => edge_is(es: es, e: product.printed_chassis.mt_collins_board_survey.CollinsEdgeB, low: 425207018, high: 428675000)
+  }
+  without && with_centre
+}
+
+test fn an_overall_width_the_chain_cannot_reach_refuses() -> Bool {
+  let spans = map(recorded().spans, s => if is_overall_width(s: s) { product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: s.axis, low: s.low, high: s.high, reading: product.printed_chassis.mt_collins_board_survey.TapeInchSixteenths { sixteenths: 272 }, assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator } } else { s })
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c {
+      product.printed_chassis.mt_collins_board_survey.SurveyAxisRefused { axis: a, cause: d } => std.orthogonal_geometry.axis2_eq(a: a, b: std.orthogonal_geometry.Axis2X) && match d { std.interval_difference_constraints.DifferenceBoundsContradict { bound: _ } => true _ => false }
+      _ => false
+    }
+  }
+}
+
+test fn a_hole_read_from_the_wrong_side_of_its_edge_refuses() -> Bool {
+  let spans = map(recorded().spans, s => if std.orthogonal_geometry.axis2_eq(a: s.axis, b: std.orthogonal_geometry.Axis2X) && is_hole(f: s.low, h: product.printed_chassis.mt_collins_board_survey.CollinsMh9) { product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: s.axis, low: s.high, high: s.low, reading: s.reading, assignment: s.assignment } } else { s })
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: keeping(holes: [product.printed_chassis.mt_collins_board_survey.CollinsMh9], spans: spans)) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyHoleOutsideOutline { hole: h } => h == product.printed_chassis.mt_collins_board_survey.CollinsMh9 _ => false }
+  }
+}
+
+test fn a_span_between_features_on_another_axis_refuses() -> Bool {
+  let bad = product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: std.orthogonal_geometry.Axis2X, low: product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeA }, high: product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeB }, reading: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 10 }, assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator }
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [bad]))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveySpanOffAxis { low: l, high: h } => l == "edge A" && h == "edge B" _ => false }
+  }
+}
+
+test fn a_hole_with_no_reading_on_an_axis_refuses() -> Bool {
+  let spans = filter(recorded().spans, s => !(std.orthogonal_geometry.axis2_eq(a: s.axis, b: std.orthogonal_geometry.Axis2X) && (is_hole(f: s.low, h: product.printed_chassis.mt_collins_board_survey.CollinsMh5) || is_hole(f: s.high, h: product.printed_chassis.mt_collins_board_survey.CollinsMh5))))
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c {
+      product.printed_chassis.mt_collins_board_survey.SurveyAxisRefused { axis: a, cause: d } => std.orthogonal_geometry.axis2_eq(a: a, b: std.orthogonal_geometry.Axis2X) && match d { std.interval_difference_constraints.DifferenceNodeUnreached { node: n } => n == "MH5" _ => false }
+      _ => false
+    }
+  }
+}
+
+test fn a_datum_that_is_not_the_outermost_edge_refuses() -> Bool {
+  let s = recorded()
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: (product.printed_chassis.mt_collins_board_survey.CollinsBoardSurvey { outline: s.outline, holes: s.holes, x_datum: product.printed_chassis.mt_collins_board_survey.CollinsEdgeH, y_datum: s.y_datum, spans: s.spans, resolution: s.resolution })) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyDatumNotExtreme { datum: d } => d == product.printed_chassis.mt_collins_board_survey.CollinsEdgeH _ => false }
+  }
+}
+
+test fn an_outline_order_that_pairs_parallel_edges_refuses() -> Bool {
+  let s = recorded()
+  let reordered = [product.printed_chassis.mt_collins_board_survey.CollinsEdgeA, product.printed_chassis.mt_collins_board_survey.CollinsEdgeC, product.printed_chassis.mt_collins_board_survey.CollinsEdgeB, product.printed_chassis.mt_collins_board_survey.CollinsEdgeD, product.printed_chassis.mt_collins_board_survey.CollinsEdgeE, product.printed_chassis.mt_collins_board_survey.CollinsEdgeF, product.printed_chassis.mt_collins_board_survey.CollinsEdgeG, product.printed_chassis.mt_collins_board_survey.CollinsEdgeH, product.printed_chassis.mt_collins_board_survey.CollinsEdgeI, product.printed_chassis.mt_collins_board_survey.CollinsEdgeJ]
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: (product.printed_chassis.mt_collins_board_survey.CollinsBoardSurvey { outline: reordered, holes: s.holes, x_datum: s.x_datum, y_datum: s.y_datum, spans: s.spans, resolution: s.resolution })) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyOutlineCornerUndefined { at: e } => e == product.printed_chassis.mt_collins_board_survey.CollinsEdgeA _ => false }
+  }
+}
+
+test fn the_collins_cassette_profile_reads_the_survey() -> Bool {
+  let outline = match product.printed_chassis.cassette_profiles.mt_collins_profile.outline {
+    product.printed_chassis.cassette_profile.BoardOutlinePending => false
+    product.printed_chassis.cassette_profile.BoardOutlineKnown { width: w, depth: d, standing: st } => std.measure.micrometer_count(m: w) == 428675 && std.measure.micrometer_count(m: d) == 512469 && match st { extdeps.external_authority.ObservedByReceipt { observed: _ } => true _ => false }
+  }
+  let mounting = match product.printed_chassis.cassette_profiles.mt_collins_profile.mounting {
+    product.printed_chassis.board_mechanical_reference.MeasuredLocationReference { reading: r } => count(r.points) == 10 && count(r.edges) == 10 && count(r.published) == 1
+      && all(r.points, p => match p.assignment { product.printed_chassis.board_mechanical_reference.SpanPairOrderInferredFromPhotograph => true product.printed_chassis.board_mechanical_reference.SpanStatedByOperator => false })
+      && match r.resolution { product.printed_chassis.board_mechanical_reference.ResolutionAssumedFromStatedUnit => true }
+    product.printed_chassis.board_mechanical_reference.StandardLocationReference { roster: _ } => false
+    product.printed_chassis.board_mechanical_reference.ImageLocationReference { reading: _ } => false
+    product.printed_chassis.board_mechanical_reference.MountingReferencePending { read_obligation: _ } => false
+  }
+  outline && mounting
+}
+
+fn spans_between(s: product.printed_chassis.mt_collins_board_survey.SurveySpan, a: product.printed_chassis.mt_collins_board_survey.SurveyFeature, b: product.printed_chassis.mt_collins_board_survey.SurveyFeature) -> Bool {
+  feature_same(x: s.low, y: a) && feature_same(x: s.high, y: b)
+}
+fn feature_same(x: product.printed_chassis.mt_collins_board_survey.SurveyFeature, y: product.printed_chassis.mt_collins_board_survey.SurveyFeature) -> Bool {
+  match x {
+    product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: e } => is_edge(f: y, e: e)
+    product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: h } => is_hole(f: y, h: h)
+  }
+}
+fn reread(s: product.printed_chassis.mt_collins_board_survey.SurveySpan, r: product.printed_chassis.mt_collins_board_survey.LengthReading) -> product.printed_chassis.mt_collins_board_survey.SurveySpan {
+  product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: s.axis, low: s.low, high: s.high, reading: r, assignment: s.assignment }
+}
+
+test fn a_hole_box_straddling_the_riser_cutout_refuses_though_its_corners_are_on_the_board() -> Bool {
+  let spans = map(recorded().spans, s =>
+    if spans_between(s: s, a: (product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeF }), b: (product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeD })) { reread(s: s, r: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 1 }) }
+    else if is_overall_width(s: s) { reread(s: s, r: product.printed_chassis.mt_collins_board_survey.TapeInchSixteenths { sixteenths: 218 }) }
+    else if std.orthogonal_geometry.axis2_eq(a: s.axis, b: std.orthogonal_geometry.Axis2X) && spans_between(s: s, a: (product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeH }), b: (product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh1 })) { reread(s: s, r: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 37 }) }
+    else { s })
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: filter(spans, s => !is_centre_reading(s: s)))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyHoleOutsideOutline { hole: h } => h == product.printed_chassis.mt_collins_board_survey.CollinsMh1 _ => false }
+  }
+}
+
+test fn a_hole_inside_the_nominal_outline_but_within_an_edge_band_refuses_and_says_so() -> Bool {
+  let spans = map(recorded().spans, s => if std.orthogonal_geometry.axis2_eq(a: s.axis, b: std.orthogonal_geometry.Axis2X) && spans_between(s: s, a: (product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh9 }), b: (product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeB })) { reread(s: s, r: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 1 }) } else { s })
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: keeping(holes: [product.printed_chassis.mt_collins_board_survey.CollinsMh9], spans: spans)) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c {
+      product.printed_chassis.mt_collins_board_survey.SurveyHoleMayCrossOutline { hole: h, edge: e } => h == product.printed_chassis.mt_collins_board_survey.CollinsMh9 && e == product.printed_chassis.mt_collins_board_survey.CollinsEdgeB && string_contains(s: product.printed_chassis.mt_collins_board_survey.survey_refusal_text(c: c) as String, pattern: "MH9's uncertainty box meets the uncertainty band of edge B")
+      _ => false
+    }
+  }
+}
+
+test fn a_second_reading_off_by_a_hundredth_refuses_without_blaming_it() -> Bool {
+  let extra = product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: std.orthogonal_geometry.Axis2Y, low: product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh12 }, high: product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeC }, reading: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 240 }, assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator }
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: keeping(holes: [product.printed_chassis.mt_collins_board_survey.CollinsMh12], spans: concat(recorded().spans, [extra]))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c {
+      product.printed_chassis.mt_collins_board_survey.SurveyAxisRefused { axis: a, cause: d } => match a { std.orthogonal_geometry.Axis2Y => true std.orthogonal_geometry.Axis2X => false }
+        && match d { std.interval_difference_constraints.DifferenceBoundsContradict { bound: _ } => true _ => false }
+        && string_contains(s: product.printed_chassis.mt_collins_board_survey.survey_refusal_text(c: c) as String, pattern: "not necessarily the wrong one")
+      _ => false
+    }
+  }
+}
+
+fn is_centre_reading(s: product.printed_chassis.mt_collins_board_survey.SurveySpan) -> Bool {
+  match s.reading { product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: _, cross_offset_bound_micrometres: _ } => true _ => false }
+}
+
+test fn a_centre_to_centre_micrometer_reading_allows_for_its_cross_offset() -> Bool {
+  let r = product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 5000 }
+  product.printed_chassis.mt_collins_board_survey.reading_nanometres(r: r) == 129903846 && product.printed_chassis.mt_collins_board_survey.reading_half_width_nanometres(r: r) == 101154
+    && product.printed_chassis.mt_collins_board_survey.reading_nanometres(r: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 3000 }) == 129965384
+    && product.printed_chassis.mt_collins_board_survey.reading_half_width_nanometres(r: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 3000 }) == 39616
+    && count(filter(recorded().spans, s => is_centre_reading(s: s) && is_hole(f: s.low, h: product.printed_chassis.mt_collins_board_survey.CollinsMh1) && is_hole(f: s.high, h: product.printed_chassis.mt_collins_board_survey.CollinsMh8))) == 1
+}
+
+test fn a_cross_offset_bound_the_solution_exceeds_refuses() -> Bool {
+  let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 1000 }) } else { s })
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: keeping(holes: [product.printed_chassis.mt_collins_board_survey.CollinsMh1, product.printed_chassis.mt_collins_board_survey.CollinsMh8], spans: spans)) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyCrossOffsetBeyondBound { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
+  }
+}
+
+test fn a_centre_reading_from_an_edge_refuses() -> Bool {
+  let bad = product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: std.orthogonal_geometry.Axis2X, low: product.printed_chassis.mt_collins_board_survey.SurveyEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeH }, high: product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh1 }, reading: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 1000, cross_offset_bound_micrometres: 5000 }, assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator }
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [bad]))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyCentreReadingNotBetweenHoles { low: l, high: h } => l == "edge H" && h == "MH1" _ => false }
+  }
+}
+
+test fn a_centre_distance_no_admitted_positions_reach_refuses() -> Bool {
+  let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 13100, cross_offset_bound_micrometres: 5000 }) } else { s })
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: keeping(holes: [product.printed_chassis.mt_collins_board_survey.CollinsMh1, product.printed_chassis.mt_collins_board_survey.CollinsMh8], spans: spans)) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyCentreDistanceInfeasible { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
+  }
+}
+
+test fn a_zero_centre_distance_refuses_before_dividing() -> Bool {
+  let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 0, cross_offset_bound_micrometres: 3000 }) } else { s })
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyCentreReadingNotPositive { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
+  }
+}
+
+test fn a_second_centre_reading_for_the_same_pair_refuses() -> Bool {
+  let second = product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: std.orthogonal_geometry.Axis2X, low: product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh8 }, high: product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh1 }, reading: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 13002, cross_offset_bound_micrometres: 3000 }, assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator }
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [second]))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyCentreReadingsRepeated { low: _, high: _ } => true _ => false }
+  }
+}
+
+fn guide_is(fs: std.types.List<product.printed_chassis.board_mechanical_reference.StandardFeatureCorrespondence>, label: String, xl: Int, xh: Int, yl: Int, yh: Int) -> Bool {
+  count(filter(fs, f => f.label == label && f.from_left_low_nm == xl && f.from_left_high_nm == xh && f.from_front_low_nm == yl && f.from_front_high_nm == yh)) == 1
+}
+
+test fn the_ocp_guide_holes_sit_on_the_surveyed_cutout_and_on_the_board() -> Bool {
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: recorded()) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: es, holes: _, outline: o, envelope: _ } =>
+      let fs = product.printed_chassis.mt_collins_board_survey.guide_correspondence(edges: es, g: extdeps.standards.ocp_nic_3_0.ocp_nic_3_sff_straddle_guide_reference)
+      count(fs) == 6
+        && guide_is(fs: fs, label: "MH24", xl: 190331250, xh: 191175000, yl: 414001250, yh: 416588750)
+        && guide_is(fs: fs, label: "MH23", xl: 276831250, xh: 277675000, yl: 497601250, yh: 500188750)
+        && all(fs, f => std.orthogonal_geometry.loop2_contains_box(l: o, min: std.affine_space.point2(frame: product.printed_chassis.mt_collins_board_survey.collins_board_frame(), x: f.from_left_low_nm, y: f.from_front_low_nm), max: std.affine_space.point2(frame: product.printed_chassis.mt_collins_board_survey.collins_board_frame(), x: f.from_left_high_nm, y: f.from_front_high_nm)))
+  }
+}
+
+test fn the_guide_spacing_readings_report_their_shortfall_against_the_reference() -> Bool {
+  let cs = product.printed_chassis.mt_collins_board_survey.guide_spacing_checks(g: extdeps.standards.ocp_nic_3_0.ocp_nic_3_sff_straddle_guide_reference, readings: product.printed_chassis.mt_collins_board_survey.collins_ocp_guide_spacing_2026_12_21.value, observed_diameter: product.printed_chassis.mt_collins_board_survey.collins_ocp_guide_hole_diameter_2026_12_21.value)
+  map(cs, c => c.reading_um - c.reference_um) == [-760, -760, -760, -800, -1100]
+    && map(cs, c => c.reading_um - c.observed_hole_diameter_um - c.reference_um) == [-2760, -2760, -2760, -2800, -3100]
+    && all(cs, c => c.observed_hole_diameter_um == 2000 && c.reference_hole_diameter_um == 2000)
+}
+
+test fn a_second_centre_reading_on_another_pair_refuses() -> Bool {
+  let second = product.printed_chassis.mt_collins_board_survey.SurveySpan { axis: std.orthogonal_geometry.Axis2X, low: product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh8 }, high: product.printed_chassis.mt_collins_board_survey.SurveyHoleCentre { hole: product.printed_chassis.mt_collins_board_survey.CollinsMh9 }, reading: product.printed_chassis.mt_collins_board_survey.MicrometerCentreToCentre { hundredths: 12237, cross_offset_bound_micrometres: 3000 }, assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator }
+  match product.printed_chassis.mt_collins_board_survey.solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [second]))) {
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    product.printed_chassis.mt_collins_board_survey.CollinsSurveyRefused { cause: c } => match c { product.printed_chassis.mt_collins_board_survey.SurveyCentreReadingsRepeated { low: _, high: _ } => true _ => false }
+  }
+}
+
+fn leg_is(perp_mm: std.nat.Nat, diag_mm: std.nat.Nat, low: Int, high: Int) -> Bool {
+  match product.printed_chassis.mt_collins_board_survey.diagonal_leg(perpendicular: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: perp_mm }, diagonal: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: diag_mm }) {
+    product.printed_chassis.mt_collins_board_survey.LegResolved { leg: i } => i.low_nm == low && i.high_nm == high
+    product.printed_chassis.mt_collins_board_survey.LegTriangleInfeasible => false
+    product.printed_chassis.mt_collins_board_survey.LegBeyondSquarableRange => false
+  }
+}
+
+test fn a_corner_diagonal_resolves_its_leg_past_268_mm_and_keeps_a_partly_feasible_zero() -> Bool {
+  leg_is(perp_mm: 65, diag_mm: 278, low: 269659043, high: 270928035)
+    && leg_is(perp_mm: 65, diag_mm: 75, low: 35496478, high: 39242834)
+    && leg_is(perp_mm: 65, diag_mm: 65, low: 0, high: 11401755)
+}
+
+test fn a_diagonal_shorter_than_its_perpendicular_refuses_the_screw_position() -> Bool {
+  let leg = match product.printed_chassis.mt_collins_board_survey.diagonal_leg(perpendicular: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 65 }, diagonal: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 60 }) {
+    product.printed_chassis.mt_collins_board_survey.LegTriangleInfeasible => true
+    product.printed_chassis.mt_collins_board_survey.LegResolved { leg: _ } => false
+    product.printed_chassis.mt_collins_board_survey.LegBeyondSquarableRange => false
+  }
+  let placed = product.printed_chassis.mt_collins_board_survey.placed_lock(
+    edges: [
+      product.printed_chassis.mt_collins_board_survey.SurveyedEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeD, position: product.printed_chassis.mt_collins_board_survey.SurveyedInterval { low_nm: 270000000, high_nm: 271000000 } },
+      product.printed_chassis.mt_collins_board_survey.SurveyedEdge { edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeE, position: product.printed_chassis.mt_collins_board_survey.SurveyedInterval { low_nm: 396000000, high_nm: 397000000 } },
+    ],
+    r: product.printed_chassis.mt_collins_board_survey.LockFromEdgeAndCornerDiagonal {
+      silkscreen: "N1",
+      y_edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeE, y_reading: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 65 }, y_sense: product.printed_chassis.mt_collins_board_survey.TowardLesser,
+      corner_x_edge: product.printed_chassis.mt_collins_board_survey.CollinsEdgeD, diagonal: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 60 }, x_sense: product.printed_chassis.mt_collins_board_survey.TowardLesser,
+      assignment: product.printed_chassis.board_mechanical_reference.SpanPairOrderInferredFromPhotograph,
+      contact: product.printed_chassis.board_mechanical_reference.ReadToCentreStatedByOperator,
+    })
+  leg && count(placed) == 1 && all(placed, l => match l.position {
+    product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible { diagonal_high_nm: d, perpendicular_low_nm: p } => d == 60500000 && p == 64500000
+    product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic { largest_nm: _ } => false
+    product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges { placement: _, assignment: _, contact: _, from_left_low_nm: _, from_left_high_nm: _, from_front_low_nm: _, from_front_high_nm: _ } => false
+  })
+}
+
+test fn a_reading_too_long_to_square_refuses_instead_of_overflowing() -> Bool {
+  match product.printed_chassis.mt_collins_board_survey.diagonal_leg(perpendicular: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 65 }, diagonal: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 4000 }) {
+    product.printed_chassis.mt_collins_board_survey.LegBeyondSquarableRange => true
+    product.printed_chassis.mt_collins_board_survey.LegResolved { leg: _ } => false
+    product.printed_chassis.mt_collins_board_survey.LegTriangleInfeasible => false
+  }
+}

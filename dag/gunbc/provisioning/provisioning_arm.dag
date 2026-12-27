@@ -1,200 +1,109 @@
 module gunbc.provisioning.provisioning_arm
 
-import gunbc.boot_artifact_delivery {
-  BootArtifactDelivery,
-  BootDeliveryPlan,
-  BootDeliveryPlanAdmitted,
-  BootDeliveryPlanIncoherence,
-  BootDeliveryPlanIncoherent,
-  BootDeliveryPlanned,
-  BootDeliveryRefusalCause,
-  BootDeliveryRefused,
-  BootDeliverySolution,
-  MegaRacRestRemoteMedia,
-  OpenBmcConfigfsUsbGadget,
-  OpenBmcNbdProxyWebsocket,
-  PxeChainBoot,
-  RedfishVirtualMediaPull,
-  UefiHttpBoot,
-  admit_boot_delivery_plan,
-}
-import gunbc.machine_intake.subject { IntakeAttemptId }
-import gunbc.machine_intake.access { boot_delivery_target_subject }
-import extdeps.toolchain.types { Architecture }
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, BoundDissolution, DeclarationAppears }
-import gunbc.machine_intake.subject { UnitKey }
-import gunbc.fleet.site_pxe_edge_converge {
-  SitePxeEdgeChainPin,
-  SitePxeEdgeChainPinned,
-  SitePxeEdgeChainUnpinned,
-  SitePxeEdgePinnedChain,
-  ChainSecureBootNoUnsignedMember,
-  ChainSecureBootBooted,
-  ChainSecureBootUnobserved,
-  ChainSecureBootRefused,
-  ChainSecureBootRejected,
-  site_pxe_edge_chain_secure_boot,
-}
 
-// ── Sibling imports (cut 6): ONE block. Each module is another cut-6 work item's file, now on main (S0 swift-wren-451,
-// S3 and S1 the base, S4 deep-ram-338, Secure Boot observation sleek-wolf-212); this PR owns only this module and its witness. ──
-// S0, gunbc.firmware_network_boot_standing (drafted on session/swift-wren-451): the preparation route and the standing a firmware probe answers.
-import gunbc.firmware_network_boot_standing {
-  FirmwareNetworkBootPreparationRoute,
-  PreparationBlockingOn,
-  FirmwareNetworkBootStanding,
-  Ready,
-  NeedsPreparation,
-  AdmittedPreparation,
-  Unobserved,
-  Refused,
-}
-// S3, PR #14281: the pinned Ubuntu arm64 network origin an attempt fetches from.
-import gunbc.provisioning.ubuntu_network_origin_observation { UbuntuNetworkOrigin }
-// S4, owner deep-ram-338: the autoinstall seed binding an attempt boots with.
-import gunbc.provisioning.ubuntu_autoinstall_seed { UbuntuAutoinstallSeedBinding, BindingBlocker }
 
-// What the BMC says about presenting virtual media. Evidence the caller observes (the board's BMC
-// firmware capability catalog is its authority); it is never read off a host name.
 type VirtualMediaStanding
-  = VirtualMediaAvailable { capability_observation: DeclarationRef }
-  | VirtualMediaUnavailable { cause: NonEmptyStr }
+  = VirtualMediaAvailable { capability_observation: std.decl_ref.DeclarationRef }
+  | VirtualMediaUnavailable { cause: std.types.NonEmptyStr }
   | VirtualMediaUnobserved
 
-// WHICH MACHINE THE ARM COVERS, AS DATA ONLY. The unit identity is carried so a receipt can say whom
-// the attempt was for; no fn in this module matches on it, and the derivation's evidence record has no
-// field a host name could hide in.
 type AttemptBinding {
-  unit: UnitKey
-  attempt: IntakeAttemptId
+  unit: gunbc.machine_intake.subject.UnitKey
+  attempt: gunbc.machine_intake.subject.IntakeAttemptId
 }
 
-// Everything the derivation may consult. Each field is an observation or an admitted sibling record;
-// absence of an origin or a seed is an Optional Absent, which the derivation reports as Unobserved.
 type DeliveryEvidence {
-  firmware: FirmwareNetworkBootStanding
-  chain: SitePxeEdgeChainPin
+  firmware: gunbc.firmware_network_boot_standing.FirmwareNetworkBootStanding
+  chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin
   virtual_media: VirtualMediaStanding
-  origin: UbuntuNetworkOrigin?
-  seed: UbuntuAutoinstallSeedBinding?
+  origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin?
+  seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding?
 }
 
-// Network boot needs the firmware either already ready or prepared through exactly one named route.
-// Virtual media bypasses the NIC boot path, so its arm carries no firmware field at all.
-// The blocker travels beside the route because they answer different questions (what is in the way vs how
-// to act on it): an arm that kept only the route would be indifferent to WHICH blocker the standing named,
-// so two standings blocked differently but sharing a route would arm identically and an operator could not
-// read from the arm what the preparation is for. Both are copied from the standing, never chosen here.
 type FirmwarePreparation
   = FirmwareAlreadyReady
-  | FirmwarePreparedVia { route: FirmwareNetworkBootPreparationRoute, blocking: PreparationBlockingOn }
+  | FirmwarePreparedVia { route: gunbc.firmware_network_boot_standing.FirmwareNetworkBootPreparationRoute, blocking: gunbc.firmware_network_boot_standing.PreparationBlockingOn }
 
 type ArmMissingEvidence
   = FirmwareStandingNotObserved
-  | LoaderChainNotPinned { obligation: NonEmptyStr }
-  | SecureBootStandingNotObserved { why: NonEmptyStr }
+  | LoaderChainNotPinned { obligation: std.types.NonEmptyStr }
+  | SecureBootStandingNotObserved { why: std.types.NonEmptyStr }
   | VirtualMediaStandingNotObserved
   | OriginNotObserved
   | SeedBindingNotObserved
 
 type ArmRefusalCause
-  = FirmwareProbeRefused { standing: FirmwareNetworkBootStanding }
-  | SecureBootRejectsChainloader { evidence: NonEmptyStr }
-  | SecureBootStandingRefused { why: NonEmptyStr }
-  | VirtualMediaNotAvailable { cause: NonEmptyStr }
-  | SeedBindingRefused { blocker: BindingBlocker }
-  | BootDeliveryNotPlanned { cause: BootDeliveryRefusalCause }
-  | BootDeliveryPlanNotCoherent { cause: BootDeliveryPlanIncoherence }
+  = FirmwareProbeRefused { standing: gunbc.firmware_network_boot_standing.FirmwareNetworkBootStanding }
+  | SecureBootRejectsChainloader { evidence: std.types.NonEmptyStr }
+  | SecureBootStandingRefused { why: std.types.NonEmptyStr }
+  | VirtualMediaNotAvailable { cause: std.types.NonEmptyStr }
+  | SeedBindingRefused { blocker: gunbc.provisioning.ubuntu_autoinstall_seed.BindingBlocker }
+  | BootDeliveryNotPlanned { cause: gunbc.boot_artifact_delivery.BootDeliveryRefusalCause }
+  | BootDeliveryPlanNotCoherent { cause: gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherence }
   | EvidenceNotForThisPlan { axis: PlanEvidenceAxis }
 
-// WHICH JOIN BETWEEN THE EVIDENCE AND THE PLAN FAILED. Evidence arrives independently of the solver's plan,
-// so each observation that names a unit, an attempt or an architecture is compared with the plan's own
-// target and artifact; a mismatch withholds the arm, it is never reconciled in the evidence's favour.
 type PlanEvidenceAxis
   = SeedBoundForOtherUnit
   | SeedBoundForOtherAttempt
-  | ChainForOtherArchitecture { chain: Architecture, artifact: Architecture }
-  | ShapeForOtherDelivery { delivery: BootArtifactDelivery }
+  | ChainForOtherArchitecture { chain: extdeps.toolchain.types.Architecture, artifact: extdeps.toolchain.types.Architecture }
+  | ShapeForOtherDelivery { delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery }
 
-// THE SHAPE OF AN ARM: ONE strategy, fully bound, or a terminal Unobserved/Refused. It is derived from
-// (strategy, evidence) and from nothing else; no attempt or unit identity exists at this type, so the
-// derivation cannot see a host name to select on. There is NO field holding alternates, fallbacks or an
-// ordered list of strategies, and no constructor wraps another shape, so "try PXE, then virtual media"
-// is unwritable. An attempt that cannot proceed is Unobserved or Refused; the next arm is produced by
-// new evidence or a human choosing a strategy, never by this value retrying itself.
 type ArmShape
   = ArmedPxeOrUefiHttp {
-      chain: SitePxeEdgePinnedChain
+      chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain
       firmware: FirmwarePreparation
-      origin: UbuntuNetworkOrigin
-      seed: UbuntuAutoinstallSeedBinding
+      origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin
+      seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding
     }
   | ArmedVirtualMedia {
-      media_observation: DeclarationRef
-      origin: UbuntuNetworkOrigin
-      seed: UbuntuAutoinstallSeedBinding
+      media_observation: std.decl_ref.DeclarationRef
+      origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin
+      seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding
     }
   | ArmUnobserved { missing: ArmMissingEvidence }
   | ArmRefused { cause: ArmRefusalCause }
 
-// THE ARM = THE ADMITTED PLAN IT WAS DERIVED FROM + WHAT WAS DERIVED. `plan` carries the solver's delivery
-// parameters, target and artifact to the consumer (Absent exactly when no coherent plan existed). Whom the
-// arm covers is the plan's own subject (`plan_attempt`), never a second field that could disagree with it.
 type ProvisioningArm {
-  plan: BootDeliveryPlan?
+  plan: gunbc.boot_artifact_delivery.BootDeliveryPlan?
   shape: ArmShape
 }
 
-// THE DERIVATION. Total over (solution, evidence, attempt). The route is the solver's choice and nothing here
-// picks one: the plan is first ADMITTED (its fields must cohere, so a hand-built plan cannot pass as the
-// solver's), then the arm dispatches on the plan's DELIVERY constructor, which is the route authority, never
-// on one field of it. The evidence can only arm or withhold that route, never re-select it (a PXE plan cannot
-// come out as removable media however much virtual-media evidence exists), and each observation that names a
-// unit, attempt or architecture is joined to the plan's own subject and artifact: another unit's seed, another
-// attempt's claim or another architecture's chain withholds the arm. A solution that planned nothing is a
-// terminal refusal carrying the solver's own cause. The attempt is read only to be compared with the plan's
-// subject, never to select a strategy. No attempt-time fallback: a Refused or Unobserved shape ends the attempt.
-fn provisioning_arm_derive(solution: BootDeliverySolution, evidence: DeliveryEvidence) -> ProvisioningArm {
+fn provisioning_arm_derive(solution: gunbc.boot_artifact_delivery.BootDeliverySolution, evidence: DeliveryEvidence) -> ProvisioningArm {
   match solution {
-    BootDeliveryRefused { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryNotPlanned { cause: c } } }
-    BootDeliveryPlanned { plan: p } => match admit_boot_delivery_plan(plan: p) {
-      BootDeliveryPlanIncoherent { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryPlanNotCoherent { cause: c } } }
-      BootDeliveryPlanAdmitted { plan: admitted } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryNotPlanned { cause: c } } }
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } => match gunbc.boot_artifact_delivery.admit_boot_delivery_plan(plan: p) {
+      gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherent { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryPlanNotCoherent { cause: c } } }
+      gunbc.boot_artifact_delivery.BootDeliveryPlanAdmitted { plan: admitted } =>
         ProvisioningArm { plan: Present { value: admitted }, shape: arm_shape_derive(plan: admitted, evidence: evidence) }
     }
   }
 }
 
-// WHOM THE ATTEMPT COVERS IS THE PLAN'S OWN SUBJECT, read from its target and never supplied beside it, so an
-// attempt cannot disagree with the plan it is derived from.
-fn plan_attempt(plan: BootDeliveryPlan) -> AttemptBinding {
-  let subject = boot_delivery_target_subject(target: plan.target)
+fn plan_attempt(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan) -> AttemptBinding {
+  let subject = gunbc.machine_intake.access.boot_delivery_target_subject(target: plan.target)
   AttemptBinding { unit: subject.subject.unit_key, attempt: subject.attempt_id }
 }
 
-fn solution_attempt(solution: BootDeliverySolution) -> AttemptBinding? {
+fn solution_attempt(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> AttemptBinding? {
   match solution {
-    BootDeliveryPlanned { plan: p } => Present { value: plan_attempt(plan: p) }
-    BootDeliveryRefused { cause: _ } => none
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } => Present { value: plan_attempt(plan: p) }
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => none
   }
 }
 
-fn arm_shape_derive(plan: BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
+fn arm_shape_derive(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
   match plan.delivery {
-    PxeChainBoot { evidence: _ } => derive_pxe(plan: plan, evidence: evidence)
-    UefiHttpBoot { params: _ } => derive_pxe(plan: plan, evidence: evidence)
-    RedfishVirtualMediaPull { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
-    MegaRacRestRemoteMedia { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
-    OpenBmcNbdProxyWebsocket { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
-    OpenBmcConfigfsUsbGadget { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => derive_pxe(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.UefiHttpBoot { params: _ } => derive_pxe(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.RedfishVirtualMediaPull { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.OpenBmcNbdProxyWebsocket { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
   }
 }
 
-// The seed binding is minted for one unit and one intake attempt; it arms only the plan whose subject that is.
-fn seed_axis_mismatch(plan: BootDeliveryPlan, seed: UbuntuAutoinstallSeedBinding) -> PlanEvidenceAxis? {
-  let subject = boot_delivery_target_subject(target: plan.target)
+fn seed_axis_mismatch(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding) -> PlanEvidenceAxis? {
+  let subject = gunbc.machine_intake.access.boot_delivery_target_subject(target: plan.target)
   if seed.unit_key != subject.subject.unit_key {
     Present { value: SeedBoundForOtherUnit }
   } else if seed.attempt != subject.attempt_id {
@@ -204,31 +113,31 @@ fn seed_axis_mismatch(plan: BootDeliveryPlan, seed: UbuntuAutoinstallSeedBinding
   }
 }
 
-fn derive_pxe(plan: BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
+fn derive_pxe(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
   match evidence.firmware {
-    Unobserved { unanswered: _ } => ArmUnobserved { missing: FirmwareStandingNotObserved }
-    Refused { cause: _, gaps: _ } => ArmRefused { cause: FirmwareProbeRefused { standing: evidence.firmware } }
-    Ready { conclusion: _ } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwareAlreadyReady)
-    NeedsPreparation { admitted: AdmittedPreparation { route: r, blocking: b } } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwarePreparedVia { route: r, blocking: b })
+    gunbc.firmware_network_boot_standing.Unobserved { unanswered: _ } => ArmUnobserved { missing: FirmwareStandingNotObserved }
+    gunbc.firmware_network_boot_standing.Refused { cause: _, gaps: _ } => ArmRefused { cause: FirmwareProbeRefused { standing: evidence.firmware } }
+    gunbc.firmware_network_boot_standing.Ready { conclusion: _ } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwareAlreadyReady)
+    gunbc.firmware_network_boot_standing.NeedsPreparation { admitted: gunbc.firmware_network_boot_standing.AdmittedPreparation { route: r, blocking: b } } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwarePreparedVia { route: r, blocking: b })
   }
 }
 
-fn derive_pxe_with(plan: BootDeliveryPlan, evidence: DeliveryEvidence, firmware: FirmwarePreparation) -> ArmShape {
+fn derive_pxe_with(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence, firmware: FirmwarePreparation) -> ArmShape {
   match evidence.chain {
-    SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: o } => ArmUnobserved { missing: LoaderChainNotPinned { obligation: o } }
-    SitePxeEdgeChainPinned { chain: c } => if c.architecture != plan.artifact.architecture {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: o } => ArmUnobserved { missing: LoaderChainNotPinned { obligation: o } }
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: c } => if c.architecture != plan.artifact.architecture {
       ArmRefused { cause: EvidenceNotForThisPlan { axis: ChainForOtherArchitecture { chain: c.architecture, artifact: plan.artifact.architecture } } }
-    } else { match site_pxe_edge_chain_secure_boot(chain: c) {
-      ChainSecureBootUnobserved { why: w } => ArmUnobserved { missing: SecureBootStandingNotObserved { why: w } }
-      ChainSecureBootRefused { why: w } => ArmRefused { cause: SecureBootStandingRefused { why: w } }
-      ChainSecureBootRejected { evidence: e } => ArmRefused { cause: SecureBootRejectsChainloader { evidence: e } }
-      ChainSecureBootBooted { evidence: _ } => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
-      ChainSecureBootNoUnsignedMember => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
+    } else { match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_secure_boot(chain: c) {
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootUnobserved { why: w } => ArmUnobserved { missing: SecureBootStandingNotObserved { why: w } }
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootRefused { why: w } => ArmRefused { cause: SecureBootStandingRefused { why: w } }
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootRejected { evidence: e } => ArmRefused { cause: SecureBootRejectsChainloader { evidence: e } }
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootBooted { evidence: _ } => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootNoUnsignedMember => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
     } }
   }
 }
 
-fn bind_origin_and_seed(plan: BootDeliveryPlan, evidence: DeliveryEvidence, chain: SitePxeEdgePinnedChain, firmware: FirmwarePreparation) -> ArmShape {
+fn bind_origin_and_seed(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, firmware: FirmwarePreparation) -> ArmShape {
   match evidence.origin {
     Absent => ArmUnobserved { missing: OriginNotObserved }
     Present { value: o } => match evidence.seed {
@@ -241,7 +150,7 @@ fn bind_origin_and_seed(plan: BootDeliveryPlan, evidence: DeliveryEvidence, chai
   }
 }
 
-fn derive_virtual_media(plan: BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
+fn derive_virtual_media(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
   match evidence.virtual_media {
     VirtualMediaUnobserved => ArmUnobserved { missing: VirtualMediaStandingNotObserved }
     VirtualMediaUnavailable { cause: c } => ArmRefused { cause: VirtualMediaNotAvailable { cause: c } }
@@ -265,18 +174,10 @@ fn provisioning_arm_attempt(arm: ProvisioningArm) -> AttemptBinding? {
   }
 }
 
-// THE CONSUMER THAT MUST EXIST. An arm is only a statement of what one boot attempt WOULD do; nothing
-// in this module runs it. The executing route is work item S9 (node://adhoc-9cc8b205-64b), which owns
-// `network_boot_arm_actuator_steps` in gunbc.provisioning.network_boot_actuation. That name is coined
-// by operator-side decision, not read off an existing module; S9 must build its steps from
-// gunbc.nbd_proxy_virtual_media_install's OsInstallActuatorStep / os_install_actuator_steps rather
-// than a second step vocabulary. Discharge-by-name proves ONLY that the declaration exists, never that
-// the arm's shape is exercised end to end (S0 keeps BoundaryInhabitation as a separate carrier for
-// that reason), so this frontier stays DissolutionPending (witnessed) until that name appears, and Fired would still not mean the arm is exercised.
-data provisioning_arm_consumer_frontier: DissolutionCondition = BoundDissolution {
-  trigger: DeclarationAppears { ref: provisioning_arm_consumer_ref() },
+data provisioning_arm_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.BoundDissolution {
+  trigger: std.dissolution.DeclarationAppears { ref: provisioning_arm_consumer_ref() },
 }
 
-fn provisioning_arm_consumer_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps")
+fn provisioning_arm_consumer_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps")
 }

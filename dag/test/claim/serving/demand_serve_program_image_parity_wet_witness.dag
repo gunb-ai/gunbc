@@ -1,0 +1,150 @@
+module test.claim.serving.demand_serve_program_image_parity_wet_witness
+
+
+fn announcement_line(entry: String) -> String {
+  concat(
+    gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_announcement_prefix(),
+    "9",
+    gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_announcement_suffix(
+      handler_module: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_handler_module_for_entry(entry: entry),
+      handler: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_handler_for_entry(entry: entry),
+      release_revision: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_release_revision(),
+      cpu_limit_ms: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_cpu_limit_ms_for_entry(entry: entry),
+      wall_limit_ms: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_wall_limit_ms_for_entry(entry: entry),
+    ),
+  )
+}
+
+fn canned_arm_expectation(entry: String, fixture: String) -> Int {
+  if fixture == "held" {
+    0
+  } else if fixture == "red-boot-exit" {
+    2
+  } else if fixture == "red-status" || fixture == "red-status-only" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-reuse-receipt-reports-resolving" {
+    1
+  } else {
+    2
+  }
+}
+
+fn canned_arm_note(entry: String, fixture: String) -> String {
+  ""
+}
+
+fn canned_arm_lines(entry: String, fixture: String, arm: String) -> std.types.List<String> {
+  if fixture == "red-boot-exit" {
+    ["X"]
+  } else {
+    let paths = gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_requests_for_entry(entry: entry)
+    let answers = paths |> map(path => canned_line_for(path: path, fixture: fixture, arm: arm))
+    concat(answers, canned_receipt_lines(entry: entry, fixture: fixture, arm: arm))
+  }
+}
+
+fn canned_line_for(path: String, fixture: String, arm: String) -> String {
+  if path == "/seam-a" {
+    canned_seam_line(fixture: fixture, arm: arm)
+  } else if path == "/seam-b" && fixture == "red-body" && arm == "2" {
+    canned_response(status: 200, body: canned_changed_body(path: path))
+  } else {
+    canned_response(status: 200, body: canned_plain_body(path: path))
+  }
+}
+
+fn canned_seam_line(fixture: String, arm: String) -> String {
+  if fixture == "red-status" && arm == "2" {
+    canned_response(status: 503, body: "the seam route is unavailable")
+  } else if fixture == "red-status-only" && arm == "2" {
+    canned_response(status: 410, body: canned_plain_body(path: "/seam-a"))
+  } else if fixture == "red-transport-truncated" && arm == "2" {
+    canned_response_with_declared_octets(
+      status: 200,
+      declared_extra: 1,
+      body: canned_plain_body(path: "/seam-a"),
+    )
+  } else if fixture == "red-body-utf8-octet-offset" && arm == "1" {
+    canned_response_with_declared_octets(
+      status: 200,
+      declared_extra: 2,
+      body: "{\"route\": \"/seam-a\", \"note\": \"café\", \"also\": \"café\"}",
+    )
+  } else if fixture == "red-body-utf8-octet-offset" && arm == "2" {
+    canned_response_with_declared_octets(
+      status: 200,
+      declared_extra: 2,
+      body: "{\"route\": \"/seam-a\", \"note\": \"café\", \"also\": \"cafê\"}",
+    )
+  } else {
+    canned_response(status: 200, body: canned_plain_body(path: "/seam-a"))
+  }
+}
+
+fn canned_plain_body(path: String) -> String {
+  join(
+    ["{\"route\": \"", path, "\", \"surface_bundle_identity\": \"surface-digest\"}"],
+    "",
+  )
+}
+
+fn canned_changed_body(path: String) -> String {
+  join(
+    [
+      "{\"route\": \"",
+      path,
+      "\", \"surface_bundle_identity\": \"surface-digest\", \"extra\": \"changed\"}",
+    ],
+    "",
+  )
+}
+
+fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> std.types.List<String> {
+  let announce = join(["R ", announcement_line(entry: entry)], "")
+  let store_miss = "R [resolved-program] miss key="
+  let store_commit = "R [resolved-program] committed entry key="
+  let reuse_facts = [
+    "R [resolved-program] reuse key=",
+    "R [resolved-program] resolve 0 modules, typing 0 functions",
+  ]
+  let resolve_rows = [
+    "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
+    "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
+  ]
+  if arm == "1" {
+    if fixture == "red-no-commit-line" {
+      [announce, store_miss]
+    } else {
+      [announce, store_miss, store_commit]
+    }
+  } else if fixture == "red-no-reuse-line" {
+    [announce]
+  } else if fixture == "red-reuse-receipt-reports-resolving" {
+    concat([announce], concat(reuse_facts, resolve_rows))
+  } else {
+    concat([announce], reuse_facts)
+  }
+}
+
+fn canned_response(status: Int, body: String) -> String {
+  join(
+    ["S ", to_string(value: status), " ", to_string(value: octet_count(text: body)), "|", body],
+    "",
+  )
+}
+
+fn canned_response_with_declared_octets(status: Int, declared_extra: Int, body: String) -> String {
+  join(
+    [
+      "S ",
+      to_string(value: status),
+      " ",
+      to_string(value: octet_count(text: body) + declared_extra),
+      "|",
+      body,
+    ],
+    "",
+  )
+}
+
+fn octet_count(text: String) -> Int {
+  std.host_text.chars(text: text) |> length
+}

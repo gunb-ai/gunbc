@@ -2,27 +2,6 @@ module test.claim.enforcement_inventory_witness
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// Operator-ruled OFFLINE (review 47569): the global inventory receipt calls
-// lens_enforcement_inventory_live, which reads decl_facts over the whole corpus, ONCE and folds the
-// seven assertions over that one value. The former seven-test shape rebuilt the same immutable
-// world fact seven times and safety-interrupted every identity before verdict; required-floor run
-// 32794539384 measured the seven interruptions, and this consolidation is their bounded reshape.
-// Excluded from per-PR discovery via witness_exclusion_frontier row
-// enforcement_inventory_witness.dag (OfflineLocalRecipe, same dissolve_on as
-// enforcement_live_witness.dag). Local recipe: gunbc test --wet
-// //test/claim/enforcement_inventory_witness:enforcement_inventory_global_receipt_holds. Two frontier-reconciliation tests
-// (enforcement_live specimen + row-count) are cheap but share this file grain.
-
-// Phase 0B self-audit (operator acceptance 2026-08-02): unbound detection routes through
-// lens_contract_is_unbound -> consumer_enrolled_for (0A, no parallel ConsumerWitnessBinding Bool
-// predicate). Lens inventory rows are a pure fold over lens_contract_registry with no stored
-// ledger. Witness admission inventory rows derive from gunbc.ci.ci_layer_roots
-// witness_exclusion_frontier (no hand-authored scheduling). Support status is on
-// LensEnforcementApplication rows, not lens_id. evaluated_scope and subject_counts
-// evaluated/unavailable are typed absent until Phase 1. Scope leg and whole_corpus_scope constant
-// were not modified. 0A red-control evidence is construction in the production fold; discriminating
-// witnesses execute at offline cadence only (enforcement_live_witness.dag frontier row).
-
 data enforcement_live_witness_pattern: String = "enforcement_live_witness.dag"
 
 test fn enforcement_live_witness_exclusion_inventory_matches_frontier() -> Bool {

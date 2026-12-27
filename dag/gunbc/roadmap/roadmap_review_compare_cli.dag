@@ -1,0 +1,325 @@
+module gunbc.roadmap.roadmap_review_compare_cli
+
+
+fn review_join_standings(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>) -> String {
+  match gunbc.roadmap.roadmap_review_function.review_join(plan: plan, observations: observations) {
+    gunbc.roadmap.roadmap_review_function.ReviewJoinRefused { cause: _ } => "THE JOIN REFUSED: the observations do not match the plan"
+    gunbc.roadmap.roadmap_review_function.ReviewJoined { standings } => join(map(standings, s => gunbc.roadmap.roadmap_review_function.criterion_standing_text_of(standing: s)), "\n  ")
+  }
+}
+
+fn reach_is_for(reach: gunbc.roadmap.roadmap_review_function.RevisionReach, revision: String) -> Bool {
+  match reach {
+    gunbc.roadmap.roadmap_review_function.ReachEstablished { revision: r, modules: _, reads: _ } => r == revision
+    gunbc.roadmap.roadmap_review_function.ReachUnestablished { revision: r, cause: _, reads: _ } => r == revision
+  }
+}
+
+fn arm_admitted_count(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>) -> String {
+  join(
+    [
+      to_string(value: count(filter(plan.calls, call => match gunbc.roadmap.roadmap_review_function.comparison_arm_observation(plan: plan, observations: observations, criterion_key: call.id) {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
+      }))),
+      "/",
+      to_string(value: count(plan.calls)),
+    ],
+    "",
+  )
+}
+
+fn arm_verdict_word(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>, criterion_key: String) -> String {
+  match gunbc.roadmap.roadmap_review_function.comparison_arm_observation(plan: plan, observations: observations, criterion_key: criterion_key) {
+    std.optional.Absent => "not run by this arm"
+    std.optional.Present { value: o } => match o.source {
+      gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => "no admitted verdict file"
+      gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail: _ } => "verdict unreadable"
+      gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text } => match gunbc.roadmap.roadmap_review_role.review_verdict_decode(text: text) {
+        gunbc.roadmap.roadmap_review_role.ReviewVerdictDecoded { verdict: v } => gunbc.roadmap.roadmap_review_role.review_verdict_key(v: v)
+        gunbc.roadmap.roadmap_review_role.ReviewVerdictUndecodable { reason: _ } => "verdict undecodable"
+      }
+    }
+  }
+}
+
+fn arm_findings(observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>, plan: gunbc.roadmap.roadmap_review_function.ReviewPlan) -> std.types.List<gunbc.roadmap.roadmap_review_function.CandidateFinding> {
+  map(plan.calls, call =>
+    match gunbc.roadmap.roadmap_review_function.comparison_arm_observation(plan: plan, observations: observations, criterion_key: call.id) {
+      std.optional.Present { value: o } => gunbc.roadmap.roadmap_review_function.CandidateFinding { criterion_key: call.id, source: o.source, process: o.process }
+      std.optional.Absent => gunbc.roadmap.roadmap_review_function.candidate_finding_absent(key: call.id)
+    })
+}
+
+fn is_review_spawned(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltReviewOutcome) -> Bool {
+  match outcome {
+    gunbc.roadmap.roadmap_belt_actuate.ReviewSpawned { node_id: _, criterion: _, unit: _ } => true
+    _ => false
+  }
+}
+
+fn comparison_findings(
+  kept: std.types.List<String>,
+  dropped: std.types.List<String>,
+  full: gunbc.roadmap.roadmap_review_function.ReviewPlan,
+  derived: gunbc.roadmap.roadmap_review_function.ReviewPlan,
+  full_observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>,
+  derived_observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>,
+) -> std.types.List<gunbc.roadmap.roadmap_review_function.CandidateFinding> {
+  concat(
+    map(kept, k =>
+      match gunbc.roadmap.roadmap_review_function.comparison_arm_observation(plan: derived, observations: derived_observations, criterion_key: k) {
+        std.optional.Present { value: o } => gunbc.roadmap.roadmap_review_function.CandidateFinding { criterion_key: k, source: o.source, process: o.process }
+        std.optional.Absent => gunbc.roadmap.roadmap_review_function.candidate_finding_absent(key: k)
+      }),
+    map(dropped, k =>
+      match gunbc.roadmap.roadmap_review_function.comparison_arm_observation(plan: full, observations: full_observations, criterion_key: k) {
+        std.optional.Present { value: o } => gunbc.roadmap.roadmap_review_function.CandidateFinding { criterion_key: k, source: o.source, process: o.process }
+        std.optional.Absent => gunbc.roadmap.roadmap_review_function.candidate_finding_absent(key: k)
+      }),
+  )
+}
+
+fn verdict_attribution(
+  kept: std.types.List<String>,
+  dropped: std.types.List<String>,
+  full: gunbc.roadmap.roadmap_review_function.ReviewPlan,
+  derived: gunbc.roadmap.roadmap_review_function.ReviewPlan,
+  full_observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>,
+  derived_observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>,
+) -> String {
+  join(
+    concat(
+      map(kept, k => join(["  kept    ", k, " <- derived arm ", derived.revision, ": ", arm_verdict_word(plan: derived, observations: derived_observations, criterion_key: k)], "")),
+      map(dropped, k => join(["  omitted ", k, " <- full arm    ", full.revision, ": ", arm_verdict_word(plan: full, observations: full_observations, criterion_key: k)], "")),
+    ),
+    "\n",
+  )
+}
+
+fn arms_diverge(
+  kept: std.types.List<String>,
+  full: gunbc.roadmap.roadmap_review_function.ReviewPlan,
+  derived: gunbc.roadmap.roadmap_review_function.ReviewPlan,
+  full_observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>,
+  derived_observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>,
+) -> std.types.List<String> {
+  let differing = filter(
+    kept,
+    k => arm_verdict_word(plan: full, observations: full_observations, criterion_key: k)
+      != arm_verdict_word(plan: derived, observations: derived_observations, criterion_key: k),
+  )
+  filter(differing, k => arm_verdict_word(plan: full, observations: full_observations, criterion_key: k) != "not run by this arm")
+}
+
+fn roadmap_review_compare_cli(
+  repo_root: String,
+  node_id: gunbc.planning.piece.MintedIdentity,
+  attempt_key: String,
+  base_sha: String,
+  head_sha: String,
+  report_path: String,
+) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["roadmap_review_compare_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["roadmap_review_compare_cli: withheld, nothing read, launched or written: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => {
+          let nid = node_id as gunbc.planning.piece.MintedIdentity
+          let worktree = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
+          match gunbc.roadmap.roadmap_belt_actuate.belt_worktree_head_observe(instance: instance, worktree: worktree) {
+            gunbc.roadmap.roadmap_belt_actuate.WorktreeHeadUnobserved { reason } => std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the reviewer worktree's head could not be read (", reason, "), so no comparison can be attributed to a candidate"], ""))
+            gunbc.roadmap.roadmap_belt_actuate.WorktreeHeadObserved { revision } =>
+              match gunbc.roadmap.roadmap_belt_actuate.belt_graph_bytes(git: gunbc.roadmap.roadmap_execution_contract.dispatch_capability_program(environment: instance.execution_environment, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), tree_abs: worktree) {
+                gunbc.roadmap.roadmap_belt_actuate.BytesUnreadable { cause } =>
+                  std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the reviewer worktree's bytes could not be observed (", cause, "), so no comparison can claim the reviewers read the candidate"], ""))
+                gunbc.roadmap.roadmap_belt_actuate.BytesChanged { state } =>
+                  std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the reviewer worktree at ", revision, " carries uncommitted state -- ", state, " -- which is not the candidate's bytes"], ""))
+                gunbc.roadmap.roadmap_belt_actuate.BytesAt { tree_oid: worktree_tree } =>
+              if (revision as String) != head_sha {
+                std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the reviewer worktree is at ", revision as String, ", not at the candidate head ", head_sha, " -- the two arms would review different candidates"], ""))
+              } else {
+                match gunbc.roadmap.roadmap_belt_actuate.belt_review_round_of_head(instance: instance, node_id: nid, attempt_key: attempt_key, head: head_sha) {
+                  gunbc.roadmap.roadmap_belt_actuate.ReviewRoundUnreadable { detail } => std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the review round could not be read: ", detail], ""))
+                  gunbc.roadmap.roadmap_belt_actuate.ReviewRoundRead { round } =>
+                    match gunbc.roadmap.roadmap_belt_actuate.belt_review_comparison_arms(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha) {
+                      gunbc.roadmap.roadmap_belt_actuate.ComparisonArmsRefused { reason } =>
+                        std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the comparison's arms could not be observed from one candidate: ", reason], ""))
+                      gunbc.roadmap.roadmap_belt_actuate.ComparisonArmsReady { derived: derived, full: full, evidence: evidence } => {
+                            let input_differences = gunbc.roadmap.roadmap_review_function.comparison_candidate_input_differences(full: full.subject, derived: derived.subject)
+                            let worktree_differences =
+                              if !reach_is_for(reach: evidence.head, revision: head_sha) {
+                                [join(["the belt's head-side evidence is not for the candidate head -- it is ", gunbc.roadmap.roadmap_review_function.revision_reach_text(reach: evidence.head)], "")]
+                              } else if !reach_is_for(reach: evidence.base, revision: base_sha) {
+                                [join(["the belt's base-side evidence is not for the candidate base -- it is ", gunbc.roadmap.roadmap_review_function.revision_reach_text(reach: evidence.base)], "")]
+                              } else {
+                                []
+                              }
+                            let void_reasons = append(input_differences, worktree_differences)
+                            if count(void_reasons) > 0 {
+                              std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the arms are not the same candidate; the comparison is void -- ", join(void_reasons, "; ")], ""))
+                            } else {
+                              let full_launches = gunbc.roadmap.roadmap_belt_actuate.belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: full)
+                              let derived_launches = gunbc.roadmap.roadmap_belt_actuate.belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: derived)
+                              let full_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: full, round: round)
+                              let derived_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: derived, round: round)
+                              let gaps = concat(
+                                gunbc.roadmap.roadmap_review_function.comparison_arm_verdict_gaps(arm: "full", plan: full, observations: full_observations),
+                                gunbc.roadmap.roadmap_review_function.comparison_arm_verdict_gaps(arm: "derived", plan: derived, observations: derived_observations),
+                              )
+                              if count(gaps) > 0 {
+                                std.process.exit_failure(reason: join(["roadmap_review_compare_cli: no comparison is claimed -- ", to_string(count(gaps)), " planned call(s) lack an admitted, decodable verdict: ", join(gaps, "; ")], ""))
+                              } else {
+                                let kept = map(derived.calls, c => c.id)
+                                let dropped = filter(map(full.calls, c => c.id), k => !any(kept, x => x == k))
+                                let comparison = gunbc.roadmap.roadmap_review_function.compare_one_review_against_the_full_roster(
+                                  closure: derived.subject.closure,
+                                  subject: derived.subject,
+                                  findings: comparison_findings(kept: kept, dropped: dropped, full: full, derived: derived, full_observations: full_observations, derived_observations: derived_observations),
+                                )
+                                let divergence = arms_diverge(kept: kept, full: full, derived: derived, full_observations: full_observations, derived_observations: derived_observations)
+                                let document = join(
+                                  [
+                                    "roadmap-review-comparison/v1",
+                                    join(["candidate: ", node_id, " @ ", head_sha, " (base ", base_sha, ") round=", to_string(value: round)], ""),
+                                    join(["reviewer worktree head: ", revision as String], ""),
+                                    join(["arm (full):    revision=", full.revision, " subject=", gunbc.roadmap.roadmap_review_function.review_subject_id(s: full.subject)], ""),
+                                    join(["arm (derived): revision=", derived.revision, " subject=", gunbc.roadmap.roadmap_review_function.review_subject_id(s: derived.subject)], ""),
+                                    join(["candidate inputs identical across arms (closure excepted; base_reach and head_reach compared and equal): yes"], ""),
+                                    join(["declared inputs (full arm):", "\n  ", gunbc.roadmap.roadmap_review_function.review_declared_inputs_text(s: full.subject)], ""),
+                                    join(["declared inputs (derived arm):", "\n  ", gunbc.roadmap.roadmap_review_function.review_declared_inputs_text(s: derived.subject)], ""),
+                                    join(["admitted verdicts: full=", arm_admitted_count(plan: full, observations: full_observations), " derived=", arm_admitted_count(plan: derived, observations: derived_observations)], ""),
+                                    join(["roster (full):    ", join(map(full.calls, c => c.id), ", ")], ""),
+                                    join(["roster (derived): ", join(kept, ", ")], ""),
+                                    join(["dropped by the derivation: ", join(dropped, ", ")], ""),
+                                    join(["closure (derived): ", gunbc.roadmap.roadmap_review_criteria.change_dependency_closure_text(closure: derived.subject.closure)], ""),
+                                    join(["decided: ", if gunbc.roadmap.roadmap_review_criteria.dependency_closure_is_decided(closure: derived.subject.closure) { "yes" } else { "no -- an undecided closure keeps every reviewer, so the comparison is a no-op" }], ""),
+                                    join(["outcomes: full=", to_string(value: count(full_launches)), " derived=", to_string(value: count(derived_launches))], ""),
+                                    join(["reviewers spawned: full=", to_string(value: count(filter(full_launches, o => is_review_spawned(o)))), " derived=", to_string(value: count(filter(derived_launches, o => is_review_spawned(o))))], ""),
+                                    join(["candidate observed ONCE for both arms -- base side: ", gunbc.roadmap.roadmap_review_function.revision_reach_text(reach: evidence.base),
+                                          "; head side: ", gunbc.roadmap.roadmap_review_function.revision_reach_text(reach: evidence.head),
+                                          "; reviewer worktree tree: ", worktree_tree], ""),
+                                    join(["standings (full run):", "\n  ", review_join_standings(plan: full, observations: full_observations)], ""),
+                                    join(["standings (derived run):", "\n  ", review_join_standings(plan: derived, observations: derived_observations)], ""),
+                                    join(["verdict attribution (key <- arm):", "\n", verdict_attribution(kept: kept, dropped: dropped, full: full, derived: derived, full_observations: full_observations, derived_observations: derived_observations)], ""),
+                                    join(["arms diverge on: ", if count(divergence) == 0 { "none" } else { join(divergence, ", ") }], ""),
+                                    join(["comparison loses nothing: ", if gunbc.roadmap.roadmap_review_function.roster_findings_comparison_loses_nothing(comparison: comparison) { "yes" } else { "NO" }], ""),
+                                    gunbc.roadmap.roadmap_review_function.roster_findings_report_text(comparison: comparison),
+                                  ],
+                                  "\n",
+                                )
+                                let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: report_path, content: document)
+                                if !written.success {
+                                  std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the report could not be written to ", report_path, ": ", written.error], ""))
+                                } else {
+                                  let void_reasons = concat(
+                                    if gunbc.roadmap.roadmap_review_criteria.dependency_closure_is_decided(closure: derived.subject.closure) {
+                                      []
+                                    } else {
+                                      ["the derived closure is not decided -- an undecided closure keeps every reviewer, so no narrowing was established"]
+                                    },
+                                    concat(
+                                      if count(dropped) > 0 { [] } else { ["the derived roster dropped no reviewer -- the arms are the same roster and nothing was compared"] },
+                                      if count(derived.calls) < count(full.calls) { [] } else { ["the derived arm is not a strict subset of the full arm"] },
+                                    ),
+                                  )
+                                  if count(void_reasons) > 0 {
+                                    std.process.exit_failure(reason: join(
+                                      ["roadmap_review_compare_cli: DIAGNOSTIC ONLY -- the report is at ", report_path, " but this run is not an acceptance experiment: ", join(void_reasons, "; ")],
+                                      "",
+                                    ))
+                                  } else {
+                                    std.process.ExitSuccess
+                                  }
+                                }
+                              }
+                            }
+                          }
+                    }
+                }
+              }
+              }
+          }
+        }
+      }
+  }
+}
+
+fn roadmap_review_identity_cli(
+  repo_root: String,
+  node_id: gunbc.planning.piece.MintedIdentity,
+  attempt_key: String,
+  base_sha: String,
+  head_sha: String,
+  report_path: String,
+) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["roadmap_review_identity_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["roadmap_review_identity_cli: withheld, nothing read: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted: _ } => {
+          let nid = node_id as gunbc.planning.piece.MintedIdentity
+          match gunbc.roadmap.roadmap_belt_actuate.belt_review_computation_for_window(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha) {
+            gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason } =>
+              std.process.exit_failure(reason: join(["roadmap_review_identity_cli: the launch route could not compute the review subject, so there is no identity to compare: ", reason], ""))
+            gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: launched } =>
+              match gunbc.roadmap.roadmap_belt_actuate.belt_review_plan_for_head(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha) {
+                gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanRefused { reason } =>
+                  std.process.exit_failure(reason: join(["roadmap_review_identity_cli: the plan-for-head route refused: ", reason], ""))
+                gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanned { plan: planned } => {
+                  let reported = gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
+                  let resumed_revisions =
+                    [match gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+                       gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumed { report: report } => report.plan_revision
+                       gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeRefused { reason } => join(["refused: ", reason], "")
+                     }]
+                  let routes = [
+                    join(["builder (what launch consumes):  ", launched.revision], ""),
+                    join(["plan-for-head:                  ", planned.revision], ""),
+                    join(["report:                         ", reported.plan_revision], ""),
+                  ]
+                  let resume_lines = map(resumed_revisions, r => join(["resume:  ", r], ""))
+                  let identities = concat([launched.revision, planned.revision, reported.plan_revision], resumed_revisions)
+                  let agree = all(identities, r => r == launched.revision) && launched.revision != ""
+                  let document = join(
+                    concat(
+                      [
+                        "roadmap-review-identity/v1",
+                        join(["candidate: ", node_id, " @ ", head_sha, " (base ", base_sha, ") attempt=", attempt_key], ""),
+                        "routes observed: 4 (the builder launch consumes, plan-for-head, report, resume)",
+                        join(routes, "\n"),
+                      ],
+                      concat(
+                        resume_lines,
+                        [
+                          join(["one revision across every route: ", if agree { "yes" } else { "NO" }], ""),
+                          join(["declared inputs (launch route):", "\n  ", gunbc.roadmap.roadmap_review_function.review_declared_inputs_text(s: launched.subject)], ""),
+                          join(["report says: approved=", to_string(value: count(reported.feedback.approved)),
+                                " must_fix=", to_string(value: count(reported.feedback.must_fix)),
+                                " could_not_judge=", to_string(value: count(reported.feedback.could_not_judge)),
+                                " incomplete=", to_string(value: count(reported.feedback.incomplete))], ""),
+                          join(["report reconciliation: ", reported.reconciliation.detail], ""),
+                        ],
+                      ),
+                    ),
+                    "\n",
+                  )
+                  if !agree {
+                    std.process.exit_failure(reason: join(["roadmap_review_identity_cli: the routes do not carry one plan identity -- ", join(concat(routes, resume_lines), " | ")], ""))
+                  } else {
+                    let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: report_path, content: document)
+                    if !written.success {
+                      std.process.exit_failure(reason: join(["roadmap_review_identity_cli: the report could not be written to ", report_path, ": ", written.error], ""))
+                    } else {
+                      std.process.ExitSuccess
+                    }
+                  }
+                }
+              }
+          }
+        }
+      }
+  }
+}

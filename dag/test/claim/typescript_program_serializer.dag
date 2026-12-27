@@ -93,15 +93,6 @@ test fn typescript_program_serialize_create_server_fragment_holds() -> Bool {
     && string_contains(s: src, pattern: "require('http')")
 }
 
-// The printer's grouping proven by SERIALIZED TEXT, not by reading the table, because the defect
-// these witnesses close was invisible in the model and visible only in the output. Each assertion
-// is a whole-string equality, which is the strongest available discrimination here: a printer that
-// stopped grouping reds the three grouping witnesses, and a printer that grouped indiscriminately
-// reds the three bare witnesses, so neither direction of regression can pass. The two grouping
-// shapes are the exact shapes found live in gunbc.roadmap.roadmap_component on 2026-07-30 — a conditional
-// and a disjunction as the right operand of a concatenation — rather than invented ones, so the RED
-// is the real defect rather than a strawman.
-
 fn precedence_const_program(value: TsExpr) -> TsProgram {
   TsProgram {
     ts_nocheck: false,
@@ -175,14 +166,6 @@ test fn typescript_precedence_leaves_tighter_child_bare() -> Bool {
   serialize_typescript_program(p: precedence_const_program(value: e)) == "const x = a === b && c === d;"
 }
 
-// An operator the table does not know claims the tightest binding as a parent, so any COMPOUND
-// operand under it is grouped — `b + c` here — while an atom is left bare, because an identifier
-// has nothing to re-associate and parenthesizing it would be noise with no property behind it. The
-// first version of this witness asserted `(a) ?? (b + c)` and was simply wrong about the printer;
-// it is recorded because the correction is the interesting part. Over-parenthesizing is the safe
-// direction for an unknown operator, but 'safe direction' is not a licence to group things that
-// cannot be misgrouped.
-
 test fn typescript_precedence_groups_unrecognized_operator_operands() -> Bool {
   let e = ts_binop(
     left: ts_ident(name: "a"),
@@ -198,14 +181,6 @@ test fn typescript_precedence_groups_unrecognized_operator_as_child() -> Bool {
     right: ts_binop(left: ts_ident(name: "b"), op: "??", right: ts_ident(name: "c")))
   serialize_typescript_program(p: precedence_const_program(value: e)) == "const x = 'a' + (b ?? c);"
 }
-
-// The receiver arm of the precedence family, added on a live silent defect (2026-08-01): ts_member
-// over a `||` binop serialized as `a || [].forEach(cb)` — valid JavaScript that never runs the
-// callback when `a` is truthy, discovered as an empty obligation ledger with zero console errors.
-// The discriminating pair: an operator receiver GROUPS (member, index, and call each asserted); an
-// atom receiver (call result, plain member chain) stays bare, so the fix cannot hide behind blanket
-// parentheses. The RED is the exact live shape: the ungrouped spelling must not be what the printer
-// emits.
 
 test fn typescript_receiver_binop_groups_under_member() -> Bool {
   let e = ts_call(
@@ -239,10 +214,6 @@ test fn typescript_receiver_atom_stays_bare() -> Bool {
     args: [ts_ident(name: "cb")])
   serialize_typescript_program(p: precedence_const_program(value: e)) == "const x = document.querySelectorAll('.row').forEach(cb);"
 }
-
-data try_serialization_receipt_note: String = "THE TRY ARM'S OWN EXECUTION RECEIPT (review finding, 2026-08-07). The grammar grew a Try statement and the only thing exercising it was a witness asserting that two substrings appeared somewhere in a large emitted program — which proves the arm was reached and proves nothing about what it produced. A serializer arm is pinned by its bytes or it is not pinned: an arm that dropped the catch parameter, emitted the handler before the body, or lost a brace would satisfy a contains-check and produce a file no engine would parse.
-
-Three fixtures, each naming what would survive without it: the exact bytes of a try/catch; a nested try inside a catch, because serialize_ts_stmt_body routes Try back through serialize_ts_stmt and a missing arm there is a silent structural change; and a try whose body is a bare expression statement rather than a block, which is the shape that would emit an unbraced clause the grammar does not permit."
 
 fn try_program(body: TsStmt, catch_param: String, handler: TsStmt) -> TsProgram {
   TsProgram {

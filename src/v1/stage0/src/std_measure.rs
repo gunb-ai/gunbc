@@ -20,32 +20,13 @@ use self::Quantity::*;
 use self::Scale::*;
 pub use crate::extdeps_currency_currency::CurrencyCode;
 use crate::extdeps_currency_currency::CurrencyCode::*;
-pub use crate::extdeps_units_dimensionless::{
-    parts_per_million_unity_count, parts_per_ten_thousand_unity_count, percent_unity_hundred_count,
-};
-pub use crate::extdeps_units_iec_80000_13::{iec_kibi_factor, octet_bit_count};
-pub use crate::extdeps_units_iso8601::{
-    iso8601_hours_per_day, iso8601_minutes_per_hour, iso8601_seconds_per_minute,
-};
-pub use crate::extdeps_units_iso_80000_3::{
-    arcseconds_per_degree_derived, arcseconds_per_turn, cubic_millimetres_per_cubic_metre,
-    degrees_per_turn, square_millimetres_per_square_metre,
-};
-pub use crate::std_algebra::FieldOfFractions;
-use crate::std_checked_arithmetic::CheckedInt::{CheckedIntOverflow, CheckedIntReady};
-use crate::std_checked_arithmetic::CheckedIntOperands::BinaryOperands;
-use crate::std_checked_arithmetic::IntegerArithmeticOperation::{IntegerAdd, IntegerMultiply};
-pub use crate::std_checked_arithmetic::{
-    checked_int_multiply, checked_int_to_nat, int_inclusive_max, CheckedInt, CheckedIntOperands,
-    IntegerArithmeticOperation, IntegerOverflow,
-};
-pub use crate::std_decimal::{checked_decimal_pow10, ExactDecimal};
+use crate::std_checked_arithmetic::CheckedIntOperands::*;
+use crate::std_checked_arithmetic::IntegerArithmeticOperation::*;
+pub use crate::std_checked_arithmetic::{CheckedIntOperands, IntegerArithmeticOperation};
+pub use crate::std_decimal::ExactDecimal;
 pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
-pub use crate::std_nat::{nat_ceil_div, Nat};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -132,144 +113,148 @@ pub enum Scale {
 
 pub fn scale_exponent(s: Scale) -> Option<i64> {
     match s.clone() {
-        Scale::Atto => Some(v1_rt::int_neg(18)),
-        Scale::Femto => Some(v1_rt::int_neg(15)),
-        Scale::Pico => Some(v1_rt::int_neg(12)),
-        Scale::Nano => Some(v1_rt::int_neg(9)),
-        Scale::Micro => Some(v1_rt::int_neg(6)),
-        Scale::Milli => Some(v1_rt::int_neg(3)),
-        Scale::Centi => Some(v1_rt::int_neg(2)),
-        Scale::One => Some(0),
-        Scale::ArcsecondAngle => std::option::Option::None,
-        Scale::DegreeAngle => std::option::Option::None,
-        Scale::TurnAngle => std::option::Option::None,
-        Scale::Sixty => std::option::Option::None,
-        Scale::ThirtySixHundred => std::option::Option::None,
-        Scale::RackUnitHeight => std::option::Option::None,
-        Scale::SquareFootArea => std::option::Option::None,
-        Scale::Kilo => Some(3),
-        Scale::Mega => Some(6),
-        Scale::Giga => Some(9),
-        Scale::Tera => Some(12),
-        Scale::Peta => Some(15),
-        Scale::Exa => Some(18),
-        Scale::Kibi => Some(10),
-        Scale::Mebi => Some(20),
-        Scale::Gibi => Some(30),
-        Scale::Tebi => Some(40),
+        crate::std_measure::Scale::Atto => Some(v1_rt::int_neg(18)),
+        crate::std_measure::Scale::Femto => Some(v1_rt::int_neg(15)),
+        crate::std_measure::Scale::Pico => Some(v1_rt::int_neg(12)),
+        crate::std_measure::Scale::Nano => Some(v1_rt::int_neg(9)),
+        crate::std_measure::Scale::Micro => Some(v1_rt::int_neg(6)),
+        crate::std_measure::Scale::Milli => Some(v1_rt::int_neg(3)),
+        crate::std_measure::Scale::Centi => Some(v1_rt::int_neg(2)),
+        crate::std_measure::Scale::One => Some(0),
+        crate::std_measure::Scale::ArcsecondAngle => std::option::Option::None,
+        crate::std_measure::Scale::DegreeAngle => std::option::Option::None,
+        crate::std_measure::Scale::TurnAngle => std::option::Option::None,
+        crate::std_measure::Scale::Sixty => std::option::Option::None,
+        crate::std_measure::Scale::ThirtySixHundred => std::option::Option::None,
+        crate::std_measure::Scale::RackUnitHeight => std::option::Option::None,
+        crate::std_measure::Scale::SquareFootArea => std::option::Option::None,
+        crate::std_measure::Scale::Kilo => Some(3),
+        crate::std_measure::Scale::Mega => Some(6),
+        crate::std_measure::Scale::Giga => Some(9),
+        crate::std_measure::Scale::Tera => Some(12),
+        crate::std_measure::Scale::Peta => Some(15),
+        crate::std_measure::Scale::Exa => Some(18),
+        crate::std_measure::Scale::Kibi => Some(10),
+        crate::std_measure::Scale::Mebi => Some(20),
+        crate::std_measure::Scale::Gibi => Some(30),
+        crate::std_measure::Scale::Tebi => Some(40),
     }
 }
 
-pub fn gibibyte_scale_factor_bytes() -> Nat {
+pub fn gibibyte_scale_factor_bytes() -> i64 {
     {
         let k = kibi_factor();
         v1_rt::int_mul(v1_rt::int_mul(k.clone(), k.clone()), k.clone())
     }
 }
 
-pub fn mebibyte_scale_factor_bytes() -> Nat {
+pub fn mebibyte_scale_factor_bytes() -> i64 {
     {
         let k = kibi_factor();
         v1_rt::int_mul(k.clone(), k.clone())
     }
 }
 
-pub fn kibi_factor() -> Nat {
+pub fn kibi_factor() -> i64 {
     crate::extdeps_units_iec_80000_13::iec_kibi_factor()
 }
 
-pub fn seconds_per_minute() -> Nat {
+pub fn seconds_per_minute() -> i64 {
     crate::extdeps_units_iso8601::iso8601_seconds_per_minute()
 }
 
-pub fn minutes_per_hour() -> Nat {
+pub fn minutes_per_hour() -> i64 {
     crate::extdeps_units_iso8601::iso8601_minutes_per_hour()
 }
 
-pub fn hours_per_day() -> Nat {
+pub fn hours_per_day() -> i64 {
     crate::extdeps_units_iso8601::iso8601_hours_per_day()
 }
 
-pub fn seconds_per_day() -> Nat {
+pub fn seconds_per_day() -> i64 {
     v1_rt::int_mul(
         v1_rt::int_mul(hours_per_day(), minutes_per_hour()),
         seconds_per_minute(),
     )
 }
 
-pub fn milliseconds_per_second() -> Nat {
+pub fn milliseconds_per_second() -> i64 {
     milli_per_unit()
 }
 
-pub fn milli_per_unit() -> Nat {
+pub fn milli_per_unit() -> i64 {
     1000
 }
 
-pub fn micro_per_unit() -> Nat {
+pub fn micro_per_unit() -> i64 {
     v1_rt::int_mul(milli_per_unit(), milli_per_unit())
 }
 
-pub fn mega_factor() -> Nat {
+pub fn mega_factor() -> i64 {
     v1_rt::int_mul(1000, 1000)
 }
 
-pub fn time_scale_factor_seconds(s: Scale) -> Option<Nat> {
+pub fn time_scale_factor_seconds(s: Scale) -> Option<i64> {
     match s.clone() {
-        Scale::One => Some(1),
-        Scale::ArcsecondAngle => std::option::Option::None,
-        Scale::DegreeAngle => std::option::Option::None,
-        Scale::TurnAngle => std::option::Option::None,
-        Scale::Sixty => Some(seconds_per_minute()),
-        Scale::ThirtySixHundred => Some(v1_rt::int_mul(minutes_per_hour(), seconds_per_minute())),
-        Scale::RackUnitHeight => std::option::Option::None,
-        Scale::SquareFootArea => std::option::Option::None,
-        Scale::Atto => std::option::Option::None,
-        Scale::Femto => std::option::Option::None,
-        Scale::Pico => std::option::Option::None,
-        Scale::Nano => std::option::Option::None,
-        Scale::Micro => std::option::Option::None,
-        Scale::Milli => std::option::Option::None,
-        Scale::Centi => std::option::Option::None,
-        Scale::Kilo => std::option::Option::None,
-        Scale::Mega => std::option::Option::None,
-        Scale::Giga => std::option::Option::None,
-        Scale::Tera => std::option::Option::None,
-        Scale::Peta => std::option::Option::None,
-        Scale::Exa => std::option::Option::None,
-        Scale::Kibi => std::option::Option::None,
-        Scale::Mebi => std::option::Option::None,
-        Scale::Gibi => std::option::Option::None,
-        Scale::Tebi => std::option::Option::None,
+        crate::std_measure::Scale::One => Some(1),
+        crate::std_measure::Scale::ArcsecondAngle => std::option::Option::None,
+        crate::std_measure::Scale::DegreeAngle => std::option::Option::None,
+        crate::std_measure::Scale::TurnAngle => std::option::Option::None,
+        crate::std_measure::Scale::Sixty => Some(seconds_per_minute()),
+        crate::std_measure::Scale::ThirtySixHundred => {
+            Some(v1_rt::int_mul(minutes_per_hour(), seconds_per_minute()))
+        }
+        crate::std_measure::Scale::RackUnitHeight => std::option::Option::None,
+        crate::std_measure::Scale::SquareFootArea => std::option::Option::None,
+        crate::std_measure::Scale::Atto => std::option::Option::None,
+        crate::std_measure::Scale::Femto => std::option::Option::None,
+        crate::std_measure::Scale::Pico => std::option::Option::None,
+        crate::std_measure::Scale::Nano => std::option::Option::None,
+        crate::std_measure::Scale::Micro => std::option::Option::None,
+        crate::std_measure::Scale::Milli => std::option::Option::None,
+        crate::std_measure::Scale::Centi => std::option::Option::None,
+        crate::std_measure::Scale::Kilo => std::option::Option::None,
+        crate::std_measure::Scale::Mega => std::option::Option::None,
+        crate::std_measure::Scale::Giga => std::option::Option::None,
+        crate::std_measure::Scale::Tera => std::option::Option::None,
+        crate::std_measure::Scale::Peta => std::option::Option::None,
+        crate::std_measure::Scale::Exa => std::option::Option::None,
+        crate::std_measure::Scale::Kibi => std::option::Option::None,
+        crate::std_measure::Scale::Mebi => std::option::Option::None,
+        crate::std_measure::Scale::Gibi => std::option::Option::None,
+        crate::std_measure::Scale::Tebi => std::option::Option::None,
     }
 }
 
-pub fn memory_scale_factor_bytes(s: Scale) -> Option<Nat> {
+pub fn memory_scale_factor_bytes(s: Scale) -> Option<i64> {
     match s.clone() {
-        Scale::One => Some(1),
-        Scale::Kibi => Some(kibi_factor()),
-        Scale::Mebi => Some(v1_rt::int_mul(kibi_factor(), kibi_factor())),
-        Scale::Gibi => Some(gibibyte_scale_factor_bytes()),
-        Scale::Tebi => Some(v1_rt::int_mul(gibibyte_scale_factor_bytes(), kibi_factor())),
-        Scale::Atto => std::option::Option::None,
-        Scale::Femto => std::option::Option::None,
-        Scale::Pico => std::option::Option::None,
-        Scale::Nano => std::option::Option::None,
-        Scale::Micro => std::option::Option::None,
-        Scale::Milli => std::option::Option::None,
-        Scale::Centi => std::option::Option::None,
-        Scale::ArcsecondAngle => std::option::Option::None,
-        Scale::DegreeAngle => std::option::Option::None,
-        Scale::TurnAngle => std::option::Option::None,
-        Scale::Sixty => std::option::Option::None,
-        Scale::ThirtySixHundred => std::option::Option::None,
-        Scale::RackUnitHeight => std::option::Option::None,
-        Scale::SquareFootArea => std::option::Option::None,
-        Scale::Kilo => std::option::Option::None,
-        Scale::Mega => std::option::Option::None,
-        Scale::Giga => std::option::Option::None,
-        Scale::Tera => std::option::Option::None,
-        Scale::Peta => std::option::Option::None,
-        Scale::Exa => std::option::Option::None,
+        crate::std_measure::Scale::One => Some(1),
+        crate::std_measure::Scale::Kibi => Some(kibi_factor()),
+        crate::std_measure::Scale::Mebi => Some(v1_rt::int_mul(kibi_factor(), kibi_factor())),
+        crate::std_measure::Scale::Gibi => Some(gibibyte_scale_factor_bytes()),
+        crate::std_measure::Scale::Tebi => {
+            Some(v1_rt::int_mul(gibibyte_scale_factor_bytes(), kibi_factor()))
+        }
+        crate::std_measure::Scale::Atto => std::option::Option::None,
+        crate::std_measure::Scale::Femto => std::option::Option::None,
+        crate::std_measure::Scale::Pico => std::option::Option::None,
+        crate::std_measure::Scale::Nano => std::option::Option::None,
+        crate::std_measure::Scale::Micro => std::option::Option::None,
+        crate::std_measure::Scale::Milli => std::option::Option::None,
+        crate::std_measure::Scale::Centi => std::option::Option::None,
+        crate::std_measure::Scale::ArcsecondAngle => std::option::Option::None,
+        crate::std_measure::Scale::DegreeAngle => std::option::Option::None,
+        crate::std_measure::Scale::TurnAngle => std::option::Option::None,
+        crate::std_measure::Scale::Sixty => std::option::Option::None,
+        crate::std_measure::Scale::ThirtySixHundred => std::option::Option::None,
+        crate::std_measure::Scale::RackUnitHeight => std::option::Option::None,
+        crate::std_measure::Scale::SquareFootArea => std::option::Option::None,
+        crate::std_measure::Scale::Kilo => std::option::Option::None,
+        crate::std_measure::Scale::Mega => std::option::Option::None,
+        crate::std_measure::Scale::Giga => std::option::Option::None,
+        crate::std_measure::Scale::Tera => std::option::Option::None,
+        crate::std_measure::Scale::Peta => std::option::Option::None,
+        crate::std_measure::Scale::Exa => std::option::Option::None,
     }
 }
 
@@ -285,8 +270,8 @@ pub fn measure_count<Q, S, M: Clone>(m: Rc<Measure<Q, S, M>>) -> M {
 
 pub fn measure_scale_fraction_floor<Q, S>(
     m: Rc<Measure<Q, S, i64>>,
-    num: Nat,
-    den: Nat,
+    num: i64,
+    den: i64,
 ) -> Rc<Measure<Q, S, i64>> {
     Rc::new(Measure {
         count: if (den.clone() == 0) {
@@ -301,7 +286,7 @@ pub fn measure_scale_fraction_floor<Q, S>(
 pub fn measure_fit_count_floor<Q, S>(
     capacity: Rc<Measure<Q, S, i64>>,
     each: Rc<Measure<Q, S, i64>>,
-) -> Nat {
+) -> i64 {
     {
         let each_count = each.count.clone();
         if (each_count.clone() == 0) {
@@ -314,8 +299,8 @@ pub fn measure_fit_count_floor<Q, S>(
 
 pub fn measure_scale_fraction_ceil<Q, S>(
     m: Rc<Measure<Q, S, i64>>,
-    num: Nat,
-    den: Nat,
+    num: i64,
+    den: i64,
 ) -> Rc<Measure<Q, S, i64>> {
     {
         let scaled = v1_rt::int_mul(m.count.clone(), num.clone());
@@ -342,11 +327,13 @@ pub fn measure_add<Q, S>(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum MeasureSubtraction<Q, S> {
-    MeasureDifference { value: Rc<Measure<Q, S, i64>> },
+    MeasureDifference {
+        value: Rc<Measure<Q, S, crate::std_nat::Nat>>,
+    },
     MeasureSubtrahendExceedsMinuend,
 }
 impl<Q: Clone, S: Clone> MeasureSubtraction<Q, S> {
-    pub fn value(&self) -> Rc<Measure<Q, S, i64>> {
+    pub fn value(&self) -> Rc<Measure<Q, S, crate::std_nat::Nat>> {
         match self {
             MeasureSubtraction::MeasureDifference { value: __val, .. } => __val.clone(),
             MeasureSubtraction::MeasureSubtrahendExceedsMinuend => {
@@ -380,15 +367,15 @@ pub fn measure_le<Q, S>(a: Rc<Measure<Q, S, i64>>, b: Rc<Measure<Q, S, i64>>) ->
 #[serde(tag = "_variant")]
 pub enum MeasureFit<Q, S> {
     Fits {
-        available: Rc<Measure<Q, S, i64>>,
+        available: Rc<Measure<Q, S, crate::std_nat::Nat>>,
     },
     Below {
-        requested: Rc<Measure<Q, S, i64>>,
-        available: Rc<Measure<Q, S, i64>>,
+        requested: Rc<Measure<Q, S, crate::std_nat::Nat>>,
+        available: Rc<Measure<Q, S, crate::std_nat::Nat>>,
     },
 }
 impl<Q: Clone, S: Clone> MeasureFit<Q, S> {
-    pub fn available(&self) -> Rc<Measure<Q, S, i64>> {
+    pub fn available(&self) -> Rc<Measure<Q, S, crate::std_nat::Nat>> {
         match self {
             MeasureFit::Fits {
                 available: __val, ..
@@ -416,53 +403,53 @@ pub fn measure_fits<Q, S>(
     }
 }
 
-pub fn time_measure<S>(count: Nat) -> Rc<Measure<Time, S, i64>> {
+pub fn time_measure<S>(count: i64) -> Rc<Measure<Time, S, i64>> {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub type ByteSize = Rc<Measure<Memory, One, Nat>>;
+pub type ByteSize = Rc<Measure<Memory, One, i64>>;
 
-pub type Kibibyte = Rc<Measure<Memory, Kibi, Nat>>;
+pub type Kibibyte = Rc<Measure<Memory, Kibi, i64>>;
 
-pub type Mebibyte = Rc<Measure<Memory, Mebi, Nat>>;
+pub type Mebibyte = Rc<Measure<Memory, Mebi, i64>>;
 
-pub type Gibibyte = Rc<Measure<Memory, Gibi, Nat>>;
+pub type Gibibyte = Rc<Measure<Memory, Gibi, i64>>;
 
-pub type Gigabyte = Rc<Measure<Memory, Giga, Nat>>;
+pub type Gigabyte = Rc<Measure<Memory, Giga, i64>>;
 
-pub fn gigabyte(count: Nat) -> Gigabyte {
+pub fn gigabyte(count: i64) -> Gigabyte {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn gigabyte_count(g: Gigabyte) -> Nat {
+pub fn gigabyte_count(g: Gigabyte) -> i64 {
     measure_count(g)
 }
 
-pub fn mebibyte(count: Nat) -> Mebibyte {
+pub fn mebibyte(count: i64) -> Mebibyte {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn mebibyte_count(m: Mebibyte) -> Nat {
+pub fn mebibyte_count(m: Mebibyte) -> i64 {
     measure_count(m)
 }
 
-pub fn gibibyte(count: Nat) -> Gibibyte {
+pub fn gibibyte(count: i64) -> Gibibyte {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn gibibyte_count(g: Gibibyte) -> Nat {
+pub fn gibibyte_count(g: Gibibyte) -> i64 {
     measure_count(g)
 }
 
@@ -493,21 +480,21 @@ pub fn gibibyte_to_byte_size(g: Gibibyte) -> ByteSize {
     ))
 }
 
-pub fn centi_gibibyte_to_byte_size(centi: Nat) -> ByteSize {
+pub fn centi_gibibyte_to_byte_size(centi: i64) -> ByteSize {
     byte_size(v1_rt::int_div(
         v1_rt::int_mul(centi.clone(), gibibyte_scale_factor_bytes()),
         100,
     ))
 }
 
-pub fn kibibyte(count: Nat) -> Kibibyte {
+pub fn kibibyte(count: i64) -> Kibibyte {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn kibibyte_count(k: Kibibyte) -> Nat {
+pub fn kibibyte_count(k: Kibibyte) -> i64 {
     measure_count(k)
 }
 
@@ -526,159 +513,159 @@ pub fn mebibyte_to_byte_size(m: Mebibyte) -> ByteSize {
     ))
 }
 
-pub type BitWidth = Rc<Measure<Information, One, Nat>>;
+pub type BitWidth = Rc<Measure<Information, One, i64>>;
 
-pub fn bits_per_byte() -> Nat {
+pub fn bits_per_byte() -> i64 {
     crate::extdeps_units_iec_80000_13::octet_bit_count()
 }
 
-pub type Hertz = Rc<Measure<Frequency, One, Nat>>;
+pub type Hertz = Rc<Measure<Frequency, One, i64>>;
 
-pub type MegatransfersPerSecond = Rc<Measure<Frequency, Mega, Nat>>;
+pub type MegatransfersPerSecond = Rc<Measure<Frequency, Mega, i64>>;
 
-pub type ClockTickCount = Rc<Measure<Count, One, Nat>>;
+pub type ClockTickCount = Rc<Measure<Count, One, i64>>;
 
-pub type HardwareThreadCount = Rc<Measure<Count, One, Nat>>;
+pub type HardwareThreadCount = Rc<Measure<Count, One, i64>>;
 
 pub type HardwareThreadMinute =
-    Rc<Measure<HardwareThreadTime, Sixty, Rc<crate::std_algebra::FieldOfFractions<Nat>>>>;
+    Rc<Measure<HardwareThreadTime, Sixty, Rc<crate::std_algebra::FieldOfFractions<i64>>>>;
 
-pub type PhysicalCoreCount = Rc<Measure<Count, One, Nat>>;
+pub type PhysicalCoreCount = Rc<Measure<Count, One, i64>>;
 
-pub type CharacterCount = Rc<Measure<Count, One, Nat>>;
+pub type CharacterCount = Rc<Measure<Count, One, i64>>;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DisplayPixelCount {
-    pub pixels: i64,
+    pub pixels: crate::std_nat::Nat,
 }
 
-pub type TokenCount = Rc<Measure<Count, One, Nat>>;
+pub type TokenCount = Rc<Measure<Count, One, i64>>;
 
-pub type AllocatorBlockCount = Rc<Measure<Count, One, Nat>>;
+pub type AllocatorBlockCount = Rc<Measure<Count, One, i64>>;
 
-pub type AttentionLayerCount = Rc<Measure<Count, One, Nat>>;
+pub type AttentionLayerCount = Rc<Measure<Count, One, i64>>;
 
-pub type CpuCoreCount = Rc<Measure<Count, One, Nat>>;
+pub type CpuCoreCount = Rc<Measure<Count, One, i64>>;
 
-pub type MergeQueueEntryCount = Rc<Measure<Count, One, Nat>>;
+pub type MergeQueueEntryCount = Rc<Measure<Count, One, i64>>;
 
-pub type EvalStepCount = Rc<Measure<Count, One, Nat>>;
+pub type EvalStepCount = Rc<Measure<Count, One, i64>>;
 
-pub type PowerCordCount = Rc<Measure<Count, One, Nat>>;
+pub type PowerCordCount = Rc<Measure<Count, One, i64>>;
 
-pub type MemoryControllerCount = Rc<Measure<Count, One, Nat>>;
+pub type MemoryControllerCount = Rc<Measure<Count, One, i64>>;
 
-pub type ObservationRoundCount = Rc<Measure<Count, One, Nat>>;
+pub type ObservationRoundCount = Rc<Measure<Count, One, i64>>;
 
-pub type FanCount = Rc<Measure<Count, One, Nat>>;
+pub type FanCount = Rc<Measure<Count, One, i64>>;
 
-pub type PublishedLevelCount = Rc<Measure<Count, One, Nat>>;
+pub type PublishedLevelCount = Rc<Measure<Count, One, i64>>;
 
-pub type Millicore = Rc<Measure<Count, Milli, Nat>>;
+pub type Millicore = Rc<Measure<Count, Milli, i64>>;
 
-pub type Watt = Rc<Measure<Power, One, Nat>>;
+pub type Watt = Rc<Measure<Power, One, i64>>;
 
-pub type Milliwatt = Rc<Measure<Power, Milli, Nat>>;
+pub type Milliwatt = Rc<Measure<Power, Milli, i64>>;
 
-pub type VoltAmpere = Rc<Measure<ApparentPower, One, Nat>>;
+pub type VoltAmpere = Rc<Measure<ApparentPower, One, i64>>;
 
-pub type Volt = Rc<Measure<ElectricPotentialDifference, One, Nat>>;
+pub type Volt = Rc<Measure<ElectricPotentialDifference, One, i64>>;
 
-pub type Millivolt = Rc<Measure<ElectricPotentialDifference, Milli, Nat>>;
+pub type Millivolt = Rc<Measure<ElectricPotentialDifference, Milli, i64>>;
 
-pub type Ampere = Rc<Measure<ElectricCurrent, One, Nat>>;
+pub type Ampere = Rc<Measure<ElectricCurrent, One, i64>>;
 
-pub type Ohm = Rc<Measure<Resistance, One, Nat>>;
+pub type Ohm = Rc<Measure<Resistance, One, i64>>;
 
-pub type Nanometer = Rc<Measure<Length, Nano, Nat>>;
+pub type Nanometer = Rc<Measure<Length, Nano, i64>>;
 
-pub type Micrometer = Rc<Measure<Length, Micro, Nat>>;
+pub type Micrometer = Rc<Measure<Length, Micro, i64>>;
 
-pub type Millimeter = Rc<Measure<Length, Milli, Nat>>;
+pub type Millimeter = Rc<Measure<Length, Milli, i64>>;
 
-pub type SquareMillimeter = Rc<Measure<Area, Micro, Nat>>;
+pub type SquareMillimeter = Rc<Measure<Area, Micro, i64>>;
 
-pub type CubicMillimeter = Rc<Measure<Volume, Nano, Nat>>;
+pub type CubicMillimeter = Rc<Measure<Volume, Nano, i64>>;
 
-pub type SquareMeter = Rc<Measure<Area, One, Nat>>;
+pub type SquareMeter = Rc<Measure<Area, One, i64>>;
 
-pub type SquareFoot = Rc<Measure<Area, SquareFootArea, Nat>>;
+pub type SquareFoot = Rc<Measure<Area, SquareFootArea, i64>>;
 
-pub type CubicMeter = Rc<Measure<Volume, One, Nat>>;
+pub type CubicMeter = Rc<Measure<Volume, One, i64>>;
 
-pub type Arcsecond = Rc<Measure<PlaneAngle, ArcsecondAngle, Nat>>;
+pub type Arcsecond = Rc<Measure<PlaneAngle, ArcsecondAngle, i64>>;
 
 pub type ArcsecondDisplacement = Rc<Measure<PlaneAngle, ArcsecondAngle, i64>>;
 
-pub type Degree = Rc<Measure<PlaneAngle, DegreeAngle, Nat>>;
+pub type Degree = Rc<Measure<PlaneAngle, DegreeAngle, i64>>;
 
-pub type Turn = Rc<Measure<PlaneAngle, TurnAngle, Nat>>;
+pub type Turn = Rc<Measure<PlaneAngle, TurnAngle, i64>>;
 
 pub type SignedSquareMillimeter = Rc<Measure<Area, Micro, i64>>;
 
-pub fn square_meter(count: Nat) -> SquareMeter {
+pub fn square_meter(count: i64) -> SquareMeter {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn square_meter_count(m: SquareMeter) -> Nat {
+pub fn square_meter_count(m: SquareMeter) -> i64 {
     measure_count(m)
 }
 
-pub fn cubic_meter(count: Nat) -> CubicMeter {
+pub fn cubic_meter(count: i64) -> CubicMeter {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn cubic_meter_count(m: CubicMeter) -> Nat {
+pub fn cubic_meter_count(m: CubicMeter) -> i64 {
     measure_count(m)
 }
 
-pub fn degree(count: Nat) -> Degree {
+pub fn degree(count: i64) -> Degree {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn degree_count(d: Degree) -> Nat {
+pub fn degree_count(d: Degree) -> i64 {
     measure_count(d)
 }
 
-pub fn square_millimeter(count: Nat) -> SquareMillimeter {
+pub fn square_millimeter(count: i64) -> SquareMillimeter {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn square_millimeter_count(m: SquareMillimeter) -> Nat {
+pub fn square_millimeter_count(m: SquareMillimeter) -> i64 {
     measure_count(m)
 }
 
-pub fn cubic_millimeter(count: Nat) -> CubicMillimeter {
+pub fn cubic_millimeter(count: i64) -> CubicMillimeter {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn cubic_millimeter_count(m: CubicMillimeter) -> Nat {
+pub fn cubic_millimeter_count(m: CubicMillimeter) -> i64 {
     measure_count(m)
 }
 
-pub fn arcsecond(count: Nat) -> Arcsecond {
+pub fn arcsecond(count: i64) -> Arcsecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn arcsecond_count(a: Arcsecond) -> Nat {
+pub fn arcsecond_count(a: Arcsecond) -> i64 {
     measure_count(a)
 }
 
@@ -693,9 +680,9 @@ pub fn arcsecond_displacement_count(a: ArcsecondDisplacement) -> i64 {
     measure_count(a)
 }
 
-pub type RackUnit = Rc<Measure<Length, RackUnitHeight, Nat>>;
+pub type RackUnit = Rc<Measure<Length, RackUnitHeight, i64>>;
 
-pub type Joule = Rc<Measure<Energy, One, Nat>>;
+pub type Joule = Rc<Measure<Energy, One, i64>>;
 
 pub type Celsius = Rc<Measure<Temperature, One, i64>>;
 
@@ -704,10 +691,10 @@ pub type CelsiusDelta = Rc<Measure<TemperatureDifference, One, i64>>;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum PositiveMeasureCount {
-    PositiveMeasureSuccessor { predecessor: i64 },
+    PositiveMeasureSuccessor { predecessor: crate::std_nat::Nat },
 }
 impl PositiveMeasureCount {
-    pub fn predecessor(&self) -> i64 {
+    pub fn predecessor(&self) -> crate::std_nat::Nat {
         match self {
             PositiveMeasureCount::PositiveMeasureSuccessor {
                 predecessor: __val, ..
@@ -732,7 +719,7 @@ pub struct PositiveMeasureCountNonPositive {
     pub observed: i64,
 }
 
-pub fn positive_measure_count(predecessor: Nat) -> Rc<PositiveMeasureCount> {
+pub fn positive_measure_count(predecessor: i64) -> Rc<PositiveMeasureCount> {
     Rc::new(PositiveMeasureCount::PositiveMeasureSuccessor {
         predecessor: predecessor.clone(),
     })
@@ -754,16 +741,16 @@ pub fn positive_measure_count_from_int(count: i64) -> Rc<PositiveMeasureCountBui
 
 pub fn positive_measure_count_value(count: Rc<PositiveMeasureCount>) -> i64 {
     match (*count.clone()).clone() {
-        PositiveMeasureCount::PositiveMeasureSuccessor {
+        crate::std_measure::PositiveMeasureCount::PositiveMeasureSuccessor {
             predecessor: predecessor,
             ..
         } => v1_rt::int_add(predecessor.clone(), 1),
     }
 }
 
-pub fn positive_measure_count_nat(count: Rc<PositiveMeasureCount>) -> Nat {
+pub fn positive_measure_count_nat(count: Rc<PositiveMeasureCount>) -> i64 {
     match (*count.clone()).clone() {
-        PositiveMeasureCount::PositiveMeasureSuccessor {
+        crate::std_measure::PositiveMeasureCount::PositiveMeasureSuccessor {
             predecessor: predecessor,
             ..
         } => v1_rt::int_add(predecessor.clone(), 1),
@@ -796,31 +783,31 @@ impl PositiveSlotCount {
     }
 }
 
-pub type RevolutionsPerMinute = Rc<Measure<RotationalSpeed, One, Nat>>;
+pub type RevolutionsPerMinute = Rc<Measure<RotationalSpeed, One, i64>>;
 
-pub type EventsPerMinute = Rc<Measure<Frequency, Sixty, Nat>>;
+pub type EventsPerMinute = Rc<Measure<Frequency, Sixty, i64>>;
 
-pub fn events_per_minute(count: Nat) -> EventsPerMinute {
+pub fn events_per_minute(count: i64) -> EventsPerMinute {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn events_per_minute_count(r: EventsPerMinute) -> Nat {
+pub fn events_per_minute_count(r: EventsPerMinute) -> i64 {
     measure_count(r)
 }
 
-pub type EventsPerHour = Rc<Measure<Frequency, ThirtySixHundred, Nat>>;
+pub type EventsPerHour = Rc<Measure<Frequency, ThirtySixHundred, i64>>;
 
-pub fn events_per_hour(count: Nat) -> EventsPerHour {
+pub fn events_per_hour(count: i64) -> EventsPerHour {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn events_per_hour_count(r: EventsPerHour) -> Nat {
+pub fn events_per_hour_count(r: EventsPerHour) -> i64 {
     measure_count(r)
 }
 
@@ -845,9 +832,9 @@ pub fn positive_shard_count(count: Rc<PositiveMeasureCount>) -> Rc<PositiveShard
 
 pub fn positive_shard_count_value(shards: Rc<PositiveShardCount>) -> i64 {
     match (*shards.clone()).clone() {
-        PositiveShardCount::PositiveShardCountValue { count: count, .. } => {
-            positive_measure_count_value(count.clone())
-        }
+        crate::std_measure::PositiveShardCount::PositiveShardCountValue {
+            count: count, ..
+        } => positive_measure_count_value(count.clone()),
     }
 }
 
@@ -875,16 +862,18 @@ pub fn finite_byte_size_from_byte_size(size: ByteSize) -> Rc<FiniteByteSizeBuild
     {
         let observed = byte_size_count(size);
         match (*positive_measure_count_from_int(observed.clone())).clone() {
-            PositiveMeasureCountBuild::PositiveMeasureCountBuilt {
-                count: positive, ..
+            crate::std_measure::PositiveMeasureCountBuild::PositiveMeasureCountBuilt {
+                count: positive,
+                ..
             } => Rc::new(FiniteByteSizeBuild::FiniteByteSizeBuilt {
                 size: finite_byte_size(positive.clone()),
             }),
-            PositiveMeasureCountBuild::PositiveMeasureCountRefused { cause: _, .. } => {
-                Rc::new(FiniteByteSizeBuild::FiniteByteSizeNonPositive {
-                    observed: observed.clone(),
-                })
-            }
+            crate::std_measure::PositiveMeasureCountBuild::PositiveMeasureCountRefused {
+                cause: _,
+                ..
+            } => Rc::new(FiniteByteSizeBuild::FiniteByteSizeNonPositive {
+                observed: observed.clone(),
+            }),
         }
     }
 }
@@ -899,8 +888,12 @@ pub fn gibibyte_grain() -> FiniteByteSize {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum GrainRounding {
-    GrainRounded { bytes: ByteSize },
-    GrainUnrepresentable { cause: Rc<IntegerOverflow> },
+    GrainRounded {
+        bytes: ByteSize,
+    },
+    GrainUnrepresentable {
+        cause: Rc<crate::std_checked_arithmetic::IntegerOverflow>,
+    },
 }
 
 pub fn round_up_to_grain(bytes: ByteSize, grain: FiniteByteSize) -> Rc<GrainRounding> {
@@ -920,7 +913,7 @@ pub fn round_up_to_grain(bytes: ByteSize, grain: FiniteByteSize) -> Rc<GrainRoun
             ))
         {
             Rc::new(GrainRounding::GrainUnrepresentable {
-                cause: Rc::new(IntegerOverflow {
+                cause: Rc::new(crate::std_checked_arithmetic::IntegerOverflow {
                     operation: IntegerArithmeticOperation::IntegerAdd,
                     operands: Rc::new(CheckedIntOperands::BinaryOperands {
                         lhs: n.clone(),
@@ -936,18 +929,18 @@ pub fn round_up_to_grain(bytes: ByteSize, grain: FiniteByteSize) -> Rc<GrainRoun
     }
 }
 
-pub fn watt(count: Nat) -> Watt {
+pub fn watt(count: i64) -> Watt {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn watt_count(w: Watt) -> Nat {
+pub fn watt_count(w: Watt) -> i64 {
     measure_count(w)
 }
 
-pub fn milliwatt(count: Nat) -> Milliwatt {
+pub fn milliwatt(count: i64) -> Milliwatt {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
@@ -958,88 +951,88 @@ pub fn milliwatt_to_watt_floor(w: Milliwatt) -> Watt {
     watt(v1_rt::int_div(milliwatt_count(w), milli_per_unit()))
 }
 
-pub fn milliwatt_count(w: Milliwatt) -> Nat {
+pub fn milliwatt_count(w: Milliwatt) -> i64 {
     measure_count(w)
 }
 
-pub fn volt(count: Nat) -> Volt {
+pub fn volt(count: i64) -> Volt {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn ohm(count: Nat) -> Ohm {
+pub fn ohm(count: i64) -> Ohm {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn ohm_count(r: Ohm) -> Nat {
+pub fn ohm_count(r: Ohm) -> i64 {
     measure_count(r)
 }
 
-pub fn volt_count(v: Volt) -> Nat {
+pub fn volt_count(v: Volt) -> i64 {
     measure_count(v)
 }
 
-pub fn millivolt(count: Nat) -> Millivolt {
+pub fn millivolt(count: i64) -> Millivolt {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn millivolt_count(v: Millivolt) -> Nat {
+pub fn millivolt_count(v: Millivolt) -> i64 {
     measure_count(v)
 }
 
-pub fn ampere(count: Nat) -> Ampere {
+pub fn ampere(count: i64) -> Ampere {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn ampere_count(a: Ampere) -> Nat {
+pub fn ampere_count(a: Ampere) -> i64 {
     measure_count(a)
 }
 
-pub type Gram = Rc<Measure<Mass, Milli, Nat>>;
+pub type Gram = Rc<Measure<Mass, Milli, i64>>;
 
-pub fn gram(count: Nat) -> Gram {
+pub fn gram(count: i64) -> Gram {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn gram_count(g: Gram) -> Nat {
+pub fn gram_count(g: Gram) -> i64 {
     measure_count(g)
 }
 
-pub type Coulomb = Rc<Measure<ElectricCharge, One, Nat>>;
+pub type Coulomb = Rc<Measure<ElectricCharge, One, i64>>;
 
-pub fn coulomb(count: Nat) -> Coulomb {
+pub fn coulomb(count: i64) -> Coulomb {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn coulomb_count(q: Coulomb) -> Nat {
+pub fn coulomb_count(q: Coulomb) -> i64 {
     measure_count(q)
 }
 
-pub fn nanometer(count: Nat) -> Nanometer {
+pub fn nanometer(count: i64) -> Nanometer {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn nanometer_count(n: Nanometer) -> Nat {
+pub fn nanometer_count(n: Nanometer) -> i64 {
     measure_count(n)
 }
 
@@ -1047,51 +1040,51 @@ pub fn micrometer_to_nanometer(m: Micrometer) -> Nanometer {
     nanometer(v1_rt::int_mul(micrometer_count(m), 1000))
 }
 
-pub fn micrometer(count: Nat) -> Micrometer {
+pub fn micrometer(count: i64) -> Micrometer {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn micrometer_count(m: Micrometer) -> Nat {
+pub fn micrometer_count(m: Micrometer) -> i64 {
     measure_count(m)
 }
 
-pub fn millimeter(count: Nat) -> Millimeter {
+pub fn millimeter(count: i64) -> Millimeter {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn millimeter_count(m: Millimeter) -> Nat {
+pub fn millimeter_count(m: Millimeter) -> i64 {
     measure_count(m)
 }
 
-pub fn micrometers_per_rack_unit() -> Nat {
+pub fn micrometers_per_rack_unit() -> i64 {
     44450
 }
 
-pub fn rack_unit(count: Nat) -> RackUnit {
+pub fn rack_unit(count: i64) -> RackUnit {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn rack_unit_count(u: RackUnit) -> Nat {
+pub fn rack_unit_count(u: RackUnit) -> i64 {
     measure_count(u)
 }
 
-pub fn joule(count: Nat) -> Joule {
+pub fn joule(count: i64) -> Joule {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn joule_count(j: Joule) -> Nat {
+pub fn joule_count(j: Joule) -> i64 {
     measure_count(j)
 }
 
@@ -1125,7 +1118,7 @@ pub fn positive_slot_count(count: Rc<PositiveMeasureCount>) -> Rc<PositiveSlotCo
 
 pub fn positive_slot_count_value(slots: Rc<PositiveSlotCount>) -> i64 {
     match (*slots.clone()).clone() {
-        PositiveSlotCount::PositiveSlotCountValue { count: count, .. } => {
+        crate::std_measure::PositiveSlotCount::PositiveSlotCountValue { count: count, .. } => {
             positive_measure_count_value(count.clone())
         }
     }
@@ -1139,35 +1132,36 @@ pub fn positive_celsius_delta(count: Rc<PositiveMeasureCount>) -> Rc<PositiveCel
 
 pub fn positive_celsius_delta_count(delta: Rc<PositiveCelsiusDelta>) -> i64 {
     match (*delta.clone()).clone() {
-        PositiveCelsiusDelta::PositiveCelsiusDeltaValue { count: count, .. } => {
-            positive_measure_count_value(count.clone())
-        }
+        crate::std_measure::PositiveCelsiusDelta::PositiveCelsiusDeltaValue {
+            count: count,
+            ..
+        } => positive_measure_count_value(count.clone()),
     }
 }
 
-pub fn rpm(count: Nat) -> RevolutionsPerMinute {
+pub fn rpm(count: i64) -> RevolutionsPerMinute {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn rpm_count(r: RevolutionsPerMinute) -> Nat {
+pub fn rpm_count(r: RevolutionsPerMinute) -> i64 {
     measure_count(r)
 }
 
-pub type MoneyAmount<S> = Rc<Measure<Currency, S, Nat>>;
+pub type MoneyAmount<S> = Rc<Measure<Currency, S, i64>>;
 
 pub type MoneyAmountMicro = MoneyAmount<Micro>;
 
-pub fn money_amount_micro(count: Nat) -> MoneyAmountMicro {
+pub fn money_amount_micro(count: i64) -> MoneyAmountMicro {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn money_amount_micro_count(m: MoneyAmountMicro) -> Nat {
+pub fn money_amount_micro_count(m: MoneyAmountMicro) -> i64 {
     measure_count(m)
 }
 
@@ -1186,14 +1180,14 @@ pub fn signed_money_amount_micro_count(m: SignedMoneyAmountMicro) -> i64 {
 
 pub type UsdWholeDollars = MoneyAmount<One>;
 
-pub fn usd_whole_dollars(count: Nat) -> UsdWholeDollars {
+pub fn usd_whole_dollars(count: i64) -> UsdWholeDollars {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn usd_whole_dollars_count(m: UsdWholeDollars) -> Nat {
+pub fn usd_whole_dollars_count(m: UsdWholeDollars) -> i64 {
     measure_count(m)
 }
 
@@ -1215,7 +1209,7 @@ pub struct Once(pub std::marker::PhantomData<()>);
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MoneyRate<P> {
     pub amount: MoneyAmountMicro,
-    pub currency: CurrencyCode,
+    pub currency: crate::extdeps_currency_currency::CurrencyCode,
     pub _phantom: std::marker::PhantomData<P>,
 }
 
@@ -1227,14 +1221,14 @@ pub struct MoneyAmountRate<P> {
 
 pub type MoneyAmountPerSecond = Rc<MoneyAmountRate<PerSecond>>;
 
-pub fn money_amount_per_second(count: Nat) -> MoneyAmountPerSecond {
+pub fn money_amount_per_second(count: i64) -> MoneyAmountPerSecond {
     Rc::new(MoneyAmountRate {
         amount: money_amount_micro(count),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn money_amount_per_second_count(q: MoneyAmountPerSecond) -> Nat {
+pub fn money_amount_per_second_count(q: MoneyAmountPerSecond) -> i64 {
     money_amount_micro_count(q.amount.clone())
 }
 
@@ -1258,15 +1252,15 @@ pub type MoneyPerKilowattHour = Rc<MoneyRate<PerKilowattHour>>;
 
 pub type MoneyPerSquareFootYear = Rc<MoneyRate<PerSquareFootYear>>;
 
-pub fn money_rate_micros<P>(q: Rc<MoneyRate<P>>) -> Nat {
+pub fn money_rate_micros<P>(q: Rc<MoneyRate<P>>) -> i64 {
     money_amount_micro_count(q.amount.clone())
 }
 
-pub fn money_per_minute_micros(q: MoneyPerMinute) -> Nat {
+pub fn money_per_minute_micros(q: MoneyPerMinute) -> i64 {
     money_rate_micros(q)
 }
 
-pub fn money_per_hour_micros(q: MoneyPerHour) -> Nat {
+pub fn money_per_hour_micros(q: MoneyPerHour) -> i64 {
     money_rate_micros(q)
 }
 
@@ -1277,10 +1271,18 @@ pub fn money_micro_fraction_digits() -> i64 {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum DecimalMoneyConversion {
-    DecimalMoneyConverted { amount: MoneyAmountMicro },
-    DecimalMoneyNegativeRefused { units: i64 },
-    DecimalMoneyScaleRefused { fraction_digits: i64 },
-    DecimalMoneyUnrepresentable { cause: Rc<IntegerOverflow> },
+    DecimalMoneyConverted {
+        amount: MoneyAmountMicro,
+    },
+    DecimalMoneyNegativeRefused {
+        units: i64,
+    },
+    DecimalMoneyScaleRefused {
+        fraction_digits: i64,
+    },
+    DecimalMoneyUnrepresentable {
+        cause: Rc<crate::std_checked_arithmetic::IntegerOverflow>,
+    },
 }
 
 pub fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> Rc<DecimalMoneyConversion> {
@@ -1301,30 +1303,37 @@ pub fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> Rc<DecimalMo
                 )))
                 .clone()
                 {
-                    CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                        Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                        cause: c,
+                        ..
+                    } => Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                        cause: c.clone(),
+                    }),
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                        value: factor,
+                        ..
+                    } => match (*crate::std_checked_arithmetic::checked_int_multiply(
+                        d.units.clone(),
+                        factor.clone(),
+                    ))
+                    .clone()
+                    {
+                        crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                            cause: c,
+                            ..
+                        } => Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
                             cause: c.clone(),
-                        })
-                    }
-                    CheckedInt::CheckedIntReady { value: factor, .. } => {
-                        match (*crate::std_checked_arithmetic::checked_int_multiply(
-                            d.units.clone(),
-                            factor.clone(),
-                        ))
-                        .clone()
-                        {
-                            CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                                Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                                    cause: c.clone(),
-                                })
-                            }
-                            CheckedInt::CheckedIntReady { value: scaled, .. } => {
-                                match crate::std_checked_arithmetic::checked_int_to_nat(
-                                    scaled.clone(),
-                                ) {
-                                    std::option::Option::None => Rc::new(
-                                        DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                                            cause: Rc::new(IntegerOverflow {
+                        }),
+                        crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                            value: scaled,
+                            ..
+                        } => {
+                            match crate::std_checked_arithmetic::checked_int_to_nat(scaled.clone())
+                            {
+                                std::option::Option::None => {
+                                    Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                                        cause: Rc::new(
+                                            crate::std_checked_arithmetic::IntegerOverflow {
                                                 operation:
                                                     IntegerArithmeticOperation::IntegerMultiply,
                                                 operands: Rc::new(
@@ -1333,18 +1342,18 @@ pub fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> Rc<DecimalMo
                                                         rhs: factor.clone(),
                                                     },
                                                 ),
-                                            }),
-                                        },
-                                    ),
-                                    Some(micros) => {
-                                        Rc::new(DecimalMoneyConversion::DecimalMoneyConverted {
-                                            amount: money_amount_micro(micros.clone()),
-                                        })
-                                    }
+                                            },
+                                        ),
+                                    })
+                                }
+                                Some(micros) => {
+                                    Rc::new(DecimalMoneyConversion::DecimalMoneyConverted {
+                                        amount: money_amount_micro(micros.clone()),
+                                    })
                                 }
                             }
                         }
-                    }
+                    },
                 }
             } else {
                 match (*crate::std_decimal::checked_decimal_pow10(v1_rt::int_sub(
@@ -1353,12 +1362,16 @@ pub fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> Rc<DecimalMo
                 )))
                 .clone()
                 {
-                    CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                        Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                            cause: c.clone(),
-                        })
-                    }
-                    CheckedInt::CheckedIntReady { value: grain, .. } => {
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                        cause: c,
+                        ..
+                    } => Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                        cause: c.clone(),
+                    }),
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                        value: grain,
+                        ..
+                    } => {
                         let q = v1_rt::int_div(d.units.clone(), grain.clone());
                         let r = v1_rt::int_sub(
                             d.units.clone(),
@@ -1372,13 +1385,15 @@ pub fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> Rc<DecimalMo
                         match crate::std_checked_arithmetic::checked_int_to_nat(ceiled) {
                             std::option::Option::None => {
                                 Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                                    cause: Rc::new(IntegerOverflow {
-                                        operation: IntegerArithmeticOperation::IntegerAdd,
-                                        operands: Rc::new(CheckedIntOperands::BinaryOperands {
-                                            lhs: q.clone(),
-                                            rhs: 1,
-                                        }),
-                                    }),
+                                    cause: Rc::new(
+                                        crate::std_checked_arithmetic::IntegerOverflow {
+                                            operation: IntegerArithmeticOperation::IntegerAdd,
+                                            operands: Rc::new(CheckedIntOperands::BinaryOperands {
+                                                lhs: q.clone(),
+                                                rhs: 1,
+                                            }),
+                                        },
+                                    ),
                                 })
                             }
                             Some(micros) => {
@@ -1410,63 +1425,68 @@ pub fn exact_decimal_to_money_per_hour_ceil(
     currency: CurrencyCode,
 ) -> Rc<DecimalMoneyPerHourConversion> {
     match (*exact_decimal_to_money_amount_micro_ceil(d)).clone() {
-        DecimalMoneyConversion::DecimalMoneyConverted { amount: a, .. } => Rc::new(
-            DecimalMoneyPerHourConversion::DecimalMoneyPerHourConverted {
-                rate: Rc::new(MoneyRate {
-                    amount: a.clone(),
-                    currency: currency.clone(),
-                    _phantom: std::marker::PhantomData,
-                }),
-            },
-        ),
-        DecimalMoneyConversion::DecimalMoneyNegativeRefused { units: u, .. } => {
-            Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
-                conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyNegativeRefused {
-                    units: u.clone(),
-                }),
-            })
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyConverted { amount: a, .. } => {
+            Rc::new(
+                DecimalMoneyPerHourConversion::DecimalMoneyPerHourConverted {
+                    rate: Rc::new(MoneyRate {
+                        amount: a.clone(),
+                        currency: currency.clone(),
+                        _phantom: std::marker::PhantomData,
+                    }),
+                },
+            )
         }
-        DecimalMoneyConversion::DecimalMoneyScaleRefused {
-            fraction_digits: f, ..
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyNegativeRefused {
+            units: u,
+            ..
+        } => Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
+            conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyNegativeRefused {
+                units: u.clone(),
+            }),
+        }),
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyScaleRefused {
+            fraction_digits: f,
+            ..
         } => Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
             conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyScaleRefused {
                 fraction_digits: f.clone(),
             }),
         }),
-        DecimalMoneyConversion::DecimalMoneyUnrepresentable { cause: c, .. } => {
-            Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
-                conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                    cause: c.clone(),
-                }),
-            })
-        }
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+            cause: c,
+            ..
+        } => Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
+            conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                cause: c.clone(),
+            }),
+        }),
     }
 }
 
-pub fn money_per_month_micros(q: MoneyPerMonth) -> Nat {
+pub fn money_per_month_micros(q: MoneyPerMonth) -> i64 {
     money_rate_micros(q)
 }
 
-pub fn money_once_micros(q: MoneyOnce) -> Nat {
+pub fn money_once_micros(q: MoneyOnce) -> i64 {
     money_rate_micros(q)
 }
 
-pub fn money_per_kilowatt_hour_micros(q: MoneyPerKilowattHour) -> Nat {
+pub fn money_per_kilowatt_hour_micros(q: MoneyPerKilowattHour) -> i64 {
     money_rate_micros(q)
 }
 
-pub fn money_per_sqft_year_micros(q: MoneyPerSquareFootYear) -> Nat {
+pub fn money_per_sqft_year_micros(q: MoneyPerSquareFootYear) -> i64 {
     money_rate_micros(q)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AccountCredit {
-    pub issuer: Rc<DeclarationRef>,
+    pub issuer: Rc<crate::std_decl_ref::DeclarationRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CreditRate<P> {
-    pub count: i64,
+    pub count: crate::std_nat::Nat,
     pub credit: Rc<AccountCredit>,
     pub _phantom: std::marker::PhantomData<P>,
 }
@@ -1479,7 +1499,7 @@ pub fn account_credit(issuer: Rc<DeclarationRef>) -> Rc<AccountCredit> {
     })
 }
 
-pub fn credits_per_minute(count: Nat, credit: Rc<AccountCredit>) -> CreditsPerMinute {
+pub fn credits_per_minute(count: i64, credit: Rc<AccountCredit>) -> CreditsPerMinute {
     Rc::new(CreditRate {
         count: count.clone(),
         credit: credit.clone(),
@@ -1487,7 +1507,7 @@ pub fn credits_per_minute(count: Nat, credit: Rc<AccountCredit>) -> CreditsPerMi
     })
 }
 
-pub fn credits_per_minute_count(r: CreditsPerMinute) -> Nat {
+pub fn credits_per_minute_count(r: CreditsPerMinute) -> i64 {
     r.count.clone()
 }
 
@@ -1506,7 +1526,7 @@ pub fn per_hour_equivalent_from_per_minute(q: MoneyPerMinute) -> MoneyPerHour {
     })
 }
 
-pub fn billing_month_as_hour_count() -> Nat {
+pub fn billing_month_as_hour_count() -> i64 {
     730
 }
 
@@ -1521,137 +1541,137 @@ pub fn per_hour_equivalent_from_per_month(q: MoneyPerMonth) -> MoneyPerHour {
     })
 }
 
-pub fn byte_size(count: Nat) -> ByteSize {
+pub fn byte_size(count: i64) -> ByteSize {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn byte_size_count(b: ByteSize) -> Nat {
+pub fn byte_size_count(b: ByteSize) -> i64 {
     measure_count(b)
 }
 
-pub fn bit_width(count: Nat) -> BitWidth {
+pub fn bit_width(count: i64) -> BitWidth {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn bit_width_count(b: BitWidth) -> Nat {
+pub fn bit_width_count(b: BitWidth) -> i64 {
     measure_count(b)
 }
 
-pub fn square_foot(count: Nat) -> SquareFoot {
+pub fn square_foot(count: i64) -> SquareFoot {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn square_foot_count(a: SquareFoot) -> Nat {
+pub fn square_foot_count(a: SquareFoot) -> i64 {
     measure_count(a)
 }
 
-pub fn hertz(count: Nat) -> Hertz {
+pub fn hertz(count: i64) -> Hertz {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn clock_tick_count(count: Nat) -> ClockTickCount {
+pub fn clock_tick_count(count: i64) -> ClockTickCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn clock_tick_count_value(t: ClockTickCount) -> Nat {
+pub fn clock_tick_count_value(t: ClockTickCount) -> i64 {
     t.count.clone()
 }
 
-pub fn megatransfers_per_second(count: Nat) -> MegatransfersPerSecond {
+pub fn megatransfers_per_second(count: i64) -> MegatransfersPerSecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn megatransfers_per_second_count(r: MegatransfersPerSecond) -> Nat {
+pub fn megatransfers_per_second_count(r: MegatransfersPerSecond) -> i64 {
     measure_count(r)
 }
 
-pub fn hertz_count(h: Hertz) -> Nat {
+pub fn hertz_count(h: Hertz) -> i64 {
     measure_count(h)
 }
 
-pub fn hardware_thread_count(count: Nat) -> HardwareThreadCount {
+pub fn hardware_thread_count(count: i64) -> HardwareThreadCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn hardware_thread_count_value(t: HardwareThreadCount) -> Nat {
+pub fn hardware_thread_count_value(t: HardwareThreadCount) -> i64 {
     measure_count(t)
 }
 
-pub fn physical_core_count(count: Nat) -> PhysicalCoreCount {
+pub fn physical_core_count(count: i64) -> PhysicalCoreCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn physical_core_count_value(c: PhysicalCoreCount) -> Nat {
+pub fn physical_core_count_value(c: PhysicalCoreCount) -> i64 {
     measure_count(c)
 }
 
-pub fn character_count(count: Nat) -> CharacterCount {
+pub fn character_count(count: i64) -> CharacterCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn character_count_value(c: CharacterCount) -> Nat {
+pub fn character_count_value(c: CharacterCount) -> i64 {
     measure_count(c)
 }
 
-pub type ParameterCount = Rc<Measure<Count, Mega, Nat>>;
+pub type ParameterCount = Rc<Measure<Count, Mega, i64>>;
 
-pub fn parameter_count(millions: Nat) -> ParameterCount {
+pub fn parameter_count(millions: i64) -> ParameterCount {
     Rc::new(Measure {
         count: millions.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn parameter_count_value(p: ParameterCount) -> Nat {
+pub fn parameter_count_value(p: ParameterCount) -> i64 {
     measure_count(p)
 }
 
-pub fn eval_step_count(count: Nat) -> EvalStepCount {
+pub fn eval_step_count(count: i64) -> EvalStepCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn eval_step_count_value(s: EvalStepCount) -> Nat {
+pub fn eval_step_count_value(s: EvalStepCount) -> i64 {
     measure_count(s)
 }
 
-pub fn token_count(count: Nat) -> TokenCount {
+pub fn token_count(count: i64) -> TokenCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn token_count_value(t: TokenCount) -> Nat {
+pub fn token_count_value(t: TokenCount) -> i64 {
     measure_count(t)
 }
 
@@ -1667,115 +1687,115 @@ pub fn token_count_remaining_in_window(window: TokenCount, used: TokenCount) -> 
     }
 }
 
-pub fn allocator_block_count(count: Nat) -> AllocatorBlockCount {
+pub fn allocator_block_count(count: i64) -> AllocatorBlockCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn allocator_block_count_value(c: AllocatorBlockCount) -> Nat {
+pub fn allocator_block_count_value(c: AllocatorBlockCount) -> i64 {
     measure_count(c)
 }
 
-pub fn attention_layer_count(count: Nat) -> AttentionLayerCount {
+pub fn attention_layer_count(count: i64) -> AttentionLayerCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn attention_layer_count_value(c: AttentionLayerCount) -> Nat {
+pub fn attention_layer_count_value(c: AttentionLayerCount) -> i64 {
     measure_count(c)
 }
 
-pub fn cpu_core_count(count: Nat) -> CpuCoreCount {
+pub fn cpu_core_count(count: i64) -> CpuCoreCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn cpu_core_count_value(c: CpuCoreCount) -> Nat {
+pub fn cpu_core_count_value(c: CpuCoreCount) -> i64 {
     measure_count(c)
 }
 
-pub fn observation_round_count(count: Nat) -> ObservationRoundCount {
+pub fn observation_round_count(count: i64) -> ObservationRoundCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn observation_round_count_value(c: ObservationRoundCount) -> Nat {
+pub fn observation_round_count_value(c: ObservationRoundCount) -> i64 {
     measure_count(c)
 }
 
-pub fn fan_count(count: Nat) -> FanCount {
+pub fn fan_count(count: i64) -> FanCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn fan_count_value(c: FanCount) -> Nat {
+pub fn fan_count_value(c: FanCount) -> i64 {
     measure_count(c)
 }
 
-pub fn published_level_count(count: Nat) -> PublishedLevelCount {
+pub fn published_level_count(count: i64) -> PublishedLevelCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn published_level_count_value(c: PublishedLevelCount) -> Nat {
+pub fn published_level_count_value(c: PublishedLevelCount) -> i64 {
     measure_count(c)
 }
 
-pub fn merge_queue_entry_count(count: Nat) -> MergeQueueEntryCount {
+pub fn merge_queue_entry_count(count: i64) -> MergeQueueEntryCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn merge_queue_entry_count_value(c: MergeQueueEntryCount) -> Nat {
+pub fn merge_queue_entry_count_value(c: MergeQueueEntryCount) -> i64 {
     measure_count(c)
 }
 
-pub fn power_cord_count(count: Nat) -> PowerCordCount {
+pub fn power_cord_count(count: i64) -> PowerCordCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn power_cord_count_value(c: PowerCordCount) -> Nat {
+pub fn power_cord_count_value(c: PowerCordCount) -> i64 {
     measure_count(c)
 }
 
-pub fn memory_controller_count(count: Nat) -> MemoryControllerCount {
+pub fn memory_controller_count(count: i64) -> MemoryControllerCount {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn memory_controller_count_value(c: MemoryControllerCount) -> Nat {
+pub fn memory_controller_count_value(c: MemoryControllerCount) -> i64 {
     measure_count(c)
 }
 
-pub type TokensPerSecond = Rc<Measure<Frequency, One, Nat>>;
+pub type TokensPerSecond = Rc<Measure<Frequency, One, i64>>;
 
-pub fn tokens_per_second(count: Nat) -> TokensPerSecond {
+pub fn tokens_per_second(count: i64) -> TokensPerSecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn tokens_per_second_count(r: TokensPerSecond) -> Nat {
+pub fn tokens_per_second_count(r: TokensPerSecond) -> i64 {
     measure_count(r)
 }
 
@@ -1789,144 +1809,144 @@ pub fn token_count_duration_at(tokens: TokenCount, rate: TokensPerSecond) -> Opt
     }
 }
 
-pub type MilliTokensPerSecond = Rc<Measure<Frequency, Milli, Nat>>;
+pub type MilliTokensPerSecond = Rc<Measure<Frequency, Milli, i64>>;
 
-pub fn milli_tokens_per_second(count: Nat) -> MilliTokensPerSecond {
+pub fn milli_tokens_per_second(count: i64) -> MilliTokensPerSecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn milli_tokens_per_second_count(r: MilliTokensPerSecond) -> Nat {
+pub fn milli_tokens_per_second_count(r: MilliTokensPerSecond) -> i64 {
     measure_count(r)
 }
 
-pub type GigaTensorOperationsPerSecond = Rc<Measure<Frequency, Giga, Nat>>;
+pub type GigaTensorOperationsPerSecond = Rc<Measure<Frequency, Giga, i64>>;
 
-pub fn giga_tensor_operations_per_second(count: Nat) -> GigaTensorOperationsPerSecond {
+pub fn giga_tensor_operations_per_second(count: i64) -> GigaTensorOperationsPerSecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn giga_tensor_operations_per_second_count(r: GigaTensorOperationsPerSecond) -> Nat {
+pub fn giga_tensor_operations_per_second_count(r: GigaTensorOperationsPerSecond) -> i64 {
     measure_count(r)
 }
 
-pub type MilliRequestsPerSecond = Rc<Measure<Frequency, Milli, Nat>>;
+pub type MilliRequestsPerSecond = Rc<Measure<Frequency, Milli, i64>>;
 
-pub fn milli_requests_per_second(count: Nat) -> MilliRequestsPerSecond {
+pub fn milli_requests_per_second(count: i64) -> MilliRequestsPerSecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn milli_requests_per_second_count(r: MilliRequestsPerSecond) -> Nat {
+pub fn milli_requests_per_second_count(r: MilliRequestsPerSecond) -> i64 {
     measure_count(r)
 }
 
-pub type EvalStepsPerMillisecond = Rc<Measure<Frequency, Kilo, Nat>>;
+pub type EvalStepsPerMillisecond = Rc<Measure<Frequency, Kilo, i64>>;
 
-pub fn eval_steps_per_millisecond(count: Nat) -> EvalStepsPerMillisecond {
+pub fn eval_steps_per_millisecond(count: i64) -> EvalStepsPerMillisecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn eval_steps_per_millisecond_count(r: EvalStepsPerMillisecond) -> Nat {
+pub fn eval_steps_per_millisecond_count(r: EvalStepsPerMillisecond) -> i64 {
     measure_count(r)
 }
 
-pub fn millicore(count: Nat) -> Millicore {
+pub fn millicore(count: i64) -> Millicore {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn millicore_count(m: Millicore) -> Nat {
+pub fn millicore_count(m: Millicore) -> i64 {
     measure_count(m)
 }
 
-pub type Bandwidth = Rc<Measure<DataRate, One, Nat>>;
+pub type Bandwidth = Rc<Measure<DataRate, One, i64>>;
 
-pub fn bandwidth(count: Nat) -> Bandwidth {
+pub fn bandwidth(count: i64) -> Bandwidth {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn bandwidth_count(b: Bandwidth) -> Nat {
+pub fn bandwidth_count(b: Bandwidth) -> i64 {
     measure_count(b)
 }
 
-pub type PacketRate = Rc<Measure<Frequency, One, Nat>>;
+pub type PacketRate = Rc<Measure<Frequency, One, i64>>;
 
-pub fn packet_rate(count: Nat) -> PacketRate {
+pub fn packet_rate(count: i64) -> PacketRate {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn packet_rate_count(r: PacketRate) -> Nat {
+pub fn packet_rate_count(r: PacketRate) -> i64 {
     measure_count(r)
 }
 
-pub type SymbolRate = Rc<Measure<Frequency, One, Nat>>;
+pub type SymbolRate = Rc<Measure<Frequency, One, i64>>;
 
-pub fn symbol_rate(count: Nat) -> SymbolRate {
+pub fn symbol_rate(count: i64) -> SymbolRate {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn symbol_rate_count(r: SymbolRate) -> Nat {
+pub fn symbol_rate_count(r: SymbolRate) -> i64 {
     measure_count(r)
 }
 
-pub type Nanosecond = Rc<Measure<Time, Nano, Nat>>;
+pub type Nanosecond = Rc<Measure<Time, Nano, i64>>;
 
-pub fn nanosecond(count: Nat) -> Nanosecond {
+pub fn nanosecond(count: i64) -> Nanosecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn nanosecond_count(n: Nanosecond) -> Nat {
+pub fn nanosecond_count(n: Nanosecond) -> i64 {
     measure_count(n)
 }
 
-pub type Microsecond = Rc<Measure<Time, Micro, Nat>>;
+pub type Microsecond = Rc<Measure<Time, Micro, i64>>;
 
-pub fn microsecond(count: Nat) -> Microsecond {
+pub fn microsecond(count: i64) -> Microsecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn microsecond_count(m: Microsecond) -> Nat {
+pub fn microsecond_count(m: Microsecond) -> i64 {
     measure_count(m)
 }
 
-pub type Millisecond = Rc<Measure<Time, Milli, Nat>>;
+pub type Millisecond = Rc<Measure<Time, Milli, i64>>;
 
-pub fn millisecond(count: Nat) -> Millisecond {
+pub fn millisecond(count: i64) -> Millisecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn millisecond_count(m: Millisecond) -> Nat {
+pub fn millisecond_count(m: Millisecond) -> i64 {
     measure_count(m)
 }
 
@@ -1951,13 +1971,13 @@ pub fn positive_millisecond(count: Rc<PositiveMeasureCount>) -> Rc<PositiveMilli
 
 pub fn positive_millisecond_count(m: Rc<PositiveMillisecond>) -> i64 {
     match (*m.clone()).clone() {
-        PositiveMillisecond::PositiveMillisecondValue { count: count, .. } => {
-            positive_measure_count_value(count.clone())
-        }
+        crate::std_measure::PositiveMillisecond::PositiveMillisecondValue {
+            count: count, ..
+        } => positive_measure_count_value(count.clone()),
     }
 }
 
-pub fn nanoseconds_per_millisecond() -> Nat {
+pub fn nanoseconds_per_millisecond() -> i64 {
     1000000
 }
 
@@ -1975,16 +1995,16 @@ pub fn nanosecond_to_millisecond_floor(n: Nanosecond) -> Millisecond {
     ))
 }
 
-pub type Second = Rc<Measure<Time, One, Nat>>;
+pub type Second = Rc<Measure<Time, One, i64>>;
 
-pub fn second(count: Nat) -> Second {
+pub fn second(count: i64) -> Second {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn second_count(s: Second) -> Nat {
+pub fn second_count(s: Second) -> i64 {
     measure_count(s)
 }
 
@@ -2018,14 +2038,14 @@ pub fn energy_from_power_and_time(power: Watt, time: Second) -> Joule {
     joule(v1_rt::int_mul(watt_count(power), second_count(time)))
 }
 
-pub fn volt_ampere(count: Nat) -> VoltAmpere {
+pub fn volt_ampere(count: i64) -> VoltAmpere {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn volt_ampere_count(v: VoltAmpere) -> Nat {
+pub fn volt_ampere_count(v: VoltAmpere) -> i64 {
     measure_count(v)
 }
 
@@ -2036,16 +2056,16 @@ pub fn apparent_power_from_supply(supply_voltage: Volt, rated_current: Ampere) -
     ))
 }
 
-pub type Minute = Rc<Measure<Time, Sixty, Nat>>;
+pub type Minute = Rc<Measure<Time, Sixty, i64>>;
 
-pub fn minute(count: Nat) -> Minute {
+pub fn minute(count: i64) -> Minute {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn minute_count(m: Minute) -> Nat {
+pub fn minute_count(m: Minute) -> i64 {
     measure_count(m)
 }
 
@@ -2071,29 +2091,29 @@ pub fn millisecond_to_second_floor(m: Millisecond) -> Second {
     ))
 }
 
-pub type Percent = Rc<Measure<Dimensionless, One, Nat>>;
+pub type Percent = Rc<Measure<Dimensionless, One, i64>>;
 
-pub fn percent(count: Nat) -> Percent {
+pub fn percent(count: i64) -> Percent {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn percent_count(p: Percent) -> Nat {
+pub fn percent_count(p: Percent) -> i64 {
     measure_count(p)
 }
 
-pub type ConcurrentRequestHundredths = Rc<Measure<Count, Centi, Nat>>;
+pub type ConcurrentRequestHundredths = Rc<Measure<Count, Centi, i64>>;
 
-pub fn concurrent_request_hundredths(count: Nat) -> ConcurrentRequestHundredths {
+pub fn concurrent_request_hundredths(count: i64) -> ConcurrentRequestHundredths {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn concurrent_request_hundredths_count(c: ConcurrentRequestHundredths) -> Nat {
+pub fn concurrent_request_hundredths_count(c: ConcurrentRequestHundredths) -> i64 {
     measure_count(c)
 }
 
@@ -2117,76 +2137,76 @@ pub fn percent_from_computed_int_frontier() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
-pub type BasisPoint = Rc<Measure<Dimensionless, One, Nat>>;
+pub type BasisPoint = Rc<Measure<Dimensionless, One, i64>>;
 
-pub fn basis_point(count: Nat) -> BasisPoint {
+pub fn basis_point(count: i64) -> BasisPoint {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn basis_point_count(bp: BasisPoint) -> Nat {
+pub fn basis_point_count(bp: BasisPoint) -> i64 {
     measure_count(bp)
 }
 
-pub fn basis_point_unity_count() -> Nat {
+pub fn basis_point_unity_count() -> i64 {
     crate::extdeps_units_dimensionless::parts_per_ten_thousand_unity_count()
 }
 
-pub type PartsPerMillion = Rc<Measure<Dimensionless, Micro, Nat>>;
+pub type PartsPerMillion = Rc<Measure<Dimensionless, Micro, i64>>;
 
-pub fn parts_per_million(count: Nat) -> PartsPerMillion {
+pub fn parts_per_million(count: i64) -> PartsPerMillion {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn parts_per_million_count(m: PartsPerMillion) -> Nat {
+pub fn parts_per_million_count(m: PartsPerMillion) -> i64 {
     measure_count(m)
 }
 
-pub fn parts_per_million_scale_million() -> Nat {
+pub fn parts_per_million_scale_million() -> i64 {
     crate::extdeps_units_dimensionless::parts_per_million_unity_count()
 }
 
-pub type Permille = Rc<Measure<Dimensionless, Milli, Nat>>;
+pub type Permille = Rc<Measure<Dimensionless, Milli, i64>>;
 
-pub fn permille(count: Nat) -> Permille {
+pub fn permille(count: i64) -> Permille {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn permille_count(p: Permille) -> Nat {
+pub fn permille_count(p: Permille) -> i64 {
     measure_count(p)
 }
 
-pub type ConcurrentRequestThousandths = Rc<Measure<Count, Milli, Nat>>;
+pub type ConcurrentRequestThousandths = Rc<Measure<Count, Milli, i64>>;
 
-pub fn concurrent_request_thousandths(count: Nat) -> ConcurrentRequestThousandths {
+pub fn concurrent_request_thousandths(count: i64) -> ConcurrentRequestThousandths {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn concurrent_request_thousandths_count(c: ConcurrentRequestThousandths) -> Nat {
+pub fn concurrent_request_thousandths_count(c: ConcurrentRequestThousandths) -> i64 {
     measure_count(c)
 }
 
-pub type AmortizationMonths = Rc<Measure<Count, One, Nat>>;
+pub type AmortizationMonths = Rc<Measure<Count, One, i64>>;
 
-pub fn amortization_months(count: Nat) -> AmortizationMonths {
+pub fn amortization_months(count: i64) -> AmortizationMonths {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn amortization_months_count(m: AmortizationMonths) -> Nat {
+pub fn amortization_months_count(m: AmortizationMonths) -> i64 {
     measure_count(m)
 }
 
@@ -2199,24 +2219,15 @@ pub enum ClockBasis {
     WallClock,
 }
 
-pub fn measure_clock_basis_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "WHICH CLOCK a duration was read from, carried as data rather than spelled in a field name (operator ruling 2026-08-05). The defect this closes is not recording one clock instead of two — recording BOTH is correct — it is a duration whose meaning lives only in the name of the field holding it. A figure called wall_nanos and a figure called cpu_nanos are two magnitudes that compare, add and threshold as if they were the same quantity, and nothing in the type stops it: the fast-lane cap is enforced on CPU while every cost receipt recorded wall, and four sessions spent an evening comparing 1005 against 5004, 2507 against 5003 and 7944 against 5018 -- every number correct, only the bases differing, and no test could have caught any of it. THE REPO ALREADY RULED ON THIS SHAPE one magnitude over: extdeps.pricing.object_storage byte_basis_note opens with 'the unit word is not the unit' and resolves vendor GB-vs-GiB ambiguity with a typed ByteBasis on the row, never a second field named gibibytes beside one named gigabytes. This is that resolution for clocks. TWO ARMS AND NOT THREE, deliberately, and this is where it DIVERGES from ByteBasis: ByteBasisUnstated exists because vendors publish rates without saying which byte they mean, so the ambiguity is an external fact we can only record. A clock basis is never external -- this repository takes its own measurements and always knows which clock it read -- so an Unstated arm would model an absence that cannot occur here, and an uninhabited arm is its own defect. Failing to READ a clock is a different fact and is carried by Measured on the value, not by a third basis.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn clock_basis_eq(a: ClockBasis, b: ClockBasis) -> bool {
     match a.clone() {
-        ClockBasis::CpuClock => match b.clone() {
-            ClockBasis::CpuClock => true,
-            ClockBasis::WallClock => false,
+        crate::std_measure::ClockBasis::CpuClock => match b.clone() {
+            crate::std_measure::ClockBasis::CpuClock => true,
+            crate::std_measure::ClockBasis::WallClock => false,
         },
-        ClockBasis::WallClock => match b.clone() {
-            ClockBasis::CpuClock => false,
-            ClockBasis::WallClock => true,
+        crate::std_measure::ClockBasis::WallClock => match b.clone() {
+            crate::std_measure::ClockBasis::CpuClock => false,
+            crate::std_measure::ClockBasis::WallClock => true,
         },
     }
 }
@@ -2229,19 +2240,10 @@ pub fn clock_basis_wall() -> ClockBasis {
     ClockBasis::WallClock
 }
 
-pub fn clock_basis_authority_reachability_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "WHY THIS CARRIER LIVES IN std.measure AND NOT WHERE IT WAS FIRST DECLARED, generalized because the same authority hit the same wall twice in one day (2026-08-05). ClockBasis was minted in std.observation, the module whose events first needed it. Within hours it failed to be an authority twice, for two different reasons that look unrelated and are not. First it was internal, and gunbc's migration-policy carrier could not state its own basis without it being EXPORTED. Then std.realization_schedule -- which carried a forked second spelling, WitnessCostClock, that this lane was dissolving -- turned out to be UPSTREAM of std.observation through std.effect_grant and std.effects, so importing the authority created a cycle and the compiler refused it outright. A single authority that half the corpus cannot import is not a single authority. REACHABILITY IS PART OF WHAT MAKES SOMETHING AN AUTHORITY, not a deployment detail discovered afterwards, and it is the part nobody checks when minting one: declaring a concept once is assumed to settle it, when what actually settles it is every consumer being able to name it. The home is therefore chosen by who must reach it, not by who first needed it -- and here that answer is also the honest one on the merits, since which clock a duration was read from is a fact about the MEASUREMENT rather than about the observation event that happens to carry one, this module already owns the magnitudes the basis qualifies, and extdeps.pricing.object_storage ByteBasis is in-repo precedent for a basis living beside its magnitude. A METHOD NOTE, because the cycle was nearly missed: it was checked for by grepping the two files' direct imports, which showed no edge. That is a LOCAL instrument answering a question that is only decidable GLOBALLY, and it returned a confident wrong answer. Only the compiler could see it. When the question is transitive, only a transitive instrument answers it.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn clock_basis_label(b: ClockBasis) -> String {
     match b.clone() {
-        ClockBasis::CpuClock => "thread-CPU".to_string(),
-        ClockBasis::WallClock => "wall".to_string(),
+        crate::std_measure::ClockBasis::CpuClock => "thread-CPU".to_string(),
+        crate::std_measure::ClockBasis::WallClock => "wall".to_string(),
     }
 }
 
@@ -2284,14 +2286,14 @@ pub fn quarter_turn_arcseconds() -> Arcsecond {
     ))
 }
 
-pub fn turn(count: Nat) -> Turn {
+pub fn turn(count: i64) -> Turn {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn turn_count(t: Turn) -> Nat {
+pub fn turn_count(t: Turn) -> i64 {
     measure_count(t)
 }
 
@@ -2327,20 +2329,32 @@ pub fn basis_point_dissolve_on() -> Rc<DissolutionCondition> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ClockDomain {
-    ProcessMonotonic { process: NonEmptyStr },
-    SharedMonotonic { origin: NonEmptyStr },
+    ProcessMonotonic {
+        process: crate::std_types::NonEmptyStr,
+    },
+    SharedMonotonic {
+        origin: crate::std_types::NonEmptyStr,
+    },
 }
 
 pub fn clock_domain_eq(a: Rc<ClockDomain>, b: Rc<ClockDomain>) -> bool {
     match (*a.clone()).clone() {
-        ClockDomain::ProcessMonotonic { process: p, .. } => match (*b.clone()).clone() {
-            ClockDomain::ProcessMonotonic { process: q, .. } => (p.clone() == q.clone()),
-            ClockDomain::SharedMonotonic { origin: _, .. } => false,
-        },
-        ClockDomain::SharedMonotonic { origin: o, .. } => match (*b.clone()).clone() {
-            ClockDomain::ProcessMonotonic { process: _, .. } => false,
-            ClockDomain::SharedMonotonic { origin: p, .. } => (o.clone() == p.clone()),
-        },
+        crate::std_measure::ClockDomain::ProcessMonotonic { process: p, .. } => {
+            match (*b.clone()).clone() {
+                crate::std_measure::ClockDomain::ProcessMonotonic { process: q, .. } => {
+                    (p.clone() == q.clone())
+                }
+                crate::std_measure::ClockDomain::SharedMonotonic { origin: _, .. } => false,
+            }
+        }
+        crate::std_measure::ClockDomain::SharedMonotonic { origin: o, .. } => {
+            match (*b.clone()).clone() {
+                crate::std_measure::ClockDomain::ProcessMonotonic { process: _, .. } => false,
+                crate::std_measure::ClockDomain::SharedMonotonic { origin: p, .. } => {
+                    (o.clone() == p.clone())
+                }
+            }
+        }
     }
 }
 
@@ -2411,200 +2425,200 @@ pub fn compare_instants(a: Rc<ObservationInstant>, b: Rc<ObservationInstant>) ->
     }
 }
 
-pub type Newton = Rc<Measure<Force, One, Nat>>;
+pub type Newton = Rc<Measure<Force, One, i64>>;
 
-pub type Millinewton = Rc<Measure<Force, Milli, Nat>>;
+pub type Millinewton = Rc<Measure<Force, Milli, i64>>;
 
-pub fn newton(count: Nat) -> Newton {
+pub fn newton(count: i64) -> Newton {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn newton_count(f: Newton) -> Nat {
+pub fn newton_count(f: Newton) -> i64 {
     measure_count(f)
 }
 
-pub fn millinewton(count: Nat) -> Millinewton {
+pub fn millinewton(count: i64) -> Millinewton {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn millinewton_count(f: Millinewton) -> Nat {
+pub fn millinewton_count(f: Millinewton) -> i64 {
     measure_count(f)
 }
 
-pub type Pascal = Rc<Measure<Pressure, One, Nat>>;
+pub type Pascal = Rc<Measure<Pressure, One, i64>>;
 
-pub type Kilopascal = Rc<Measure<Pressure, Kilo, Nat>>;
+pub type Kilopascal = Rc<Measure<Pressure, Kilo, i64>>;
 
-pub type Megapascal = Rc<Measure<Pressure, Mega, Nat>>;
+pub type Megapascal = Rc<Measure<Pressure, Mega, i64>>;
 
-pub fn pascal(count: Nat) -> Pascal {
+pub fn pascal(count: i64) -> Pascal {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn pascal_count(p: Pascal) -> Nat {
+pub fn pascal_count(p: Pascal) -> i64 {
     measure_count(p)
 }
 
-pub fn kilopascal(count: Nat) -> Kilopascal {
+pub fn kilopascal(count: i64) -> Kilopascal {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn kilopascal_count(p: Kilopascal) -> Nat {
+pub fn kilopascal_count(p: Kilopascal) -> i64 {
     measure_count(p)
 }
 
-pub fn megapascal(count: Nat) -> Megapascal {
+pub fn megapascal(count: i64) -> Megapascal {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn megapascal_count(p: Megapascal) -> Nat {
+pub fn megapascal_count(p: Megapascal) -> i64 {
     measure_count(p)
 }
 
-pub type CubicMetrePerSecond = Rc<Measure<VolumeFlow, One, Nat>>;
+pub type CubicMetrePerSecond = Rc<Measure<VolumeFlow, One, i64>>;
 
-pub type MillilitrePerSecond = Rc<Measure<VolumeFlow, Micro, Nat>>;
+pub type MillilitrePerSecond = Rc<Measure<VolumeFlow, Micro, i64>>;
 
-pub fn millilitre_per_second(count: Nat) -> MillilitrePerSecond {
+pub fn millilitre_per_second(count: i64) -> MillilitrePerSecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn millilitre_per_second_count(f: MillilitrePerSecond) -> Nat {
+pub fn millilitre_per_second_count(f: MillilitrePerSecond) -> i64 {
     measure_count(f)
 }
 
-pub type KilogramPerCubicMetre = Rc<Measure<Density, One, Nat>>;
+pub type KilogramPerCubicMetre = Rc<Measure<Density, One, i64>>;
 
-pub fn kilogram_per_cubic_metre(count: Nat) -> KilogramPerCubicMetre {
+pub fn kilogram_per_cubic_metre(count: i64) -> KilogramPerCubicMetre {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn kilogram_per_cubic_metre_count(d: KilogramPerCubicMetre) -> Nat {
+pub fn kilogram_per_cubic_metre_count(d: KilogramPerCubicMetre) -> i64 {
     measure_count(d)
 }
 
-pub type JoulePerKilogramKelvin = Rc<Measure<SpecificHeatCapacity, One, Nat>>;
+pub type JoulePerKilogramKelvin = Rc<Measure<SpecificHeatCapacity, One, i64>>;
 
-pub fn joule_per_kilogram_kelvin(count: Nat) -> JoulePerKilogramKelvin {
+pub fn joule_per_kilogram_kelvin(count: i64) -> JoulePerKilogramKelvin {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn joule_per_kilogram_kelvin_count(c: JoulePerKilogramKelvin) -> Nat {
+pub fn joule_per_kilogram_kelvin_count(c: JoulePerKilogramKelvin) -> i64 {
     measure_count(c)
 }
 
-pub type MicrometrePerSecond = Rc<Measure<Velocity, Micro, Nat>>;
+pub type MicrometrePerSecond = Rc<Measure<Velocity, Micro, i64>>;
 
-pub fn micrometre_per_second(count: Nat) -> MicrometrePerSecond {
+pub fn micrometre_per_second(count: i64) -> MicrometrePerSecond {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn micrometre_per_second_count(v: MicrometrePerSecond) -> Nat {
+pub fn micrometre_per_second_count(v: MicrometrePerSecond) -> i64 {
     measure_count(v)
 }
 
-pub type MicrometrePerSecondSquared = Rc<Measure<Acceleration, Micro, Nat>>;
+pub type MicrometrePerSecondSquared = Rc<Measure<Acceleration, Micro, i64>>;
 
-pub fn micrometre_per_second_squared(count: Nat) -> MicrometrePerSecondSquared {
+pub fn micrometre_per_second_squared(count: i64) -> MicrometrePerSecondSquared {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn micrometre_per_second_squared_count(a: MicrometrePerSecondSquared) -> Nat {
+pub fn micrometre_per_second_squared_count(a: MicrometrePerSecondSquared) -> i64 {
     measure_count(a)
 }
 
-pub type MicroohmPerMetre = Rc<Measure<ResistancePerLength, Micro, Nat>>;
+pub type MicroohmPerMetre = Rc<Measure<ResistancePerLength, Micro, i64>>;
 
-pub fn microohm_per_metre(count: Nat) -> MicroohmPerMetre {
+pub fn microohm_per_metre(count: i64) -> MicroohmPerMetre {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn microohm_per_metre_count(r: MicroohmPerMetre) -> Nat {
+pub fn microohm_per_metre_count(r: MicroohmPerMetre) -> i64 {
     measure_count(r)
 }
 
-pub type MillikelvinPerWatt = Rc<Measure<ThermalResistance, Milli, Nat>>;
+pub type MillikelvinPerWatt = Rc<Measure<ThermalResistance, Milli, i64>>;
 
-pub fn millikelvin_per_watt(count: Nat) -> MillikelvinPerWatt {
+pub fn millikelvin_per_watt(count: i64) -> MillikelvinPerWatt {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn millikelvin_per_watt_count(r: MillikelvinPerWatt) -> Nat {
+pub fn millikelvin_per_watt_count(r: MillikelvinPerWatt) -> i64 {
     measure_count(r)
 }
 
-pub type Kilogram = Rc<Measure<Mass, One, Nat>>;
+pub type Kilogram = Rc<Measure<Mass, One, i64>>;
 
-pub fn kilogram(count: Nat) -> Kilogram {
+pub fn kilogram(count: i64) -> Kilogram {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn kilogram_count(m: Kilogram) -> Nat {
+pub fn kilogram_count(m: Kilogram) -> i64 {
     measure_count(m)
 }
 
-pub type Milliampere = Rc<Measure<ElectricCurrent, Milli, Nat>>;
+pub type Milliampere = Rc<Measure<ElectricCurrent, Milli, i64>>;
 
-pub fn milliampere(count: Nat) -> Milliampere {
+pub fn milliampere(count: i64) -> Milliampere {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn milliampere_count(i: Milliampere) -> Nat {
+pub fn milliampere_count(i: Milliampere) -> i64 {
     measure_count(i)
 }
 
-pub type GramPerCubicMetre = Rc<Measure<Density, Milli, Nat>>;
+pub type GramPerCubicMetre = Rc<Measure<Density, Milli, i64>>;
 
-pub fn gram_per_cubic_metre(count: Nat) -> GramPerCubicMetre {
+pub fn gram_per_cubic_metre(count: i64) -> GramPerCubicMetre {
     Rc::new(Measure {
         count: count.clone(),
         _phantom: std::marker::PhantomData,
     })
 }
 
-pub fn gram_per_cubic_metre_count(d: GramPerCubicMetre) -> Nat {
+pub fn gram_per_cubic_metre_count(d: GramPerCubicMetre) -> i64 {
     measure_count(d)
 }
 

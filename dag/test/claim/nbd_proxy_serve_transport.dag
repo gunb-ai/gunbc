@@ -1,37 +1,8 @@
 module test.claim.nbd_proxy_serve_transport
 
-import extdeps.filesystem.filesystem_io {
-  filesystem_read_outcome,
-  filesystem_listing_observation,
-  filesystem_file_observation,
-}
-import extdeps.exec.command { argv_words }
-import extdeps.systemd { MemoryMax, WorkingDirectoryProperty }
-import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_transient_unit_command }
-import gunbc.host.host_effect_nbd_proxy_serve {
-  BmcwebSessionTokenObservation,
-  BmcwebSessionTokenUsable,
-  BmcwebSessionTokenStartRefused,
-  bmcweb_session_token_observation_of,
-  bmcweb_session_token_start_decision,
-}
-import gunbc.srv3.srv3_nbd_proxy_serve_intent {
-  srv3_nbd_proxy_lease_key,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// THE FIELD GRAIN. Every assertion below reads the described commands' fields -- the program
-// against the cited identity row, argument words by membership -- and NONE of them joins the words
-// into a surface to search. The joined-string oracle this module used to assert through
-// (extdeps.bmc.webui.nbd_proxy_serve nbd_proxy_serve_argv_surface_text and
-// nbd_proxy_serve_has_no_shell_supervision_grammar, with the marker detector and its red control)
-// retired with the raw word lists it guarded: the no-supervision law it enforced (operator ruling
-// 2026-07-14, no trap/&/$! ShellStmt vocabulary) is now structural -- the realization takes
-// command words into a systemd transient unit (gunbc.host.host_effect_nbd_proxy_serve) and offers no
-// shell-statement vocabulary at all, so there is no surface a detector could meaningfully read.
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn words_contain(words: List<String>, word: String) -> Bool {
   fold(words, init: false, f: (acc, w) => acc || w == word)
@@ -65,11 +36,11 @@ test fn nbd_proxy_serve_serve_legs_are_described_commands() -> Bool {
     && words_contain(words: websocat.arguments, word: concat("wss://", concat(intent.bmc_host, intent.ws_path)))
     && words_contain(words: websocat.arguments, word: concat("tcp:127.0.0.1:", to_string(intent.local_nbd_port)))
     && string_contains(
-      s: nbd_proxy_serve_nbdkit_unit_name(lease_key: srv3_nbd_proxy_lease_key) as String,
+      s: nbd_proxy_serve_nbdkit_unit_name(lease_key: gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_lease_key) as String,
       pattern: "nbd-proxy-",
     )
     && string_contains(
-      s: nbd_proxy_serve_websocat_unit_name(lease_key: srv3_nbd_proxy_lease_key) as String,
+      s: nbd_proxy_serve_websocat_unit_name(lease_key: gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_lease_key) as String,
       pattern: "-ws",
     )
     && nbd_proxy_serve_cited_tool_names_includes_nbdkit()
@@ -101,9 +72,6 @@ fn nbd_proxy_serve_cited_tool_names_includes_socat() -> Bool {
   )
 }
 
-// THE RETIRED SCAFFOLD'S STANDING. The row was a Scaffold bound to the raw websocat word list; the
-// dispatch it dissolved into landed and the legs are described commands, so it is Terminal with a
-// reason that names both facts and the one obligation that moved with the header word.
 test fn nbd_proxy_serve_systemd_realization_standing_is_terminal() -> Bool {
   match nbd_proxy_serve_systemd_realization_disposition {
     Terminal { reason: why } =>
@@ -118,8 +86,8 @@ test fn bmcweb_session_login_command_uses_curl_authority() -> Bool {
 }
 
 fn witness_bmcweb_session_login_command_fields_hold() -> Bool {
-  let body = "/tmp/bmcweb-login.json" as NonEmptyStr
-  let response = "/tmp/bmcweb-login-response.json" as NonEmptyStr
+  let body = "/tmp/bmcweb-login.json" as std.types.NonEmptyStr
+  let response = "/tmp/bmcweb-login-response.json" as std.types.NonEmptyStr
   let login = curl_bmcweb_session_login_command(
     bmc_host: asrock_srv3_live_bmc_host,
     request_body_file: body,
@@ -139,27 +107,21 @@ test fn nbd_proxy_serve_host_role_is_nbd_server() -> Bool {
   nbd_proxy_serve_requires_host_as_nbd_server()
 }
 
-// host_effect_nbd_proxy_serve's dissolution trigger DISSOLVED (both conditions met): observe-side
-// port/unit read-back is grounded on gunbc.systemctl_is_active_read (cited extdeps.systemd.systemctl
-// IsActive), and actuate-side typed argv dispatch (gunbc.systemd_run_transient,
-// gunbc.systemctl_stop_run) retired the WitnessBin systemd-run/systemctl scaffolding. These witnesses
-// exercise both halves.
-
 fn nbd_proxy_observe_port_test_scope() -> ProcessPortScope {
   ProcessPortScope {
     listen_port: 10809,
-    expected_owner_label: "gunbc-nbd-proxy" as NonEmptyStr,
-    expected_process_fingerprint: "gunbc-nbd-proxy" as NonEmptyStr,
+    expected_owner_label: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
+    expected_process_fingerprint: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
   }
 }
 
 test fn nbd_proxy_observe_port_active_capture_yields_port_observed() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
     scope: scope,
     websocat_unit: unit,
-    capture: UnitIsActiveCaptured { state: "active" as NonEmptyStr, active: true },
+    capture: UnitIsActiveCaptured { state: "active" as std.types.NonEmptyStr, active: true },
   ) {
     PortObserved { observed_port: port, pid: p, cmdline: c, process_fingerprint: fp } =>
       port == scope.listen_port
@@ -172,24 +134,20 @@ test fn nbd_proxy_observe_port_active_capture_yields_port_observed() -> Bool {
 
 test fn nbd_proxy_observe_port_inactive_capture_yields_port_absent() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
     scope: scope,
     websocat_unit: unit,
-    capture: UnitIsActiveCaptured { state: "inactive" as NonEmptyStr, active: false },
+    capture: UnitIsActiveCaptured { state: "inactive" as std.types.NonEmptyStr, active: false },
   ) {
     PortAbsent => true
     _ => false
   }
 }
 
-// This is the empty-observation-narrow guard (DESIGN.md recurring failure modes): a refused
-// observation ("I could not observe") must never render as PortInaccessible ("the port was
-// observed and is genuinely wrong") -- those are different facts with different remedies, and
-// collapsing them hides a systematically-broken read-back behind a plausible-looking answer.
 test fn nbd_proxy_observe_port_capture_refusal_yields_port_observation_refused_not_answer() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
     scope: scope,
     websocat_unit: unit,
@@ -211,7 +169,7 @@ test fn nbd_proxy_observe_port_capture_refusal_yields_port_observation_refused_n
 
 test fn nbd_proxy_observe_port_local_shell_is_active_active_wires_through() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observe_port(scope: scope, transport: LocalShell, websocat_unit: unit) {
     PortObserved { observed_port: port, pid: _, cmdline: _, process_fingerprint: fp } =>
       port == scope.listen_port && fp == scope.expected_process_fingerprint
@@ -220,95 +178,65 @@ test fn nbd_proxy_observe_port_local_shell_is_active_active_wires_through() -> B
 }
 
 test fn witness_systemd_run_transient_operation_argv_matches_authority() -> Bool {
-  match systemd_run_transient_unit_command(
-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
+    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
     properties: [],
     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
   }
 }
 
-// THE EMPTY POPULATION ABOVE CANNOT SEE A PROPERTY THAT NEVER REACHES THE EXECUTED WORDS, which is
-// exactly the defect measured on this seam: an operation may DECLARE a property input while its
-// transport template ignores it, and every empty-population caller stays green while a bounded unit
-// is launched unbounded. This control carries a real population so the materialized argv and the
-// extdeps authority must agree on the property word itself.
 test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bool {
-  match systemd_run_transient_unit_command(
-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
+    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
   }
 }
 
-// THE WHITESPACE ARM IS THE ONE THE OLD COMPARISON COULD NOT SEE. join(a," ")==join(b," ") cannot
-// distinguish one word carrying a space from the words it would split into, so a value like a path
-// with a space passed the predicate whether or not the transport tokenised it correctly. Carrying
-// such a value here means the control fails if argv agreement is ever weakened back to a text
-// comparison: the words still join to the same text, and only cardinality separates them.
 test fn witness_systemd_run_property_value_with_space_keeps_token_identity() -> Bool {
-  match systemd_run_transient_unit_command(
-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
-    properties: [NamedUnitSetting { property: WorkingDirectoryProperty, value: "/srv/path with space" as NonEmptyStr }],
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
+    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/srv/path with space" as std.types.NonEmptyStr })],
     command_argv: ["nbdkit", "-p", "10809"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
   }
 }
 
-// THE ENCODING'S OWN PRECONDITION IS ASSERTED, not assumed. argv_exact_token_equal is injective
-// only while no word contains the separator; a word that does must refuse rather than compare.
 test fn witness_argv_exact_token_equal_separates_split_words() -> Bool {
   !argv_exact_token_equal(left: ["a b"], right: ["a", "b"])
     && argv_exact_token_equal(left: ["a b"], right: ["a b"])
     && !argv_exact_token_equal(left: ["a\nb"], right: ["a\nb"])
 }
 
-// A PREDICATE THAT ONLY EVER RETURNS TRUE IS NOT A CONTROL. The two witnesses above compare one
-// authority against one materialization; if the transport template silently dropped the property
-// words, BOTH sides would drop them together only if the authority also stopped rendering them --
-// which this asserts it does not. The property word must be present in the authority's own output.
-// POSITIVE CONTROL FOR THE CUTOVER: the wire name reaches the projected words untransformed, in
-// position, in the non-wait start the nbd proxy's serve path actually runs.
 test fn witness_systemd_run_property_argv_renders_the_wire_name() -> Bool {
-  match systemd_run_transient_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
     unit: "nbd-proxy-witness.service",
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
-      join(argv_words(command: command), " ")
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      join(extdeps.exec.command.argv_words(command: command), " ")
         == "systemd-run --unit=nbd-proxy-witness.service --collect --property=MemoryMax=17179869184 -- /bin/true"
   }
 }
 
 test fn witness_systemctl_stop_operation_argv_matches_authority() -> Bool {
-  systemctl_stop_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr)
+  systemctl_stop_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr)
 }
 
 test fn witness_systemctl_is_active_operation_argv_matches_authority() -> Bool {
-  systemctl_is_active_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr)
+  systemctl_is_active_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr)
 }
 
-// ---- THE BMCWEB SESSION TOKEN READ (gunbc.host.host_effect_nbd_proxy_serve) ----
-//
-// The wet reader runs Filesystem.List and Filesystem.Read against the real token path; these
-// claims hold the POLICY seam that consumes what they reported. The observations below are built
-// through the filesystem observation fold over authored channel values, which is what the wet path
-// hands it. What they deliberately do not establish is that the host emits those bytes for /tmp --
-// that is transport coverage the hermetic fold cannot carry, and the fold's own witness
-// (test.claim.filesystem_absence_establishment_witness) records the same boundary.
-//
-// THE TWO RED CELLS ARE THE DEFECT AS FOUND. Before the observation fold, a refused read AND an
-// unreadable-but-present token both answered Absent, and the unit-start caller reported "BMCWEB
-// session token absent" for a file that was there. Both arms now refuse with their cause.
 fn token_observation(
   listing_success: Bool,
   entries: String,
@@ -316,9 +244,9 @@ fn token_observation(
   read_success: Bool,
   content: String,
   read_error: String,
-) -> BmcwebSessionTokenObservation {
-  bmcweb_session_token_observation_of(o: filesystem_file_observation(
-    listing: filesystem_listing_observation(
+) -> gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenObservation {
+  gunbc.host.host_effect_nbd_proxy_serve.bmcweb_session_token_observation_of(o: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: "/run/bmcweb",
       success: listing_success,
       entries: entries,
@@ -326,14 +254,14 @@ fn token_observation(
     ),
     name: "srv3_bmcweb_token",
     path: "/run/bmcweb/srv3_bmcweb_token",
-    read: filesystem_read_outcome(content: content, success: read_success, error: read_error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: content, success: read_success, error: read_error),
   ))
 }
 
-fn token_decision_reason(o: BmcwebSessionTokenObservation) -> String {
-  match bmcweb_session_token_start_decision(o: o) {
-    BmcwebSessionTokenUsable { token: _ } => "usable"
-    BmcwebSessionTokenStartRefused { reason: why } => why as String
+fn token_decision_reason(o: gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenObservation) -> String {
+  match gunbc.host.host_effect_nbd_proxy_serve.bmcweb_session_token_start_decision(o: o) {
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenUsable { token: _ } => "usable"
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenStartRefused { reason: why } => why as String
   }
 }
 
@@ -365,8 +293,6 @@ test fn an_unlistable_token_directory_refuses_instead_of_absent() -> Bool {
   )
 }
 
-// POSITIVE CONTROL, absence arm: the same refused read, over a listing that does not name the
-// file, is the only route to "absent" -- the arms are decided by the LISTING, not the read.
 test fn a_token_absent_from_the_listing_still_refuses_as_absent() -> Bool {
   token_decision_reason(o: token_observation(
     listing_success: true,
@@ -379,7 +305,7 @@ test fn a_token_absent_from_the_listing_still_refuses_as_absent() -> Bool {
 }
 
 test fn a_listed_and_read_token_starts_the_units() -> Bool {
-  match bmcweb_session_token_start_decision(o: token_observation(
+  match gunbc.host.host_effect_nbd_proxy_serve.bmcweb_session_token_start_decision(o: token_observation(
     listing_success: true,
     entries: "srv3_bmcweb_token\n",
     listing_error: "",
@@ -387,13 +313,11 @@ test fn a_listed_and_read_token_starts_the_units() -> Bool {
     content: "tok-123",
     read_error: "",
   )) {
-    BmcwebSessionTokenUsable { token: t } => t as String == "tok-123"
-    BmcwebSessionTokenStartRefused { reason: _ } => false
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenUsable { token: t } => t as String == "tok-123"
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenStartRefused { reason: _ } => false
   }
 }
 
-// The empty content is a third fact and is carried as one: the file exists, was read, and holds
-// no token -- a broken materialization, not an absent one.
 test fn an_empty_token_file_refuses_as_present_not_absent() -> Bool {
   string_contains(
     s: token_decision_reason(o: token_observation(

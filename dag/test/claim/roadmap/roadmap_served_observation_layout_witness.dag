@@ -1,0 +1,16 @@
+module test.claim.roadmap.roadmap_served_observation_layout_witness
+
+
+test fn the_snapshot_files_are_homed_in_the_instance_receipts_dir_not_the_shared_root() -> Bool {
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let shared = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance)
+  let receipts = gunbc.host.host_layout.instance_receipts_dir(instance_root: instance.instance_root as String)
+  let index_path = gunbc.roadmap.roadmap_served_observation.served_observation_path_for_instance(instance: instance)
+  let daily = gunbc.roadmap.roadmap_served_observation.served_observation_body_path_for_instance(instance: instance, kind: gunbc.roadmap.roadmap_served_observation.DailyPage)
+  let sessions = gunbc.roadmap.roadmap_served_observation.served_observation_body_path_for_instance(instance: instance, kind: gunbc.roadmap.roadmap_served_observation.SessionsJson)
+  starts_with(s: index_path, prefix: receipts)
+    && starts_with(s: daily, prefix: receipts)
+    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(path: index_path as std.types.FilePath, root: shared)
+    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(path: daily as std.types.FilePath, root: shared)
+    && daily != sessions && daily != index_path
+}

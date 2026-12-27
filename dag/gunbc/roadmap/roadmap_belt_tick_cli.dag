@@ -1,291 +1,106 @@
 module gunbc.roadmap.roadmap_belt_tick_cli
 
-import std.types { String, List, NonEmptyStr }
-import gunbc.dispatch_credential_acquisition {
-  credential_acquisition_slots, credential_acquisition_store, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready,
-  credential_recover_root,
-  credential_root_recovery_report,
-  credential_reader_standing,
-  CredentialReaderStanding,
-  CredentialRootOk, CredentialRootFailed,
-}
-import gunbc.live_deploy.desired {
-  desired_deployment_for_instance_id,
-  desired_roster_refusal_detail,
-  DesiredDeploymentFound,
-  DesiredDeploymentUnknownInstanceId,
-  DesiredDeploymentRosterRefused,
-}
-import gunbc.live_deploy.spec { deployment_belt_service_unit_name, deployment_belt_exit_path_unit_name, deployment_attempt_unit_drain_path_unit_name }
-import gunbc.roadmap.spool_stall { spool_stall_step_text, spool_stall_clear_at, SpoolStallCleared, SpoolStallClearRefused }
-import gunbc.host.host_layout { attempt_unit_spool_stall_record_path }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import extdeps.shell
-import extdeps.languages.json.emit { serialize_json, JsonValue, json_object, json_kv, json_string }
-import gunbc.host.host_layout { belt_spawn_workdir_env_var, instance_receipts_dir, publication_answer_dir }
-import std.algebra { trim }
-import gunbc.roadmap.roadmap_publish { publication_receipt_decode, ReceiptDecoded, ReceiptUndecodable }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  DashboardInstanceResolved,
-  DashboardInstanceRootUnknown,
-  dashboard_instance_for_repo_root,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltPassRecorded, BeltPassDeferred, BeltPassRefused, BeltPassFailed,
-  belt_run_once_in, BeltTickRun, BeltTickRan, BeltTickGated, BeltTickResult, belt_instance_obligation_work,
-  BeltDiscoveryWithheld,
-  BeltOperatorStepRun, belt_operator_step_run_for_instance, belt_operator_step_run_json, belt_operator_step_run_succeeded,
-  BeltOperatorStepStart, OperatorStepStarted, OperatorStepNotStarted, belt_operator_step_start_for_instance,
-  BeltOperatorOrderDispatch, OrderDispatchRefused, OrderDispatched, belt_operator_order_dispatch_for_instance,
-  belt_spawn_outcome_json, belt_operator_policy_report_json,
-  BeltSpawnOutcome, belt_dispatch_result_band, BandOk, BandInProgress, BandFail, BandLoud, belt_dispatch_status_label,
-  belt_tick_observed_at,
-  belt_tick_receipt_from_result,
-  belt_tick_execution_standing_for_instance,
-  belt_tick_receipt_write_for_instance,
-  belt_tick_result_json_value,
-  belt_review_head_for_instance, belt_review_report_for_instance, belt_review_outcome_json,
-  belt_review_resume_for_instance, BeltReviewResumeResult, BeltReviewResumed, BeltReviewResumeRefused,
-  belt_verify_one_for_instance, belt_verify_resume_for_instance, BeltVerifyOneResult,
-  VerifyOneVerdictRecorded, VerifyOneAlreadyRecorded, VerifyOneRefused,
-  belt_verify_outcome_json,
-  belt_integrate_candidate_core_for_instance, BeltIntegrationCoreStep,
-  IntegrationCoreDeferred, IntegrationCoreUnreadable, IntegrationCoreBlocked, IntegrationCoreIntegrated,
-  belt_instance_obligation_enqueue, belt_obligation_enqueue_json,
-  belt_attempt_obligations_run, belt_attempt_obligation_receipt_write, belt_attempt_obligation_run_json, belt_attempt_obligation_run_failure,
-  belt_exit_entries_settle, belt_exit_entries_claim, belt_exit_entries_pending_at, BeltExitClaimed, BeltExitClaimRefused, belt_exit_drain_for_instance, belt_exit_drain_json, belt_exit_drain_failures,
-  belt_exit_stall_failures, belt_exit_stall_analyze_at, belt_exit_stall_whoami, belt_exit_stall_clear_at, BeltExitCleared, BeltExitClearFailed, belt_exit_stall_release_at, belt_exit_entry_move_at,
-  BeltExitStallNotHeld, BeltExitStallReleased, BeltExitStallStillUnmovable, BeltExitStallReleaseRefused,
-  belt_exit_stall_rearm_at, BeltExitStallRearmed, BeltExitStallRearmRefused,
-  belt_discover_for_instance, belt_discovery_json, belt_discovery_pass_outcome,
-  belt_attempt_obligations_enqueue,
-  belt_attempt_panes_observe_for_instance, attempt_process_for_node,
-  belt_metering_attempts_for_instance, belt_metering_pass_outcome_from,
-}
-import gunbc.roadmap.roadmap_served_observation { served_observation_observe_and_write_for_instance }
-import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
-import gunbc.roadmap.roadmap_dogfood_route {
-  dogfood_start_record_for_instance, DogfoodStartRecord,
-  DogfoodStartRecorded, DogfoodStartAlreadyRecorded, DogfoodStartNoCompleteAttempt, DogfoodStartRefused,
-}
-import gunbc.roadmap.roadmap_result_returned {
-  ResultReturnPass, ResultReturnPassRan, ResultReturnPassWithheld, ResultReturnPassRefused,
-  ResultReturnPassRun, result_return_attempts_for_instance, result_return_pass_exit, result_return_pass_failure,
-}
-import gunbc.roadmap.roadmap_event_carrier { CarrierSnapshotClose, carrier_snapshot_close_failures }
-import gunbc.roadmap.roadmap_belt_obligation {
-  BeltInstanceObligationKind, LaunchObligation, ServedObservationObligation, ResultReturnObligation, MeteringObligation,
-  DogfoodStartRecordObligation, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_of_key,
-  BeltObligationEnqueue, BeltObligationStarted, BeltObligationHeld, BeltObligationDeferred, BeltObligationEnqueueRefused,
-  BeltObligationWithheld, belt_obligation_enqueue_withheld_texts,
-}
-import gunbc.roadmap.roadmap_spawn_mode { OperatorStepKind, operator_step_kind_of_label }
-import gunbc.roadmap.roadmap_spawn_mode { PublicationAnswerDrain, AutomaticAttemptWork, WorkPassed, WorkWithheldBy, work_withheld_text }
-import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance, AdmittedAttemptStep, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { json_array }
-import gunbc.roadmap.roadmap_review_function { review_report_json }
-import gunbc.live_deploy.release_binding {
-  DeployedReleaseBinding,
-  LabServePairVerdict, PairBoundToServe, PairServeRefused, lab_pair_serve_verdict,
-  ReleaseBindingUnobserved, ReleaseBoundToTree, ReleaseMixed, ReleaseSurfaceMixed,
-  release_binding_line,
-}
-import gunbc.live_deploy.deployed_tree_observation {
-  observe_deployed_tree_at,
-  observe_deployed_tree,
-  deployed_tree_local_locus_admit,
-  DeployedTreeLocalAdmission,
-  DeployedTreeLocalAdmitted,
-  DeployedTreeLocalAdmissionRefused,
-  DeployedTreeObservation,
-}
-import gunbc.fleet.fleet_ssh_locus {
-  prepare_fleet_ssh_agent_context,
-  FleetSshContextReady,
-  FleetSshContextRefused,
-  fleet_locus_ssh_target,
-}
-import product.host_identity { HostIdentity }
-import gunbc.roadmap.roadmap_launch_deployment_observe {
-  HealthzServed, HealthzRefused, observe_healthz,
-}
-import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
 
-// THE LAUNCH ENTRYPOINT, and the home of every belt entry, because the served observation module
-// imports the belt's observers, so an entry that also writes the observation must sit above both --
-// the import graph's only law is acyclicity (gunbc.design_argument::single_authority).
-//
-// The tick is no longer the scheduled pass that produced the belt's artifacts together (dogfood
-// intervention #6). It is the LAUNCH obligation: admission, spawn, teardown and discovery, then it
-// writes its BeltTickReceipt and queues the instance obligations a moved record makes owed (served
-// observation, result return, metering, dogfood start record), each of which runs in
-// its own unit (belt_instance_obligation_cli) so none can hold another or the launch. EXIT
-// SEMANTICS (operator P0, 2026-08-02, unchanged in kind): exit 0 when the tick COMPLETED, PERSISTED
-// its BeltTickReceipt and handed its instance obligations to their units -- spawn failures, recorded
-// refusals and observe_refused on the spawn pass are counted outcomes, not failures to run. Nonzero
-// when the receipt could not be persisted, when GUNBC_BELT_SPAWN_WORKDIR is missing or empty, or when
-// an instance obligation could not be handed to its unit; each instance obligation's own failure is
-// its own unit's exit (belt_instance_obligation_run), named there.
-// systemd therefore distinguishes 'tick crashed' from
-// 'tick ran, work refused'. The stdout JSON (roadmap-belt-tick/v1) remains the per-tick
-// operational receipt for journald; the persisted BeltTickReceipt is what /workflow.json's
-// producer reads, and the persisted served observation is what the dashboard serves.
-//
-// THE SPAWN ROOT IS SUPPLIED BY WHOEVER INVOKES THE TICK; MAKING IT A LITERAL WAS THE DEFECT.
-// belt_actuate_workdir projects srv1_gunbc_repo_root, so a tick ran `git worktree add` into
-// PRODUCTION's tree whichever deployment invoked it — invisible while nothing ticked on a cadence
-// but once a deployment owns a timer the srv1-lab twin would install a unit that actuates
-// production: the failure gunbc.live_deploy.spec's deployment_service_handler_note records for the
-// serve handler, where every path-level check passes and the process operates as production.
-//
-// It enters through the environment for the same reason the node id does
-// (belt_dispatch_node_cli_note): `gunbc run --function` cannot pass an argument, there is no --arg
-// flag. So the deployment's belt unit sets GUNBC_BELT_SPAWN_WORKDIR to ITS instance's repo root and
-// each instance actuates its own tree.
-//
-// FAIL-CLOSED ON THE CHANNEL, more important here than for a node id: defaulting an absent variable
-// to belt_actuate_workdir would silently restore the exact defect for every caller that forgot it —
-// the absorbing fallback gunbc.design_argument::fail_closed forbids, with production's tree as the thing absorbed. Missing
-// OR empty refuses; shell.Env.Get returns Present-but-empty for an unset var wet, so both fold into
-// one refusal.
-fn belt_run_once_cli() -> ProcessExit {
-  match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
+
+fn belt_run_once_cli() -> std.process.ProcessExit {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent =>
-      exit_failure(reason: "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the spawn root is a per-deployment fact and defaulting it would actuate production's tree (fail-closed)")
+      std.process.exit_failure(reason: "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the spawn root is a per-deployment fact and defaulting it would actuate production's tree (fail-closed)")
     Present { value: workdir } =>
       if string_length(s: workdir) == 0 {
-        exit_failure(reason: "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR is empty — the spawn root is a per-deployment fact and defaulting it would actuate production's tree (fail-closed)")
+        std.process.exit_failure(reason: "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR is empty — the spawn root is a per-deployment fact and defaulting it would actuate production's tree (fail-closed)")
       } else {
         belt_run_once_cli_in(spawn_workdir: workdir)
       }
   }
 }
 
-// The served observation is taken AFTER the tick's own passes, so the surfaces it publishes reflect
-// the sessions this tick spawned or tore down rather than the state a minute before them.
-fn belt_run_once_cli_in(spawn_workdir: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: spawn_workdir) {
-    DashboardInstanceRootUnknown { repo_root: w } =>
-      exit_failure(reason: join([
+fn belt_run_once_cli_in(spawn_workdir: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: spawn_workdir) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } =>
+      std.process.exit_failure(reason: join([
         "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR does not match a known dashboard instance repo root: ",
         w,
       ], ""))
-    DashboardInstanceResolved { instance } =>
-      match belt_run_once_in(instance: instance, spawn_workdir: spawn_workdir) {
-        BeltTickGated { withheld } => exit_failure(reason: join(["belt_run_once_cli: withheld, nothing read, written or started: ", work_withheld_text(w: withheld)], ""))
-        BeltTickRan { result } => belt_run_once_cli_recorded(instance: instance, t: result)
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_run_once_in(instance: instance, spawn_workdir: spawn_workdir) {
+        gunbc.roadmap.roadmap_belt_actuate.BeltTickGated { withheld } => std.process.exit_failure(reason: join(["belt_run_once_cli: withheld, nothing read, written or started: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
+        gunbc.roadmap.roadmap_belt_actuate.BeltTickRan { result } => belt_run_once_cli_recorded(instance: instance, t: result)
       }
   }
 }
 
-fn belt_run_once_cli_recorded(instance: HostDashboardInstance, t: BeltTickResult) -> ProcessExit {
-      let observed_at = belt_tick_observed_at()
-      let tick_receipt = belt_tick_receipt_from_result(
+fn belt_run_once_cli_recorded(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, t: gunbc.roadmap.roadmap_belt_actuate.BeltTickResult) -> std.process.ProcessExit {
+      let observed_at = gunbc.roadmap.roadmap_belt_actuate.belt_tick_observed_at()
+      let tick_receipt = gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_from_result(
         result: t,
         observed_at: observed_at,
-        execution: belt_tick_execution_standing_for_instance(
+        execution: gunbc.roadmap.roadmap_belt_actuate.belt_tick_execution_standing_for_instance(
           instance: instance,
-          mode: instance.belt_spawn_mode,
+          mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_spawn_mode(instance: instance),
         ),
       )
-      match belt_tick_receipt_write_for_instance(instance: instance, receipt: tick_receipt) {
-        BeltPassFailed { reason: r } =>
-          exit_failure(reason: join([
-            serialize_json(v: belt_tick_result_json_value(t: t)),
+      match gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_write_for_instance(instance: instance, receipt: tick_receipt) {
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: r } =>
+          std.process.exit_failure(reason: join([
+            extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_tick_result_json_value(t: t)),
             "\n",
             r,
           ], ""))
-        BeltPassRecorded =>
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded =>
           belt_obligations_enqueued_exit(
             context: "belt launch",
-            enqueues: belt_record_moved_obligation_kinds |> map(k => belt_instance_obligation_enqueue(instance: instance, kind: k)),
+            enqueues: gunbc.roadmap.roadmap_belt_obligation.belt_record_moved_obligation_kinds |> map(k => gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_enqueue(instance: instance, kind: k)),
           )
-        BeltPassDeferred { reason: r } =>
-          exit_failure(reason: join(["belt tick receipt write returned deferred: ", r], ""))
-        BeltPassRefused { reason: r } =>
-          exit_failure(reason: join(["belt tick receipt write returned refused: ", r], ""))
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason: r } =>
+          std.process.exit_failure(reason: join(["belt tick receipt write returned deferred: ", r], ""))
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason: r } =>
+          std.process.exit_failure(reason: join(["belt tick receipt write returned refused: ", r], ""))
       }
 }
 
-// THE START RECORD'S EXIT. The recorder runs only after the served observation was written (the
-// match at the tick's tail above makes that a dependency, not an ordering of independent lets), so a
-// slow, failing or terminated recorder can no longer freeze the page; a refused start then fails
-// the tick loudly, and the other outcomes leave it successful.
-fn belt_start_record_exit(start: DogfoodStartRecord) -> ProcessExit {
+fn belt_start_record_exit(start: gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRecord) -> std.process.ProcessExit {
   match start {
-    DogfoodStartRefused { reason: r } => exit_failure(reason: join(["dogfood start receipt could not be recorded: ", r], ""))
-    DogfoodStartRecorded { receipt: _ } => ExitSuccess
-    DogfoodStartAlreadyRecorded => ExitSuccess
-    DogfoodStartNoCompleteAttempt => ExitSuccess
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRefused { reason: r } => std.process.exit_failure(reason: join(["dogfood start receipt could not be recorded: ", r], ""))
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRecorded { receipt: _ } => std.process.ExitSuccess
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodStartAlreadyRecorded => std.process.ExitSuccess
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodStartNoCompleteAttempt => std.process.ExitSuccess
   }
 }
 
-// AN EVENT-LOG SNAPSHOT THE RESULT RETURN LEFT BEHIND STOPS THE LINE AT THE TICK'S EXIT, pure. The
-// pass's own outcomes are untouched: what was appended stays appended and is reported as it was.
-// The tick is the recurring caller, so a worktree it cannot remove would otherwise accumulate one
-// per tick with nothing saying so; its exit names each one. A tick that already failed keeps its
-// reason and code and gains the leak after it; neither cause replaces the other.
-fn belt_tick_exit_with_snapshot_closes(exit: ProcessExit, closes: List<CarrierSnapshotClose>) -> ProcessExit {
-  let unclosed = carrier_snapshot_close_failures(closes: closes)
+fn belt_tick_exit_with_snapshot_closes(exit: std.process.ProcessExit, closes: std.types.List<gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose>) -> std.process.ProcessExit {
+  let unclosed = gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: closes)
   if count(unclosed) == 0 {
     exit
   } else {
     let leak = join([to_string(value: count(unclosed)), " roadmap event snapshot(s) were left behind by the result return: ", join(unclosed, "; ")], "")
     match exit {
-      ExitSuccess => exit_failure(reason: leak)
-      ExitFailure { code, reason } => ExitFailure { code: code, reason: join([reason, "\n", leak], "") }
+      std.process.ExitSuccess => std.process.exit_failure(reason: leak)
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: join([reason, "\n", leak], "") }
     }
   }
 }
 
-// The SSH attempt label the pairing gate's deployed-tree leg runs under. A named attempt keeps
-// the realized fleet-ssh effect auditable; the label carries no credential.
 data belt_pair_serve_gate_attempt_raw: String = "belt-standings-pair-serve"
 
-// LAB PAIRING GATE: asks whether the running binary and the deployed source tree form a
-// bound pair before the refresh is allowed to serve. Refusal keeps the last good pair
-// serving; the refusal reason names the binding arm (ReleaseMixed or ReleaseBindingUnobserved)
-// that rejected, making the refusal visible through the existing authority.
-//
-// BOTH READINGS ARE READ AT THE HOST THE LOCUS SEALS, NOT AT LOOSE TEXT. The tree leg goes
-// through the canonical observer `observe_deployed_tree_at`, which builds the sealed
-// `DeployedTreeLocus` (host + credential + repo together) -- the same instrument every other
-// consumer uses, never a re-derivation. The release identity is read at that same
-// instance's own serve port. Both readings therefore key off one `instance`, the single
-// admitted host record, so the tree and the running release cannot be joined across hosts.
-// THE ARM IS CHOSEN BY THE MACHINE, NOT BY THE CALLER. The tree leg is about the instance's own host,
-// and this process runs ON that host (the unit's WorkingDirectory is the instance's repo root, resolved
-// from the local spawn workdir). So the local arm is tried FIRST: it is admitted only when the kernel's
-// own hostname joins with the host the instance record names, and it reads the same four git legs over
-// the same builders through the local delivery. Only when that join refuses -- this is not that machine,
-// or its identity cannot be observed -- does the leg go over FleetSsh, where the credential and trust
-// policy mean something. The fallback keeps the refusal text of BOTH arms on EVERY ssh path, because the
-// journal is the only witness of a fold that never wrote: an operator reading "pair unbound" must be
-// able to tell whether the local join refused and the ssh leg then refused for its own reason. The
-// keeping is not decorative: an ssh refusal that reads "no such repository" explains itself only
-// against the fact that this host's own join refused first (review 97601, non-blocking).
-fn belt_pair_serve_gate(instance: HostDashboardInstance) -> LabServePairVerdict {
-  match deployed_tree_local_locus_admit(
-    host: instance.host_identity as HostIdentity,
-    repo: instance.repo_root as NonEmptyStr,
+fn belt_pair_serve_gate(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.release_binding.LabServePairVerdict {
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_local_locus_admit(
+    host: instance.host_identity as product.host_identity.HostIdentity,
+    repo: instance.repo_root as std.types.NonEmptyStr,
   ) {
-    DeployedTreeLocalAdmitted { locus } =>
-      belt_pair_serve_gate_at(instance: instance, observation: observe_deployed_tree(locus: locus))
-    DeployedTreeLocalAdmissionRefused { cause: local_cause } => belt_pair_serve_gate_over_fleet_ssh(
+    gunbc.live_deploy.deployed_tree_observation.DeployedTreeLocalAdmitted { locus } =>
+      belt_pair_serve_gate_at(instance: instance, observation: gunbc.live_deploy.deployed_tree_observation.observe_deployed_tree(locus: locus))
+    gunbc.live_deploy.deployed_tree_observation.DeployedTreeLocalAdmissionRefused { cause: local_cause } => belt_pair_serve_gate_over_fleet_ssh(
       instance: instance,
       local_cause: local_cause,
     )
   }
 }
 
-fn belt_pair_serve_gate_over_fleet_ssh(instance: HostDashboardInstance, local_cause: String) -> LabServePairVerdict {
-  match prepare_fleet_ssh_agent_context(attempt_raw: belt_pair_serve_gate_attempt_raw) {
-    FleetSshContextRefused { cause: c } => {
-      let binding: DeployedReleaseBinding = ReleaseBindingUnobserved {
+fn belt_pair_serve_gate_over_fleet_ssh(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, local_cause: String) -> gunbc.live_deploy.release_binding.LabServePairVerdict {
+  match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: belt_pair_serve_gate_attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => {
+      let binding: gunbc.live_deploy.release_binding.DeployedReleaseBinding = gunbc.live_deploy.release_binding.ReleaseBindingUnobserved {
         cause: join(
           [
             "local read refused (",
@@ -296,15 +111,15 @@ fn belt_pair_serve_gate_over_fleet_ssh(instance: HostDashboardInstance, local_ca
           "",
         ),
       }
-      PairServeRefused { binding: binding, reason: release_binding_line(binding: binding) }
+      gunbc.live_deploy.release_binding.PairServeRefused { binding: binding, reason: gunbc.live_deploy.release_binding.release_binding_line(binding: binding) }
     }
-    FleetSshContextReady { context: context, receipt: _ } => with_local_cause_kept(
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => with_local_cause_kept(
       verdict: belt_pair_serve_gate_at(
         instance: instance,
-        observation: observe_deployed_tree_at(
+        observation: gunbc.live_deploy.deployed_tree_observation.observe_deployed_tree_at(
           context: context,
-          target: fleet_locus_ssh_target(host: instance.host_identity as HostIdentity),
-          repo: instance.repo_root as NonEmptyStr,
+          target: gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: instance.host_identity as product.host_identity.HostIdentity),
+          repo: instance.repo_root as std.types.NonEmptyStr,
         ),
       ),
       local_cause: local_cause,
@@ -312,107 +127,143 @@ fn belt_pair_serve_gate_over_fleet_ssh(instance: HostDashboardInstance, local_ca
   }
 }
 
-// THE LOCAL CAUSE SURVIVES THE SSH OBSERVATION TOO (review 97601, non-blocking). The ssh-context
-// refusal path composed both texts from the start; this closes the path where the credential prepared
-// fine and the ssh OBSERVATION is what refused -- before this, that verdict carried only the ssh text
-// and the module's own comment was wrong. Pure over the verdict, so a claim covers it without a host.
-fn with_local_cause_kept(verdict: LabServePairVerdict, local_cause: String) -> LabServePairVerdict {
+fn with_local_cause_kept(verdict: gunbc.live_deploy.release_binding.LabServePairVerdict, local_cause: String) -> gunbc.live_deploy.release_binding.LabServePairVerdict {
   match verdict {
-    PairServeRefused { binding: ReleaseBindingUnobserved { cause: ssh_cause }, reason: _ } => {
-      let binding: DeployedReleaseBinding = ReleaseBindingUnobserved {
+    gunbc.live_deploy.release_binding.PairServeRefused { binding: gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: ssh_cause }, reason: _ } => {
+      let binding: gunbc.live_deploy.release_binding.DeployedReleaseBinding = gunbc.live_deploy.release_binding.ReleaseBindingUnobserved {
         cause: join(["local read refused (", local_cause, "); ssh read refused: ", ssh_cause], ""),
       }
-      PairServeRefused { binding: binding, reason: release_binding_line(binding: binding) }
+      gunbc.live_deploy.release_binding.PairServeRefused { binding: binding, reason: gunbc.live_deploy.release_binding.release_binding_line(binding: binding) }
     }
     other => other
   }
 }
 
-fn belt_pair_serve_gate_at(instance: HostDashboardInstance, observation: DeployedTreeObservation) -> LabServePairVerdict {
-  match observe_healthz(port: instance.listen_port as Int) {
-    // The EXPECTED surface is the tree's own (gunbc.roadmap.roadmap_site_surface_observe
-    // roadmap_site_tree_surface_bundle): a pure function of the tree this belt interprets, which the probed
-    // process renders identically from the tree it interprets. It reads no carrier, so the gate needs no
-    // principal that can open the instance's event log and has no roster refusal to fold; a gate whose tree
-    // and process disagree answers ReleaseSurfaceMixed, not an unobserved binding.
-    HealthzServed { body: _, identity: id } =>
-      lab_pair_serve_verdict(
+fn belt_pair_serve_gate_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, observation: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObservation) -> gunbc.live_deploy.release_binding.LabServePairVerdict {
+  match gunbc.roadmap.roadmap_launch_deployment_observe.observe_healthz(port: instance.listen_port as Int) {
+    gunbc.roadmap.roadmap_launch_deployment_observe.HealthzServed { body: _, identity: id } =>
+      gunbc.live_deploy.release_binding.lab_pair_serve_verdict(
         observation: observation,
         identity: id,
-        expected_surface: roadmap_site_tree_surface_bundle().bundle_identity,
+        expected_surface: gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle().bundle_identity,
       )
-    HealthzRefused { detail: d } => {
-      let binding: DeployedReleaseBinding = ReleaseBindingUnobserved {
+    gunbc.roadmap.roadmap_launch_deployment_observe.HealthzRefused { detail: d } => {
+      let binding: gunbc.live_deploy.release_binding.DeployedReleaseBinding = gunbc.live_deploy.release_binding.ReleaseBindingUnobserved {
         cause: join(["healthz probe refused, running release identity undecidable: ", d], ""),
       }
-      PairServeRefused {
+      gunbc.live_deploy.release_binding.PairServeRefused {
         binding: binding,
-        reason: release_binding_line(binding: binding),
+        reason: gunbc.live_deploy.release_binding.release_binding_line(binding: binding),
       }
     }
   }
 }
 
-// THE IDENTITY IS STAMPED AT THE RENDER, NOT AT THE REQUEST. The standings body is pre-rendered here and
-// served as stored bytes, so the release that produced it is written into it now, from the ONE binding the
-// serve gate resolved (its running identity verified bound to the deployed tree). BOTH machine facts derive
-// from that single bound arm -- the revision hex and the build-artifact surface digest (the release/build key
-// token) -- so they cannot disagree (one authority), and neither is prose nor a repeat of the other.
-fn belt_served_observation_exit(instance: HostDashboardInstance, observed_at: String, binding: DeployedReleaseBinding) -> ProcessExit {
-  match binding {
-    // Both facts come from the one bound binding, so source_head and release_identity cannot diverge. The serve
-    // gate only reaches here under PairBoundToServe (release_binding_holds holds only for ReleaseBoundToTree);
-    // the other arms are the belt REFUSING a state it must not serve -- a typed, located diagnostic, never a
-    // fabricated head and never a prose line in a machine-read field (fail_closed).
-    ReleaseBoundToTree { revision: r, surface: sfc } =>
-      match served_observation_observe_and_write_for_instance(
-        instance: instance,
-        observed_at: observed_at,
-        identity: ServedReleaseIdentity { revision: r, surface: sfc },
-      ) {
-        BeltPassRecorded => ExitSuccess
-        BeltPassFailed { reason: r } => exit_failure(reason: r)
-        BeltPassDeferred { reason: r } =>
-          exit_failure(reason: join(["served observation write returned deferred: ", r], ""))
-        BeltPassRefused { reason: r } =>
-          exit_failure(reason: join(["served observation write returned refused: ", r], ""))
-      }
-    ReleaseMixed { tree_revision: _, process_revision: _ } =>
-      exit_failure(reason: "served observation refused: deployed release is not bound to one tree revision")
-    ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } =>
-      exit_failure(reason: "served observation refused: deployed release surface is not bound to one tree revision")
-    ReleaseBindingUnobserved { cause: _ } =>
-      exit_failure(reason: "served observation refused: deployed release binding unobserved")
+fn belt_release_record_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.release_locus.ReleaseRecordReport {
+  let serve_binary = instance.serve_binary as String
+  let receipt_path = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  if receipt_path == "" {
+    gunbc.live_deploy.release_locus.ReleaseRecordUnreadable { cause: join(["the instance declares no serve binary directory: ", serve_binary], "") }
+  } else {
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path)
+    gunbc.live_deploy.release_locus.release_record_report_of(
+      read: gunbc.live_deploy.release_locus.observe_release_tree_receipt(
+        success: read.success,
+        body: read.content,
+        error: join(["reading ", receipt_path, ": ", read.error], "") as std.types.NonEmptyStr,
+      ),
+    )
   }
 }
 
-// OPERATOR ENTRY FOR THE OBSERVATION ALONE. The serve refuses to render live by design (the
-// served-observation module names the absorbing fallback), so when the monolithic pass is too slow
-// to reach its own observation write, the page freezes at the last completed tick's bytes. This
-// entry runs ONLY the observation fold — the smallest affected projection, refreshed on demand —
-// so an operator can republish current state without running the passes. It changes no workflow
-// state: it reads the durable authorities and writes the served-observation documents, exactly as
-// the tick's tail does.
-fn belt_observe_once_cli() -> ProcessExit {
-  match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
+fn belt_lab_activation_error(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, revision: std.types.CommitSha, record: gunbc.live_deploy.release_locus.ReleaseRecordReport) -> String? {
+  if instance.instance_id != gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id {
+    Absent
+  } else {
+    match record {
+      gunbc.live_deploy.release_locus.ReleaseRecordMatched { source_revision, artifact_digest } =>
+        if source_revision != (revision as String) {
+          Present { value: "lab release receipt and running revision disagree" }
+        } else {
+          match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+            gunbc.live_deploy.desired.DesiredDeploymentFound { row } => {
+              let expected = match gunbc.live_deploy.spec.deployment_pair_root(mode: row.pair_delivery) {
+                Present { value: base_root } =>
+                  gunbc.live_deploy.release_pair_activation.pair_activation_target(selection: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(
+                    base_root: base_root as String, head: revision, digest: artifact_digest as std.types.NonEmptyStr,
+                  ))
+                Absent => gunbc.live_deploy.release_pair_activation.InstanceActivationTarget {
+                  head: revision, digest: artifact_digest as std.types.NonEmptyStr,
+                  executable: instance.serve_binary as String, source_root: instance.repo_root as String,
+                }
+              }
+              match gunbc.live_deploy.release_pair_activation_exec.exec_observe_instance_activation(unit: row.names.unit_name, expected: expected, port: instance.listen_port as Int) {
+                gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: _ } } => Absent
+                gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason } } => Present { value: reason as String }
+                gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason } } => Present { value: reason as String }
+                gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.Refused { cause } } => Present { value: cause as String }
+                gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause } => Present { value: cause as String }
+                gunbc.live_deploy.release_pair_activation_exec.ActivationUnobservable { cause } => Present { value: cause as String }
+              }
+            }
+            _ => Present { value: "lab service unit could not be identified" }
+          }
+        }
+      _ => Present { value: "lab release receipt is missing or invalid" }
+    }
+  }
+}
+
+fn belt_served_observation_exit(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, observed_at: String, binding: gunbc.live_deploy.release_binding.DeployedReleaseBinding) -> std.process.ProcessExit {
+  match binding {
+    gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: r, surface: sfc } =>
+      let record = belt_release_record_read(instance: instance)
+      match belt_lab_activation_error(instance: instance, revision: extdeps.git.object_store.git_object_id_wire_hex(oid: r) as std.types.CommitSha, record: record) {
+        Present { value } => std.process.exit_failure(reason: concat("lab standings withheld because release activation could not be confirmed. ", value))
+        Absent =>
+          match gunbc.roadmap.roadmap_served_observation.served_observation_observe_and_write_for_instance(
+            instance: instance,
+            observed_at: observed_at,
+            identity: (gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity { revision: r, surface: sfc }),
+            record: record,
+          ) {
+            gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => std.process.ExitSuccess
+            gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: r } => std.process.exit_failure(reason: r)
+            gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason: r } =>
+              std.process.exit_failure(reason: join(["served observation write returned deferred: ", r], ""))
+            gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason: r } =>
+              std.process.exit_failure(reason: join(["served observation write returned refused: ", r], ""))
+          }
+      }
+    gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } =>
+      std.process.exit_failure(reason: "served observation refused: deployed release is not bound to one tree revision")
+    gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } =>
+      std.process.exit_failure(reason: "served observation refused: deployed release surface is not bound to one tree revision")
+    gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } =>
+      std.process.exit_failure(reason: "served observation refused: deployed release binding unobserved")
+  }
+}
+
+fn belt_observe_once_cli() -> std.process.ProcessExit {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent =>
-      exit_failure(reason: "belt_observe_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the instance root is a per-deployment fact (fail-closed)")
+      std.process.exit_failure(reason: "belt_observe_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the instance root is a per-deployment fact (fail-closed)")
     Present { value: workdir } =>
       if string_length(s: workdir) == 0 {
-        exit_failure(reason: "belt_observe_once_cli: GUNBC_BELT_SPAWN_WORKDIR is empty — the instance root is a per-deployment fact (fail-closed)")
+        std.process.exit_failure(reason: "belt_observe_once_cli: GUNBC_BELT_SPAWN_WORKDIR is empty — the instance root is a per-deployment fact (fail-closed)")
       } else {
-        match dashboard_instance_for_repo_root(repo_root: workdir) {
-          DashboardInstanceRootUnknown { repo_root: w } =>
-            exit_failure(reason: join([
+        match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: workdir) {
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } =>
+            std.process.exit_failure(reason: join([
               "belt_observe_once_cli: GUNBC_BELT_SPAWN_WORKDIR does not match a known dashboard instance repo root: ",
               w,
             ], ""))
-          DashboardInstanceResolved { instance } =>
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
             match belt_pair_serve_gate(instance: instance) {
-              PairBoundToServe { binding: b } =>
-                belt_served_observation_exit(instance: instance, observed_at: belt_tick_observed_at(), binding: b)
-              PairServeRefused { binding: _, reason: r } =>
-                exit_failure(reason: join([
+              gunbc.live_deploy.release_binding.PairBoundToServe { binding: b } =>
+                belt_served_observation_exit(instance: instance, observed_at: gunbc.roadmap.roadmap_belt_actuate.belt_tick_observed_at(), binding: b)
+              gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: r } =>
+                std.process.exit_failure(reason: join([
                   "belt_observe_once_cli: pair unbound, serve refused — last good pair continues: ",
                   r,
                 ], ""))
@@ -423,276 +274,252 @@ fn belt_observe_once_cli() -> ProcessExit {
 }
 
 
-// OPERATOR ENTRIES FOR THE REVIEW FUNCTION, for seeing it run on a chosen head without waiting for
-// the belt's own trigger. belt_review_head_cli realizes the plan's calls for an attempt's current head
-// through the same path the tick takes after verification (it does not verify, and it publishes
-// nothing: publication still gates on verification and on the aggregate). belt_review_report_cli
-// writes the aggregate report for that head. Both write a receipt where asked, because no stdout
-// channel is modeled for a run.
-fn belt_review_head_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_head_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } =>
-      match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-        AttemptStepWithheld { withheld } => exit_failure(reason: join(["belt_review_head_cli: withheld, nothing read, written or spawned: ", work_withheld_text(w: withheld)], ""))
-        AttemptStepAdmitted { admitted } => {
-          let outcomes = belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, verification_detail: "operator-invoked review; verification was not consulted for this run")
-          let document = serialize_json(v: json_array(elements: map(outcomes, o => belt_review_outcome_json(o: o))))
-          let w = Filesystem.Write(path: receipt_path, content: document)
-          if !w.success { exit_failure(reason: join(["belt_review_head_cli: receipt could not be written: ", w.error, "; outcomes were ", document], "")) } else { ExitSuccess }
+fn belt_review_head_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_head_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["belt_review_head_cli: withheld, nothing read, written or spawned: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => {
+          let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
+          let document = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: map(outcomes, o => gunbc.roadmap.roadmap_belt_actuate.belt_review_outcome_json(o: o))))
+          let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
+          if !w.success { std.process.exit_failure(reason: join(["belt_review_head_cli: receipt could not be written: ", w.error, "; outcomes were ", document], "")) } else { std.process.ExitSuccess }
         }
       }
   }
 }
 
-fn belt_review_report_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_report_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } => {
-      let document = serialize_json(v: review_report_json(report: belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)))
-      let w = Filesystem.Write(path: receipt_path, content: document)
-      if !w.success { exit_failure(reason: join(["belt_review_report_cli: receipt could not be written: ", w.error, "; report was ", document], "")) } else { ExitSuccess }
+fn belt_review_report_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_report_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
+      let document = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_review_function.review_report_json(report: gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)))
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
+      if !w.success { std.process.exit_failure(reason: join(["belt_review_report_cli: receipt could not be written: ", w.error, "; report was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
 }
 
-// THE OPERATOR RESUME FOR A REVIEW REFUSED BY ITS ENVIRONMENT, symmetric to belt_verify_resume_cli. It is
-// the route out of the state where an attempt verified GREEN but every reviewer died before writing a verdict
-// (the srv1 all-218/CAPABILITIES case, bug #16382): the operators fix the host toolchain, then resume the
-// review on the SAME attempt and SAME worktree -- the review re-runs under the next review round (a fresh
-// round re-spawns the reviewers; the retained round-0 records stay as the receipt). It mints no new attempt
-// and approves nothing. A review that produced a real verdict, or one whose refusal is about the candidate,
-// is refused rather than re-run (a re-run would be the loop the manual-resume ruling refuses).
-fn belt_review_resume_result_json(r: BeltReviewResumeResult) -> JsonValue {
+fn belt_review_outcome_cli(
+  repo_root: String,
+  node_id: gunbc.planning.piece.MintedIdentity,
+  attempt_key: String,
+  criterion_key: String,
+  head_sha: String,
+  receipt_path: String,
+) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_outcome_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
+      let outcome = gunbc.roadmap.roadmap_belt_actuate.belt_review_outcome_read(instance: instance, node_id: node_id, attempt_key: attempt_key, criterion_key: criterion_key, head_sha: head_sha)
+      let document = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_review_role.review_joined_outcome_json(outcome: outcome))
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
+      if !w.success {
+        std.process.exit_failure(reason: join(["belt_review_outcome_cli: receipt could not be written: ", w.error, "; the outcome was ", gunbc.roadmap.roadmap_review_role.review_joined_outcome_text(outcome: outcome)], ""))
+      } else {
+        std.process.ExitSuccess
+      }
+    }
+  }
+}
+
+fn belt_review_resume_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeResult) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    BeltReviewResumed { node_id, attempt_key, round, report } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-review-resume/v1")),
-        json_kv(key: "status", value: json_string(s: "resumed")),
-        json_kv(key: "node", value: json_string(s: node_id)),
-        json_kv(key: "attempt", value: json_string(s: attempt_key)),
-        json_kv(key: "round", value: json_string(s: to_string(round))),
-        json_kv(key: "report", value: review_report_json(report: report)),
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumed { node_id, attempt_key, round, report } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-review-resume/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "resumed")),
+        extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: node_id)),
+        extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
+        extdeps.languages.json.emit.json_kv(key: "round", value: extdeps.languages.json.emit.json_string(s: to_string(round))),
+        extdeps.languages.json.emit.json_kv(key: "report", value: gunbc.roadmap.roadmap_review_function.review_report_json(report: report)),
       ])
-    BeltReviewResumeRefused { node_id, attempt_key, reason } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-review-resume/v1")),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "node", value: json_string(s: node_id)),
-        json_kv(key: "attempt", value: json_string(s: attempt_key)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeRefused { node_id, attempt_key, reason } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-review-resume/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: node_id)),
+        extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
   }
 }
 
-fn belt_review_resume_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_resume_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } => {
-      let document = serialize_json(v: belt_review_resume_result_json(
-        r: belt_review_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
+fn belt_review_resume_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_resume_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
+      let document = extdeps.languages.json.emit.serialize_json(v: belt_review_resume_result_json(
+        r: gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
       ))
-      let w = Filesystem.Write(path: receipt_path, content: document)
-      if !w.success { exit_failure(reason: join(["belt_review_resume_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { ExitSuccess }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
+      if !w.success { std.process.exit_failure(reason: join(["belt_review_resume_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// PER-ITEM OBLIGATION ENTRIES (owner ruling 2026-09-22, "The belt demoted": wake-ups and
-// anti-entropy only). Verify one candidate, integrate one verified candidate -- each on the item's own durable authorities, never the attempts ledger.
-// Each is conditional and idempotent by construction: a repeat over unchanged state is a typed
-// no-op, so a duplicate, lost, or out-of-order wake-up is harmless. The tick's passes run the
-// same cores; these are their independent invocations.
-// ------------------------------------------------------------------------------------------------
 
-fn belt_verify_one_result_json(r: BeltVerifyOneResult) -> JsonValue {
+fn belt_verify_one_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltVerifyOneResult) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    VerifyOneVerdictRecorded { outcome } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-verify-one/v1")),
-        json_kv(key: "status", value: json_string(s: "ran")),
-        json_kv(key: "outcome", value: belt_verify_outcome_json(o: outcome)),
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneVerdictRecorded { outcome } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-verify-one/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "ran")),
+        extdeps.languages.json.emit.json_kv(key: "outcome", value: gunbc.roadmap.roadmap_belt_actuate.belt_verify_outcome_json(o: outcome)),
       ])
-    VerifyOneAlreadyRecorded { verdict_key, detail } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-verify-one/v1")),
-        json_kv(key: "status", value: json_string(s: "already-recorded")),
-        json_kv(key: "verdict", value: json_string(s: verdict_key)),
-        json_kv(key: "detail", value: json_string(s: detail)),
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneAlreadyRecorded { verdict_key, detail } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-verify-one/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "already-recorded")),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: verdict_key)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
-    VerifyOneRefused { reason } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-verify-one/v1")),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "reason", value: json_string(s: reason)),
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneRefused { reason } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-verify-one/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
   }
 }
 
-fn belt_verify_one_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_verify_one_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } => {
-      let document = serialize_json(v: belt_verify_one_result_json(
-        r: belt_verify_one_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
+fn belt_verify_one_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_verify_one_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
+      let document = extdeps.languages.json.emit.serialize_json(v: belt_verify_one_result_json(
+        r: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
       ))
-      let w = Filesystem.Write(path: receipt_path, content: document)
-      if !w.success { exit_failure(reason: join(["belt_verify_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { ExitSuccess }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
+      if !w.success { std.process.exit_failure(reason: join(["belt_verify_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
 }
 
-fn belt_verify_resume_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_verify_resume_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } => {
-      let document = serialize_json(v: belt_verify_one_result_json(
-        r: belt_verify_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
+fn belt_verify_resume_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_verify_resume_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
+      let document = extdeps.languages.json.emit.serialize_json(v: belt_verify_one_result_json(
+        r: gunbc.roadmap.roadmap_belt_actuate.belt_verify_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
       ))
-      let w = Filesystem.Write(path: receipt_path, content: document)
-      if !w.success { exit_failure(reason: join(["belt_verify_resume_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { ExitSuccess }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
+      if !w.success { std.process.exit_failure(reason: join(["belt_verify_resume_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
 }
 
-fn belt_integrate_one_result_json(r: BeltIntegrationCoreStep) -> JsonValue {
+fn belt_integrate_one_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltIntegrationCoreStep) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    IntegrationCoreIntegrated { project_key } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-integrate-one/v1")),
-        json_kv(key: "status", value: json_string(s: "integrated")),
-        json_kv(key: "project", value: json_string(s: project_key)),
+    gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreIntegrated { project_key } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-integrate-one/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "integrated")),
+        extdeps.languages.json.emit.json_kv(key: "project", value: extdeps.languages.json.emit.json_string(s: project_key)),
       ])
-    IntegrationCoreBlocked { detail } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-integrate-one/v1")),
-        json_kv(key: "status", value: json_string(s: "blocked")),
-        json_kv(key: "detail", value: json_string(s: detail)),
+    gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreBlocked { detail } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-integrate-one/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "blocked")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
-    IntegrationCoreDeferred { reason } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-integrate-one/v1")),
-        json_kv(key: "status", value: json_string(s: "deferred")),
-        json_kv(key: "reason", value: json_string(s: reason)),
+    gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreDeferred { reason } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-integrate-one/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "deferred")),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
-    IntegrationCoreUnreadable { detail } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-integrate-one/v1")),
-        json_kv(key: "status", value: json_string(s: "unreadable")),
-        json_kv(key: "detail", value: json_string(s: detail)),
+    gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreUnreadable { detail } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-integrate-one/v1")),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "unreadable")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
   }
 }
 
-fn belt_integrate_one_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_integrate_one_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } =>
-      match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-        AttemptStepWithheld { withheld } => exit_failure(reason: join(["belt_integrate_one_cli: withheld, nothing read or written: ", work_withheld_text(w: withheld)], ""))
-        AttemptStepAdmitted { admitted } => {
-          let document = serialize_json(v: belt_integrate_one_result_json(
-            r: belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key),
+fn belt_integrate_one_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_integrate_one_cli: no dashboard instance is rooted at ", w], ""))
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["belt_integrate_one_cli: withheld, nothing read or written: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => {
+          let document = extdeps.languages.json.emit.serialize_json(v: belt_integrate_one_result_json(
+            r: gunbc.roadmap.roadmap_belt_actuate.belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key),
           ))
-          let w = Filesystem.Write(path: receipt_path, content: document)
-          if !w.success { exit_failure(reason: join(["belt_integrate_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { ExitSuccess }
+          let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
+          if !w.success { std.process.exit_failure(reason: join(["belt_integrate_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
         }
       }
   }
 }
 
 
-// ------------------------------------------------------------------------------------------------
-// THE OBLIGATION ENTRIES (dogfood interventions #6 and #4, gunbc#13124).
-// The belt tick is demoted to launch: admission, spawn,
-// teardown and discovery. Everything it used to run after those is an obligation with its own unit,
-// started by the event that made it owed:
-//   - belt_attempt_obligations_cli  one attempt's capture, verify, review, audit and publish
-//                                   (gunbc.roadmap.roadmap_belt_actuate belt_attempt_obligations_run)
-//   - belt_instance_obligation_cli  one instance fold: launch, served observation, result return,
-//                                   metering, dogfood start record
-//   - belt_exit_drain_cli           hands each recorded unit exit to its attempt's unit
-//   - belt_exit_stall_analyze_cli   read-only: why a stalled exit spool's entries cannot leave
-//   - belt_exit_stall_release_cli   re-claims the stalled entries, clears the stall record, re-arms the path unit
-//   - belt_discover_once_cli        the bounded anti-entropy pass: discovers and queues, never works
-//   - belt_launch_enqueue_cli       what the deployment's belt service runs: queue the one launch
-// Every entry resolves its instance from GUNBC_BELT_SPAWN_WORKDIR, as belt_run_once_cli does and for
-// that function's fail-closed reason.
-// ------------------------------------------------------------------------------------------------
 
-fn belt_instance_from_env(entry: String, continuation: fn(HostDashboardInstance) -> ProcessExit) -> ProcessExit {
-  match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
-    Absent => exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR not set -- the instance is a per-deployment fact (fail-closed)"], ""))
+fn belt_instance_from_env(entry: String, continuation: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
+    Absent => std.process.exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR not set -- the instance is a per-deployment fact (fail-closed)"], ""))
     Present { value: workdir } =>
       if string_length(s: workdir) == 0 {
-        exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR is empty -- the instance is a per-deployment fact (fail-closed)"], ""))
+        std.process.exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR is empty -- the instance is a per-deployment fact (fail-closed)"], ""))
       } else {
-        match dashboard_instance_for_repo_root(repo_root: workdir) {
-          DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR does not match a known dashboard instance repo root: ", w], ""))
-          DashboardInstanceResolved { instance } => continuation(instance)
+        match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: workdir) {
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR does not match a known dashboard instance repo root: ", w], ""))
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => continuation(instance)
         }
       }
   }
 }
 
-// A QUEUE HAND-OFF THAT WAS REFUSED FAILS THE CALLER, LOCATED; started and held succeed. A WITHHELD
-// hand-off is neither: the work gate did not admit the work, so the process did not do what it was asked
-// and does not exit 0 -- it exits nonzero naming each withheld unit as withheld, never as a failure of the
-// unit or a refusal of the manager.
-fn belt_obligations_enqueued_exit(context: String, enqueues: List<BeltObligationEnqueue>) -> ProcessExit {
+fn belt_obligations_enqueued_exit(context: String, enqueues: std.types.List<gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue>) -> std.process.ProcessExit {
   let refused = enqueues |> flat_map(e => match e {
-    BeltObligationEnqueueRefused { unit, reason } => [join([unit as String, ": ", reason], "")]
-    BeltObligationStarted { unit: _ } => [] as List<String>
-    BeltObligationHeld { unit: _ } => [] as List<String>
-    BeltObligationDeferred { unit: _, reason: _ } => [] as List<String>
-    BeltObligationWithheld { unit: _, withheld: _ } => [] as List<String>
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueueRefused { unit, reason } => [join([unit as String, ": ", reason], "")]
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: _ } => [] as std.types.List<String>
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationHeld { unit: _ } => [] as std.types.List<String>
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationDeferred { unit: _, reason: _ } => [] as std.types.List<String>
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationWithheld { unit: _, withheld: _ } => [] as std.types.List<String>
   })
-  let withheld = belt_obligation_enqueue_withheld_texts(enqueues: enqueues)
+  let withheld = gunbc.roadmap.roadmap_belt_obligation.belt_obligation_enqueue_withheld_texts(enqueues: enqueues)
   if count(refused) > 0 {
-    exit_failure(reason: join([context, ": ", to_string(value: count(refused)), " obligation(s) could not be handed to their unit: ", join(refused, "; "), if count(withheld) == 0 { "" } else { join(["; withheld: ", join(withheld, "; ")], "") }], ""))
+    std.process.exit_failure(reason: join([context, ": ", to_string(value: count(refused)), " obligation(s) could not be handed to their unit: ", join(refused, "; "), if count(withheld) == 0 { "" } else { join(["; withheld: ", join(withheld, "; ")], "") }], ""))
   } else if count(withheld) > 0 {
-    exit_failure(reason: join([context, ": withheld, nothing started: ", join(withheld, "; ")], ""))
+    std.process.exit_failure(reason: join([context, ": withheld, nothing started: ", join(withheld, "; ")], ""))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-// ONE PASS IS: CLAIM the attempt's queued exits, RUN, WRITE the receipt that names the claim, SETTLE
-// exactly that claim. A pass that left an unclaimed arrival queued runs again -- bounded, so a
-// hot attempt cannot hold its unit forever; what the bound leaves queued is the queued level's, which
-// starts the drain, whose sweep hands the attempt to a new run once this unit is gone.
 data belt_attempt_obligation_pass_bound: Int = 3
 
-// G3a: an attempt unit queued before the hold, or run directly, asks the gate before it claims, settles or runs
-// any step; withheld, it claims nothing and reports the withholding as its only failure.
-fn belt_attempt_obligations_pass(instance: HostDashboardInstance, node_id: String, attempt_key: String, passes_left: Int) -> List<String> {
-  match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-    AttemptStepWithheld { withheld } => [join(["withheld, nothing claimed or run: ", work_withheld_text(w: withheld)], "")]
-    AttemptStepAdmitted { admitted } => belt_attempt_obligations_pass_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, passes_left: passes_left)
+fn belt_attempt_obligations_pass(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, passes_left: Int) -> std.types.List<String> {
+  match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => [join(["withheld, nothing claimed or run: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], "")]
+    gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => belt_attempt_obligations_pass_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, passes_left: passes_left)
   }
 }
 
-fn belt_attempt_obligations_pass_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, passes_left: Int) -> List<String> {
-  match belt_exit_entries_claim(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-    BeltExitClaimRefused { reason } => [reason]
-    BeltExitClaimed { entries: claimed } => {
-      let observed_at = belt_tick_observed_at()
-      let run = belt_attempt_obligations_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
-      match belt_attempt_obligation_receipt_write(instance: instance, run: run, node_id: node_id, attempt_key: attempt_key, observed_at: observed_at, claimed: claimed) {
-        BeltPassFailed { reason } => [join([serialize_json(v: belt_attempt_obligation_run_json(run: run, observed_at: observed_at, claimed: claimed)), "\n", reason], "")]
-        BeltPassDeferred { reason } => [reason]
-        BeltPassRefused { reason } => [reason]
-        BeltPassRecorded => {
-          let unsettled = belt_exit_entries_settle(instance: instance, claimed: claimed)
-          let own = match belt_attempt_obligation_run_failure(run: run) { Present { value: f } => [f] Absent => [] as List<String> }
+fn belt_attempt_obligations_pass_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, admitted: gunbc.roadmap.roadmap_work_gate_read.AdmittedAttemptStep, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, passes_left: Int) -> std.types.List<String> {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_claim(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitClaimRefused { reason } => [reason]
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitClaimed { entries: claimed } => {
+      let observed_at = gunbc.roadmap.roadmap_belt_actuate.belt_tick_observed_at()
+      let run = gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
+      match gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligation_receipt_write(instance: instance, run: run, node_id: node_id, attempt_key: attempt_key, observed_at: observed_at, claimed: claimed) {
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason } => [join([extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligation_run_json(run: run, observed_at: observed_at, claimed: claimed)), "\n", reason], "")]
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason } => [reason]
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason } => [reason]
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => {
+          let unsettled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle(instance: instance, claimed: claimed)
+          let own = match gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligation_run_failure(run: run) { Present { value: f } => [f] Absent => [] as std.types.List<String> }
           let failures = concat(own, unsettled |> map(u => join(["exit entry not settled: ", u], "")))
           if count(failures) > 0 || passes_left <= 1 {
             failures
           } else {
-            match belt_exit_entries_pending_at(root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key) {
-              BeltExitClaimRefused { reason } => [reason]
-              BeltExitClaimed { entries: pending } =>
+            match gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_pending_at(root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key) {
+              gunbc.roadmap.roadmap_belt_actuate.BeltExitClaimRefused { reason } => [reason]
+              gunbc.roadmap.roadmap_belt_actuate.BeltExitClaimed { entries: pending } =>
                 if count(pending) == 0 { failures } else { belt_attempt_obligations_pass_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, passes_left: passes_left - 1) }
             }
           }
@@ -702,196 +529,172 @@ fn belt_attempt_obligations_pass_admitted(instance: HostDashboardInstance, admit
   }
 }
 
-fn belt_attempt_obligations_cli(node_id: String, attempt_key: String) -> ProcessExit {
+fn belt_attempt_obligations_cli(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_attempt_obligations_cli", continuation: instance => {
     let run_failures = belt_attempt_obligations_pass(instance: instance, node_id: node_id, attempt_key: attempt_key, passes_left: belt_attempt_obligation_pass_bound)
     let tail = belt_obligations_enqueued_exit(
       context: "after the attempt's obligations",
-      enqueues: belt_record_moved_obligation_kinds |> map(k => belt_instance_obligation_enqueue(instance: instance, kind: k)),
+      enqueues: gunbc.roadmap.roadmap_belt_obligation.belt_record_moved_obligation_kinds |> map(k => gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_enqueue(instance: instance, kind: k)),
     )
-    let failures = concat(run_failures, match tail { ExitSuccess => [] as List<String> ExitFailure { code: _, reason } => [reason] })
-    if count(failures) == 0 { ExitSuccess } else { exit_failure(reason: join(failures, "\n")) }
+    let failures = concat(run_failures, match tail { std.process.ExitSuccess => [] as std.types.List<String> std.process.ExitFailure { code: _, reason } => [reason] })
+    if count(failures) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(failures, "\n")) }
   })
 }
 
-fn belt_instance_obligation_cli(kind: String) -> ProcessExit {
-  match belt_instance_obligation_kind_of_key(key: kind) {
-    Absent => exit_failure(reason: join(["belt_instance_obligation_cli: no instance obligation is named ", kind], ""))
+fn belt_instance_obligation_cli(kind: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_kind_of_key(key: kind) {
+    Absent => std.process.exit_failure(reason: join(["belt_instance_obligation_cli: no instance obligation is named ", kind], ""))
     Present { value: k } =>
       belt_instance_from_env(entry: "belt_instance_obligation_cli", continuation: instance => belt_instance_obligation_run(instance: instance, kind: k))
   }
 }
 
-// G3b: an instance unit queued before the hold, or run directly, asks the gate before it reads or writes anything.
-fn belt_instance_obligation_run(instance: HostDashboardInstance, kind: BeltInstanceObligationKind) -> ProcessExit {
-  match work_gate_for_instance(instance: instance, work: belt_instance_obligation_work(kind: kind)) {
-    WorkWithheldBy { withheld } => exit_failure(reason: join(["belt_instance_obligation_run: withheld, nothing read, written or started: ", work_withheld_text(w: withheld)], ""))
-    WorkPassed => belt_instance_obligation_run_admitted(instance: instance, kind: kind)
+fn belt_instance_obligation_run(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, kind: gunbc.roadmap.roadmap_belt_obligation.BeltInstanceObligationKind) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_work_gate_read.work_gate_for_instance(instance: instance, work: gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_work(kind: kind)) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => std.process.exit_failure(reason: join(["belt_instance_obligation_run: withheld, nothing read, written or started: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => belt_instance_obligation_run_admitted(instance: instance, kind: kind)
   }
 }
 
-fn belt_instance_obligation_run_admitted(instance: HostDashboardInstance, kind: BeltInstanceObligationKind) -> ProcessExit {
-  let observed_at = belt_tick_observed_at()
+fn belt_instance_obligation_run_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, kind: gunbc.roadmap.roadmap_belt_obligation.BeltInstanceObligationKind) -> std.process.ProcessExit {
+  let observed_at = gunbc.roadmap.roadmap_belt_actuate.belt_tick_observed_at()
   match kind {
-    LaunchObligation => belt_run_once_cli_in(spawn_workdir: instance.repo_root as String)
-    ServedObservationObligation => match belt_pair_serve_gate(instance: instance) {
-      PairBoundToServe { binding: b } =>
+    gunbc.roadmap.roadmap_belt_obligation.LaunchObligation => belt_run_once_cli_in(spawn_workdir: instance.repo_root as String)
+    gunbc.roadmap.roadmap_belt_obligation.ServedObservationObligation => match belt_pair_serve_gate(instance: instance) {
+      gunbc.live_deploy.release_binding.PairBoundToServe { binding: b } =>
         belt_served_observation_exit(instance: instance, observed_at: observed_at, binding: b)
-      PairServeRefused { binding: _, reason: r } =>
-        exit_failure(reason: join(["served-observation obligation refused, pair unbound — last good pair continues: ", r], ""))
+      gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: r } =>
+        std.process.exit_failure(reason: join(["served-observation obligation refused, pair unbound — last good pair continues: ", r], ""))
     }
-    ResultReturnObligation => {
-      let returned = result_return_attempts_for_instance(instance: instance, recorded_at: observed_at)
-      belt_tick_exit_with_snapshot_closes(exit: result_return_pass_exit(pass: returned.pass), closes: returned.closes)
+    gunbc.roadmap.roadmap_belt_obligation.ResultReturnObligation => {
+      let returned = gunbc.roadmap.roadmap_result_returned.result_return_attempts_for_instance(instance: instance, recorded_at: observed_at)
+      belt_tick_exit_with_snapshot_closes(exit: gunbc.roadmap.roadmap_result_returned.result_return_pass_exit(pass: returned.pass), closes: returned.closes)
     }
-    MeteringObligation =>
-      match belt_metering_pass_outcome_from(outcomes: belt_metering_attempts_for_instance(instance: instance)) {
-        BeltPassRecorded => ExitSuccess
-        BeltPassFailed { reason } => exit_failure(reason: reason)
-        BeltPassDeferred { reason } => exit_failure(reason: reason)
-        BeltPassRefused { reason } => exit_failure(reason: reason)
+    gunbc.roadmap.roadmap_belt_obligation.MeteringObligation =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_metering_pass_outcome_from(outcomes: gunbc.roadmap.roadmap_belt_actuate.belt_metering_attempts_for_instance(instance: instance)) {
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => std.process.ExitSuccess
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason } => std.process.exit_failure(reason: reason)
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason } => std.process.exit_failure(reason: reason)
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason } => std.process.exit_failure(reason: reason)
       }
-    DogfoodStartRecordObligation => belt_start_record_exit(start: dogfood_start_record_for_instance(instance: instance))
+    gunbc.roadmap.roadmap_belt_obligation.DogfoodStartRecordObligation => belt_start_record_exit(start: gunbc.roadmap.roadmap_dogfood_route.dogfood_start_record_for_instance(instance: instance))
   }
 }
 
-fn belt_exit_drain_cli() -> ProcessExit {
+fn belt_exit_drain_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_exit_drain_cli", continuation: instance => {
-    let drained = belt_exit_drain_for_instance(instance: instance)
-    let failures = concat(belt_exit_drain_failures(d: drained), belt_exit_stall_failures(root: instance.instance_root as String, d: drained))
-    if count(failures) == 0 { ExitSuccess } else { exit_failure(reason: join([serialize_json(v: belt_exit_drain_json(d: drained)), "\n", join(failures, "\n")], "")) }
+    let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_for_instance(instance: instance)
+    let failures = concat(gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_failures(d: drained), gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: instance.instance_root as String, d: drained))
+    if count(failures) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: join([extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_json(d: drained)), "\n", join(failures, "\n")], "")) }
   })
 }
 
-// THE OPERATOR ROUTE OUT OF AN EXIT-SPOOL STALL (gunbc.roadmap.roadmap_belt_actuate spool_stall_record_at).
-// Both verbs run as the drain's principal. `analyze` is read-only and exits non-zero while a stall is held,
-// printing why each recorded entry cannot leave. `release` re-attempts every recorded claim, and only when none
-// is still unmovable deletes the stall record and re-arms the failed path unit (the one privileged effect;
-// belt_exit_stall_rearm_at). It is idempotent: with no record held it still re-arms, so a refused re-arm is
-// retried by running `release` again once the privilege is in place.
-fn belt_exit_stall_analyze_cli() -> ProcessExit {
+fn belt_exit_stall_analyze_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_exit_stall_analyze_cli", continuation: instance => {
-    let report = belt_exit_stall_analyze_at(root: instance.instance_root as String, whoami: belt_exit_stall_whoami())
-    exit_failure(reason: join(report, "\n"))
+    let report = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_analyze_at(root: instance.instance_root as String, whoami: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_whoami())
+    std.process.exit_failure(reason: join(report, "\n"))
   })
 }
 
-// THE CLEAR for an EMPTY foreign-owned entry (belt_exit_stall_clear_at). It runs as the drain's principal with no
-// privilege: it creates the entry in the recorded move's target stage and removes the foreign one, the claim's own
-// outcome, then `release` re-arms the trigger. A non-empty, unrecorded or symlinked entry is refused with a cause.
-fn belt_exit_stall_clear_cli(entry: String) -> ProcessExit {
+fn belt_exit_stall_clear_cli(entry: String) -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_exit_stall_clear_cli", continuation: instance =>
-    match belt_exit_stall_clear_at(root: instance.instance_root as String, entry: entry, whoami: belt_exit_stall_whoami()) {
-      BeltExitClearFailed { reason } => exit_failure(reason: join(["belt_exit_stall_clear_cli: refused ", entry, ": ", reason], ""))
-      BeltExitCleared { to_path: _ } => ExitSuccess
+    match gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_at(root: instance.instance_root as String, entry: entry, whoami: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_whoami()) {
+      gunbc.roadmap.roadmap_belt_actuate.BeltExitClearFailed { reason } => std.process.exit_failure(reason: join(["belt_exit_stall_clear_cli: refused ", entry, ": ", reason], ""))
+      gunbc.roadmap.roadmap_belt_actuate.BeltExitCleared { to_path: _ } => std.process.ExitSuccess
     })
 }
 
-fn belt_exit_stall_release_cli() -> ProcessExit {
+fn belt_exit_stall_release_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_exit_stall_release_cli", continuation: instance =>
-    match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
-      DesiredDeploymentRosterRefused { refusal: r } =>
-        exit_failure(reason: join(["belt_exit_stall_release_cli: desired roster refused: ", desired_roster_refusal_detail(refusal: r)], ""))
-      DesiredDeploymentUnknownInstanceId { instance_id: id } =>
-        exit_failure(reason: join(["belt_exit_stall_release_cli: no desired deployment for instance ", id], ""))
-      DesiredDeploymentFound { row: row } => {
+    match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+      gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal: r } =>
+        std.process.exit_failure(reason: join(["belt_exit_stall_release_cli: desired roster refused: ", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: r)], ""))
+      gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+        std.process.exit_failure(reason: join(["belt_exit_stall_release_cli: no desired deployment for instance ", id], ""))
+      gunbc.live_deploy.desired.DesiredDeploymentFound { row: row } => {
         let rearm = fn() {
-          match belt_exit_stall_rearm_at(path_unit: deployment_belt_exit_path_unit_name(names: row.names)) {
-            BeltExitStallRearmed => ExitSuccess
-            BeltExitStallRearmRefused { argv, reason } => exit_failure(reason: join(["belt_exit_stall_release_cli: the stall record is cleared but the re-arm was refused (", reason, "); a privileged operator runs: ", join(argv, " ")], ""))
+          match gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_rearm_at(path_unit: gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: row.names)) {
+            gunbc.roadmap.roadmap_belt_actuate.BeltExitStallRearmed => std.process.ExitSuccess
+            gunbc.roadmap.roadmap_belt_actuate.BeltExitStallRearmRefused { argv, reason } => std.process.exit_failure(reason: join(["belt_exit_stall_release_cli: the stall record is cleared but the re-arm was refused (", reason, "); a privileged operator runs: ", join(argv, " ")], ""))
           }
         }
-        match belt_exit_stall_release_at(root: instance.instance_root as String, move: belt_exit_entry_move_at) {
-          BeltExitStallNotHeld => rearm()
-          BeltExitStallReleased { reclaimed: _ } => rearm()
-          BeltExitStallStillUnmovable { entries } =>
-            exit_failure(reason: join(["belt_exit_stall_release_cli: still unmovable, the stall record is kept: ", join(entries |> map(e => join([e.entry, " (", spool_stall_step_text(step: e.step), ": ", e.cause, ")"], "")), "; ")], ""))
-          BeltExitStallReleaseRefused { reason } => exit_failure(reason: join(["belt_exit_stall_release_cli: ", reason], ""))
+        match gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_release_at(root: instance.instance_root as String, move: gunbc.roadmap.roadmap_belt_actuate.belt_exit_entry_move_at) {
+          gunbc.roadmap.roadmap_belt_actuate.BeltExitStallNotHeld => rearm()
+          gunbc.roadmap.roadmap_belt_actuate.BeltExitStallReleased { reclaimed: _ } => rearm()
+          gunbc.roadmap.roadmap_belt_actuate.BeltExitStallStillUnmovable { entries } =>
+            std.process.exit_failure(reason: join(["belt_exit_stall_release_cli: still unmovable, the stall record is kept: ", join(entries |> map(e => join([e.entry, " (", gunbc.roadmap.spool_stall.spool_stall_step_text(step: e.step), ": ", e.cause, ")"], "")), "; ")], ""))
+          gunbc.roadmap.roadmap_belt_actuate.BeltExitStallReleaseRefused { reason } => std.process.exit_failure(reason: join(["belt_exit_stall_release_cli: ", reason], ""))
         }
       }
     })
 }
 
-// THE ATTEMPT-UNIT SPOOL'S ROUTE OUT OF A STALL: ONE verb, one privileged effect. The drain re-claims every
-// request when it runs again, so there is nothing for release to claim itself: it clears the record
-// (stalled/ is group-writable by the service principal, like requests/) and re-arms the failed path unit with
-// belt_exit_stall_rearm_at, the same census site as the exit spool's (the effect is identical: reset-failed
-// and start one named system path unit). If a request is still unmovable the drain stalls again at once,
-// writing a fresh record: unlike the exit spool's release (belt_exit_stall_release_at refuses while anything is
-// unmovable), the drain's next pass is this verb's verification (see gunbc.roadmap.spool_stall). A refused clear skips the re-arm; a refused re-arm is typed with the exact argv.
-fn attempt_unit_stall_release_cli() -> ProcessExit {
+fn attempt_unit_stall_release_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "attempt_unit_stall_release_cli", continuation: instance =>
-    match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
-      DesiredDeploymentRosterRefused { refusal: r } =>
-        exit_failure(reason: join(["attempt_unit_stall_release_cli: desired roster refused: ", desired_roster_refusal_detail(refusal: r)], ""))
-      DesiredDeploymentUnknownInstanceId { instance_id: id } =>
-        exit_failure(reason: join(["attempt_unit_stall_release_cli: no desired deployment for instance ", id], ""))
-      DesiredDeploymentFound { row: row } =>
-        match spool_stall_clear_at(record_path: attempt_unit_spool_stall_record_path(instance_root: instance.instance_root as String)) {
-          SpoolStallClearRefused { reason } => exit_failure(reason: join(["attempt_unit_stall_release_cli: the stall record was not cleared: ", reason], ""))
-          SpoolStallCleared =>
-            match belt_exit_stall_rearm_at(path_unit: deployment_attempt_unit_drain_path_unit_name(names: row.names)) {
-              BeltExitStallRearmed => ExitSuccess
-              BeltExitStallRearmRefused { argv, reason } =>
-                exit_failure(reason: join(["attempt_unit_stall_release_cli: the stall record is cleared but the re-arm was refused (", reason, "); run as a privileged operator: ", join(argv, " ")], ""))
+    match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+      gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal: r } =>
+        std.process.exit_failure(reason: join(["attempt_unit_stall_release_cli: desired roster refused: ", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: r)], ""))
+      gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+        std.process.exit_failure(reason: join(["attempt_unit_stall_release_cli: no desired deployment for instance ", id], ""))
+      gunbc.live_deploy.desired.DesiredDeploymentFound { row: row } =>
+        match gunbc.roadmap.spool_stall.spool_stall_clear_at(record_path: gunbc.host.host_layout.attempt_unit_spool_stall_record_path(instance_root: instance.instance_root as String)) {
+          gunbc.roadmap.spool_stall.SpoolStallClearRefused { reason } => std.process.exit_failure(reason: join(["attempt_unit_stall_release_cli: the stall record was not cleared: ", reason], ""))
+          gunbc.roadmap.spool_stall.SpoolStallCleared =>
+            match gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_rearm_at(path_unit: gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_name(names: row.names)) {
+              gunbc.roadmap.roadmap_belt_actuate.BeltExitStallRearmed => std.process.ExitSuccess
+              gunbc.roadmap.roadmap_belt_actuate.BeltExitStallRearmRefused { argv, reason } =>
+                std.process.exit_failure(reason: join(["attempt_unit_stall_release_cli: the stall record is cleared but the re-arm was refused (", reason, "); run as a privileged operator: ", join(argv, " ")], ""))
             }
         }
     })
 }
 
-fn belt_credential_reader_for(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> CredentialReaderStanding {
-  credential_reader_standing(process: attempt_process_for_node(
+fn belt_credential_reader_for(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.dispatch_credential_acquisition.CredentialReaderStanding {
+  gunbc.dispatch_credential_acquisition.credential_reader_standing(process: gunbc.roadmap.roadmap_belt_actuate.attempt_process_for_node(
     instance: instance,
-    panes: belt_attempt_panes_observe_for_instance(instance: instance),
+    panes: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_panes_observe_for_instance(instance: instance),
     node_id: node_id,
     attempt_key: attempt_key,
   ))
 }
 
-// The credential-recovery receipt path: the recovery receipt lives in the instance's receipts
-// directory (the declared, install-owned briansrls-writable directory created by apply_legs),
-// alongside the tick and obligation receipts. The path is derived from the instance root through
-// instance_receipts_dir, never spelled, for the reason that constant is: two instances on one host
-// must not share it. The entry name is a fixed filename in the declared directory — the recovery
-// is one-per-unit, the receipt is idempotent, and its content is not a secret (it names
-// unit/store/recovered).
-fn belt_credential_recovery_receipt_path(instance_root: NonEmptyStr) -> NonEmptyStr {
-  join([instance_receipts_dir(instance_root: instance_root as String) as String, "/credential-acquisition-recovery.json"], "") as NonEmptyStr
+fn belt_credential_recovery_receipt_path(instance_root: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([gunbc.host.host_layout.instance_receipts_dir(instance_root: instance_root as String) as String, "/credential-acquisition-recovery.json"], "") as std.types.NonEmptyStr
 }
 
-fn belt_credential_recovery_cli() -> ProcessExit {
+fn belt_credential_recovery_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_credential_recovery_cli", continuation: instance =>
-    match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
-      DesiredDeploymentRosterRefused { refusal: r } =>
-        exit_failure(reason: join(["belt_credential_recovery_cli: desired roster refused: ", desired_roster_refusal_detail(refusal: r)], ""))
-      DesiredDeploymentUnknownInstanceId { instance_id: id } =>
-        exit_failure(reason: join(["belt_credential_recovery_cli: no desired deployment for instance ", id], ""))
-      DesiredDeploymentFound { row: row } =>
-        match now_epoch_seconds() {
-          Absent => exit_failure(reason: "belt_credential_recovery_cli: host clock unreadable")
+    match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+      gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal: r } =>
+        std.process.exit_failure(reason: join(["belt_credential_recovery_cli: desired roster refused: ", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: r)], ""))
+      gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+        std.process.exit_failure(reason: join(["belt_credential_recovery_cli: no desired deployment for instance ", id], ""))
+      gunbc.live_deploy.desired.DesiredDeploymentFound { row: row } =>
+        match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+          Absent => std.process.exit_failure(reason: "belt_credential_recovery_cli: host clock unreadable")
           Present { value: now } => {
-            let unit = deployment_belt_service_unit_name(names: row.names)
-            let recovered = match credential_acquisition_store(instance: instance) {
-              CredentialAcquisitionStoreUnready { detail } => CredentialRootFailed { report: detail }
-              CredentialAcquisitionStoreReady { store: credentials } =>
-                credential_recover_root(credentials: credentials, now: now, reader_for: rec =>
+            let unit = gunbc.live_deploy.spec.deployment_belt_service_unit_name(names: row.names)
+            let recovered = match gunbc.dispatch_credential_acquisition.credential_acquisition_store(instance: instance) {
+              gunbc.dispatch_credential_acquisition.CredentialAcquisitionStoreUnready { detail } => gunbc.dispatch_credential_acquisition.CredentialRootFailed { report: detail }
+              gunbc.dispatch_credential_acquisition.CredentialAcquisitionStoreReady { store: credentials } =>
+                gunbc.dispatch_credential_acquisition.credential_recover_root(credentials: credentials, now: now, reader_for: rec =>
                   belt_credential_reader_for(instance: instance, node_id: rec.node_id, attempt_key: rec.identity))
             }
-            let receipt = serialize_json(v: json_object(members: [
-              json_kv(key: "unit", value: json_string(s: unit as String)),
-              json_kv(key: "store", value: json_string(s: credential_acquisition_slots.member as String)),
-              json_kv(key: "recovered", value: json_string(s: credential_root_recovery_report(r: recovered))),
+            let receipt = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+              extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: unit as String)),
+              extdeps.languages.json.emit.json_kv(key: "store", value: extdeps.languages.json.emit.json_string(s: gunbc.dispatch_credential_acquisition.credential_acquisition_slots.member as String)),
+              extdeps.languages.json.emit.json_kv(key: "recovered", value: extdeps.languages.json.emit.json_string(s: gunbc.dispatch_credential_acquisition.credential_root_recovery_report(r: recovered))),
             ]))
-            let receipt_path = belt_credential_recovery_receipt_path(instance_root: instance.instance_root as NonEmptyStr)
+            let receipt_path = belt_credential_recovery_receipt_path(instance_root: instance.instance_root as std.types.NonEmptyStr)
             if string_length(s: receipt) == 0 {
-              exit_failure(reason: "belt_credential_recovery_cli: receipt was empty")
-            } else if !Filesystem.Write(path: receipt_path, content: receipt).success {
-              exit_failure(reason: join(["belt_credential_recovery_cli: receipt write failed: ", receipt_path, "\n", receipt], ""))
+              std.process.exit_failure(reason: "belt_credential_recovery_cli: receipt was empty")
+            } else if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: receipt).success {
+              std.process.exit_failure(reason: join(["belt_credential_recovery_cli: receipt write failed: ", receipt_path, "\n", receipt], ""))
             } else {
               match recovered {
-                CredentialRootOk { report: _ } => ExitSuccess
-                CredentialRootFailed { report: _ } =>
-                  exit_failure(reason: join(["belt_credential_recovery_cli:\n", receipt], ""))
+                gunbc.dispatch_credential_acquisition.CredentialRootOk { report: _ } => std.process.ExitSuccess
+                gunbc.dispatch_credential_acquisition.CredentialRootFailed { report: _ } =>
+                  std.process.exit_failure(reason: join(["belt_credential_recovery_cli:\n", receipt], ""))
               }
             }
           }
@@ -899,140 +702,119 @@ fn belt_credential_recovery_cli() -> ProcessExit {
     })
 }
 
-fn belt_discover_once_cli() -> ProcessExit {
+fn belt_discover_once_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_discover_once_cli", continuation: instance => {
-    let discovered = belt_discover_for_instance(instance: instance)
-    match belt_discovery_pass_outcome(discovery: discovered) {
-      BeltPassRecorded => ExitSuccess
-      BeltPassFailed { reason } => exit_failure(reason: join([serialize_json(v: belt_discovery_json(discovery: discovered)), "\n", reason], ""))
-      BeltPassDeferred { reason } => exit_failure(reason: reason)
-      BeltPassRefused { reason } => exit_failure(reason: reason)
+    let discovered = gunbc.roadmap.roadmap_belt_actuate.belt_discover_for_instance(instance: instance)
+    match gunbc.roadmap.roadmap_belt_actuate.belt_discovery_pass_outcome(discovery: discovered) {
+      gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => std.process.ExitSuccess
+      gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason } => std.process.exit_failure(reason: join([extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_discovery_json(discovery: discovered)), "\n", reason], ""))
+      gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason } => std.process.exit_failure(reason: reason)
+      gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason } => std.process.exit_failure(reason: reason)
     }
   })
 }
 
-// G6, THE ANSWER DRAIN'S ENTRY GATE. The drain reads every publication answer and queues the attempt's
-// follow-up work, so it is asked once, before any answer is read: a withheld drain leaves every answer where
-// it is, queues nothing, and exits nonzero naming the withholding. Each queued follow-up is gated again as
-// attempt work at its own hand-off (belt_attempt_obligations_enqueue).
-fn belt_publication_answer_drain_cli() -> ProcessExit {
+fn belt_publication_answer_drain_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_publication_answer_drain_cli", continuation: instance =>
-    match work_gate_for_instance(instance: instance, work: PublicationAnswerDrain) {
-      WorkWithheldBy { withheld } => exit_failure(reason: join(["belt_publication_answer_drain_cli: withheld, no answer read and nothing queued: ", work_withheld_text(w: withheld)], ""))
-      WorkPassed => belt_publication_answer_drain_admitted(instance: instance)
+    match gunbc.roadmap.roadmap_work_gate_read.work_gate_for_instance(instance: instance, work: gunbc.roadmap.roadmap_spawn_mode.PublicationAnswerDrain) {
+      gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => std.process.exit_failure(reason: join(["belt_publication_answer_drain_cli: withheld, no answer read and nothing queued: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
+      gunbc.roadmap.roadmap_spawn_mode.WorkPassed => belt_publication_answer_drain_admitted(instance: instance)
     })
 }
 
-fn belt_publication_answer_drain_admitted(instance: HostDashboardInstance) -> ProcessExit {
-    let dir = publication_answer_dir(instance_root: instance.instance_root as String)
-    let listing = Filesystem.List(path: dir)
+fn belt_publication_answer_drain_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.process.ProcessExit {
+    let dir = gunbc.host.host_layout.publication_answer_dir(instance_root: instance.instance_root as String)
+    let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
     if !listing.success {
-      exit_failure(reason: join(["belt_publication_answer_drain_cli: publication answer directory unreadable: ", dir, " (", listing.error, ")"], ""))
+      std.process.exit_failure(reason: join(["belt_publication_answer_drain_cli: publication answer directory unreadable: ", dir, " (", listing.error, ")"], ""))
     } else {
-      let names = filter(xs: split(s: listing.entries, delimiter: "\n"), f: e => trim(e) != "")
+      let names = filter(xs: split(s: listing.entries, delimiter: "\n"), f: e => std.algebra.trim(e) != "")
       let failures = names |> flat_map(n => {
-        let path = join([dir, "/", trim(n)], "")
-        let read = Filesystem.Read(path: path)
+        let path = join([dir, "/", std.algebra.trim(n)], "")
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         if !read.success {
           [join(["unreadable answer ", path, ": ", read.error], "")]
         } else {
-          match publication_receipt_decode(receipt: read.content) {
-            ReceiptUndecodable { reason } => [join(["undecodable answer ", path, ": ", reason], "")]
-            ReceiptDecoded { receipt } =>
-              match belt_attempt_obligations_enqueue(instance: instance, node_id: receipt.subject.node_id, attempt_key: receipt.subject.attempt_key) {
-                BeltObligationEnqueueRefused { unit: u, reason: r } => [join([u as String, ": ", r], "")]
-                BeltObligationStarted { unit: _ } => [] as List<String>
-                BeltObligationHeld { unit: _ } => [] as List<String>
-                BeltObligationDeferred { unit: _, reason: _ } => [] as List<String>
-                BeltObligationWithheld { unit: u, withheld } => [join([u as String, ": withheld: ", work_withheld_text(w: withheld)], "")]
+          match gunbc.roadmap.roadmap_publish.publication_receipt_decode(receipt: read.content) {
+            gunbc.roadmap.roadmap_publish.ReceiptUndecodable { reason } => [join(["undecodable answer ", path, ": ", reason], "")]
+            gunbc.roadmap.roadmap_publish.ReceiptDecoded { receipt } =>
+              match gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_enqueue(instance: instance, node_id: receipt.subject.node_id, attempt_key: receipt.subject.attempt_key) {
+                gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueueRefused { unit: u, reason: r } => [join([u as String, ": ", r], "")]
+                gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: _ } => [] as std.types.List<String>
+                gunbc.roadmap.roadmap_belt_obligation.BeltObligationHeld { unit: _ } => [] as std.types.List<String>
+                gunbc.roadmap.roadmap_belt_obligation.BeltObligationDeferred { unit: _, reason: _ } => [] as std.types.List<String>
+                gunbc.roadmap.roadmap_belt_obligation.BeltObligationWithheld { unit: u, withheld } => [join([u as String, ": withheld: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], "")]
               }
           }
         }
       })
-      if count(failures) == 0 { ExitSuccess } else { exit_failure(reason: join(failures, "\n")) }
+      if count(failures) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(failures, "\n")) }
     }
 }
 
-fn belt_launch_enqueue_cli() -> ProcessExit {
+fn belt_launch_enqueue_cli() -> std.process.ProcessExit {
   belt_instance_from_env(entry: "belt_launch_enqueue_cli", continuation: instance =>
-    belt_obligations_enqueued_exit(context: "belt_launch_enqueue_cli", enqueues: [belt_instance_obligation_enqueue(instance: instance, kind: LaunchObligation)]))
+    belt_obligations_enqueued_exit(context: "belt_launch_enqueue_cli", enqueues: [gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_enqueue(instance: instance, kind: gunbc.roadmap.roadmap_belt_obligation.LaunchObligation)]))
 }
 
 
-// ------------------------------------------------------------------------------------------------
-// THE OPERATOR'S ENTRIES ON A PAUSED INSTANCE (gunbc.roadmap.roadmap_belt_actuate, the operator's
-// hand-run steps). A paused instance withholds all automatic work; what it admits is one reviewed
-// operator order and steps the operator starts by hand on that order's attempt.
-//   - belt_operator_order_dispatch_cli  the order's first dispatch, through the operator's own launch route
-//   - belt_operator_step_start_cli      start ONE step on the order's attempt at a named head, in the
-//                                       attempt's own obligation unit
-//   - belt_operator_step_run_cli        what that unit runs: the step once, its receipt, nothing after it
-//   - belt_operator_policy_report       what the hold is and what it keeps; reads only
-// Each names its instance by repo root, except the run, which the unit starts with the instance's
-// workdir in its environment exactly as every other obligation unit is started.
 
-fn belt_operator_step_kind_cli(entry: String, step: String, continuation: fn(OperatorStepKind) -> ProcessExit) -> ProcessExit {
-  match operator_step_kind_of_label(label: step) {
-    Absent => exit_failure(reason: join([entry, ": no operator step is named ", step, " (capture, verify, review, audit, integrate, publish)"], ""))
+fn belt_operator_step_kind_cli(entry: String, step: String, continuation: fn(gunbc.roadmap.roadmap_spawn_mode.OperatorStepKind) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_spawn_mode.operator_step_kind_of_label(label: step) {
+    Absent => std.process.exit_failure(reason: join([entry, ": no operator step is named ", step, " (capture, verify, review, audit, integrate, publish)"], ""))
     Present { value: k } => continuation(k)
   }
 }
 
-fn belt_operator_step_start_cli(repo_root: String, node_id: String, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
+fn belt_operator_step_start_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, step: String, expected_head: String) -> std.process.ProcessExit {
   belt_operator_step_kind_cli(entry: "belt_operator_step_start_cli", step: step, continuation: kind =>
-    match dashboard_instance_for_repo_root(repo_root: repo_root) {
-      DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_operator_step_start_cli: no dashboard instance is rooted at ", w], ""))
-      DashboardInstanceResolved { instance } =>
-        match belt_operator_step_start_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head) {
-          OperatorStepStarted { unit: _ } => ExitSuccess
-          OperatorStepNotStarted { reason } => exit_failure(reason: join(["belt_operator_step_start_cli: not started: ", reason], ""))
+    match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_operator_step_start_cli: no dashboard instance is rooted at ", w], ""))
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
+        match gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_start_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head) {
+          gunbc.roadmap.roadmap_belt_actuate.OperatorStepStarted { unit: _ } => std.process.ExitSuccess
+          gunbc.roadmap.roadmap_belt_actuate.OperatorStepNotStarted { reason } => std.process.exit_failure(reason: join(["belt_operator_step_start_cli: not started: ", reason], ""))
         }
     })
 }
 
-fn belt_operator_step_run_cli(node_id: String, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
+fn belt_operator_step_run_cli(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, step: String, expected_head: String) -> std.process.ProcessExit {
   belt_operator_step_kind_cli(entry: "belt_operator_step_run_cli", step: step, continuation: kind =>
     belt_instance_from_env(entry: "belt_operator_step_run_cli", continuation: instance => {
-      let ran = belt_operator_step_run_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head)
-      if belt_operator_step_run_succeeded(r: ran) { ExitSuccess } else { exit_failure(reason: join(["belt_operator_step_run_cli: ", serialize_json(v: belt_operator_step_run_json(r: ran))], "")) }
+      let ran = gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head)
+      if gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_succeeded(r: ran) { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["belt_operator_step_run_cli: ", extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_json(r: ran))], "")) }
     }))
 }
 
-// THE ORDER DISPATCH ANSWERS WITH ITS OUTCOME AND EXITS BY ITS BAND. The outcome JSON is printed on every arm, and
-// the exit is read off the one band authority (gunbc.roadmap.roadmap_belt_actuate belt_dispatch_result_band): an Ok
-// or InProgress outcome exits 0, a Fail or Loud one exits 1. On a paused instance the order's start request is
-// answered by the root drain on its own clock, so SpawnLaunchPending (InProgress) is the expected answer of a
-// dispatch that did everything it could; it exited 1 when this read belt_dispatch_result_ok, which is the page's
-// ok-predicate (BandOk only) and is left as it is.
-fn belt_order_dispatch_cli_response(outcome: BeltSpawnOutcome) -> CliWireResponse {
-  let body = join([serialize_json(v: belt_spawn_outcome_json(o: outcome)), "\n"], "")
-  CliWirePrintable {
+fn belt_order_dispatch_cli_response(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> gunbc.cli_wire.CliWireResponse {
+  let body = join([extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_outcome_json(o: outcome)), "\n"], "")
+  gunbc.cli_wire.CliWirePrintable {
     bytes: body,
-    exit: match belt_dispatch_result_band(r: outcome) {
-      BandOk => ExitSuccess
-      BandInProgress => ExitSuccess
-      BandFail => exit_failure(reason: join(["belt_operator_order_dispatch_cli: ", belt_dispatch_status_label(r: outcome)], ""))
-      BandLoud => exit_failure(reason: join(["belt_operator_order_dispatch_cli: ", belt_dispatch_status_label(r: outcome)], ""))
+    exit: match gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_result_band(r: outcome) {
+      gunbc.roadmap.roadmap_belt_actuate.BandOk => std.process.ExitSuccess
+      gunbc.roadmap.roadmap_belt_actuate.BandInProgress => std.process.ExitSuccess
+      gunbc.roadmap.roadmap_belt_actuate.BandFail => std.process.exit_failure(reason: join(["belt_operator_order_dispatch_cli: ", gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: outcome)], ""))
+      gunbc.roadmap.roadmap_belt_actuate.BandLoud => std.process.exit_failure(reason: join(["belt_operator_order_dispatch_cli: ", gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: outcome)], ""))
     },
   }
 }
 
-fn belt_operator_order_dispatch_cli(repo_root: String, order_id: String) -> CliWireResponse {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } =>
-      CliWirePrintable { bytes: "", exit: exit_failure(reason: join(["belt_operator_order_dispatch_cli: no dashboard instance is rooted at ", w], "")) }
-    DashboardInstanceResolved { instance } =>
-      match belt_operator_order_dispatch_for_instance(instance: instance, order_id: order_id) {
-        OrderDispatchRefused { reason } =>
-          CliWirePrintable { bytes: "", exit: exit_failure(reason: join(["belt_operator_order_dispatch_cli: refused before any read of the host: ", reason], "")) }
-        OrderDispatched { outcome } => belt_order_dispatch_cli_response(outcome: outcome)
+fn belt_operator_order_dispatch_cli(repo_root: String, order_id: String) -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } =>
+      gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: join(["belt_operator_order_dispatch_cli: no dashboard instance is rooted at ", w], "")) }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_operator_order_dispatch_for_instance(instance: instance, order_id: order_id) {
+        gunbc.roadmap.roadmap_belt_actuate.OrderDispatchRefused { reason } =>
+          gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: join(["belt_operator_order_dispatch_cli: refused before any read of the host: ", reason], "")) }
+        gunbc.roadmap.roadmap_belt_actuate.OrderDispatched { outcome } => belt_order_dispatch_cli_response(outcome: outcome)
       }
   }
 }
 
 fn belt_operator_policy_report(repo_root: String) -> String {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: w } => join(["belt_operator_policy_report: no dashboard instance is rooted at ", w], "")
-    DashboardInstanceResolved { instance } => serialize_json(v: belt_operator_policy_report_json(instance: instance))
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => join(["belt_operator_policy_report: no dashboard instance is rooted at ", w], "")
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_operator_policy_report_json(instance: instance))
   }
 }

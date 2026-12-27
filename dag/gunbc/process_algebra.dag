@@ -1,12 +1,9 @@
 module gunbc.process_algebra
 
-import std.algebra { FreeMonoid, FreeSemigroup }
-import std.effects { OperationEffect }
-import std.types { Map, NonEmptyStr, Timestamp, brand, range }
 
-type ProcessNodeId = NonEmptyStr where brand("ProcessNodeId")
-type ProcessSessionId = NonEmptyStr where brand("ProcessSessionId")
-type ProcessRuleName = NonEmptyStr where brand("ProcessRuleName")
+type ProcessNodeId = std.types.NonEmptyStr where brand("ProcessNodeId")
+type ProcessSessionId = std.types.NonEmptyStr where brand("ProcessSessionId")
+type ProcessRuleName = std.types.NonEmptyStr where brand("ProcessRuleName")
 type ProcessEventPosition = Int where range(min: 0), brand("ProcessEventPosition")
 
 type DeclaredProcessNodeMode
@@ -15,13 +12,13 @@ type DeclaredProcessNodeMode
   | Bucket
 
 type AttestationEvidence
-  = StructuralLensReceipt { lens_name: NonEmptyStr }
-  | IntegrationTestReceipt { test_name: NonEmptyStr, passed: Bool }
-  | ProseReceipt { text: NonEmptyStr }
+  = StructuralLensReceipt { lens_name: std.types.NonEmptyStr }
+  | IntegrationTestReceipt { test_name: std.types.NonEmptyStr, passed: Bool }
+  | ProseReceipt { text: std.types.NonEmptyStr }
 
 type Attestation {
   author: ProcessSessionId
-  text: NonEmptyStr
+  text: std.types.NonEmptyStr
   evidence: List<AttestationEvidence>
 }
 
@@ -34,7 +31,7 @@ type ProcessClosureRefusal
   | ProcessAlreadyClosed
   | ProcessModeNotDeclared
   | ProcessBucketNotDrained
-  | ProcessCompositeHasOpenChildren { open_children: FreeSemigroup<ProcessNodeId> }
+  | ProcessCompositeHasOpenChildren { open_children: std.algebra.FreeSemigroup<ProcessNodeId> }
 
 type ClosureEligibilityEffect
   = ClosureImproves
@@ -44,17 +41,17 @@ type ClosureEligibilityEffect
 
 type ProcessOperationEffect {
   closure_effect: ClosureEligibilityEffect
-  external_effect: OperationEffect
+  external_effect: std.effects.OperationEffect
 }
 
 type ReopenAttestation {
-  reason: NonEmptyStr
+  reason: std.types.NonEmptyStr
   attestation: Attestation
 }
 
 type RegressionAttestation {
-  reason: NonEmptyStr
-  retracted_subtree_signature: NonEmptyStr
+  reason: std.types.NonEmptyStr
+  retracted_subtree_signature: std.types.NonEmptyStr
   attestation: Attestation
 }
 
@@ -66,7 +63,7 @@ type ProcessOperation
     }
   | DecomposeProcessNode {
       parent: ProcessNodeId
-      children: FreeSemigroup<ProcessNodeId>
+      children: std.algebra.FreeSemigroup<ProcessNodeId>
       attestation: Attestation
     }
   | DrainProcessBucket {
@@ -101,7 +98,7 @@ type ProcessOperation
     }
   | RegressProcessSubtree {
       node: ProcessNodeId
-      retracted_child_ids: FreeSemigroup<ProcessNodeId>
+      retracted_child_ids: std.algebra.FreeSemigroup<ProcessNodeId>
       regression: RegressionAttestation
     }
   | AttestedClosureOverride {
@@ -111,19 +108,19 @@ type ProcessOperation
 
 type ProcessEvent {
   position: ProcessEventPosition
-  timestamp: Timestamp
+  timestamp: std.types.Timestamp
   operation: ProcessOperation
 }
 
-type ProcessEventLog = FreeMonoid<ProcessEvent>
+type ProcessEventLog = std.algebra.FreeMonoid<ProcessEvent>
 
 type BucketDrainState
   = BucketNotDrained
-  | BucketDrained { drained_at: Timestamp }
+  | BucketDrained { drained_at: std.types.Timestamp }
 
 type ProcessCloseState
   = ProcessOpen
-  | ProcessClosed { closed_at: Timestamp }
+  | ProcessClosed { closed_at: std.types.Timestamp }
 
 type ProcessNodeDeclarationState
   = ProcessModeMissing
@@ -137,5 +134,5 @@ type ProcessNodeFacts {
 }
 
 type ProcessGraph {
-  nodes: Map<ProcessNodeId, ProcessNodeFacts>
+  nodes: std.types.Map<ProcessNodeId, ProcessNodeFacts>
 }

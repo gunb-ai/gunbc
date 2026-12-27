@@ -1,0 +1,21 @@
+module test.fixture.sk11_regression.fx_gen_mod
+
+type Outcome<T>
+  = Accepted { value: T }
+  | Rejected { reason: String }
+
+fn compute(k: Int) -> Outcome<Int> {
+  if k > 0 {
+    Accepted { value: k }
+  } else {
+    Rejected { reason: "neg" }
+  }
+}
+
+type Holder { go: fn(Int) -> Outcome<Int> }
+
+fn get_fn(h: Holder) -> fn(Int) -> Outcome<Int> { h.go }
+
+fn boundary_door(f: fn(Int) -> Outcome<Int>) -> Int { 0 }
+
+type Sk11Box { v: Int }

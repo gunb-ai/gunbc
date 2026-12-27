@@ -1,0 +1,100 @@
+module test.claim.keyhole_stud_fit_witness
+
+
+fn iv(low: Int, high: Int) -> product.printed_chassis.keyhole_stud_fit.NmInterval {
+  product.printed_chassis.keyhole_stud_fit.NmInterval { low_nm: low, high_nm: high }
+}
+
+fn same(a: product.printed_chassis.keyhole_stud_fit.NmInterval, low: Int, high: Int) -> Bool { a.low_nm == low && a.high_nm == high }
+
+fn collins() -> product.printed_chassis.mt_collins_board_survey.CollinsKeyholeStudReading {
+  product.printed_chassis.mt_collins_board_survey.collins_keyhole_stud_2026_12_22.value
+}
+
+fn tenths(t: std.nat.Nat) -> product.printed_chassis.mt_collins_board_survey.LengthReading {
+  product.printed_chassis.mt_collins_board_survey.CaliperTenthMillimetres { tenths: t }
+}
+
+fn fit_with(rim: std.nat.Nat, slot: std.nat.Nat, board: std.nat.Nat, seat: std.nat.Nat) -> product.printed_chassis.keyhole_stud_fit.KeyholeStudFit {
+  let r = collins()
+  product.printed_chassis.mt_collins_board_survey.collins_stud_fit(
+    r: product.printed_chassis.mt_collins_board_survey.CollinsKeyholeStudReading {
+      stud_base_diameter: r.stud_base_diameter, stud_seat_height: tenths(t: seat), stud_neck_diameter: r.stud_neck_diameter,
+      stud_gap_under_rim: r.stud_gap_under_rim, stud_rim_diameter: tenths(t: rim), stud_tip_diameter: r.stud_tip_diameter,
+      stud_overall_height: r.stud_overall_height, stud_frame: r.stud_frame,
+      keyhole_entry_diameter: r.keyhole_entry_diameter, keyhole_slot_width: tenths(t: slot),
+      keyhole_overall_length: r.keyhole_overall_length, board_thickness: tenths(t: board),
+    },
+    underside: product.printed_chassis.mt_collins_board_survey.collins_backplate_protrusion_2026_12_22.value)
+}
+
+fn verdict(f: product.printed_chassis.keyhole_stud_fit.KeyholeStudFit) -> String {
+  match f {
+    product.printed_chassis.keyhole_stud_fit.StudGeometryCompatible { entry_clearance: _, neck_side_play: _, rim_overlap_per_side: _, axial_play: _, underside_clearance: _, travel_to_slot_end: _ } => "compatible"
+    product.printed_chassis.keyhole_stud_fit.RimDoesNotPassEntry { rim: _, entry: _ } => "rim-entry"
+    product.printed_chassis.keyhole_stud_fit.NeckDoesNotPassSlot { neck: _, slot: _ } => "neck-slot"
+    product.printed_chassis.keyhole_stud_fit.RimDoesNotOverlapSlot { rim: _, slot: _ } => "rim-slot"
+    product.printed_chassis.keyhole_stud_fit.BoardDoesNotFitUnderRim { board: _, gap: _ } => "board-gap"
+    product.printed_chassis.keyhole_stud_fit.SeatDoesNotClearUnderside { seat: _, protrusion: _ } => "seat-underside"
+    product.printed_chassis.keyhole_stud_fit.KeyholeTooShortForTravel { length: _, entry: _, neck: _ } => "travel"
+    product.printed_chassis.keyhole_stud_fit.SeatDoesNotSupportBoard { base: _, entry: _ } => "seat-entry"
+    product.printed_chassis.keyhole_stud_fit.StudProfileInconsistent { defect: _ } => "profile"
+  }
+}
+
+test fn the_measured_collins_stud_is_geometry_compatible_with_its_margins() -> Bool {
+  match product.printed_chassis.mt_collins_board_survey.collins_stud_fit(r: collins(), underside: product.printed_chassis.mt_collins_board_survey.collins_backplate_protrusion_2026_12_22.value) {
+    product.printed_chassis.keyhole_stud_fit.StudGeometryCompatible { entry_clearance: e, neck_side_play: n, rim_overlap_per_side: o, axial_play: a, underside_clearance: u, travel_to_slot_end: t } =>
+      same(a: e, low: 900000, high: 1100000) && same(a: n, low: 400000, high: 600000) && same(a: o, low: 1700000, high: 1800000)
+        && same(a: a, low: 50000, high: 350000) && same(a: u, low: 200000, high: 800000) && same(a: t, low: 8400000, high: 8600000)
+    product.printed_chassis.keyhole_stud_fit.RimDoesNotPassEntry { rim: _, entry: _ } => false
+    product.printed_chassis.keyhole_stud_fit.NeckDoesNotPassSlot { neck: _, slot: _ } => false
+    product.printed_chassis.keyhole_stud_fit.RimDoesNotOverlapSlot { rim: _, slot: _ } => false
+    product.printed_chassis.keyhole_stud_fit.BoardDoesNotFitUnderRim { board: _, gap: _ } => false
+    product.printed_chassis.keyhole_stud_fit.SeatDoesNotClearUnderside { seat: _, protrusion: _ } => false
+    product.printed_chassis.keyhole_stud_fit.KeyholeTooShortForTravel { length: _, entry: _, neck: _ } => false
+    product.printed_chassis.keyhole_stud_fit.SeatDoesNotSupportBoard { base: _, entry: _ } => false
+    product.printed_chassis.keyhole_stud_fit.StudProfileInconsistent { defect: _ } => false
+  }
+}
+
+test fn each_failed_dimension_refuses_with_its_own_cause() -> Bool {
+  verdict(f: fit_with(rim: 70, slot: 35, board: 20, seat: 30)) == "compatible"
+    && verdict(f: fit_with(rim: 80, slot: 35, board: 20, seat: 30)) == "rim-entry"
+    && verdict(f: fit_with(rim: 70, slot: 30, board: 20, seat: 30)) == "neck-slot"
+    && verdict(f: fit_with(rim: 70, slot: 70, board: 20, seat: 30)) == "rim-slot"
+    && verdict(f: fit_with(rim: 70, slot: 35, board: 21, seat: 30)) == "board-gap"
+    && verdict(f: fit_with(rim: 70, slot: 35, board: 20, seat: 27)) == "seat-underside"
+}
+
+test fn a_keyhole_too_short_for_the_neck_refuses_its_travel() -> Bool {
+  let stud = product.printed_chassis.keyhole_stud_fit.KeyholeStud {
+    base_diameter: iv(low: 8950000, high: 9050000), seat_height: iv(low: 2950000, high: 3050000), neck_diameter: iv(low: 2950000, high: 3050000),
+    gap_under_rim: iv(low: 2150000, high: 2250000), rim_diameter: iv(low: 6950000, high: 7050000), tip_diameter: iv(low: 3950000, high: 4050000),
+    overall_height: iv(low: 8450000, high: 8550000),
+  }
+  let short = product.printed_chassis.keyhole_stud_fit.BoardKeyhole { entry_diameter: iv(low: 7950000, high: 8050000), slot_width: iv(low: 3450000, high: 3550000), overall_length: iv(low: 5400000, high: 5500000) }
+  verdict(f: product.printed_chassis.keyhole_stud_fit.keyhole_stud_fit(stud: stud, hole: short, board_thickness: iv(low: 1950000, high: 2050000), underside_protrusion: iv(low: 2250000, high: 2750000))) == "travel"
+}
+
+fn stud_with(base: Int, tip: Int, overall: Int, neck: Int) -> product.printed_chassis.keyhole_stud_fit.KeyholeStud {
+  product.printed_chassis.keyhole_stud_fit.KeyholeStud {
+    base_diameter: iv(low: base - 50000, high: base + 50000), seat_height: iv(low: 2950000, high: 3050000), neck_diameter: iv(low: neck - 50000, high: neck + 50000),
+    gap_under_rim: iv(low: 2100000, high: 2300000), rim_diameter: iv(low: 6950000, high: 7050000), tip_diameter: iv(low: tip - 50000, high: tip + 50000),
+    overall_height: iv(low: overall - 50000, high: overall + 50000),
+  }
+}
+
+fn judged(stud: product.printed_chassis.keyhole_stud_fit.KeyholeStud) -> String {
+  verdict(f: product.printed_chassis.keyhole_stud_fit.keyhole_stud_fit(stud: stud,
+    hole: product.printed_chassis.keyhole_stud_fit.BoardKeyhole { entry_diameter: iv(low: 7950000, high: 8050000), slot_width: iv(low: 3450000, high: 3550000), overall_length: iv(low: 13950000, high: 14050000) },
+    board_thickness: iv(low: 1950000, high: 2050000), underside_protrusion: iv(low: 2250000, high: 2750000)))
+}
+
+test fn an_inconsistent_stud_profile_or_a_seat_inside_the_entry_refuses() -> Bool {
+  judged(stud: stud_with(base: 9000000, tip: 4000000, overall: 8500000, neck: 3000000)) == "compatible"
+    && judged(stud: stud_with(base: 9000000, tip: 8000000, overall: 8500000, neck: 3000000)) == "profile"
+    && judged(stud: stud_with(base: 9000000, tip: 4000000, overall: 5000000, neck: 3000000)) == "profile"
+    && judged(stud: stud_with(base: 9000000, tip: 4000000, overall: 8500000, neck: 7200000)) == "profile"
+    && judged(stud: stud_with(base: 7500000, tip: 4000000, overall: 8500000, neck: 3000000)) == "seat-entry"
+}

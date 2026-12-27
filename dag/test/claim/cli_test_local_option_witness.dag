@@ -1,0 +1,30 @@
+module test.claim.cli_test_local_option_witness
+
+
+fn test_rows() -> std.types.List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
+  gunbc.cli_dispatch_surface.gunbc_cli_subcommands() |> filter(sub => sub.verb == "test")
+}
+
+fn is_toggle(option: gunbc.cli_dispatch_surface.CliOptionRow) -> Bool {
+  match option.value {
+    gunbc.cli_dispatch_surface.CliTextValue { text_default: _ } => false
+    gunbc.cli_dispatch_surface.CliToggleValue => true
+    gunbc.cli_dispatch_surface.CliPortValue { port_default: _ } => false
+    gunbc.cli_dispatch_surface.CliMillisecondValue { millisecond_default: _ } => false
+  }
+}
+
+fn local_options(sub: gunbc.cli_dispatch_surface.CliSubcommandRow) -> std.types.List<gunbc.cli_dispatch_surface.CliOptionRow> {
+  gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_options(sub: sub) |> filter(o => o.long == "local")
+}
+
+test fn the_test_verb_carries_one_local_toggle_in_the_generated_dispatch() -> Bool {
+  let rows = test_rows()
+  (rows |> count) == 1 && (rows |> all(sub =>
+    (local_options(sub: sub) |> count) == 1 && (local_options(sub: sub) |> all(o => is_toggle(option: o) && o.field == "local"))
+  ))
+}
+
+test fn the_remote_verb_offers_no_local_option() -> Bool {
+  gunbc.cli_dispatch_surface.gunbc_cli_subcommands() |> filter(sub => sub.verb == "remote") |> all(sub => (local_options(sub: sub) |> count) == 0)
+}

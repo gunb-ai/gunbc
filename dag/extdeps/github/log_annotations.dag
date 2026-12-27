@@ -1,22 +1,19 @@
 module extdeps.github.log_annotations
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.log_annotations",
       decl_name: "gha_log_command_error",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -54,7 +51,6 @@ data annotation_set_output_prefix: String = "::set-output name="
 data annotation_add_mask_prefix: String = "::add-mask::"
 data annotation_stop_commands_prefix: String = "::stop-commands::"
 
-// GitHub reads a LOG LINE as a workflow command when the line begins with '::' — the same syntax the annotation prefixes above are built from. So any text this repo relays from a SUBJECT process (a child's captured stdout/stderr) can mint annotations in the parent run that no gunbc code authored: a red-control child whose stderr legitimately carries '::error::build verification: ...' annotates the parent as failing while the control PASSED. Neutralization is unconditional, not gated on a GitHub-target probe: a guard line-prefix is inert and readable on a plain terminal, so making it unconditional leaves no target-detection branch that could be wrong (gunbc.design_argument::fail_closed — construction over validation). The guard is a PREFIX, not an escape of '::', because only the line-initial position is command-bearing; prefixing therefore neutralizes every command in the cited table at once, including ones GitHub adds later, without editing the subject's bytes.
 data subject_text_line_guard: String = "| "
 
 fn neutralize_workflow_commands(text: String) -> String {
@@ -70,11 +66,6 @@ fn emit_line_shell(line: String) -> String {
   concat("printf '%s\\n' ", shell_single_quote(s: line))
 }
 
-// THE WORKFLOW-COMMAND LINE, ENCODED AS THE RUNNER PARSES IT (actions/toolkit packages/core
-// src/command.ts: escapeData escapes %, CR and LF in the message; escapeProperty additionally escapes
-// ':' and ','). One annotation is one line, so a multi-line message stays one command. Only the three
-// message-bearing annotation arms are encoded here; the others carry no free text a relayed notice
-// needs, and they refuse by returning Absent rather than minting a command this row has not modeled.
 fn gha_escape_data(s: String) -> String {
   replace(replace(replace(s, "%", "%25"), "\r", "%0D"), "\n", "%0A")
 }

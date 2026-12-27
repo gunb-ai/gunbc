@@ -1,19 +1,7 @@
 module test.claim.types_arch_collapse
 
-import extdeps.filesystem.filesystem_io
-import extdeps.container.oci.types {
-  Aarch64,
-  Armv7,
-  ImageConfigGoarchKnown,
-  ImageConfigGoarchUnknown,
-  ImageConfigGoarchUnrepresentable,
-  ImageConfigGoarchWireLabel,
-  image_config_goarch_label,
-  parse_image_config_goarch,
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data std_types_path: String = "dag/std/types.dag"
 data cpu_types_path: String = "dag/extdeps/cpu/types.dag"
@@ -41,40 +29,40 @@ test fn witness_single_architecture_authority_present() -> Bool {
 }
 
 test fn witness_goarch_parses_arm64_wire() -> Bool {
-  match parse_image_config_goarch("arm64") {
-    ImageConfigGoarchKnown { value: Aarch64 } => true
-    ImageConfigGoarchUnknown { wire: _ } => false
-    ImageConfigGoarchKnown { value: X86_64 } => false
-    ImageConfigGoarchKnown { value: X86 } => false
-    ImageConfigGoarchKnown { value: Arm } => false
-    ImageConfigGoarchKnown { value: Armv7 } => false
-    ImageConfigGoarchKnown { value: Mips } => false
-    ImageConfigGoarchKnown { value: Mipsel } => false
-    ImageConfigGoarchKnown { value: Mips64 } => false
-    ImageConfigGoarchKnown { value: Mips64el } => false
-    ImageConfigGoarchKnown { value: Riscv64 } => false
-    ImageConfigGoarchKnown { value: Wasm32 } => false
+  match extdeps.container.oci.types.parse_image_config_goarch("arm64") {
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: extdeps.toolchain.types.Aarch64 } => true
+    extdeps.container.oci.types.ImageConfigGoarchUnknown { wire: _ } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: X86_64 } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: X86 } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: Arm } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: extdeps.toolchain.types.Armv7 } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: Mips } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: Mipsel } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: Mips64 } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: Mips64el } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: Riscv64 } => false
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: Wasm32 } => false
   }
 }
 
 test fn witness_goarch_rejects_unknown_wire() -> Bool {
-  match parse_image_config_goarch("plan9") {
-    ImageConfigGoarchUnknown { wire: _ } => true
-    ImageConfigGoarchKnown { value: _ } => false
+  match extdeps.container.oci.types.parse_image_config_goarch("plan9") {
+    extdeps.container.oci.types.ImageConfigGoarchUnknown { wire: _ } => true
+    extdeps.container.oci.types.ImageConfigGoarchKnown { value: _ } => false
   }
 }
 
 test fn witness_goarch_label_roundtrips_known() -> Bool {
-  match image_config_goarch_label(Aarch64) {
-    ImageConfigGoarchWireLabel { wire: w } => w == "arm64"
-    ImageConfigGoarchUnrepresentable => false
+  match extdeps.container.oci.types.image_config_goarch_label(extdeps.toolchain.types.Aarch64) {
+    extdeps.container.oci.types.ImageConfigGoarchWireLabel { wire: w } => w == "arm64"
+    extdeps.container.oci.types.ImageConfigGoarchUnrepresentable => false
   }
 }
 
 test fn witness_goarch_label_unrepresentable_armv7() -> Bool {
-  match image_config_goarch_label(Armv7) {
-    ImageConfigGoarchUnrepresentable => true
-    ImageConfigGoarchWireLabel { wire: _ } => false
+  match extdeps.container.oci.types.image_config_goarch_label(extdeps.toolchain.types.Armv7) {
+    extdeps.container.oci.types.ImageConfigGoarchUnrepresentable => true
+    extdeps.container.oci.types.ImageConfigGoarchWireLabel { wire: _ } => false
   }
 }
 

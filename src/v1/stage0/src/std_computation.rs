@@ -6,22 +6,10 @@ use self::IterationDimension::*;
 use self::IterationPrimitive::*;
 use self::ShrinkFactor::*;
 use self::SizeBound::*;
-use crate::std_algebra::AlgebraProfile::{
-    ApproximateFieldProfile, BooleanAlgebraProfile, FinitePowerSetProfile,
-    FinitelySupportedFunctionProfile, FreeMonoidCollectionProfile, FreeMonoidScalarProfile,
-    OrderedRingProfile, OrderedSemiringProfile, PartialFunctionProfile,
-    PointwisePowerCollectionProfile,
-};
-pub use crate::std_algebra::{kernel_algebra_profile, AlgebraProfile};
-pub use crate::std_optional::Optional;
-use crate::std_termination::DescentEvidence::{DescentUnknown, NonIncreasing, Strict};
-use crate::std_termination::PositiveDescentAmount::{AdditionalStep, OneStep};
-use crate::std_termination::ProportionalDivisor::{DivideByTwo, StrictlyLarger};
-use crate::std_termination::RankingDimension::*;
-pub use crate::std_termination::{
-    positive_descent_count, DescentEvidence, PositiveDescentAmount, ProportionalDivisor,
-    RankingDimension,
-};
+pub use crate::std_algebra::AlgebraProfile;
+use crate::std_algebra::AlgebraProfile::*;
+pub use crate::std_termination::DescentEvidence;
+use crate::std_termination::DescentEvidence::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -32,13 +20,25 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum SizeBound {
-    CollectionSize { param: String },
-    ParserStreamSize { witness: String },
-    WorklistDrainSize { element: String },
-    SubtreeSize { param: String },
-    ArithmeticParam { param: String },
+    CollectionSize {
+        param: String,
+    },
+    ParserStreamSize {
+        witness: String,
+    },
+    WorklistDrainSize {
+        element: String,
+    },
+    SubtreeSize {
+        param: String,
+    },
+    ArithmeticParam {
+        param: String,
+    },
     ExplicitCountZero,
-    ExplicitCountPositive { steps: Rc<PositiveDescentAmount> },
+    ExplicitCountPositive {
+        steps: Rc<crate::std_termination::PositiveDescentAmount>,
+    },
     Forever,
 }
 
@@ -55,15 +55,15 @@ pub enum CallPattern {
         accessor: String,
     },
     CollectionShrinkCall {
-        amount: Rc<PositiveDescentAmount>,
+        amount: Rc<crate::std_termination::PositiveDescentAmount>,
         collection: String,
     },
     ArithmeticSubtractCall {
-        steps: Rc<PositiveDescentAmount>,
+        steps: Rc<crate::std_termination::PositiveDescentAmount>,
         ring_param: String,
     },
     ArithmeticDivideCall {
-        divisor: Rc<ProportionalDivisor>,
+        divisor: Rc<crate::std_termination::ProportionalDivisor>,
         ring_param: String,
     },
     ParserAdvanceCall {
@@ -82,15 +82,19 @@ pub enum CallPattern {
 #[serde(tag = "_variant")]
 pub enum ShrinkFactor {
     UnitShrink,
-    ConstantShrink { steps: Rc<PositiveDescentAmount> },
-    ProportionalShrink { divisor: Rc<ProportionalDivisor> },
+    ConstantShrink {
+        steps: Rc<crate::std_termination::PositiveDescentAmount>,
+    },
+    ProportionalShrink {
+        divisor: Rc<crate::std_termination::ProportionalDivisor>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LoweringTarget {
     pub primitive: IterationPrimitive,
     pub bound: Rc<SizeBound>,
-    pub evidence: DescentEvidence,
+    pub evidence: crate::std_termination::DescentEvidence,
     pub factor: Option<Rc<ShrinkFactor>>,
 }
 
@@ -106,13 +110,15 @@ pub enum IterationPrimitive {
 
 pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
     match (*pattern.clone()).clone() {
-        CallPattern::ChildAccessorCall { accessor: a, .. } => Rc::new(LoweringTarget {
-            primitive: IterationPrimitive::Descend,
-            bound: Rc::new(SizeBound::SubtreeSize { param: a.clone() }),
-            evidence: DescentEvidence::Strict,
-            factor: std::option::Option::None,
-        }),
-        CallPattern::CollectionShrinkCall {
+        crate::std_computation::CallPattern::ChildAccessorCall { accessor: a, .. } => {
+            Rc::new(LoweringTarget {
+                primitive: IterationPrimitive::Descend,
+                bound: Rc::new(SizeBound::SubtreeSize { param: a.clone() }),
+                evidence: DescentEvidence::Strict,
+                factor: std::option::Option::None,
+            })
+        }
+        crate::std_computation::CallPattern::CollectionShrinkCall {
             amount: p,
             collection: c,
             ..
@@ -122,7 +128,7 @@ pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
             evidence: DescentEvidence::Strict,
             factor: Some(Rc::new(ShrinkFactor::ConstantShrink { steps: p.clone() })),
         }),
-        CallPattern::ArithmeticSubtractCall {
+        crate::std_computation::CallPattern::ArithmeticSubtractCall {
             steps: p,
             ring_param: r,
             ..
@@ -132,7 +138,7 @@ pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
             evidence: DescentEvidence::Strict,
             factor: Some(Rc::new(ShrinkFactor::ConstantShrink { steps: p.clone() })),
         }),
-        CallPattern::ArithmeticDivideCall {
+        crate::std_computation::CallPattern::ArithmeticDivideCall {
             divisor: d,
             ring_param: r,
             ..
@@ -144,19 +150,23 @@ pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
                 divisor: d.clone(),
             })),
         }),
-        CallPattern::ParserAdvanceCall { witness: w, .. } => Rc::new(LoweringTarget {
-            primitive: IterationPrimitive::Fold,
-            bound: Rc::new(SizeBound::ParserStreamSize { witness: w.clone() }),
-            evidence: DescentEvidence::Strict,
-            factor: std::option::Option::None,
-        }),
-        CallPattern::WorklistDrainCall { element: e, .. } => Rc::new(LoweringTarget {
-            primitive: IterationPrimitive::Fold,
-            bound: Rc::new(SizeBound::WorklistDrainSize { element: e.clone() }),
-            evidence: DescentEvidence::Strict,
-            factor: std::option::Option::None,
-        }),
-        CallPattern::FoldBodyCall {
+        crate::std_computation::CallPattern::ParserAdvanceCall { witness: w, .. } => {
+            Rc::new(LoweringTarget {
+                primitive: IterationPrimitive::Fold,
+                bound: Rc::new(SizeBound::ParserStreamSize { witness: w.clone() }),
+                evidence: DescentEvidence::Strict,
+                factor: std::option::Option::None,
+            })
+        }
+        crate::std_computation::CallPattern::WorklistDrainCall { element: e, .. } => {
+            Rc::new(LoweringTarget {
+                primitive: IterationPrimitive::Fold,
+                bound: Rc::new(SizeBound::WorklistDrainSize { element: e.clone() }),
+                evidence: DescentEvidence::Strict,
+                factor: std::option::Option::None,
+            })
+        }
+        crate::std_computation::CallPattern::FoldBodyCall {
             outer_collection: oc,
             ..
         } => Rc::new(LoweringTarget {
@@ -165,7 +175,7 @@ pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
             evidence: DescentEvidence::NonIncreasing,
             factor: std::option::Option::None,
         }),
-        CallPattern::SameArgumentCall => Rc::new(LoweringTarget {
+        crate::std_computation::CallPattern::SameArgumentCall => Rc::new(LoweringTarget {
             primitive: IterationPrimitive::Repeat,
             bound: Rc::new(SizeBound::Forever),
             evidence: DescentEvidence::NonIncreasing,
@@ -176,27 +186,29 @@ pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
 
 pub fn size_bound_param(bound: Rc<SizeBound>) -> Option<String> {
     match (*bound.clone()).clone() {
-        SizeBound::SubtreeSize { param: p, .. } => Some(p.clone()),
-        SizeBound::CollectionSize { param: p, .. } => Some(p.clone()),
-        SizeBound::ParserStreamSize { witness: w, .. } => Some(w.clone()),
-        SizeBound::WorklistDrainSize { element: e, .. } => Some(e.clone()),
-        SizeBound::ArithmeticParam { param: p, .. } => Some(p.clone()),
-        SizeBound::ExplicitCountZero => std::option::Option::None,
-        SizeBound::ExplicitCountPositive { steps: _, .. } => std::option::Option::None,
-        SizeBound::Forever => std::option::Option::None,
+        crate::std_computation::SizeBound::SubtreeSize { param: p, .. } => Some(p.clone()),
+        crate::std_computation::SizeBound::CollectionSize { param: p, .. } => Some(p.clone()),
+        crate::std_computation::SizeBound::ParserStreamSize { witness: w, .. } => Some(w.clone()),
+        crate::std_computation::SizeBound::WorklistDrainSize { element: e, .. } => Some(e.clone()),
+        crate::std_computation::SizeBound::ArithmeticParam { param: p, .. } => Some(p.clone()),
+        crate::std_computation::SizeBound::ExplicitCountZero => std::option::Option::None,
+        crate::std_computation::SizeBound::ExplicitCountPositive { steps: _, .. } => {
+            std::option::Option::None
+        }
+        crate::std_computation::SizeBound::Forever => std::option::Option::None,
     }
 }
 
 pub fn is_constant_bound(bound: Rc<SizeBound>) -> bool {
     match (*bound.clone()).clone() {
-        SizeBound::CollectionSize { param: _, .. } => false,
-        SizeBound::ParserStreamSize { witness: _, .. } => false,
-        SizeBound::WorklistDrainSize { element: _, .. } => false,
-        SizeBound::SubtreeSize { param: _, .. } => false,
-        SizeBound::ArithmeticParam { param: _, .. } => false,
-        SizeBound::ExplicitCountZero => true,
-        SizeBound::ExplicitCountPositive { steps: _, .. } => true,
-        SizeBound::Forever => true,
+        crate::std_computation::SizeBound::CollectionSize { param: _, .. } => false,
+        crate::std_computation::SizeBound::ParserStreamSize { witness: _, .. } => false,
+        crate::std_computation::SizeBound::WorklistDrainSize { element: _, .. } => false,
+        crate::std_computation::SizeBound::SubtreeSize { param: _, .. } => false,
+        crate::std_computation::SizeBound::ArithmeticParam { param: _, .. } => false,
+        crate::std_computation::SizeBound::ExplicitCountZero => true,
+        crate::std_computation::SizeBound::ExplicitCountPositive { steps: _, .. } => true,
+        crate::std_computation::SizeBound::Forever => true,
     }
 }
 
@@ -206,16 +218,26 @@ pub fn forever_iteration_bound() -> i64 {
 
 pub fn constant_bound_value(bound: Rc<SizeBound>) -> Option<i64> {
     match (*bound.clone()).clone() {
-        SizeBound::CollectionSize { param: _, .. } => std::option::Option::None,
-        SizeBound::ParserStreamSize { witness: _, .. } => std::option::Option::None,
-        SizeBound::WorklistDrainSize { element: _, .. } => std::option::Option::None,
-        SizeBound::SubtreeSize { param: _, .. } => std::option::Option::None,
-        SizeBound::ArithmeticParam { param: _, .. } => std::option::Option::None,
-        SizeBound::ExplicitCountZero => Some(0),
-        SizeBound::ExplicitCountPositive { steps: s, .. } => {
+        crate::std_computation::SizeBound::CollectionSize { param: _, .. } => {
+            std::option::Option::None
+        }
+        crate::std_computation::SizeBound::ParserStreamSize { witness: _, .. } => {
+            std::option::Option::None
+        }
+        crate::std_computation::SizeBound::WorklistDrainSize { element: _, .. } => {
+            std::option::Option::None
+        }
+        crate::std_computation::SizeBound::SubtreeSize { param: _, .. } => {
+            std::option::Option::None
+        }
+        crate::std_computation::SizeBound::ArithmeticParam { param: _, .. } => {
+            std::option::Option::None
+        }
+        crate::std_computation::SizeBound::ExplicitCountZero => Some(0),
+        crate::std_computation::SizeBound::ExplicitCountPositive { steps: s, .. } => {
             Some(crate::std_termination::positive_descent_count(s.clone()))
         }
-        SizeBound::Forever => Some(forever_iteration_bound()),
+        crate::std_computation::SizeBound::Forever => Some(forever_iteration_bound()),
     }
 }
 
@@ -231,18 +253,32 @@ pub enum IterationDimension {
 
 pub fn algebra_profile_to_dimension(profile: AlgebraProfile) -> Option<IterationDimension> {
     match profile.clone() {
-        AlgebraProfile::FreeMonoidCollectionProfile => Some(IterationDimension::CollectionFold),
-        AlgebraProfile::FreeMonoidScalarProfile => Some(IterationDimension::CollectionFold),
-        AlgebraProfile::FinitePowerSetProfile => Some(IterationDimension::CollectionFold),
-        AlgebraProfile::FinitelySupportedFunctionProfile => {
+        crate::std_algebra::AlgebraProfile::FreeMonoidCollectionProfile => {
             Some(IterationDimension::CollectionFold)
         }
-        AlgebraProfile::PointwisePowerCollectionProfile => std::option::Option::None,
-        AlgebraProfile::PartialFunctionProfile => std::option::Option::None,
-        AlgebraProfile::OrderedRingProfile => Some(IterationDimension::ArithmeticRepeat),
-        AlgebraProfile::OrderedSemiringProfile => Some(IterationDimension::ArithmeticRepeat),
-        AlgebraProfile::ApproximateFieldProfile => Some(IterationDimension::ArithmeticRepeat),
-        AlgebraProfile::BooleanAlgebraProfile => std::option::Option::None,
+        crate::std_algebra::AlgebraProfile::FreeMonoidScalarProfile => {
+            Some(IterationDimension::CollectionFold)
+        }
+        crate::std_algebra::AlgebraProfile::FinitePowerSetProfile => {
+            Some(IterationDimension::CollectionFold)
+        }
+        crate::std_algebra::AlgebraProfile::FinitelySupportedFunctionProfile => {
+            Some(IterationDimension::CollectionFold)
+        }
+        crate::std_algebra::AlgebraProfile::PointwisePowerCollectionProfile => {
+            std::option::Option::None
+        }
+        crate::std_algebra::AlgebraProfile::PartialFunctionProfile => std::option::Option::None,
+        crate::std_algebra::AlgebraProfile::OrderedRingProfile => {
+            Some(IterationDimension::ArithmeticRepeat)
+        }
+        crate::std_algebra::AlgebraProfile::OrderedSemiringProfile => {
+            Some(IterationDimension::ArithmeticRepeat)
+        }
+        crate::std_algebra::AlgebraProfile::ApproximateFieldProfile => {
+            Some(IterationDimension::ArithmeticRepeat)
+        }
+        crate::std_algebra::AlgebraProfile::BooleanAlgebraProfile => std::option::Option::None,
     }
 }
 
@@ -250,7 +286,10 @@ pub fn type_iteration_dimension(type_name: String) -> Option<IterationDimension>
     if (type_name.clone() == "Node".to_string()) {
         Some(IterationDimension::TreeDescent)
     } else {
-        match v1_rt::map_get(&kernel_algebra_profile(), type_name.clone()) {
+        match v1_rt::map_get(
+            &crate::std_algebra::kernel_algebra_profile(),
+            type_name.clone(),
+        ) {
             Some(p) => algebra_profile_to_dimension(p.clone()),
             std::option::Option::None => std::option::Option::None,
         }

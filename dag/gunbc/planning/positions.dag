@@ -1,0 +1,47 @@
+module gunbc.planning.positions
+
+
+type PlanPosition {
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  goal: String
+  depth: Int
+}
+
+type PositionWalk {
+  seen: std.types.Set<String>
+  pending: std.types.List<PlanPosition>
+  positions: std.types.List<PlanPosition>
+}
+
+fn position(id: gunbc.planning.piece.PieceId, goal: String, depth: Int) -> PlanPosition {
+  PlanPosition { node: (id as String) as gunbc.roadmap.roadmap_model.RoadmapNodeId, goal: goal, depth: depth }
+}
+
+fn visit_position(index: std.types.Map<String, gunbc.planning.piece.Piece>, walk: PositionWalk, row: PlanPosition) -> PositionWalk {
+  let key = row.node as String
+  if set_contains(walk.seen, key) { walk } else {
+    match std.algebra.map_lookup(m: index, key: key) {
+      Absent => walk
+      Present { value: p } => PositionWalk {
+        seen: set_insert(walk.seen, key),
+        pending: concat(walk.pending, map(p.needs, id => position(id: id, goal: row.goal, depth: row.depth + 1))),
+        positions: concat(walk.positions, [row]),
+      }
+    }
+  }
+}
+
+fn walk_positions(index: std.types.Map<String, gunbc.planning.piece.Piece>, walk: PositionWalk) -> std.types.List<PlanPosition> {
+  if count(walk.pending) == 0 { walk.positions } else {
+    let start = PositionWalk { seen: walk.seen, pending: [], positions: walk.positions }
+    let next = fold(walk.pending, init: start, f: (acc, row) => visit_position(index: index, walk: acc, row: row))
+    walk_positions(index: index, walk: next)
+  }
+}
+
+fn positions_of(given: gunbc.planning.piece.Plan) -> std.types.List<PlanPosition> {
+  let roots = map(gunbc.planning.piece.plan_roots(plan: given), id => position(id: id, goal: id as String, depth: 0))
+  walk_positions(index: gunbc.planning.piece.plan_index(given: given), walk: PositionWalk { seen: empty_set(), pending: roots, positions: [] })
+}
+
+data plan_positions: std.types.List<PlanPosition> = positions_of(given: gunbc.planning.plan.plan)

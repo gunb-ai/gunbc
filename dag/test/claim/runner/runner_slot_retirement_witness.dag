@@ -1,840 +1,597 @@
 module test.claim.runner.runner_slot_retirement_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr, String, Int, List }
-import std.algebra { length }
-import product.host_identity { HostIdentity }
-import gunbc.systemctl_show_read {
-  systemctl_show_property_value_from_stdout,
-  SystemdPropertyCaptured,
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-}
-import gunbc.host.host_axis_caps {
-  CapRaiseAdmitted,
-  CapRaiseBlockedIncompleteEvidence,
-  CapRaiseBlockedPendingRetirement,
-  CapRaiseBlockedUnobserved,
-  cap_raise_standing,
-  SurplusSlotsObserved,
-  SurplusSlotsUnobserved,
-}
-import gunbc.runner.runner_slot_allocation {
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  RunnerWidthUnresolvedCause, WidthMemoryDenominatorUnestablished,
-  gunbc_runner_committed_width,
-  host_committed_identities_at,
-  fabric_execution_slot_identities,
-}
-import gunbc.runner.runner_host_deploy {
-  runner_host_deploy_of, RunnerHostDeployAdmitted, RunnerHostDeployZeroWidthAdmitted, RunnerHostDeployWidthRefused, srv1_runner_host_spec,
-}
-import gunbc.runner.runner_slot_population_census { committed_unit_names_at }
-import gunbc.runner.runner_width_transition {
-  required_retirees_for_host,
-  RequiredRetirees, RetireesKnown, RetireesUnresolved,
-  TransitionPopulationUndecidable,
-  transition_population_agreement_over,
-  transition_required_retirees_at,
-  transition_row_for_host,
-  RunnerWidthTransition,
-  host_width_transition_standing,
-  HostHasNoOpenTransition,
-  HostTransitionOpen,
-  transition_population_agreement,
-  TransitionPopulationAgrees,
-  TransitionPopulationDisagrees,
-  slot_width_transition_26_25,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.host.host_operation_exec {
-  SystemctlMaskNow,
-  CgroupReadEvents,
-  HostOperationObserved,
-  HostOperationRefused,
-  HostOperationOutcome,
-  host_operation_materialize_argv,
-}
-import gunbc.host.host_effect { LocalShell }
-import extdeps.linux.cgroup_v2 { cgroup_v2_events_path }
-import std.operation_argv { ArgvMaterialized, ArgvMaterializationRefused }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import gunbc.runner.runner_slot_retirement {
-  host_maskable_units,
-  CgroupObservedEmpty,
-  CgroupObservedPopulated,
-  CgroupAbsent,
-  CgroupUnobserved,
-  RetirementComplete,
-  RetirementPendingDrain,
-  RetirementUnobserved,
-  RunnerRetirementObservation,
-  runner_retirement_standing,
-  surplus_observation_after_retirement,
-  AuthorizedDisruptiveRetirement,
-  GracefulRetirement,
-  InterruptionAuthorization,
-  srv4_transition_interruption_authorization,
-  srv1_transition_interruption_authorization,
-  interruption_authorization_for_host,
-  HostInterruptionAuthorizationPresent,
-  HostInterruptionAuthorizationAbsent,
-  interruption_authorization_covers,
-  RetirementAttempted,
-  RetirementMethodRefused,
-  attempt_completes_retirement,
-  attempt_retirement,
-  surplus_observation_after_attempts,
-  surplus_observation_from_census_and_retirement,
-  retirement_observation_unreadable,
-  retirement_observation_from_readings,
-  authorized_retirement_actuation,
-  cgroup_occupancy_from_reads,
-  observe_slot_cgroup_occupancy,
-  RunnerRetirementStanding,
-  control_group_property_means_cgroup_absent,
-  retirement_property_text,
-  RetirementPropertyRead,
-  RetirementPropertyUnreadable,
-  transition_interruption_coverage,
-  fabric_purpose_interruption_scope,
-  interruption_authorization_for_host,
-  HostInterruptionAuthorizationPresent,
-  HostInterruptionAuthorizationAbsent,
-  TransitionFullyPermitted,
-  TransitionRetireesNotPermitted,
-  RetirementActuationAuthorized,
-  RetirementActuationRefused,
-  transition_retirement_admission_over,
-  SlotRetirementEvidencePresent,
-  SlotRetirementEvidenceAbsent,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn drained() -> RunnerRetirementObservation {
-  RunnerRetirementObservation {
-    unit: "actions-runner@srv1-14.service",
+fn drained() -> gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+  gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+    unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14),
     replacement_inhibited: true,
     service_running: false,
-    occupancy: CgroupObservedEmpty,
+    occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedEmpty,
   }
 }
 
-// THE POSITIVE CONTROL. Without it every refusal below is satisfied by a predicate that never
-// completes, which is the failure a refusal-only suite cannot see.
 test fn a_fully_drained_slot_is_retired() -> Bool {
-  match runner_retirement_standing(o: drained()) {
-    RetirementComplete { unit: _ } => true
-    RetirementPendingDrain { unit: _, cause: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(o: drained()) {
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// A UNIT STILL PRESENT IS NOT RETIRED, and it is not stopped either -- admitted work finishes.
 test fn a_present_unit_is_pending_rather_than_stopped() -> Bool {
-  match runner_retirement_standing(
-    o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: (gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14),
       replacement_inhibited: true,
       service_running: true,
-      occupancy: CgroupObservedPopulated,
-    }
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
+    })
   ) {
-    RetirementPendingDrain { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// THE ORPHAN STATE: THE UNIT IS GONE AND ITS CGROUP IS NOT EMPTY. This is the exact class the
-// teardown drop-in (ExitType=main, KillMode=control-group) was landed to prevent -- a unit
-// reporting stopped while Runner.Worker, claim_executor and gunbc keep running under it. Capacity
-// must stay charged, because that work is still holding memory.
 test fn a_gone_unit_with_a_populated_cgroup_is_not_retired() -> Bool {
-  match runner_retirement_standing(
-    o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: (gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14),
       replacement_inhibited: true,
       service_running: false,
-      occupancy: CgroupObservedPopulated,
-    }
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
+    })
   ) {
-    RetirementPendingDrain { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// AN UNREADABLE CGROUP IS UNOBSERVED, NOT EMPTY. A count that could not be taken and a count of zero
-// have opposite consequences; treating the first as the second releases a ceiling on evidence
-// nobody has.
 test fn an_unreadable_cgroup_is_unobserved_not_empty() -> Bool {
-  match runner_retirement_standing(
-    o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: (gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14),
       replacement_inhibited: true,
       service_running: false,
-      occupancy: CgroupUnobserved { cause: "probe" },
-    }
+      occupancy: (gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: "probe" }),
+    })
   ) {
-    RetirementUnobserved { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementPendingDrain { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => false
   }
 }
 
-// A DRAIN WITHOUT INHIBITION NEVER COMPLETES. An ephemeral runner exits after one job and is
-// restarted by its manager, so a slot drained without inhibiting replacement simply returns.
 test fn an_uninhibited_slot_cannot_complete_a_drain() -> Bool {
-  match runner_retirement_standing(
-    o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: (gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14),
       replacement_inhibited: false,
       service_running: false,
-      occupancy: CgroupObservedEmpty,
-    }
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedEmpty,
+    })
   ) {
-    RetirementPendingDrain { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// THE END-TO-END JOIN: one drained slot and one still draining must leave the raise BLOCKED, and the
-// blocked standing must name the slot that is not done.
 test fn a_partial_drain_still_blocks_the_raise() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: surplus_observation_after_retirement(
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_after_retirement(
       standings: [
-        runner_retirement_standing(o: drained()),
-        runner_retirement_standing(
-          o: RunnerRetirementObservation {
-            unit: "actions-runner@srv1-15.service",
+        gunbc.runner.runner_slot_retirement.runner_retirement_standing(o: drained()),
+        gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+          o: (gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+            unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 15),
             replacement_inhibited: true,
             service_running: true,
-            occupancy: CgroupObservedPopulated,
-          }
+            occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
+          })
         ),
       ]
     )
   ) {
-    CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
-    CapRaiseAdmitted => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
-// AND A COMPLETE DRAIN ADMITS IT. This is the only path to a raise in the whole transaction.
 test fn a_complete_drain_admits_the_raise() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: surplus_observation_after_retirement(standings: [runner_retirement_standing(o: drained())])
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_after_retirement(standings: [gunbc.runner.runner_slot_retirement.runner_retirement_standing(o: drained())])
   ) {
-    CapRaiseAdmitted => true
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => true
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
-// ── PERMISSION IS NOT MEASUREMENT: THE TWO-METHOD CONTRACT ─────────────────────────────────────
-
-// THE WITNESS CONSUMES THE DECLARED AUTHORIZATION AND CANNOT MINT ONE. The first draft of this file
-// constructed an `InterruptionAuthorization` inline and the compiler refused it:
-// `sole_constructor type 'InterruptionAuthorization' cannot be constructed outside its defining
-// module`. So the out-of-scope row below tests a unit the OPERATOR'S OWN scope omits, which is a
-// stronger property than testing against a scope the test invented.
-fn srv4_surplus_authorization() -> InterruptionAuthorization {
-  srv4_transition_interruption_authorization
+fn srv4_surplus_authorization() -> gunbc.runner.runner_slot_retirement.InterruptionAuthorization {
+  gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization
 }
 
-fn drained_unit(unit: String) -> RunnerRetirementObservation {
-  RunnerRetirementObservation {
+fn drained_unit(unit: String) -> gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+  gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
     unit: unit,
     replacement_inhibited: true,
     service_running: false,
-    occupancy: CgroupObservedEmpty,
+    occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedEmpty,
   }
 }
 
-// THE GRACEFUL METHOD MUST REFUSE, NOT SUCCEED QUIETLY. It is modelled because it is the right
-// method where a service commitment requires completion, and it is not implemented. The dangerous
-// shape would be a no-op that returns `RetirementComplete` -- an unimplemented path reporting a
-// finished drain. This row is the wall against that.
 test fn selecting_the_unimplemented_graceful_method_refuses() -> Bool {
-  match attempt_retirement(
-    method: GracefulRetirement,
+  match gunbc.runner.runner_slot_retirement.attempt_retirement(
+    method: gunbc.runner.runner_slot_retirement.GracefulRetirement,
     observation: drained_unit(unit: "actions-runner@srv4-16.service"),
     work_interrupted: false,
   ) {
-    RetirementMethodRefused { unit: _, method_label: l, cause: _ } => l == "GracefulRetirement"
-    RetirementAttempted { outcome: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementMethodRefused { unit: _, method_label: l, cause: _ } => l == "GracefulRetirement"
+    gunbc.runner.runner_slot_retirement.RetirementAttempted { outcome: _ } => false
   }
 }
 
-// AND A REFUSED ATTEMPT CONTRIBUTES NO COMPLETION, even though the observation it was handed shows a
-// fully drained slot. That is the separation: the host state was not brought about by the method
-// that was refused, so it cannot be claimed by it.
 test fn a_refused_method_cannot_borrow_the_observations_answer() -> Bool {
-  !attempt_completes_retirement(
-    a: attempt_retirement(
-      method: GracefulRetirement,
+  !gunbc.runner.runner_slot_retirement.attempt_completes_retirement(
+    a: gunbc.runner.runner_slot_retirement.attempt_retirement(
+      method: gunbc.runner.runner_slot_retirement.GracefulRetirement,
       observation: drained_unit(unit: "actions-runner@srv4-16.service"),
       work_interrupted: false,
     )
   )
 }
 
-// THE AUTHORIZED DISRUPTIVE METHOD COMPLETES, and this is the path this transition uses.
 test fn the_authorized_disruptive_method_completes_on_a_drained_slot() -> Bool {
-  attempt_completes_retirement(
-    a: attempt_retirement(
-      method: AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
+  gunbc.runner.runner_slot_retirement.attempt_completes_retirement(
+    a: gunbc.runner.runner_slot_retirement.attempt_retirement(
+      method: gunbc.runner.runner_slot_retirement.AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
       observation: drained_unit(unit: "actions-runner@srv4-16.service"),
       work_interrupted: true,
     )
   )
 }
 
-// THE COVERAGE FIXTURES NAME srv4-16 AND srv4-17, NOT 13 AND 14. srv4's interruption authorization used to
-// type out 13..21, from the width as of 2026-09-12; the scope is now derived from the width the model commits
-// to (gunbc.runner.runner_slot_retirement::host_surplus_unit_scope), and at width 15 the surplus is 16..21 --
-// 13, 14 and 15 are CI members the model keeps (gunbc.roadmap.fleet-mask-grants-cover-slots-the-model-keeps).
-// A fixture that asked about 13 would now be a fixture about a kept slot, which is not what these claims test.
-// SCOPE IS PER UNIT, NOT PER HOST OR PER ENVIRONMENT. Permission to interrupt srv4-16 and srv4-17 is
-// not permission to interrupt srv4-15, and no "this is a dev box" reading may supply it.
 test fn interruption_outside_the_authorized_scope_refuses() -> Bool {
-  match attempt_retirement(
-    method: AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
+  match gunbc.runner.runner_slot_retirement.attempt_retirement(
+    method: (gunbc.runner.runner_slot_retirement.AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() }),
     observation: drained_unit(unit: "actions-runner@srv4-01.service"),
     work_interrupted: true,
   ) {
-    RetirementMethodRefused { unit: u, method_label: _, cause: _ } => u == "actions-runner@srv4-01.service"
-    RetirementAttempted { outcome: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementMethodRefused { unit: u, method_label: _, cause: _ } => u == "actions-runner@srv4-01.service"
+    gunbc.runner.runner_slot_retirement.RetirementAttempted { outcome: _ } => false
   }
 }
 
-// AN INTERRUPTED JOB IS NEVER REPORTED AS A GRACEFUL DRAIN OR AS A FINISHED JOB. The receipt carries
-// the method and the interruption separately from the standing, so "retired" cannot be read as "the
-// work completed".
 test fn an_interrupted_retirement_is_labelled_as_interrupted() -> Bool {
-  match attempt_retirement(
-    method: AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
+  match gunbc.runner.runner_slot_retirement.attempt_retirement(
+    method: (gunbc.runner.runner_slot_retirement.AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() }),
     observation: drained_unit(unit: "actions-runner@srv4-17.service"),
     work_interrupted: true,
   ) {
-    RetirementAttempted { outcome: out } =>
+    gunbc.runner.runner_slot_retirement.RetirementAttempted { outcome: out } =>
       out.work_interrupted
         && out.method_label == "AuthorizedDisruptiveRetirement"
         && out.method_label != "GracefulRetirement"
-    RetirementMethodRefused { unit: _, method_label: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementMethodRefused { unit: _, method_label: _, cause: _ } => false
   }
 }
 
-// DISRUPTIVE PERMISSION DOES NOT WAIVE THE POSTCONDITION. An authorized interruption whose cgroup
-// still holds processes is NOT retired -- the orphan class again, and permission cannot measure it
-// away.
 test fn authorized_interruption_still_requires_an_empty_cgroup() -> Bool {
-  !attempt_completes_retirement(
-    a: attempt_retirement(
-      method: AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
-      observation: RunnerRetirementObservation {
+  !gunbc.runner.runner_slot_retirement.attempt_completes_retirement(
+    a: gunbc.runner.runner_slot_retirement.attempt_retirement(
+      method: gunbc.runner.runner_slot_retirement.AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
+      observation: gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
         unit: "actions-runner@srv4-16.service",
         replacement_inhibited: true,
         service_running: false,
-        occupancy: CgroupObservedPopulated,
+        occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
       },
       work_interrupted: true,
     )
   )
 }
 
-// THE END-TO-END JOIN THROUGH THE METHOD LAYER: both authorized units retired, so the surplus
-// observation covers the required set and the raise admits.
 test fn two_authorized_retirements_cover_the_required_set() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [
-      "actions-runner@srv4-16.service" as NonEmptyStr,
-      "actions-runner@srv4-17.service" as NonEmptyStr,
+      "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
+      "actions-runner@srv4-17.service" as std.types.NonEmptyStr,
     ],
-    observation: surplus_observation_after_attempts(
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_after_attempts(
       attempts: [
-        attempt_retirement(
-          method: AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
+        gunbc.runner.runner_slot_retirement.attempt_retirement(
+          method: (gunbc.runner.runner_slot_retirement.AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() }),
           observation: drained_unit(unit: "actions-runner@srv4-16.service"),
           work_interrupted: true,
         ),
-        attempt_retirement(
-          method: AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() },
+        gunbc.runner.runner_slot_retirement.attempt_retirement(
+          method: (gunbc.runner.runner_slot_retirement.AuthorizedDisruptiveRetirement { authorization: srv4_surplus_authorization() }),
           observation: drained_unit(unit: "actions-runner@srv4-17.service"),
           work_interrupted: true,
         ),
       ]
     ),
   ) {
-    CapRaiseAdmitted => true
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => true
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
 
-// ── THE JOIN AND THE ACTUATOR ────────────────────────────────────────────────────────────────
-
-// THE UNION IS LOAD-BEARING IN BOTH DIRECTIONS, so each direction gets its own red.
-//
-// Direction one: the census sees a unit the standings say nothing about. A join that took
-// `still_present` from the standings alone would release a ceiling on a surplus slot nobody tried to
-// retire.
 test fn a_surplus_unit_the_standings_never_mention_still_blocks() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: surplus_observation_from_census_and_retirement(
-      census: SurplusSlotsObserved {
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_from_census_and_retirement(
+      census: (gunbc.host.host_axis_caps.SurplusSlotsObserved {
         retired: [],
-        still_present: ["actions-runner@srv4-20.service" as NonEmptyStr],
-      },
+        still_present: ["actions-runner@srv4-20.service" as std.types.NonEmptyStr],
+      }),
       standings: [],
     ),
   ) {
-    CapRaiseBlockedPendingRetirement { still_present: _ } => true
-    CapRaiseAdmitted => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => true
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
-// Direction two: the unit is GONE from the listing while its cgroup still holds processes. This is
-// the orphan state, and it is invisible to `systemctl list-units` at any grain -- so a join that
-// took `still_present` from the census alone would admit the raise while the work is live.
 test fn a_unit_absent_from_the_listing_with_a_busy_cgroup_still_blocks() -> Bool {
-  match cap_raise_standing(
-    required_retiring: ["actions-runner@srv4-16.service" as NonEmptyStr],
-    observation: surplus_observation_from_census_and_retirement(
-      census: SurplusSlotsObserved { retired: [], still_present: [] },
+  match gunbc.host.host_axis_caps.cap_raise_standing(
+    required_retiring: ["actions-runner@srv4-16.service" as std.types.NonEmptyStr],
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_from_census_and_retirement(
+      census: (gunbc.host.host_axis_caps.SurplusSlotsObserved { retired: [], still_present: [] }),
       standings: [
-        runner_retirement_standing(
-          o: RunnerRetirementObservation {
+        gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+          o: (gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
             unit: "actions-runner@srv4-16.service",
             replacement_inhibited: true,
             service_running: false,
-            occupancy: CgroupObservedPopulated,
-          },
+            occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
+          }),
         ),
       ],
     ),
   ) {
-    CapRaiseBlockedPendingRetirement { still_present: _ } => true
-    CapRaiseAdmitted => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => true
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
-// AN UNOBSERVED CENSUS POISONS THE JOIN rather than being answered by the standings. Two completed
-// retirements are real evidence about two units and say nothing about a host that could not be
-// listed; admitting here would be the empty-observation narrow.
 test fn an_unobserved_census_is_not_rescued_by_complete_standings() -> Bool {
-  match cap_raise_standing(
-    required_retiring: ["actions-runner@srv4-16.service" as NonEmptyStr],
-    observation: surplus_observation_from_census_and_retirement(
-      census: SurplusSlotsUnobserved { cause: "host unreachable" },
+  match gunbc.host.host_axis_caps.cap_raise_standing(
+    required_retiring: ["actions-runner@srv4-16.service" as std.types.NonEmptyStr],
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_from_census_and_retirement(
+      census: (gunbc.host.host_axis_caps.SurplusSlotsUnobserved { cause: "host unreachable" }),
       standings: [
-        runner_retirement_standing(o: drained_unit(unit: "actions-runner@srv4-16.service")),
+        gunbc.runner.runner_slot_retirement.runner_retirement_standing(o: drained_unit(unit: "actions-runner@srv4-16.service")),
       ],
     ),
   ) {
-    CapRaiseBlockedUnobserved { cause: _ } => true
-    CapRaiseAdmitted => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => true
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
   }
 }
 
-// THE POSITIVE CONTROL FOR THE JOIN. Both halves clean must still admit, or every red above is
-// satisfied by a join that blocks unconditionally.
 test fn a_clean_census_and_a_complete_standing_admit_together() -> Bool {
-  match cap_raise_standing(
-    required_retiring: ["actions-runner@srv4-16.service" as NonEmptyStr],
-    observation: surplus_observation_from_census_and_retirement(
-      census: SurplusSlotsObserved { retired: [], still_present: [] },
+  match gunbc.host.host_axis_caps.cap_raise_standing(
+    required_retiring: ["actions-runner@srv4-16.service" as std.types.NonEmptyStr],
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_from_census_and_retirement(
+      census: (gunbc.host.host_axis_caps.SurplusSlotsObserved { retired: [], still_present: [] }),
       standings: [
-        runner_retirement_standing(o: drained_unit(unit: "actions-runner@srv4-16.service")),
+        gunbc.runner.runner_slot_retirement.runner_retirement_standing(o: drained_unit(unit: "actions-runner@srv4-16.service")),
       ],
     ),
   ) {
-    CapRaiseAdmitted => true
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => true
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
-// AN UNREADABLE PROPERTY IS UNOBSERVED, NOT DRAINED. This is the arm the live observer lands every
-// refused `systemctl show` on, and it must never read as completion.
 test fn an_unreadable_observation_is_unobserved_rather_than_complete() -> Bool {
-  match runner_retirement_standing(
-    o: retirement_observation_unreadable(
-      unit: "actions-runner@srv4-16.service" as NonEmptyStr,
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_unreadable(
+      unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
       cause: "systemctl show refused",
     ),
   ) {
-    RetirementUnobserved { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementPendingDrain { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => false
   }
 }
 
-// THE REACHABILITY CONTROL, AND IT IS THE ONE THE PREVIOUS SUITE LACKED.
-//
-// `mask --now` leaves UnitFileState=masked and ActiveState=inactive, and systemd removes the unit's
-// cgroup when it stops. Those exact readings must produce RetirementComplete, or the actuator cannot
-// retire anything no matter how correct the fold is. The prior positive control hand-built
-// `{ replacement_inhibited: true, unit_present: false, cgroup_process_count: 0 }` and passed while the
-// live observer -- which required LoadState=not-found against a mask that reports LoadState=masked --
-// could never produce it. This feeds the property READINGS instead, so it fails if the projection and
-// the actuator ever disagree again.
 test fn the_state_mask_now_actually_leaves_behind_completes_the_retirement() -> Bool {
-  match runner_retirement_standing(
-    o: retirement_observation_from_readings(
-      unit: "actions-runner@srv4-16.service" as NonEmptyStr,
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
       unit_file_state: "masked",
       active_state: "inactive",
-      occupancy: CgroupAbsent,
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
     ),
   ) {
-    RetirementComplete { unit: _ } => true
-    RetirementPendingDrain { unit: _, cause: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// A MASKED UNIT IS NOT AN ABSENT ONE, and requiring absence is what made completion unreachable. The
-// mask must REMAIN for replacement to stay inhibited, so `masked` is the expected steady state of a
-// retired slot rather than a transitional reading on the way to not-found.
 test fn a_masked_unit_is_inhibited_rather_than_missing() -> Bool {
-  let o = retirement_observation_from_readings(
-    unit: "actions-runner@srv4-16.service" as NonEmptyStr,
+  let o = gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+    unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
     unit_file_state: "masked",
     active_state: "inactive",
-    occupancy: CgroupObservedEmpty,
+    occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedEmpty,
   )
   o.replacement_inhibited && !o.service_running
 }
 
-// INHIBITED BUT STILL RUNNING IS NOT RETIRED. Replacement inhibition is obligation 1; a live
-// service is the opposite of obligation 3. Completing on the mask alone would authorize teardown
-// and a cap raise while the slot is still serving.
 test fn inhibited_but_service_still_running_is_not_retired() -> Bool {
-  match runner_retirement_standing(
-    o: retirement_observation_from_readings(
-      unit: "actions-runner@srv1-22.service" as NonEmptyStr,
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 22),
       unit_file_state: "masked",
       active_state: "active",
-      occupancy: CgroupObservedEmpty,
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedEmpty,
     ),
   ) {
-    RetirementPendingDrain { unit: _, cause: c } => string_contains(s: c, pattern: "still running")
-    RetirementComplete { unit: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: c } => string_contains(s: c, pattern: "still running")
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// A SUCCESSFULLY READ EMPTY ControlGroup IS ABSENCE. The live remainder trees on srv1 report a blank
-// path because they have no workload cgroup; treating that as unobserved withheld the inhibitor.
 test fn an_empty_control_group_path_is_cgroup_absent() -> Bool {
-  control_group_property_means_cgroup_absent(value: "")
-    && control_group_property_means_cgroup_absent(value: "   ")
-    && !control_group_property_means_cgroup_absent(value: "/system.slice/actions-runner@srv1-22.service")
-    && match runner_retirement_standing(
-      o: retirement_observation_from_readings(
-        unit: "actions-runner@srv1-22.service" as NonEmptyStr,
+  gunbc.runner.runner_slot_retirement.control_group_property_means_cgroup_absent(value: "")
+    && gunbc.runner.runner_slot_retirement.control_group_property_means_cgroup_absent(value: "   ")
+    && !gunbc.runner.runner_slot_retirement.control_group_property_means_cgroup_absent(value: "/system.slice/actions-runner@srv1-22.service")
+    && match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+      o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+        unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 22),
         unit_file_state: "disabled",
         active_state: "inactive",
-        occupancy: CgroupAbsent,
+        occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
       ),
     ) {
-      RetirementPendingDrain { unit: _, cause: _ } => true
-      RetirementComplete { unit: _ } => false
-      RetirementUnobserved { unit: _, cause: _ } => false
+      gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => true
+      gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+      gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
     }
 }
 
 test fn empty_systemctl_show_stdout_is_a_blank_property_reading() -> Bool {
-  match systemctl_show_property_value_from_stdout(success: true, stdout: "") {
-    SystemdPropertyBlank =>
-      match systemctl_show_property_value_from_stdout(success: true, stdout: "   ") {
-        SystemdPropertyBlank =>
-          match systemctl_show_property_value_from_stdout(success: false, stdout: "") {
-            SystemdPropertyCaptureRefused { reason: _ } =>
-              match retirement_property_text(capture: SystemdPropertyBlank) {
-                RetirementPropertyRead { value: v } => v == ""
-                RetirementPropertyUnreadable { cause: _ } => false
+  match gunbc.systemctl_show_read.systemctl_show_property_value_from_stdout(success: true, stdout: "") {
+    gunbc.systemctl_show_read.SystemdPropertyBlank =>
+      match gunbc.systemctl_show_read.systemctl_show_property_value_from_stdout(success: true, stdout: "   ") {
+        gunbc.systemctl_show_read.SystemdPropertyBlank =>
+          match gunbc.systemctl_show_read.systemctl_show_property_value_from_stdout(success: false, stdout: "") {
+            gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } =>
+              match gunbc.runner.runner_slot_retirement.retirement_property_text(capture: gunbc.systemctl_show_read.SystemdPropertyBlank) {
+                gunbc.runner.runner_slot_retirement.RetirementPropertyRead { value: v } => v == ""
+                gunbc.runner.runner_slot_retirement.RetirementPropertyUnreadable { cause: _ } => false
               }
-            SystemdPropertyCaptured { value: _ } => false
-            SystemdPropertyBlank => false
+            gunbc.systemctl_show_read.SystemdPropertyCaptured { value: _ } => false
+            gunbc.systemctl_show_read.SystemdPropertyBlank => false
           }
-        SystemdPropertyCaptured { value: _ } => false
-        SystemdPropertyCaptureRefused { reason: _ } => false
+        gunbc.systemctl_show_read.SystemdPropertyCaptured { value: _ } => false
+        gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => false
       }
-    SystemdPropertyCaptured { value: _ } => false
-    SystemdPropertyCaptureRefused { reason: _ } => false
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: _ } => false
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => false
   }
 }
 
-// A UNIT MID-STOP IS STILL RUNNING. `deactivating` is the window in which the unit has been asked to
-// stop and its worker has not exited -- exactly when an orphan is most likely and least visible -- so
-// reading only `active` would let that window register as a stopped service.
 test fn a_deactivating_unit_still_counts_as_running() -> Bool {
-  let o = retirement_observation_from_readings(
-    unit: "actions-runner@srv4-16.service" as NonEmptyStr,
+  let o = gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+    unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
     unit_file_state: "masked",
     active_state: "deactivating",
-    occupancy: CgroupObservedEmpty,
+    occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedEmpty,
   )
   o.service_running
-    && match runner_retirement_standing(o: o) {
-      RetirementPendingDrain { unit: _, cause: _ } => true
-      RetirementComplete { unit: _ } => false
-      RetirementUnobserved { unit: _, cause: _ } => false
+    && match gunbc.runner.runner_slot_retirement.runner_retirement_standing(o: o) {
+      gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => true
+      gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+      gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
     }
 }
 
-// AN UNMASKED BUT STOPPED SLOT MUST NOT COMPLETE, because its manager will restart it. This is the
-// discriminating red for the inhibition half of the completion condition.
 test fn a_stopped_but_unmasked_slot_does_not_complete() -> Bool {
-  match runner_retirement_standing(
-    o: retirement_observation_from_readings(
-      unit: "actions-runner@srv4-16.service" as NonEmptyStr,
+  match gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
       unit_file_state: "enabled",
       active_state: "inactive",
-      occupancy: CgroupAbsent,
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
     ),
   ) {
-    RetirementPendingDrain { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// A COMPLETED IDENTITY MUST DISCHARGE EVEN THOUGH ITS MASK KEEPS IT LISTED. `mask --now` leaves the
-// unit visible to `list-units --all` on purpose, so a join that carried the whole census population
-// into the blocking set could never let a successful retirement finish. This is that subtraction.
 test fn a_completed_masked_unit_is_subtracted_from_census_presence() -> Bool {
-  match cap_raise_standing(
-    required_retiring: ["actions-runner@srv4-16.service" as NonEmptyStr],
-    observation: surplus_observation_from_census_and_retirement(
-      census: SurplusSlotsObserved {
+  match gunbc.host.host_axis_caps.cap_raise_standing(
+    required_retiring: ["actions-runner@srv4-16.service" as std.types.NonEmptyStr],
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_from_census_and_retirement(
+      census: (gunbc.host.host_axis_caps.SurplusSlotsObserved {
         retired: [],
-        still_present: ["actions-runner@srv4-16.service" as NonEmptyStr],
-      },
-      standings: [runner_retirement_standing(o: drained_unit(unit: "actions-runner@srv4-16.service"))],
+        still_present: ["actions-runner@srv4-16.service" as std.types.NonEmptyStr],
+      }),
+      standings: [gunbc.runner.runner_slot_retirement.runner_retirement_standing(o: drained_unit(unit: "actions-runner@srv4-16.service"))],
     ),
   ) {
-    CapRaiseAdmitted => true
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => true
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
-// THE ACTUATOR IS GATED ON THE AUTHORIZATION'S SCOPE, not on the host or the environment. srv1-14 is
-// a real runner slot on a real host and is NOT named by srv4's authorization, so it must refuse.
 test fn the_actuator_refuses_a_unit_the_authorization_does_not_name() -> Bool {
-  match authorized_retirement_actuation(
-    auth: srv4_transition_interruption_authorization,
-    unit: "actions-runner@srv1-14.service" as NonEmptyStr,
+  match gunbc.runner.runner_slot_retirement.authorized_retirement_actuation(
+    auth: gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization,
+    unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14),
   ) {
-    RetirementActuationRefused { unit: _, cause: _ } => true
-    RetirementActuationAuthorized { unit: _, operation: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementActuationRefused { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementActuationAuthorized { unit: _, operation: _ } => false
   }
 }
 
-// THE POSITIVE CONTROL FOR THE ACTUATOR, AND IT PINS THE OPERATION RATHER THAN ONLY THE ARM. An
-// actuator that authorized the right unit and then masked a different one would satisfy an
-// arm-only check.
 test fn the_actuator_authorizes_a_named_unit_and_masks_that_same_unit() -> Bool {
-  match authorized_retirement_actuation(
-    auth: srv4_transition_interruption_authorization,
-    unit: "actions-runner@srv4-16.service" as NonEmptyStr,
+  match gunbc.runner.runner_slot_retirement.authorized_retirement_actuation(
+    auth: gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization,
+    unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
   ) {
-    RetirementActuationAuthorized { unit: u, operation: op } =>
+    gunbc.runner.runner_slot_retirement.RetirementActuationAuthorized { unit: u, operation: op } =>
       (u as String) == "actions-runner@srv4-16.service"
         && match op {
-          SystemctlMaskNow { unit: mu } => (mu as String) == "actions-runner@srv4-16.service"
+          gunbc.host.host_operation_exec.SystemctlMaskNow { unit: mu } => (mu as String) == "actions-runner@srv4-16.service"
           _ => false
         }
-    RetirementActuationRefused { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementActuationRefused { unit: _, cause: _ } => false
   }
 }
 
 
-// ── THE CGROUP DECODE, WHERE THE HAZARD CAME BACK ─────────────────────────────────────────────
-//
-// Every control above this line hands an occupancy to the fold directly, so none can see whether the
-// PRODUCER establishes absence truthfully. It did not: `PathIsDirectory` runs `test -d`, which writes
-// nothing and answers through exit status, while the operation declares a `value` from stdout. An
-// earlier decode asked `trim(stdout) != "true"` and so answered `CgroupAbsent` for an EXISTING
-// directory, never reading cgroup.procs -- turning a masked, inactive slot holding a live
-// Runner.Worker into a completed retirement and authorizing `rm -rf` on its tree.
-//
-// THE SECOND TIME THE HAZARD CAME BACK, IT CAME BACK ONE LEVEL DOWN. With the directory test fixed,
-// the decode read `<ControlGroup>/cgroup.procs` and counted its lines -- and `cgroup.procs` lists the
-// processes attached to THAT cgroup only. systemd places a service's children in scoped child cgroups,
-// so a runner whose Runner.Worker was alive one level down read as an EMPTY parent, and the same
-// masked, inactive slot completed again with live work under it. The kernel's subtree answer is the
-// `populated` key of `cgroup.events` (extdeps.linux.cgroup_v2), and the decode now takes that reading.
-//
-// THE READINGS ARE SUPPLIED AT THE INTERFACE (gunbc.design_argument::single_authority, witness rule): the decode is pure over the two
-// HostOperationOutcomes, so each row constructs exactly the host state it discriminates instead of
-// re-executing the transport. The pairing obligation is discharged once, below, by
-// `the_live_observer_reaches_the_events_decoder`, which runs the real producer route hermetically.
-fn dir_exists() -> HostOperationOutcome {
-  HostOperationObserved { stdout: "", success: true, stderr: none }
+fn dir_exists() -> gunbc.host.host_operation_exec.HostOperationOutcome {
+  gunbc.host.host_operation_exec.HostOperationObserved { stdout: "", success: true, stderr: none }
 }
 
-fn dir_missing() -> HostOperationOutcome {
-  HostOperationObserved { stdout: "", success: false, stderr: none }
+fn dir_missing() -> gunbc.host.host_operation_exec.HostOperationOutcome {
+  gunbc.host.host_operation_exec.HostOperationObserved { stdout: "", success: false, stderr: none }
 }
 
-fn events(text: String) -> HostOperationOutcome {
-  HostOperationObserved { stdout: text, success: true, stderr: none }
+fn events(text: String) -> gunbc.host.host_operation_exec.HostOperationOutcome {
+  gunbc.host.host_operation_exec.HostOperationObserved { stdout: text, success: true, stderr: none }
 }
 
-fn read_refused() -> HostOperationOutcome {
-  HostOperationRefused { operation: "CgroupReadEvents", reason: "transport refused" }
+fn read_refused() -> gunbc.host.host_operation_exec.HostOperationOutcome {
+  gunbc.host.host_operation_exec.HostOperationRefused { operation: "CgroupReadEvents", reason: "transport refused" }
 }
 
-fn masked_inactive_standing(occupancy_read: HostOperationOutcome) -> RunnerRetirementStanding {
-  runner_retirement_standing(
-    o: retirement_observation_from_readings(
-      unit: "actions-runner@srv4-16.service" as NonEmptyStr,
+fn masked_inactive_standing(occupancy_read: gunbc.host.host_operation_exec.HostOperationOutcome) -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
       unit_file_state: "masked",
       active_state: "inactive",
-      occupancy: cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: occupancy_read),
+      occupancy: gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: occupancy_read),
     ),
   )
 }
 
-// THE DISCRIMINATING RED: AN EMPTY PARENT WITH A POPULATED CHILD BLOCKS RETIREMENT. This is exactly
-// the host state the procs-only decode read as empty -- the parent's own cgroup.procs is blank, and
-// the kernel reports `populated 1` because a descendant holds a live process. It must decode as
-// populated, and the masked, inactive slot over it must NOT complete: no teardown, no capacity
-// release. Under the procs decode this state completed.
 test fn an_empty_parent_with_a_populated_child_is_populated() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 1\nfrozen 0\n")) {
-    CgroupObservedPopulated => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupUnobserved { cause: _ } => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 1\nfrozen 0\n")) {
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => false
   }
 }
 
 test fn an_empty_parent_with_a_populated_child_blocks_retirement() -> Bool {
   match masked_inactive_standing(occupancy_read: events(text: "populated 1\nfrozen 0\n")) {
-    RetirementPendingDrain { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// THE POSITIVE CONTROL: `populated 0` IS THE KERNEL SAYING NOTHING IS ALIVE IN THE SUBTREE, and a
-// masked, inactive unit over it completes. Without this row every refusal in this block is satisfied
-// by a decode that never says empty.
 test fn a_subtree_the_kernel_reports_unpopulated_is_observed_empty() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 0\nfrozen 0\n")) {
-    CgroupObservedEmpty => true
-    CgroupObservedPopulated => false
-    CgroupAbsent => false
-    CgroupUnobserved { cause: _ } => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 0\nfrozen 0\n")) {
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => true
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => false
   }
 }
 
 test fn a_subtree_the_kernel_reports_unpopulated_completes() -> Bool {
   match masked_inactive_standing(occupancy_read: events(text: "populated 0\nfrozen 0\n")) {
-    RetirementComplete { unit: _ } => true
-    RetirementPendingDrain { unit: _, cause: _ } => false
-    RetirementUnobserved { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => false
   }
 }
 
-// UNREADABLE EVENTS ARE UNOBSERVED, NOT EMPTY, AND UNOBSERVED BLOCKS. Three ways the reading can fail
-// to be a reading: the transport refused, `cat` exited nonzero, or the body is not the kernel's
-// documented flat-keyed form. None of them may release anything.
 test fn a_refused_events_read_is_unobserved() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: read_refused()) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: read_refused()) {
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
 }
 
 test fn a_failed_events_read_is_unobserved() -> Bool {
-  match cgroup_occupancy_from_reads(
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(
     directory_test: dir_exists(),
-    events_read: HostOperationObserved { stdout: "", success: false, stderr: none },
+    events_read: (gunbc.host.host_operation_exec.HostOperationObserved { stdout: "", success: false, stderr: none }),
   ) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
 }
 
-// A PID LIST IS NOT A cgroup.events BODY. This is the reading the old decode consumed; handed to the
-// new one it must refuse rather than be read as "no populated key means nobody is home".
 test fn a_procs_shaped_body_is_unobserved_not_empty() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "4821\n4977\n")) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "4821\n4977\n")) {
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
 }
 
-// A DUPLICATED OR CONTRADICTED KEY IS NOT A READING. The kernel writes `populated` once; a body that
-// carries it twice -- agreeing or not -- and a body whose first occurrence is malformed and whose
-// second is `0` are both refused. The second row is the one a two-state scan gets wrong: it would
-// recover to EMPTY on the later line.
 test fn a_duplicated_populated_key_is_unobserved_even_when_it_agrees() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 0\npopulated 0\n")) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 0\npopulated 0\n")) {
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
 }
 
 test fn a_malformed_populated_value_is_not_recovered_by_a_later_line() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 2\npopulated 0\n")) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "populated 2\npopulated 0\n")) {
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
 }
 
-// A MALFORMED OCCURRENCE IS NOT AN ABSENT ONE. Three bodies a `String?` line reader let through:
-// the key with no value before a valid line, the key with no value after one, and a valid line
-// with a trailing token. Each must refuse at occupancy AND at retirement -- `RetirementUnobserved`,
-// not merely "not complete" -- because under the collapsed reader each reached RetirementComplete
-// for a masked, inactive unit.
 fn malformed_body_is_unobserved_through_retirement(body: String) -> Bool {
-  let at_occupancy = match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: body)) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+  let at_occupancy = match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: body)) {
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
   let at_retirement = match masked_inactive_standing(occupancy_read: events(text: body)) {
-    RetirementUnobserved { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementPendingDrain { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => false
   }
   at_occupancy && at_retirement
 }
@@ -852,139 +609,119 @@ test fn a_populated_line_with_a_trailing_token_is_unobserved() -> Bool {
 }
 
 test fn an_empty_events_body_is_unobserved_not_empty() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "")) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_exists(), events_read: events(text: "")) {
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
 }
 
 test fn an_unreadable_events_file_blocks_retirement() -> Bool {
   match masked_inactive_standing(occupancy_read: read_refused()) {
-    RetirementUnobserved { unit: _, cause: _ } => true
-    RetirementComplete { unit: _ } => false
-    RetirementPendingDrain { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementUnobserved { unit: _, cause: _ } => true
+    gunbc.runner.runner_slot_retirement.RetirementComplete { unit: _ } => false
+    gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: _, cause: _ } => false
   }
 }
 
-// A FAILING `test -d` IS THE ONLY READING THAT MAY MEAN ABSENT. Exit status is the operation's whole
-// answer.
 test fn a_failing_directory_test_is_the_absent_arm() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: dir_missing(), events_read: read_refused()) {
-    CgroupAbsent => true
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
-    CgroupUnobserved { cause: _ } => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: dir_missing(), events_read: read_refused()) {
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => true
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => false
   }
 }
 
-// A REFUSED DIRECTORY TEST IS ALSO UNOBSERVED. The transport failing to answer says nothing about
-// whether the cgroup is there.
 test fn a_refused_directory_test_is_unobserved_rather_than_absent() -> Bool {
-  match cgroup_occupancy_from_reads(directory_test: read_refused(), events_read: read_refused()) {
-    CgroupUnobserved { cause: _ } => true
-    CgroupAbsent => false
-    CgroupObservedEmpty => false
-    CgroupObservedPopulated => false
+  match gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(directory_test: read_refused(), events_read: read_refused()) {
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => true
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => false
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
   }
 }
 
-// THE INHABITANCE CLAIM OVER THE REAL PRODUCER ROUTE (gunbc.design_argument::witness_one_interface, pairing obligation). Every row above
-// supplies its readings; this one runs `observe_slot_cgroup_occupancy` through the LocalShell
-// transport under the hermetic envelope, where ShowProperty answers a non-blank ControlGroup,
-// PathIsDirectory answers exists, and linux.CgroupV2.ReadEvents answers the kernel's documented
-// `populated 0` form. The verdict it reaches is therefore reachable only through the events read --
-// nothing else in the hermetic envelope can say EMPTY -- so this asserts the ROUTE and not merely
-// the answer. Beside it, the argv row pins that route to `cgroup.events` at the transport: pointing
-// the CgroupReadEvents arm back at a cgroup.procs read makes the materialized argv disagree with the
-// extdeps composition and this goes red.
 test fn the_live_observer_reaches_the_events_decoder() -> Bool {
-  match observe_slot_cgroup_occupancy(transport: LocalShell, unit: "actions-runner@srv4-16.service" as NonEmptyStr) {
-    CgroupObservedEmpty => true
-    CgroupObservedPopulated => false
-    CgroupAbsent => false
-    CgroupUnobserved { cause: _ } => false
+  match gunbc.runner.runner_slot_retirement.observe_slot_cgroup_occupancy(transport: gunbc.host.host_effect.LocalShell, unit: "actions-runner@srv4-16.service" as std.types.NonEmptyStr) {
+    gunbc.runner.runner_slot_retirement.CgroupObservedEmpty => true
+    gunbc.runner.runner_slot_retirement.CgroupObservedPopulated => false
+    gunbc.runner.runner_slot_retirement.CgroupAbsent => false
+    gunbc.runner.runner_slot_retirement.CgroupUnobserved { cause: _ } => false
   }
 }
 
 test fn the_events_read_operation_targets_cgroup_events() -> Bool {
-  let cgroup = "/sys/fs/cgroup/system.slice/actions-runner@srv4-16.service" as NonEmptyStr
-  match host_operation_materialize_argv(operation: CgroupReadEvents { cgroup_path: cgroup }) {
-    ArgvMaterialized { argv: argv } =>
-      join(argv, " ") == join(["cat", cgroup_v2_events_path(cgroup_path: cgroup) as String], " ")
+  let cgroup = "/sys/fs/cgroup/system.slice/actions-runner@srv4-16.service" as std.types.NonEmptyStr
+  match gunbc.host.host_operation_exec.host_operation_materialize_argv(operation: (gunbc.host.host_operation_exec.CgroupReadEvents { cgroup_path: cgroup })) {
+    std.operation_argv.ArgvMaterialized { argv: argv } =>
+      join(argv, " ") == join(["cat", extdeps.linux.cgroup_v2.cgroup_v2_events_path(cgroup_path: cgroup) as String], " ")
         && string_contains(s: join(argv, " "), pattern: "cgroup.events")
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }
 
 
-// ── THE TRANSITION OBLIGATION, AND THE COVERAGE CHECK OVER IT ─────────────────────────────────
-//
-// The obligation moved out of permission's reach, so these rows assert the RELATION rather than the
-// numbers: what a host is required to retire comes from its declared prior width, and permission is
-// checked as coverage over that set. Two earlier shapes failed here -- filtering the authorization
-// scope gave unauthorized hosts an empty obligation, and unioning scope with the census left an
-// identity required only while the census could still see it.
+fn srv1_required_at_supplied_width() -> gunbc.runner.runner_width_transition.RequiredRetirees {
+  gunbc.runner.runner_width_transition.required_retirees_union_of_rows(rows: gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), target_width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 4 })
+}
 
-// srv4'S AUTHORIZATION DOES NOT COVER srv1'S OBLIGATION. Permission is host-scoped; borrowing
-// srv4's row must refuse rather than silently shrinking srv1's required set.
-// THE OBLIGATION IS MATCHED, NOT PROJECTED. A host whose width does not resolve owes an obligation
-// nobody can enumerate, and reading that as the empty set would make every coverage row below pass
-// by having nothing to cover.
-fn known_obligation_of(host: HostIdentity) -> List<NonEmptyStr> {
-  match required_retirees_for_host(host: host) {
-    RetireesKnown { units: units } => units
-    RetireesUnresolved { host: _, cause: _ } => []
+fn srv1_supplied_obligation() -> std.types.List<std.types.NonEmptyStr> {
+  match srv1_required_at_supplied_width() {
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } => units
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => []
   }
 }
 
-fn obligation_is_unresolved(host: HostIdentity) -> Bool {
-  match required_retirees_for_host(host: host) {
-    RetireesUnresolved { host: _, cause: _ } => true
-    RetireesKnown { units: _ } => false
+fn known_obligation_of(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: host) {
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } => units
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => []
+  }
+}
+
+fn obligation_is_unresolved(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: host) {
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => true
+    gunbc.runner.runner_width_transition.RetireesKnown { units: _ } => false
   }
 }
 
 test fn srv4s_authorization_does_not_cover_srv1s_obligation() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
-  length(xs: required) > 0
-    && match transition_interruption_coverage(
-      auth: srv4_transition_interruption_authorization,
+  let required = srv1_supplied_obligation()
+  std.algebra.length(xs: required) > 0
+    && match gunbc.runner.runner_slot_retirement.transition_interruption_coverage(
+      auth: gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization,
       required: required,
     ) {
-      TransitionRetireesNotPermitted { permitted: p, unpermitted: u } =>
-        length(xs: u) == length(xs: required) && length(xs: p) == 0
-      TransitionFullyPermitted { units: _ } => false
+      gunbc.runner.runner_slot_retirement.TransitionRetireesNotPermitted { permitted: p, unpermitted: u } =>
+        std.algebra.length(xs: u) == std.algebra.length(xs: required) && std.algebra.length(xs: p) == 0
+      gunbc.runner.runner_slot_retirement.TransitionFullyPermitted { units: _ } => false
     }
 }
 
-// POSITIVE CONTROL: a supplied obligation the declared grant names must admit. srv4's live
-// required set is empty, so the live host cannot be this control (review 80879). The grant's
-// own scope is the fixture.
 test fn a_supplied_obligation_covered_by_its_grant_is_fully_permitted() -> Bool {
-  let required = srv4_transition_interruption_authorization.scope
-  length(xs: required) > 0
-    && match transition_interruption_coverage(
-      auth: srv4_transition_interruption_authorization,
+  let required = gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization.scope
+  std.algebra.length(xs: required) > 0
+    && match gunbc.runner.runner_slot_retirement.transition_interruption_coverage(
+      auth: gunbc.runner.runner_slot_retirement.srv4_transition_interruption_authorization,
       required: required,
     ) {
-      TransitionFullyPermitted { units: p } => length(xs: p) == length(xs: required)
-      TransitionRetireesNotPermitted { permitted: _, unpermitted: _ } => false
+      gunbc.runner.runner_slot_retirement.TransitionFullyPermitted { units: p } => std.algebra.length(xs: p) == std.algebra.length(xs: required)
+      gunbc.runner.runner_slot_retirement.TransitionRetireesNotPermitted { permitted: _, unpermitted: _ } => false
     }
 }
 
-// THE 2026-09-17 GRANT IS origin/main (13..50) AND DOES NOT COVER 07..12. A sibling srv4
-// length==0 row cannot admit coverage; the positive control is the supplied fixture above.
 test fn srv1s_declared_grant_does_not_cover_the_width_7_retirees() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
-  length(xs: required) > 0
-    && match interruption_authorization_for_host(host: operator_host_srv1) {
-      HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
-      HostInterruptionAuthorizationPresent { authorization: auth } =>
-        match transition_interruption_coverage(auth: auth, required: required) {
-          TransitionFullyPermitted { units: _ } => false
-          TransitionRetireesNotPermitted { permitted: p, unpermitted: u } =>
+  let required = srv1_supplied_obligation()
+  std.algebra.length(xs: required) > 0
+    && match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+      gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
+      gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
+        match gunbc.runner.runner_slot_retirement.transition_interruption_coverage(auth: auth, required: required) {
+          gunbc.runner.runner_slot_retirement.TransitionFullyPermitted { units: _ } => false
+          gunbc.runner.runner_slot_retirement.TransitionRetireesNotPermitted { permitted: p, unpermitted: u } =>
             any(u, x => (x as String) == "actions-runner@srv1-07.service")
               && any(u, x => (x as String) == "actions-runner@srv1-12.service")
               && any(p, x => (x as String) == "actions-runner@srv1-15.service")
@@ -992,43 +729,35 @@ test fn srv1s_declared_grant_does_not_cover_the_width_7_retirees() -> Bool {
               && !any(p, x => (x as String) == "actions-runner@srv1-07.service")
         }
     }
-    && !interruption_authorization_covers(
-      auth: srv1_transition_interruption_authorization,
-      unit: "actions-runner@srv1-07.service",
+    && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(
+      auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization,
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 7),
     )
-    && interruption_authorization_covers(
-      auth: srv1_transition_interruption_authorization,
-      unit: "actions-runner@srv1-22.service",
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(
+      auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization,
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 22),
     )
-    && !interruption_authorization_covers(
-      auth: srv1_transition_interruption_authorization,
-      unit: "actions-runner@srv1-01.service",
+    && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(
+      auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization,
+      unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1),
     )
 }
 
-// THE 2026-10-16 GRANT COVERS THE TWO CUTS' RETIREES AND NOTHING srv1 STILL RUNS. Without it the 7-to-5
-// and 5-to-3 cuts left srv1-03..06 required with no permission, and the admission below refused. The
-// composed grant must cover 03..06 and 22 (the 09-17 part) and must not reach the committed 01 and 02,
-// or 07 (whose retirement is admitted by readback, not by permission). Slot 13 is not asserted here:
-// the 09-17 scope is 13..50 and this change does not edit it.
 test fn srv1s_composed_grant_covers_the_width_cut_retirees_and_not_the_committed_population() -> Bool {
-  match interruption_authorization_for_host(host: operator_host_srv1) {
-    HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
-    HostInterruptionAuthorizationPresent { authorization: auth } =>
-      interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-03.service")
-        && interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-06.service")
-        && interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-22.service")
-        && !interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-01.service")
-        && !interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-02.service")
-        && !interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-07.service")
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
+      gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: auth, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 3))
+        && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: auth, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 6))
+        && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: auth, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 22))
+        && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: auth, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
+        && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: auth, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 2))
+        && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: auth, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 7))
   }
 }
 
-// SUPPLIED COMPLETE STANDINGS ARE THIS RUN'S READBACK, not a stored Actions run id. 07..12
-// complete drop out of the coverage demand; 03..06 are covered by the 2026-10-16 grant and 14..50 by
-// the 09-17 grant.
 test fn srv1_admission_with_complete_readback_for_07_through_12_is_present() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
+  let required = srv1_supplied_obligation()
   let completed = [
     "actions-runner@srv1-07.service",
     "actions-runner@srv1-08.service",
@@ -1036,173 +765,137 @@ test fn srv1_admission_with_complete_readback_for_07_through_12_is_present() -> 
     "actions-runner@srv1-10.service",
     "actions-runner@srv1-11.service",
     "actions-runner@srv1-12.service",
-  ] |> map(u => RetirementComplete { unit: u })
-  match interruption_authorization_for_host(host: operator_host_srv1) {
-    HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
-    HostInterruptionAuthorizationPresent { authorization: auth } =>
-      match transition_retirement_admission_over(
-        host: operator_host_srv1,
+  ] |> map(u => gunbc.runner.runner_slot_retirement.RetirementComplete { unit: u })
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
+      match gunbc.runner.runner_slot_retirement.transition_retirement_admission_over(
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         auth: auth,
         required: required,
         standings: completed,
+        jobs: [],
       ) {
-        SlotRetirementEvidenceAbsent { cause: _ } => false
-        SlotRetirementEvidencePresent { authorization: _, standings: ss } =>
-          length(xs: ss) == 6
+        gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: _ } => false
+        gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } =>
+          std.algebra.length(xs: ss) == 6
       }
   }
 }
 
-// AN UNMASKED 07 IS A DIFFERENT OBSERVATION. Pending drain keeps it outstanding; the grant
-// still does not cover it; admission stays Absent. A completed-retirement row keyed by run
-// id would have stayed discharged.
 test fn srv1_admission_stays_absent_if_07_is_not_complete_on_this_readback() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
+  let required = srv1_supplied_obligation()
   let standings = concat(
-    [RetirementPendingDrain { unit: "actions-runner@srv1-07.service", cause: "unmasked" }],
+    [gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 7), cause: "unmasked" }],
     [
       "actions-runner@srv1-08.service",
       "actions-runner@srv1-09.service",
       "actions-runner@srv1-10.service",
       "actions-runner@srv1-11.service",
       "actions-runner@srv1-12.service",
-    ] |> map(u => RetirementComplete { unit: u }),
+    ] |> map(u => gunbc.runner.runner_slot_retirement.RetirementComplete { unit: u }),
   )
-  match interruption_authorization_for_host(host: operator_host_srv1) {
-    HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
-    HostInterruptionAuthorizationPresent { authorization: auth } =>
-      match transition_retirement_admission_over(
-        host: operator_host_srv1,
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
+      match gunbc.runner.runner_slot_retirement.transition_retirement_admission_over(
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         auth: auth,
         required: required,
         standings: standings,
+        jobs: [],
       ) {
-        SlotRetirementEvidencePresent { authorization: _, standings: _ } => false
-        SlotRetirementEvidenceAbsent { cause: c } =>
+        gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: _, standings: _, jobs: _ } => false
+        gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: c } =>
           string_contains(s: c, pattern: "actions-runner@srv1-07.service")
       }
   }
 }
 
-// THE OBLIGATION DOES NOT READ THE CENSUS, which is the durability property the declaration exists
-// for. A host whose surplus has entirely delisted still owes exactly the same identities -- that is
-// what closes the orphan escape, where required=[] and census=[] and standings=[] once admitted.
 test fn the_obligation_is_unchanged_by_what_the_census_can_see() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
-  match cap_raise_standing(
+  let required = srv1_supplied_obligation()
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: required,
-    observation: surplus_observation_from_census_and_retirement(
-      census: SurplusSlotsObserved { retired: [], still_present: [] },
+    observation: gunbc.runner.runner_slot_retirement.surplus_observation_from_census_and_retirement(
+      census: (gunbc.host.host_axis_caps.SurplusSlotsObserved { retired: [], still_present: [] }),
       standings: [],
     ),
   ) {
-    CapRaiseBlockedIncompleteEvidence { missing: m } => length(xs: m) == length(xs: required)
-    CapRaiseAdmitted => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: m } => std.algebra.length(xs: m) == std.algebra.length(xs: required)
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
-// A HOST WITH NO OPEN TRANSITION OWES NOTHING, and that is a different fact from a host that has
-// converged. srv2's admission refused rather than narrowed, so it has no transition row at all.
-// A HOST WITH NO OPEN TRANSITION OWES NOTHING, AND THAT IS A DERIVED EMPTY OBLIGATION RATHER THAN
-// AN UNRESOLVED ONE. srv2 is the host this distinction is about: it has no transition row, so it
-// owes nothing -- which is a different fact from its committed width being underivable, and the two
-// must not both arrive as `[]`.
 test fn a_host_with_no_open_transition_has_no_obligation() -> Bool {
-  match host_width_transition_standing(host: operator_host_srv2) {
-    HostHasNoOpenTransition { host: _ } =>
-      match required_retirees_for_host(host: operator_host_srv2) {
-        RetireesKnown { units: units } => length(xs: units) == 0
-        RetireesUnresolved { host: _, cause: _ } => false
+  match gunbc.runner.runner_width_transition.host_width_transition_standing(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.runner.runner_width_transition.HostHasNoOpenTransition { host: _ } =>
+      match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+        gunbc.runner.runner_width_transition.RetireesKnown { units: units } => std.algebra.length(xs: units) == 0
+        gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
       }
-    HostTransitionOpen { transition: _, required: _ } => false
+    gunbc.runner.runner_width_transition.HostTransitionOpen { transition: _, required: _ } => false
   }
 }
 
-// THE OBLIGATION OF A HOST WITH AN OPEN TRANSITION IS THE PRIOR MINUS THE TARGET, AND IT IS
-// DERIVED RATHER THAN EMPTY. This is the positive half of the carrier introduced for the unresolved
-// arm: srv1's target resolves, so its obligation is a real set that includes the top of the prior
-// population and excludes the members it keeps.
 test fn an_open_transition_derives_the_prior_minus_target_obligation() -> Bool {
-  match required_retirees_for_host(host: operator_host_srv1) {
-    RetireesKnown { units: units } =>
-      length(xs: units) == 42
+  match srv1_required_at_supplied_width() {
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
+      std.algebra.length(xs: units) == 46
         && any(units, u => (u as String) == "actions-runner@srv1-50.service")
         && !any(units, u => (u as String) == "actions-runner@srv1-01.service")
-    RetireesUnresolved { host: _, cause: _ } => false
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
   }
 }
 
-// WHY THE UNRESOLVED ARM HAS NO EXECUTED RED HERE, STATED RATHER THAN IMPLIED (gunbc.design_argument::guarantee_ladder: ask
-// whether the red is authorable before writing the check). `RetireesUnresolved` is produced by
-// `transition_required_retirees` whenever a transition's host has no derivable committed width, and
-// no such state exists in the corpus today: the three transition rows name srv1, srv3 and srv4,
-// whose widths all resolve, and srv2 -- the one host whose width does not -- has no transition row.
-// `RunnerWidthTransition` is a sole-constructor type, so a witness cannot author the combination
-// either, and authoring a transition row for srv2 would be a fleet policy change smuggled in as
-// test data.
-//
-// THAT IS NO LONGER THE STATE, AND THE PARAGRAPH ABOVE IS KEPT ONLY AS THE REASONING IT CORRECTS.
-// `transition_required_retirees_at` takes the target width as a SUPPLIED value, so the unresolved
-// arm is exercised below on inputs that exist today, and the production wrapper's real-path read
-// is asserted beside it. An earlier revision of this note claimed the TYPE was the enrolled
-// evidence -- that the arm "cannot be reintroduced as an empty list without a compile refusal".
-// That was wrong, and it is the exact overclaim this change exists to remove one layer down: the
-// mutation `RunnerWidthUnresolved { cause: _ } => RetireesKnown { units: [] }` is well-typed. A
-// coproduct makes the distinction expressible; only a control establishes that the producer chose
-// the right arm.
-fn srv4_declared_transition() -> RunnerWidthTransition? {
-  transition_row_for_host(host: operator_host_srv4).first()
+fn srv4_declared_transition() -> gunbc.runner.runner_width_transition.RunnerWidthTransition? {
+  gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).first()
 }
 
 test fn an_unresolved_target_width_yields_an_unresolved_obligation() -> Bool {
   match srv4_declared_transition() {
-    Absent => false
-    Present { value: t } =>
-      match transition_required_retirees_at(
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.runner.runner_width_transition.transition_required_retirees_at(
         t: t,
-        target_width: RunnerWidthUnresolved {
-          cause: WidthMemoryDenominatorUnestablished {
-            host: operator_host_srv4,
-            cause: "supplied: the session reservation on this host is unestablished" as NonEmptyStr,
-          },
-        },
+        target_width: (gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved {
+          cause: (gunbc.runner.runner_slot_allocation.WidthMemoryDenominatorUnestablished {
+            host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+            cause: "supplied: the session reservation on this host is unestablished" as std.types.NonEmptyStr,
+          }),
+        }),
       ) {
-        RetireesUnresolved { host: h, cause: c } =>
-          (h as String) == (operator_host_srv4 as String)
+        gunbc.runner.runner_width_transition.RetireesUnresolved { host: h, cause: c } =>
+          (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
             && string_contains(s: c, pattern: "is UNRESOLVED, not zero")
-        RetireesKnown { units: _ } => false
+        gunbc.runner.runner_width_transition.RetireesKnown { units: _ } => false
       }
   }
 }
 
-// THE DERIVED COUNTERPART ON THE SAME ROW, so the row above discriminates the ARM and not the
-// transition: the same transition with a derived target yields prior-minus-target.
 test fn a_derived_target_width_yields_the_prior_minus_target_obligation() -> Bool {
   match srv4_declared_transition() {
-    Absent => false
-    Present { value: t } =>
-      match transition_required_retirees_at(t: t, target_width: RunnerWidthDerived { slots: 19 }) {
-        RetireesKnown { units: units } =>
-          length(xs: units) == 2
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.runner.runner_width_transition.transition_required_retirees_at(t: t, target_width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 19 })) {
+        gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
+          std.algebra.length(xs: units) == 2
             && any(units, u => string_contains(s: u as String, pattern: "srv4-20"))
             && any(units, u => string_contains(s: u as String, pattern: "srv4-21"))
             && !any(units, u => string_contains(s: u as String, pattern: "srv4-19"))
-        RetireesUnresolved { host: _, cause: _ } => false
+        gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
       }
   }
 }
 
-// THE OBLIGATION IS PRIOR COMMITTED IDENTITIES MINUS TARGET COMMITTED IDENTITIES. On srv1, width 7
-// is 01..06 plus shakedown 13; the 50-row minus that set is 07..12 and 14..50 and never 13.
 test fn the_obligation_excludes_a_committed_member_above_the_fleet_range() -> Bool {
-  match transition_row_for_host(host: operator_host_srv1).first() {
-    Absent => false
-    Present { value: t } =>
-      match transition_required_retirees_at(t: t, target_width: RunnerWidthDerived { slots: 7 }) {
-        RetireesKnown { units: units } =>
-          length(xs: units) == 43
+  match gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.runner.runner_width_transition.transition_required_retirees_at(t: t, target_width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 7 })) {
+        gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
+          std.algebra.length(xs: units) == 43
             && any(units, u => (u as String) == "actions-runner@srv1-07.service")
             && any(units, u => (u as String) == "actions-runner@srv1-12.service")
             && any(units, u => (u as String) == "actions-runner@srv1-50.service")
@@ -1210,54 +903,43 @@ test fn the_obligation_excludes_a_committed_member_above_the_fleet_range() -> Bo
             && !any(units, u => (u as String) == "actions-runner@srv1-14.service")
             && !any(units, u => (u as String) == "actions-runner@srv1-05.service")
             && any(units, u => (u as String) == "actions-runner@srv1-06.service")
-        RetireesUnresolved { host: _, cause: _ } => false
+        gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
       }
   }
 }
 
-// SRV1 AT THE RELEASED WIDTH DESERVES SIX FLEET SLOTS AND BOTH CELLS. The width is a derivation, so this
-// row moves when a standing moves: with srv1-13 and srv1-14 reading MicrovmSlotNotRealized -- no controller
-// installed, no slot unit live -- their cells do not pay against the envelope and the derivation admits five
-// fleet rows rather than one. The identity clauses are the part that matters: 01 is the transitional grant,
-// 02 the deploy slot, 03..06 the fleet slots the release newly commits, 13 and 14 the microVM slots
-// committed by identity above the fleet range, and 07 -- the index the live hand runners occupy -- is NOT a
-// desired slot, which is why the converge never judged its tree and why its retirement is still owed.
-test fn srv1_at_the_released_width_deserves_six_fleet_slots_and_both_cells() -> Bool {
-  match gunbc_runner_committed_width(host: operator_host_srv1) {
-    RunnerWidthUnresolved { cause: _ } => false
-    RunnerWidthDerived { slots: w } =>
-      w == 8
-        && match runner_host_deploy_of(host: operator_host_srv1, spec: srv1_runner_host_spec) {
-          RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } => false
-          RunnerHostDeployZeroWidthAdmitted { spec: _ } => false
-          RunnerHostDeployAdmitted { deploy: d } =>
-            d.runner_count == 8
-              && length(xs: host_committed_identities_at(host: operator_host_srv1, committed: d.runner_count)) == 8
-              && any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-01.service")
-              && any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-02.service")
-              && any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-03.service")
-              && any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-06.service")
-              && any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-13.service")
-              && any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-14.service")
-              && !any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-07.service")
-              && !any(committed_unit_names_at(host: operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-12.service")
+test fn srv1_at_its_ruled_width_commits_the_deploy_and_transitional_slots_and_both_cells() -> Bool {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
+      w == 4
+        && match gunbc.runner.runner_host_deploy.runner_host_deploy_of(spec: gunbc.runner.runner_host_deploy.srv1_runner_host_spec) {
+          gunbc.runner.runner_host_deploy.RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } => false
+          gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidthAdmitted { spec: _ } => false
+          gunbc.runner.runner_host_deploy.RunnerHostDeployAdmitted { deploy: d } =>
+            d.runner_count == 4
+              && std.algebra.length(xs: gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count)) == 4
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-01.service")
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-02.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-03.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-06.service")
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-13.service")
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-14.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-07.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-12.service")
         }
   }
 }
 
-// SRV1 OWES THE OPEN DELTAS MINUS EVERY SLOT THE WIDTH COMMITS. The obligation is prior minus committed,
-// over identities -- so the release takes its own four units out of it: srv1-03 through srv1-06 are desired
-// slots now and cannot also be owed for retirement, while 07 (the hand-started runner outside the derived
-// population), 12, 15 and 50 stay deltas exactly as they were.
 test fn srv1_owes_the_open_deltas_minus_every_slot_the_width_commits() -> Bool {
-  match required_retirees_for_host(host: operator_host_srv1) {
-    RetireesUnresolved { host: _, cause: _ } => false
-    RetireesKnown { units: units } =>
-      length(xs: units) == 42
-        && !any(units, u => (u as String) == "actions-runner@srv1-03.service")
-        && !any(units, u => (u as String) == "actions-runner@srv1-04.service")
-        && !any(units, u => (u as String) == "actions-runner@srv1-05.service")
-        && !any(units, u => (u as String) == "actions-runner@srv1-06.service")
+  match srv1_required_at_supplied_width() {
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
+      std.algebra.length(xs: units) == 46
+        && any(units, u => (u as String) == "actions-runner@srv1-03.service")
+        && any(units, u => (u as String) == "actions-runner@srv1-04.service")
+        && any(units, u => (u as String) == "actions-runner@srv1-05.service")
+        && any(units, u => (u as String) == "actions-runner@srv1-06.service")
         && any(units, u => (u as String) == "actions-runner@srv1-07.service")
         && any(units, u => (u as String) == "actions-runner@srv1-12.service")
         && !any(units, u => (u as String) == "actions-runner@srv1-14.service")
@@ -1265,12 +947,13 @@ test fn srv1_owes_the_open_deltas_minus_every_slot_the_width_commits() -> Bool {
         && any(units, u => (u as String) == "actions-runner@srv1-50.service")
         && !any(units, u => (u as String) == "actions-runner@srv1-13.service")
         && !any(units, u => (u as String) == "actions-runner@srv1-02.service")
+        && !any(units, u => (u as String) == "actions-runner@srv1-01.service")
   }
 }
 
 test fn srv1_keeps_the_open_fifty_row_and_the_twelve_seven_and_five_cuts() -> Bool {
-  let rows = transition_row_for_host(host: operator_host_srv1)
-  length(xs: rows) == 4
+  let rows = gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  std.algebra.length(xs: rows) == 4
     && any(rows, t => (t.transition_id as String) == "runner-slot-26-25-gib" && t.prior_width == 50)
     && any(rows, t => (t.transition_id as String) == "runner-slot-width-12-7" && t.prior_width == 12)
     && any(rows, t => (t.transition_id as String) == "runner-slot-width-7-5" && t.prior_width == 7)
@@ -1278,239 +961,401 @@ test fn srv1_keeps_the_open_fifty_row_and_the_twelve_seven_and_five_cuts() -> Bo
 }
 
 test fn a_host_at_its_current_width_owes_no_retirees() -> Bool {
-  match transition_row_for_host(host: operator_host_srv1).first() {
-    Absent => false
-    Present { value: t } =>
-      match transition_required_retirees_at(t: t, target_width: RunnerWidthDerived { slots: t.prior_width }) {
-        RetireesUnresolved { host: _, cause: _ } => false
-        RetireesKnown { units: units } => length(xs: units) == 0
+  match gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.runner.runner_width_transition.transition_required_retirees_at(t: t, target_width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: t.prior_width })) {
+        gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
+        gunbc.runner.runner_width_transition.RetireesKnown { units: units } => std.algebra.length(xs: units) == 0
       }
   }
 }
 
-// AND THE WRAPPER REACHES THE DECISION ON THE REAL PATH, which is what keeps the two supplied-input
-// rows above from being claims about a function nothing calls: srv4's width resolves today, so the
-// production read yields the same derived obligation the decision produces for that width.
 test fn the_production_wrapper_reaches_the_supplied_decision() -> Bool {
-  match required_retirees_for_host(host: operator_host_srv1) {
-    RetireesKnown { units: units } => length(xs: units) == 42
-    RetireesUnresolved { host: _, cause: _ } => false
+  let supplied = srv1_supplied_obligation()
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
+      std.algebra.length(xs: units) == 46
+        && std.algebra.length(xs: units) == std.algebra.length(xs: supplied)
+        && all(units, u => any(supplied, x => (x as String) == (u as String)))
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
   }
 }
 
-// AN OBSERVED SURPLUS OUTSIDE THE MANIFEST IS A DISAGREEMENT, NOT A SILENT EXPANSION. Folding it in
-// would make the durable set track observation again, one indirection further away.
 test fn a_surplus_outside_the_manifest_is_reported_rather_than_absorbed() -> Bool {
-  match transition_population_agreement(
-    host: operator_host_srv4,
-    observed_surplus: ["actions-runner@srv4-31.service" as NonEmptyStr],
+  match gunbc.runner.runner_width_transition.transition_population_agreement(
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    observed_surplus: ["actions-runner@srv4-31.service" as std.types.NonEmptyStr],
   ) {
-    TransitionPopulationDisagrees { unexpected: u } => length(xs: u) == 1
-    TransitionPopulationAgrees => false
-    TransitionPopulationUndecidable { host: _, cause: _ } => false
+    gunbc.runner.runner_width_transition.TransitionPopulationDisagrees { unexpected: u } => std.algebra.length(xs: u) == 1
+    gunbc.runner.runner_width_transition.TransitionPopulationAgrees => false
+    gunbc.runner.runner_width_transition.TransitionPopulationUndecidable { host: _, cause: _ } => false
   }
 }
 
-// AND THE AGREEING CASE, so the row above is not satisfied by a check that always disagrees.
-//
-// THE UNIT IS TAKEN FROM THE OBLIGATION RATHER THAN WRITTEN DOWN, because the written one had gone
-// stale. This row supplied `actions-runner@srv4-16.service`, which was inside the manifest when
-// srv4's obligation ran 13..21; at the 26/25 GiB width srv4 commits 17 and the requirement is
-// 18..21, so slot 13 is now OUTSIDE it and the row asserted agreement against a decision that
-// correctly disagrees. Reading the first member of the live obligation keeps the specimen inside
-// the manifest at any width -- and if the obligation ever stops resolving there is no member to
-// read and the row fails rather than quietly passing (gunbc.design_argument::how_to_work: name the instrument, never
-// transcribe its output).
-//
-// PERMISSION AND OBLIGATION STAY DIFFERENT FACTS. srv1's recorded interruption authorization still
-// covers 13-50; that is what the operator permitted, not what this transition requires, and it is
-// not edited to match.
-//
-// THE HOST IS TAKEN FROM THE OPEN TRANSITIONS FOR THE SAME REASON. This row then read srv4, whose
-// committed width came to equal its prior (21), so its obligation emptied and the row failed on
-// Absent before reaching the decision, red on main while the agreeing arm went unexecuted on the
-// real path. The first open transition whose obligation is non-empty is the specimen; the supplied
-// arm is the_same_surplus_with_a_derived_obligation_is_decided, and this row stays the real-path
-// read of required_retirees_for_host. When no open transition owes a retiree there is no
-// inhabitant, and the row fails rather than passing vacuously.
 test fn a_surplus_inside_the_manifest_agrees() -> Bool {
-  match slot_width_transition_26_25 |> filter(t => length(known_obligation_of(host: t.host)) > 0) |> first() {
-    Absent => false
-    Present { value: open } =>
-      match known_obligation_of(host: open.host).first() {
-        Absent => false
-        Present { value: required_unit } =>
-          match transition_population_agreement(
-            host: open.host,
-            observed_surplus: [required_unit],
-          ) {
-            TransitionPopulationAgrees => true
-            TransitionPopulationDisagrees { unexpected: _ } => false
-            TransitionPopulationUndecidable { host: _, cause: _ } => false
-          }
+  let required = srv1_required_at_supplied_width()
+  match srv1_supplied_obligation().first() {
+    std.optional.Absent => false
+    std.optional.Present { value: required_unit } =>
+      match gunbc.runner.runner_width_transition.transition_population_agreement_over(
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+        required: required,
+        observed_surplus: [required_unit],
+      ) {
+        gunbc.runner.runner_width_transition.TransitionPopulationAgrees => true
+        gunbc.runner.runner_width_transition.TransitionPopulationDisagrees { unexpected: _ } => false
+        gunbc.runner.runner_width_transition.TransitionPopulationUndecidable { host: _, cause: _ } => false
       }
   }
 }
 
-// AND THE OBLIGATION THAT CANNOT DECIDE, SUPPLIED RATHER THAN WAITED FOR. An earlier revision of
-// this row read `obligation_is_unresolved(srv2) == false || match ...`, and srv2 has no transition
-// row -- so its obligation is correctly RetireesKnown { units: [] }, the left disjunct was TRUE,
-// and the whole assertion held whatever the agreement decision answered. It named a branch it
-// never reached. The obligation is now handed in, so the undecidable arm is exercised on inputs
-// that exist today, and the wrapper's real-path read is asserted separately below.
 test fn a_surplus_on_a_host_with_an_unresolved_obligation_is_undecidable() -> Bool {
-  match transition_population_agreement_over(
-    host: operator_host_srv4,
-    required: RetireesUnresolved {
-      host: operator_host_srv4,
+  match gunbc.runner.runner_width_transition.transition_population_agreement_over(
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    required: (gunbc.runner.runner_width_transition.RetireesUnresolved {
+      host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
       cause: "supplied: this host's committed width does not resolve",
-    },
-    observed_surplus: ["actions-runner@srv4-19.service" as NonEmptyStr],
+    }),
+    observed_surplus: ["actions-runner@srv4-19.service" as std.types.NonEmptyStr],
   ) {
-    TransitionPopulationUndecidable { host: h, cause: c } =>
-      (h as String) == (operator_host_srv4 as String)
+    gunbc.runner.runner_width_transition.TransitionPopulationUndecidable { host: h, cause: c } =>
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
         && string_contains(s: c, pattern: "does not resolve")
-    TransitionPopulationAgrees => false
-    TransitionPopulationDisagrees { unexpected: _ } => false
+    gunbc.runner.runner_width_transition.TransitionPopulationAgrees => false
+    gunbc.runner.runner_width_transition.TransitionPopulationDisagrees { unexpected: _ } => false
   }
 }
 
-// THE SAME SURPLUS ON THE SAME HOST WITH A DERIVED OBLIGATION DECIDES, which is what makes the row
-// above a claim about the unresolved ARM rather than about the host or the unit. Only the supplied
-// obligation differs between the two.
 test fn the_same_surplus_with_a_derived_obligation_is_decided() -> Bool {
-  match transition_population_agreement_over(
-    host: operator_host_srv4,
-    required: RetireesKnown { units: ["actions-runner@srv4-19.service" as NonEmptyStr] },
-    observed_surplus: ["actions-runner@srv4-19.service" as NonEmptyStr],
+  match gunbc.runner.runner_width_transition.transition_population_agreement_over(
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    required: (gunbc.runner.runner_width_transition.RetireesKnown { units: ["actions-runner@srv4-19.service" as std.types.NonEmptyStr] }),
+    observed_surplus: ["actions-runner@srv4-19.service" as std.types.NonEmptyStr],
   ) {
-    TransitionPopulationAgrees => true
-    TransitionPopulationDisagrees { unexpected: _ } => false
-    TransitionPopulationUndecidable { host: _, cause: _ } => false
+    gunbc.runner.runner_width_transition.TransitionPopulationAgrees => true
+    gunbc.runner.runner_width_transition.TransitionPopulationDisagrees { unexpected: _ } => false
+    gunbc.runner.runner_width_transition.TransitionPopulationUndecidable { host: _, cause: _ } => false
   }
 }
 
-// A FABRIC EXECUTION MEMBER THIS AUTHORIZATION DOES NOT NAME IS NOT PERMITTED, AND THAT IS THE WHOLE
-// POINT OF AUTHORING THE SCOPE (review 68854). While the permission was derived from the same authority
-// as the obligation the two were definitionally equal, so this refusal was unreachable: every fabric
-// retiree was permitted by construction and a fifth cell would have minted its own approval.
-//
-// THE SUBJECT MOVED WHEN THE POPULATION DID. This row read srv3, which held four authorized fabric cells
-// until gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci (2026-11-09) handed those slots back to
-// GitHub Actions and emptied fabric_purpose_interruption_cells; a refusal over srv3 afterwards proves
-// nothing, because srv3 now has no authorization at all and the row would have passed on an absent
-// standing for the wrong reason. srv1 is the host that DOES carry the fabric execution population (the
-// microVM shakedown at 13 and the revision job at 14), its width authorization is Present, and 13 is
-// deliberately outside the scope that authorization names -- so the arm a future membership edit must
-// trip is still executed rather than asserted. If the scope were derived from the fabric population
-// again, srv1-13 would be permitted here and this row would go red.
-// DELETED WITH THE MEASUREMENT THAT DELETED IT: a_fabric_slot_outside_the_authored_scope_is_not_permitted.
-// It demanded that a fabric member NOT named by any authored interruption scope come back
-// TransitionRetireesNotPermitted. It was moved here from srv3-06 when that identity was returned to CI,
-// and then went red on srv1 for a reason worth writing down: srv1's authored width scope
-// (gunbc.runner.runner_slot_retirement::srv1_transition_interruption_authorization, the 2026-09-17
-// surplus decision) enumerates units 13 through 50, which is exactly where srv1's two fabric members
-// live. So there is no fabric member outside an authored scope to refuse, and the row would only ever
-// reach one arm. The general property -- a required retiree outside every scope is unpermitted -- is
-// owned by interruption_outside_the_authorized_scope_refuses above, and it does not need a fabric slot
-// to say it.
-//
-// WHAT THIS LEAVES OPEN, FOR THE OPERATOR RATHER THAN FOR THIS FILE TO ASSERT: a CI-width decision from
-// 2026-09-17 reaches the runner units of two slots that are now fabric execution members. That may be
-// exactly right -- masking a returned slot's runner is what retirement does -- but it is a permission
-// inherited from a decision taken about a different population, and this row is not the place to bless
-// it or to contradict it. If the answer is that fabric units must not sit inside a CI-width scope, the
-// fix is in the scope's authoring, not in a witness.
 
-
-// NO FABRIC EXECUTION MEMBER IS PERMITTED TO BE INTERRUPTED ON ANY HOST, AND THE POPULATION IS STILL
-// NON-EMPTY SO THAT IS NOT VACUOUS. The 2026-11-09 ruling deleted the four cells this scope authored;
-// leaving them would have kept a mask-and-stop grant standing over slots that now run CI, justified by a
-// takeover the operator cancelled. The emptiness alone would be green by construction -- an empty list
-// permits nothing whatever the machinery does -- so the row pins the OTHER side too: fabric execution
-// still has members, srv1-13 and srv1-14, and permission for a fabric interruption is authored here
-// rather than read off that list. Derive the scope from the population, or leave a stale cell in it, and
-// this row goes red on the count.
 test fn no_fabric_execution_member_is_inside_the_authored_interruption_scope() -> Bool {
-  length(xs: fabric_execution_slot_identities()) == 2
-    && length(xs: fabric_purpose_interruption_scope) == 0
+  std.algebra.length(xs: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities()) == 2
+    && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.fabric_purpose_interruption_scope) == 0
 }
 
-// THE OPERATOR HAS NOT AUTHORIZED ANY FABRIC-PURPOSE INTERRUPTION, SO THE COMPOSED REASON IS NOT
-// INVENTED. An earlier revision answered a host with no width row with the fabric reason sentence, which
-// handed that host permission text for a decision it had not been granted (review 69334). Now that the
-// fabric reason row is Absent -- its authorizing decision of 2026-09-19 was superseded along with the
-// cells it named -- a unit named in a scope with no reason on record must refuse rather than be issued
-// an authorization with a caption nobody wrote. srv2 holds neither a width row nor a fabric cell, so its
-// standing is Absent.
 test fn a_host_with_no_width_row_and_no_fabric_cell_holds_no_interruption_authorization() -> Bool {
-  match interruption_authorization_for_host(host: operator_host_srv2) {
-    HostInterruptionAuthorizationAbsent { host: h, cause: _ } =>
-      (h as String) == (operator_host_srv2 as String)
-    HostInterruptionAuthorizationPresent { authorization: _ } => false
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: h, cause: _ } =>
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: _ } => false
   }
 }
 
-// srv3's permission is exactly its 2026-11-18 width row: the eight surplus units srv3-14..21, under the
-// width reason alone (its fabric part is empty), and none of its committed slots 01..13.
-test fn srv3_permission_is_its_width_cut_row_and_nothing_more() -> Bool {
-  match interruption_authorization_for_host(host: operator_host_srv3) {
-    HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
-    HostInterruptionAuthorizationPresent { authorization: a } =>
-      length(xs: a.scope) == 8
-        && interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-14.service")
-        && interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-21.service")
-        && !interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-13.service")
-        && !interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-01.service")
+test fn srv3_permission_is_its_three_width_cut_rows_above_the_committed_width_and_nothing_more() -> Bool {
+  let kept = std.algebra.length(xs: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization.scope) == 8
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-14.service")
+    && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-13.service")
+    && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope) == 4
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: a } =>
+      kept
+        && std.algebra.length(xs: a.scope) == 13
+        && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-14.service")
+        && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-21.service")
+        && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-10.service")
+        && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-13.service")
+        && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-09.service")
+        && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-08.service")
+        && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-01.service")
         && string_contains(s: a.operator_reason as String, pattern: "msg_69d4410c")
+        && string_contains(s: a.operator_reason as String, pattern: "operator rulings of 2026-12-17")
+        && string_contains(s: a.operator_reason as String, pattern: "operator ruling of 2026-12-23")
   }
 }
 
-// NO MASK GRANT NAMES A SLOT THE WIDTH COMMITS. The sudoers mask lines are rendered from a host's
-// interruption authorization (gunbc.runner.runner_slot_retirement::host_maskable_units), and nothing checked
-// that the authorization's scope and the population the model commits to overlap legitimately. The typed-out
-// scope 13..21 agreed with the width when the width was 12; at width 15 the same text reaches srv4-13, srv4-14
-// and srv4-15, which are CI members -- authority with no consumer, and a false statement to anyone who reads a
-// grant list as a statement of who is retired (gunbc.design_argument::consumption;
-// gunbc.roadmap.fleet-mask-grants-cover-slots-the-model-keeps, for which this is the red control).
-fn mask_grant_avoids_committed_members(host: HostIdentity) -> Bool {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthDerived { slots: w } => all(
-      host_maskable_units(host: host),
+fn mask_grant_avoids_committed_members(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => all(
+      gunbc.runner.runner_slot_retirement.host_maskable_units(host: host),
       u => !any(
-        host_committed_identities_at(host: host, committed: w),
-        k => (runner_slot_unit_name(slot: k) as String) == (u as String)
+        gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: host, committed: w),
+        k => (gunbc.runner.runner_unit.runner_slot_unit_name(slot: k) as String) == (u as String)
       )
     )
-    RunnerWidthUnresolved { cause: _ } => false
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
   }
 }
 
 test fn no_mask_grant_names_a_slot_the_width_commits() -> Bool {
-  length(xs: host_maskable_units(host: operator_host_srv4)) > 0
-    && mask_grant_avoids_committed_members(host: operator_host_srv4)
-    && mask_grant_avoids_committed_members(host: operator_host_srv3)
+  std.algebra.length(xs: gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) > 0
+    && mask_grant_avoids_committed_members(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && mask_grant_avoids_committed_members(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
-// THE GRANT MUST ALSO STILL COVER WHAT THE TRANSITION DECLARES. The claim above refuses a mask grant that
-// reaches a kept member; this one refuses a grant that has stopped covering a unit the width transition
-// DECLARES as a required retiree -- the other way a hand-authored scope goes stale, by losing a permission the
-// operator already granted. Both directions are checked because the scope is authored ON PURPOSE
-// (gunbc.runner.runner_slot_retirement, the fabric-row rule from review 68854: permission is authored and
-// checked OVER the derived obligation, never substituted for it, because a scope read from the population
-// authority acquires members no operator named). Authoring is only safe while a witness says when the list has
-// stopped matching what it was written to name.
-fn grant_covers_declared_retirees(host: HostIdentity) -> Bool {
-  match required_retirees_for_host(host: host) {
-    RetireesKnown { units: owed } => all(
+fn grant_covers_declared_retirees(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: host) {
+    gunbc.runner.runner_width_transition.RetireesKnown { units: owed } => all(
       owed,
-      r => any(host_maskable_units(host: host), g => (g as String) == (r as String))
+      r => any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: host), g => (g as String) == (r as String))
     )
-    RetireesUnresolved { host: _, cause: _ } => false
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
   }
 }
 
 test fn the_mask_grant_covers_every_declared_retiree() -> Bool {
-  grant_covers_declared_retirees(host: operator_host_srv4)
-    && grant_covers_declared_retirees(host: operator_host_srv3)
+  grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+}
+
+test fn srv3s_slots_nine_up_are_retirees_at_width_eight_and_its_grant_covers_them() -> Bool {
+  let owed = known_obligation_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let retired = ["actions-runner@srv3-09.service", "actions-runner@srv3-10.service", "actions-runner@srv3-11.service", "actions-runner@srv3-12.service", "actions-runner@srv3-13.service"]
+  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 8  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
+    && all(retired, u => any(owed, o => (o as String) == u))
+    && any(owed, o => (o as String) == "actions-runner@srv3-14.service")
+    && any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == "actions-runner@srv3-14.service")
+    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == "actions-runner@srv3-08.service")
+}
+
+test fn srv4s_slots_twelve_to_fifteen_return_at_width_fifteen_and_slot_sixteen_up_stay_retirees_its_grant_covers() -> Bool {
+  let owed = known_obligation_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  let returned = ["actions-runner@srv4-12.service", "actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service"]
+  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 15  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
+    && !any(owed, o => any(returned, u => (o as String) == u))
+    && any(owed, o => (o as String) == "actions-runner@srv4-16.service")
+    && any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-16.service")
+    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-11.service")
+}
+
+data srv3_listener_stats: std.types.List<String> = [
+  "2036682 (run.sh) S 1 2036682 2036682 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 1 1 1",
+  "2036798 (run-helper.sh) S 2036682 2036682 2036682 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 1 1 1",
+  "2036802 (Runner.Listener) S 2036798 2036682 2036682 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 1 1 1",
+]
+
+data srv3_worker_stats: std.types.List<String> = concat(srv3_listener_stats, [
+  "2093170 (Runner.Worker) S 2036802 2036682 2036682 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 1 1 1",
+  "2119327 (gunbc) R 2119326 2036682 2036682 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 1 1 1",
+])
+
+fn srv3_live_slot_observation(unit: String, masked: Bool) -> gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+  gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+    unit: unit,
+    replacement_inhibited: masked,
+    service_running: true,
+    occupancy: gunbc.runner.runner_slot_retirement.CgroupObservedPopulated,
+  }
+}
+
+fn srv3_retired_slot_observation(unit: String) -> gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+  gunbc.runner.runner_slot_retirement.RunnerRetirementObservation {
+    unit: unit,
+    replacement_inhibited: true,
+    service_running: false,
+    occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
+  }
+}
+
+fn srv3_job(unit: String, stats: std.types.List<String>, masked: Bool) -> gunbc.runner.runner_slot_retirement.RetireeJobReading {
+  gunbc.runner.runner_slot_retirement.RetireeJobReading { unit: unit as std.types.NonEmptyStr, job: gunbc.runner.runner_slot_retirement.slot_job_activity_of_stats(stats: stats), admission_closed: masked }
+}
+
+fn srv3_evidence_under(auth: gunbc.runner.runner_slot_retirement.InterruptionAuthorization, observations: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementObservation>, jobs: std.types.List<gunbc.runner.runner_slot_retirement.RetireeJobReading>) -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
+  gunbc.runner.runner_slot_retirement.transition_retirement_admission_over_observed(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    auth: auth,
+    required: auth.scope,
+    observations: observations,
+    jobs: jobs,
+  )
+}
+
+fn srv3_evidence(observations: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementObservation>, jobs: std.types.List<gunbc.runner.runner_slot_retirement.RetireeJobReading>) -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
+  srv3_evidence_under(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization, observations: observations, jobs: jobs)
+}
+
+test fn a_width_grant_reaches_no_slot_the_width_commits_while_its_rows_stay_on_record() -> Bool {
+  let srv3_live = gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let srv4_live = gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  all(gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope, u => any(srv3_live, g => (g as String) == (u as String)))
+    && all(gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope, u => any(gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == (u as String)))
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv3-13.service")
+    && !any(srv3_live, g => (g as String) == "actions-runner@srv3-08.service")
+    && !any(srv4_live, g => (g as String) == "actions-runner@srv4-12.service")
+    && !any(srv4_live, g => (g as String) == "actions-runner@srv4-15.service")
+    && any(srv4_live, g => (g as String) == "actions-runner@srv4-16.service")
+    && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) == 0
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv4_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv4-12.service")
+}
+
+fn srv3_both_live(masked_twelve: Bool) -> std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementObservation> {
+  [
+    srv3_live_slot_observation(unit: "actions-runner@srv3-12.service", masked: masked_twelve),
+    srv3_live_slot_observation(unit: "actions-runner@srv3-13.service", masked: false),
+  ]
+}
+
+fn lines_are_exactly(lines: std.types.List<String>, line: String) -> Bool {
+  std.algebra.length(xs: lines) == 1 && all(lines, l => l == line)
+}
+
+fn realization_actuates(r: gunbc.runner.runner_slot_retirement.SlotRemovalRealization) -> Bool {
+  match r {
+    gunbc.runner.runner_slot_retirement.RemovalActuationRequired { unit: _ } => true
+    _ => false
+  }
+}
+
+fn realization_closes_admission(r: gunbc.runner.runner_slot_retirement.SlotRemovalRealization) -> Bool {
+  match r {
+    gunbc.runner.runner_slot_retirement.RemovalAdmissionCloseRequired { unit: _ } => true
+    _ => false
+  }
+}
+
+fn realization_waits_for_the_job(r: gunbc.runner.runner_slot_retirement.SlotRemovalRealization) -> Bool {
+  match r {
+    gunbc.runner.runner_slot_retirement.RemovalRetirementPending { unit: _, cause: c } => string_contains(s: c, pattern: "still running a job")
+    _ => false
+  }
+}
+
+fn realization_tears_down(r: gunbc.runner.runner_slot_retirement.SlotRemovalRealization) -> Bool {
+  match r {
+    gunbc.runner.runner_slot_retirement.RemovalTeardownAuthorized { unit: _ } => true
+    _ => false
+  }
+}
+
+test fn a_listener_only_process_table_is_idle_and_a_runner_worker_makes_it_busy() -> Bool {
+  (match gunbc.runner.runner_slot_retirement.slot_job_activity_of_stats(stats: srv3_listener_stats) { gunbc.runner.runner_disk_reclaim.SlotIdle => true  _ => false })
+    && (match gunbc.runner.runner_slot_retirement.slot_job_activity_of_stats(stats: srv3_worker_stats) { gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => true  _ => false })
+    && (match gunbc.runner.runner_slot_retirement.slot_job_activity_of_stats(stats: ["2036802 Runner.Listener S 1"]) { gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => true  _ => false })
+    && (match gunbc.runner.runner_slot_retirement.slot_job_activity_of_pid_stats(reads: [(std.optional.Present { value: "2036802 (Runner.Listener) S 1" }), std.optional.Absent]) { gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => true  _ => false })
+}
+
+test fn an_idle_drain_first_retiree_whose_cgroup_holds_only_its_listener_is_masked_now_and_then_retires() -> Bool {
+  let idle = srv3_evidence(
+    observations: srv3_both_live(masked_twelve: false),
+    jobs: [
+      srv3_job(unit: "actions-runner@srv3-12.service", stats: srv3_listener_stats, masked: false),
+      srv3_job(unit: "actions-runner@srv3-13.service", stats: srv3_listener_stats, masked: false),
+    ],
+  )
+  let after = srv3_evidence(
+    observations: [srv3_retired_slot_observation(unit: "actions-runner@srv3-12.service"), srv3_retired_slot_observation(unit: "actions-runner@srv3-13.service")],
+    jobs: [
+      srv3_job(unit: "actions-runner@srv3-12.service", stats: [], masked: true),
+      srv3_job(unit: "actions-runner@srv3-13.service", stats: [], masked: true),
+    ],
+  )
+  realization_actuates(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: idle, unit: "actions-runner@srv3-12.service"))
+    && lines_are_exactly(lines: gunbc.runner.runner_slot_provision.retirement_actuation_lines(evidence: idle, unit: "actions-runner@srv3-12.service"), line: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.executor_privileged_operation.SystemdMaskNowUnit { unit: "actions-runner@srv3-12.service" as std.types.NonEmptyStr }))
+    && realization_tears_down(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: after, unit: "actions-runner@srv3-12.service"))
+}
+
+test fn a_drain_first_retiree_running_a_job_is_never_masked_now() -> Bool {
+  let open = srv3_evidence(
+    observations: srv3_both_live(masked_twelve: false),
+    jobs: [
+      srv3_job(unit: "actions-runner@srv3-12.service", stats: srv3_worker_stats, masked: false),
+      srv3_job(unit: "actions-runner@srv3-13.service", stats: srv3_listener_stats, masked: false),
+    ],
+  )
+  let closed = srv3_evidence(
+    observations: srv3_both_live(masked_twelve: true),
+    jobs: [
+      srv3_job(unit: "actions-runner@srv3-12.service", stats: srv3_worker_stats, masked: true),
+      srv3_job(unit: "actions-runner@srv3-13.service", stats: srv3_listener_stats, masked: false),
+    ],
+  )
+  realization_closes_admission(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: open, unit: "actions-runner@srv3-12.service"))
+    && realization_actuates(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: open, unit: "actions-runner@srv3-13.service"))
+    && realization_waits_for_the_job(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: closed, unit: "actions-runner@srv3-12.service"))
+    && std.algebra.length(xs: gunbc.runner.runner_slot_provision.retirement_actuation_lines(evidence: closed, unit: "actions-runner@srv3-12.service")) == 0
+    && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.drain_first) == std.algebra.length(xs: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope)
+    && all(gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope, u => gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization, unit: u as String))
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv4_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv4-12.service")
+}
+
+test fn the_drain_step_closes_admission_with_a_mask_that_stops_nothing() -> Bool {
+  let open = srv3_evidence(
+    observations: srv3_both_live(masked_twelve: false),
+    jobs: [
+      srv3_job(unit: "actions-runner@srv3-12.service", stats: srv3_worker_stats, masked: false),
+      srv3_job(unit: "actions-runner@srv3-13.service", stats: srv3_worker_stats, masked: false),
+    ],
+  )
+  let lines = gunbc.runner.runner_slot_provision.retirement_actuation_lines(evidence: open, unit: "actions-runner@srv3-12.service")
+  lines_are_exactly(lines: lines, line: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.executor_privileged_operation.SystemdMaskUnit { unit: "actions-runner@srv3-12.service" as std.types.NonEmptyStr }))
+    && !any(lines, l => string_contains(s: l, pattern: "--now"))
+}
+
+fn srv3_twelve_row(evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence) -> String {
+  join(filter(gunbc.runner.runner_slot_retirement.retirement_unit_standing_rows(evidence: evidence), r => string_contains(s: r, pattern: "srv3-12.service=")), "")
+}
+
+fn row_wire(row: String) -> String {
+  join(std.algebra.skip(xs: split(s: row, delimiter: "="), n: 1), "=")
+}
+
+test fn a_plan_that_saw_an_idle_retiree_refuses_an_apply_that_sees_a_job() -> Bool {
+  let idle = srv3_evidence(
+    observations: srv3_both_live(masked_twelve: false),
+    jobs: [
+      srv3_job(unit: "actions-runner@srv3-12.service", stats: srv3_listener_stats, masked: false),
+      srv3_job(unit: "actions-runner@srv3-13.service", stats: srv3_listener_stats, masked: false),
+    ],
+  )
+  let busy = srv3_evidence(
+    observations: srv3_both_live(masked_twelve: false),
+    jobs: [
+      srv3_job(unit: "actions-runner@srv3-12.service", stats: srv3_worker_stats, masked: false),
+      srv3_job(unit: "actions-runner@srv3-13.service", stats: srv3_listener_stats, masked: false),
+    ],
+  )
+  let unit = "retirement:actions-runner@srv3-12.service"
+  let planned_idle = row_wire(row: srv3_twelve_row(evidence: idle))
+  let applied_busy = row_wire(row: srv3_twelve_row(evidence: busy))
+  planned_idle == "pending+idle"
+    && applied_busy == "pending+worker"
+    && (match gunbc.runner.runner_slot_retirement.retirement_premise_drift(unit: unit, planned_wire: planned_idle, observed_wire: applied_busy) { std.optional.Present { value: l } => string_contains(s: l, pattern: "retirement drift: ")  std.optional.Absent => false })
+    && (match gunbc.runner.runner_slot_retirement.retirement_premise_drift(unit: unit, planned_wire: planned_idle, observed_wire: planned_idle) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.runner.runner_slot_retirement.retirement_premise_drift(unit: unit, planned_wire: applied_busy, observed_wire: planned_idle) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.runner.runner_slot_retirement.retirement_premise_drift(unit: unit, planned_wire: planned_idle, observed_wire: "pending") { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+}
+
+test fn a_drain_first_retiree_with_no_bound_readback_is_not_masked() -> Bool {
+  unbound_drain_first_is_withheld(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization, standings: [], jobs: [] }, unit: "actions-runner@srv3-13.service"))
+    && realization_actuates(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization, standings: [], jobs: [] }, unit: "actions-runner@srv3-14.service"))
+}
+
+fn unbound_drain_first_is_withheld(r: gunbc.runner.runner_slot_retirement.SlotRemovalRealization) -> Bool {
+  match r {
+    gunbc.runner.runner_slot_retirement.RemovalRetirementPending { unit: _, cause: c } => string_contains(s: c, pattern: "only once drained")
+    _ => false
+  }
+}
+
+test fn the_eleven_eighteen_interruption_grant_still_masks_a_retiree_running_a_job() -> Bool {
+  let busy = srv3_evidence(
+    observations: srv3_both_live(masked_twelve: false),
+    jobs: [],
+  )
+  std.algebra.length(xs: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization.drain_first) == 0
+    && !gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-14.service")
+    && realization_actuates(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(
+      evidence: srv3_evidence_under(
+        auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization,
+        observations: concat(srv3_both_live(masked_twelve: false), [srv3_live_slot_observation(unit: "actions-runner@srv3-14.service", masked: false)]),
+        jobs: [srv3_job(unit: "actions-runner@srv3-14.service", stats: srv3_worker_stats, masked: false)],
+      ),
+      unit: "actions-runner@srv3-14.service",
+    ))
+    && !realization_actuates(r: gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: busy, unit: "actions-runner@srv3-12.service"))
 }

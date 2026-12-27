@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.restrict_suidsgid_refuses_the_shared_repository_chmod
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data restrict_suidsgid_refuses_the_shared_repository_chmod: RecurringFailureMode = RecurringFailureMode {
-  identity: "restrict_suidsgid_refuses_the_shared_repository_chmod" as NonEmptyStr,
+data restrict_suidsgid_refuses_the_shared_repository_chmod: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "restrict_suidsgid_refuses_the_shared_repository_chmod" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: MechanicallyPreventable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "the worker unit's UMask derived in one fold from the shared repository's core.sharedRepository posture and the unit's RestrictSUIDSGID confinement, sufficient for a unit planned with RestrictSUIDSGID=yes over a group-shared repository and a mask under which git would chmod a new directory setgid to refuse when the unit is planned" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable }, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "the worker unit's UMask derived in one fold from the shared repository's core.sharedRepository posture and the unit's RestrictSUIDSGID confinement, sufficient for a unit planned with RestrictSUIDSGID=yes over a group-shared repository and a mask under which git would chmod a new directory setgid to refuse when the unit is planned" } },
 
   receipts: [
     "INVALID STATE: a worker unit confined with RestrictSUIDSGID=yes writes into a repository configured core.sharedRepository=group under a umask that does not already produce the shared mode, so git creates a directory (an object fan-out, a ref directory) and then chmods it to 02775; the seccomp filter refuses any chmod carrying setuid or setgid, and the write fails.",

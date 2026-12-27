@@ -1,176 +1,95 @@
 module test.claim.realization_selection_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref, decl_type_parameter_ref, declaration_ref_eq, declaration_ref_display_key, declaration_ref_compare }
-import std.algebra { Ordering, Equal }
-import std.interval { degenerate_interval, closed_interval, IntervalReady, IntervalRefused, OrderedClosedInterval }
-import std.pareto { axis_point_reading,
-  AxisGap,
-  AxisGoal,
-  AxisReading,
-  HigherIsBetter,
-  LowerIsBetter,
-  ParetoEntry,
-  SelectionAxis,
-}
-import std.decision {
-  HardConstraint, NonMoneyConstraint,
-  PreferSurvivor,
-  UniqueSurvivorRequired,
-  UniqueSurvivorElsePrefer,
-  SelectionPolicy,
-  SelectionReceipt,
-  SelectedWithin,
-  SelectionNeedsEvidence,
-  SelectionNeedsPolicy,
-  RealizationSelectionRefused,
-  NoFeasibleRealization, DecisionScope, scopes_eq,
-  CandidateFieldUnestablished,
-  SubjectClosureIncomplete,
-  UnfundedAxis,
-  select_realization,
-  receipts_eq,
-  policy_equality,
-  term_valuation_compare,
-  term_valuation_eq,
-  ValuedObjective,
-  TermValuation,
-  NetValue,
-  DecisionVariable,
-  ContextParameter,
-  DecisionConstraint,
-  ObjectiveTerm,
-  ObjectiveMeasure,
-  ChoiceDomain,
-  DecisionSubject,
-  DecisionRegion,
-  VariesAlong,
-  MonotoneDecreasing,
-  ConstraintSatisfied,
-  ParameterBound,
-  DecisionAssessment,
-  PhysicalModelEstablished,
-  PhysicalModelUnestablished,
-  CausalModelEstablished,
-  FleetObservedCoupling,
-}
-import std.measure { money_amount_micro }
-import extdeps.currency.currency { Usd }
-import std.goal_assessment {
-  ObservationAttempt,
-  ObservationEstablished,
-  GoalAssessment,
-  GoalSatisfied,
-  GoalInspected,
-  assess_by_deviations,
-  inspect_goal,
-}
-import product.fleet_operating_point {
-  fleet_operating_point_selection,
-  fleet_operating_point_field_rows,
-  fleet_operating_point_axes,
-  fleet_operating_point_field,
-  fleet_operating_point_constraints,
-  fleet_operating_point_evidence,
-  fleet_operating_point_policy,
-  gap_aggregate_throughput,
-  gap_ac_power_energy,
-}
-import gunbc.design_document { expected_design_md }
-import gunbc.roadmap.roadmap_review_criteria { review_criterion_by_key }
-import gunbc.design_argument { design_propositions }
-import extdeps.external_authority { ExternalAuthority, CitedToAuthority }
-import extdeps.uri { Uri, Https }
 
-data id_a: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a")
-data id_b: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_b")
-data id_c: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_c")
-data id_policy_usesep: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_usesep")
-data id_subject: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_subject")
-data id_field: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_field")
-data id_field2: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_field2")
-data id_constraints: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_constraints")
-data id_evidence: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_evidence")
-data id_evidence2: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_evidence2")
-data id_policy_unique: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_unique")
-data id_policy_a: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_a")
-data id_policy_b: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_b")
-data ax_tput: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "ax_tput")
-data ax_power: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "ax_power")
-data ax_orphan: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "ax_orphan")
+data id_a: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a")
+data id_b: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_b")
+data id_c: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_c")
+data id_policy_usesep: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_usesep")
+data id_subject: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_subject")
+data id_field: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_field")
+data id_field2: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_field2")
+data id_constraints: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_constraints")
+data id_evidence: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_evidence")
+data id_evidence2: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_evidence2")
+data id_policy_unique: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_unique")
+data id_policy_a: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_a")
+data id_policy_b: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_policy_b")
+data ax_tput: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "ax_tput")
+data ax_power: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "ax_power")
+data ax_orphan: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "ax_orphan")
 
-data id_var: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "var_sel")
-data id_term: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "term_sel")
-data id_constraint_cell: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "constraint_sel")
-data id_param_cell: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "param_sel")
-data id_region: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "region_sel")
-data id_domain: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "domain_sel")
-data id_objective: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "objective_sel")
-data id_coupling: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_coupling")
+data id_var: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "var_sel")
+data id_term: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "term_sel")
+data id_constraint_cell: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "constraint_sel")
+data id_param_cell: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "param_sel")
+data id_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "region_sel")
+data id_domain: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "domain_sel")
+data id_objective: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "objective_sel")
+data id_coupling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_coupling")
 
-data fixture_physical_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "fixture.invalid/selection-witness/physical" },
+data fixture_physical_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "fixture.invalid/selection-witness/physical" },
 }
 
-data var_sel: DecisionVariable = DecisionVariable { identity: id_var }
-data term_sel: ObjectiveTerm = ObjectiveTerm {
+data var_sel: std.decision.DecisionVariable = std.decision.DecisionVariable { identity: id_var }
+data term_sel: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
   identity: id_term,
-  ground: CitedToAuthority { authority: fixture_physical_authority },
+  ground: extdeps.external_authority.CitedToAuthority { authority: fixture_physical_authority },
 }
-data constraint_sel: DecisionConstraint = DecisionConstraint { identity: id_constraint_cell }
-data param_sel: ContextParameter = ContextParameter { identity: id_param_cell }
-data region_sel: DecisionRegion = DecisionRegion { identity: id_region }
+data constraint_sel: std.decision.DecisionConstraint = std.decision.DecisionConstraint { identity: id_constraint_cell }
+data param_sel: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_cell }
+data region_sel: std.decision.DecisionRegion = std.decision.DecisionRegion { identity: id_region }
 
-data objective_sel: ObjectiveMeasure = ObjectiveMeasure {
+data objective_sel: std.decision.ObjectiveMeasure = std.decision.ObjectiveMeasure {
   identity: id_objective,
-  goal: HigherIsBetter,
+  goal: std.pareto.HigherIsBetter,
   terms: [term_sel],
 }
 
-data domain_sel: ChoiceDomain = ChoiceDomain {
+data domain_sel: std.decision.ChoiceDomain = std.decision.ChoiceDomain {
   identity: id_domain,
   variables: [var_sel],
 }
 
-data subject_sel: DecisionSubject = DecisionSubject {
+data subject_sel: std.decision.DecisionSubject = std.decision.DecisionSubject {
   identity: id_subject,
-  question: "synthetic closed subject for choose-one witnesses" as NonEmptyStr,
+  question: "synthetic closed subject for choose-one witnesses" as std.types.NonEmptyStr,
   parameters: [param_sel],
   constraints: [constraint_sel],
   objective: objective_sel,
   choice_domain: domain_sel,
 }
 
-fn closed_selection_assessment() -> DecisionAssessment {
-  DecisionAssessment {
+fn closed_selection_assessment() -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
     subject: subject_sel,
     sensitivities: [
-      VariesAlong {
+      std.decision.VariesAlong {
         term: id_term,
         variable: id_var,
         region: region_sel,
-        relation: MonotoneDecreasing,
-        coupling: CitedToAuthority { authority: fixture_physical_authority },
+        relation: std.decision.MonotoneDecreasing,
+        coupling: extdeps.external_authority.CitedToAuthority { authority: fixture_physical_authority },
       },
     ],
     constraints: [
-      ConstraintSatisfied {
+      std.decision.ConstraintSatisfied {
         constraint: id_constraint_cell,
-        evidence: "fixture constraint" as NonEmptyStr,
+        evidence: "fixture constraint" as std.types.NonEmptyStr,
       },
     ],
     parameters: [
-      ParameterBound {
+      std.decision.ParameterBound {
         parameter: id_param_cell,
-        evidence: "fixture parameter" as NonEmptyStr,
+        evidence: "fixture parameter" as std.types.NonEmptyStr,
       },
     ],
     selected_candidate: Absent,
     term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: [id_term] },
-    causal_model: CausalModelEstablished {
+    physical_model: std.decision.PhysicalModelEstablished { terms: [id_term] },
+    causal_model: std.decision.CausalModelEstablished {
       couplings: [
-        FleetObservedCoupling {
+        std.decision.FleetObservedCoupling {
           receipt: id_coupling,
           term: id_term,
           variable: id_var,
@@ -181,114 +100,112 @@ fn closed_selection_assessment() -> DecisionAssessment {
   }
 }
 
-fn unestablished_selection_assessment() -> DecisionAssessment {
-  DecisionAssessment {
+fn unestablished_selection_assessment() -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
     subject: subject_sel,
     sensitivities: [],
     constraints: [],
     parameters: [],
     selected_candidate: Absent,
     term_drops: [],
-    physical_model: PhysicalModelUnestablished {
+    physical_model: std.decision.PhysicalModelUnestablished {
       subject: id_subject,
-      read_obligation: "physical model unread" as NonEmptyStr,
+      read_obligation: "physical model unread" as std.types.NonEmptyStr,
     },
-    causal_model: CausalModelEstablished { couplings: [] },
+    causal_model: std.decision.CausalModelEstablished { couplings: [] },
   }
 }
 
-fn axes_forward() -> List<SelectionAxis> {
+fn axes_forward() -> std.types.List<std.pareto.SelectionAxis> {
   [
-    SelectionAxis { identity: ax_tput, goal: HigherIsBetter },
-    SelectionAxis { identity: ax_power, goal: LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ax_tput, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: ax_power, goal: std.pareto.LowerIsBetter },
   ]
 }
 
-fn axes_reversed() -> List<SelectionAxis> {
+fn axes_reversed() -> std.types.List<std.pareto.SelectionAxis> {
   [
-    SelectionAxis { identity: ax_power, goal: LowerIsBetter },
-    SelectionAxis { identity: ax_tput, goal: HigherIsBetter },
+    std.pareto.SelectionAxis { identity: ax_power, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ax_tput, goal: std.pareto.HigherIsBetter },
   ]
 }
 
-fn axes_power_only() -> List<SelectionAxis> {
-  [SelectionAxis { identity: ax_power, goal: LowerIsBetter }]
+fn axes_power_only() -> std.types.List<std.pareto.SelectionAxis> {
+  [std.pareto.SelectionAxis { identity: ax_power, goal: std.pareto.LowerIsBetter }]
 }
 
 
-fn entry(id: DeclarationRef, label: NonEmptyStr, tput: Int, power: Int) -> ParetoEntry {
-  ParetoEntry {
+fn entry(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, tput: Int, power: Int) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: id,
     display_label: label,
-    readings: [axis_point_reading(axis: ax_tput, point_micro: tput), axis_point_reading(axis: ax_power, point_micro: power)],
+    readings: [std.pareto.axis_point_reading(axis: ax_tput, point_micro: tput), std.pareto.axis_point_reading(axis: ax_power, point_micro: power)],
     missing_inputs: [],
   }
 }
 
-fn entry_missing_power(id: DeclarationRef, label: NonEmptyStr, tput: Int) -> ParetoEntry {
-  ParetoEntry {
+fn entry_missing_power(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, tput: Int) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: id,
     display_label: label,
-    readings: [axis_point_reading(axis: ax_tput, point_micro: tput)],
-    missing_inputs: [AxisGap { axis: ax_power, cause: "required power reading absent" as NonEmptyStr }],
+    readings: [std.pareto.axis_point_reading(axis: ax_tput, point_micro: tput)],
+    missing_inputs: [std.pareto.AxisGap { axis: ax_power, cause: "required power reading absent" as std.types.NonEmptyStr }],
   }
 }
 
-fn entry_over_cap_missing_tput(id: DeclarationRef, label: NonEmptyStr, power: Int) -> ParetoEntry {
-  ParetoEntry {
+fn entry_over_cap_missing_tput(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, power: Int) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: id,
     display_label: label,
-    readings: [axis_point_reading(axis: ax_power, point_micro: power)],
-    missing_inputs: [AxisGap { axis: ax_tput, cause: "tput unread on a forbidden candidate" as NonEmptyStr }],
+    readings: [std.pareto.axis_point_reading(axis: ax_power, point_micro: power)],
+    missing_inputs: [std.pareto.AxisGap { axis: ax_tput, cause: "tput unread on a forbidden candidate" as std.types.NonEmptyStr }],
   }
 }
 
-// An interval reading on the throughput axis: dominance may be UNDECIDED (overlapping intervals),
-// which must never be read as a tie.
-fn entry_interval_tput(id: DeclarationRef, label: NonEmptyStr, tput_low: Int, tput_high: Int, power: Int) -> ParetoEntry {
-  ParetoEntry {
+fn entry_interval_tput(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, tput_low: Int, tput_high: Int, power: Int) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: id,
     display_label: label,
     readings: [
-      AxisReading { axis: ax_tput, interval_micro: span(low: tput_low, high: tput_high) },
-      axis_point_reading(axis: ax_power, point_micro: power),
+      std.pareto.AxisReading { axis: ax_tput, interval_micro: span(low: tput_low, high: tput_high) },
+      std.pareto.axis_point_reading(axis: ax_power, point_micro: power),
     ],
     missing_inputs: [],
   }
 }
 
-data power_cap: HardConstraint = HardConstraint {
+data power_cap: std.decision.HardConstraint = std.decision.HardConstraint {
   identity: id_constraints,
   axis: ax_power,
   bound_micro: 100,
-  denomination: NonMoneyConstraint,
+  denomination: std.decision.NonMoneyConstraint,
 }
 
-data tput_floor: HardConstraint = HardConstraint {
+data tput_floor: std.decision.HardConstraint = std.decision.HardConstraint {
   identity: id_constraints,
   axis: ax_tput,
   bound_micro: 5,
-  denomination: NonMoneyConstraint,
+  denomination: std.decision.NonMoneyConstraint,
 }
 
-data orphan_cap: HardConstraint = HardConstraint {
+data orphan_cap: std.decision.HardConstraint = std.decision.HardConstraint {
   identity: id_constraints,
   axis: ax_orphan,
   bound_micro: 1,
-  denomination: NonMoneyConstraint,
+  denomination: std.decision.NonMoneyConstraint,
 }
 
 fn le_int(a: Int, b: Int) -> Bool { a <= b }
 
-fn span(low: Int, high: Int) -> OrderedClosedInterval<Int> {
-  match closed_interval(low: low, high: high, le: le_int) {
-    IntervalReady { interval: iv } => iv
-    IntervalRefused { reason: _ } => degenerate_interval(point: 0)
+fn span(low: Int, high: Int) -> std.interval.OrderedClosedInterval<Int> {
+  match std.interval.closed_interval(low: low, high: high, le: le_int) {
+    std.interval.IntervalReady { interval: iv } => iv
+    std.interval.IntervalRefused { reason: _ } => std.interval.degenerate_interval(point: 0)
   }
 }
 
-fn selected_id(field: List<ParetoEntry>, axes: List<SelectionAxis>, constraints: List<HardConstraint>, pol: SelectionPolicy, evidence: DeclarationRef, field_id: DeclarationRef) -> DeclarationRef? {
-  match select_realization(
+fn selected_id(field: std.types.List<std.pareto.ParetoEntry>, axes: std.types.List<std.pareto.SelectionAxis>, constraints: std.types.List<std.decision.HardConstraint>, pol: std.decision.SelectionPolicy, evidence: std.decl_ref.DeclarationRef, field_id: std.decl_ref.DeclarationRef) -> std.decl_ref.DeclarationRef? {
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: field_id,
     field: field,
@@ -298,19 +215,17 @@ fn selected_id(field: List<ParetoEntry>, axes: List<SelectionAxis>, constraints:
     policy: pol,
     evidence_snapshot: evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: _ } => Present { value: c.identity }
-    SelectionNeedsEvidence { needs: _ } => Absent
-    SelectionNeedsPolicy { survivors: _ } => Absent
-    RealizationSelectionRefused { defects: _ } => Absent
-    NoFeasibleRealization { causes: _, scope: _ } => Absent
-    CandidateFieldUnestablished { causes: _ } => Absent
+    std.decision.SelectedWithin { candidate: c, receipt: _ } => Present { value: c.identity }
+    std.decision.SelectionNeedsEvidence { needs: _ } => Absent
+    std.decision.SelectionNeedsPolicy { survivors: _ } => Absent
+    std.decision.RealizationSelectionRefused { defects: _ } => Absent
+    std.decision.NoFeasibleRealization { causes: _, scope: _ } => Absent
+    std.decision.CandidateFieldUnestablished { causes: _ } => Absent
   }
 }
 
-// The receipt a selection mints, so a witness can compare receipts across a held-fixed question whose
-// only change is the policy arm or its parameters.
-fn receipt_for(field: List<ParetoEntry>, pol: SelectionPolicy) -> SelectionReceipt? {
-  match select_realization(
+fn receipt_for(field: std.types.List<std.pareto.ParetoEntry>, pol: std.decision.SelectionPolicy) -> std.decision.SelectionReceipt? {
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: field,
@@ -320,91 +235,91 @@ fn receipt_for(field: List<ParetoEntry>, pol: SelectionPolicy) -> SelectionRecei
     policy: pol,
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: _, receipt: r } => Present { value: r }
+    std.decision.SelectedWithin { candidate: _, receipt: r } => Present { value: r }
     _ => Absent
   }
 }
 
 test fn a_hard_constraint_failure_excludes_before_unread_axes_are_requested() -> Bool {
-  let forbidden = entry_over_cap_missing_tput(id: id_a, label: "over cap missing tput" as NonEmptyStr, power: 200)
-  let feasible = entry(id: id_b, label: "under cap" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let forbidden = entry_over_cap_missing_tput(id: id_a, label: "over cap missing tput" as std.types.NonEmptyStr, power: 200)
+  let feasible = entry(id: id_b, label: "under cap" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [forbidden, feasible],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: _ } => declaration_ref_eq(a: c.identity, b: id_b)
+    std.decision.SelectedWithin { candidate: c, receipt: _ } => std.decl_ref.declaration_ref_eq(a: c.identity, b: id_b)
     _ => false
   }
 }
 
 test fn a_sole_hard_constraint_failure_is_no_feasible_not_needs_evidence() -> Bool {
-  let forbidden = entry_over_cap_missing_tput(id: id_a, label: "over cap missing tput" as NonEmptyStr, power: 200)
-  match select_realization(
+  let forbidden = entry_over_cap_missing_tput(id: id_a, label: "over cap missing tput" as std.types.NonEmptyStr, power: 200)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [forbidden],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    NoFeasibleRealization { causes: cs, scope: _ } =>
+    std.decision.NoFeasibleRealization { causes: cs, scope: _ } =>
       any(cs, s =>
-        string_contains(s: s as String, pattern: declaration_ref_display_key(ref: id_a))
-          && string_contains(s: s as String, pattern: declaration_ref_display_key(ref: ax_power)))
+        string_contains(s: s as String, pattern: std.decl_ref.declaration_ref_display_key(ref: id_a))
+          && string_contains(s: s as String, pattern: std.decl_ref.declaration_ref_display_key(ref: ax_power)))
     _ => false
   }
 }
 
 test fn hard_power_constraint_excludes_before_pareto() -> Bool {
-  let attractive = entry(id: id_a, label: "high tput over cap" as NonEmptyStr, tput: 90, power: 200)
-  let feasible = entry(id: id_b, label: "lower tput under cap" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let attractive = entry(id: id_a, label: "high tput over cap" as std.types.NonEmptyStr, tput: 90, power: 200)
+  let feasible = entry(id: id_b, label: "lower tput under cap" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [attractive, feasible],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: _ } => declaration_ref_eq(a: c.identity, b: id_b)
+    std.decision.SelectedWithin { candidate: c, receipt: _ } => std.decl_ref.declaration_ref_eq(a: c.identity, b: id_b)
     _ => false
   }
 }
 
 test fn missing_power_reading_needs_evidence_never_zero_watts() -> Bool {
-  let incomplete = entry_missing_power(id: id_a, label: "no power" as NonEmptyStr, tput: 90)
-  match select_realization(
+  let incomplete = entry_missing_power(id: id_a, label: "no power" as std.types.NonEmptyStr, tput: 90)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [incomplete],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       any(ns, n =>
         match n {
-          UnfundedAxis { gap: g } => declaration_ref_eq(a: g.axis, b: ax_power)
+          std.decision.UnfundedAxis { gap: g } => std.decl_ref.declaration_ref_eq(a: g.axis, b: ax_power)
           _ => false
         }
       )
         && !any(ns, n =>
           match n {
-            UnfundedAxis { gap: g } => string_contains(s: g.cause as String, pattern: "0 W")
+            std.decision.UnfundedAxis { gap: g } => string_contains(s: g.cause as String, pattern: "0 W")
             CandidateStandingIncomplete { candidate: _, cause: c } => string_contains(s: c as String, pattern: "0 W")
-            SubjectClosureIncomplete { subject: _, obligation: o } => string_contains(s: o as String, pattern: "0 W")
+            std.decision.SubjectClosureIncomplete { subject: _, obligation: o } => string_contains(s: o as String, pattern: "0 W")
           }
         )
     _ => false
@@ -412,54 +327,54 @@ test fn missing_power_reading_needs_evidence_never_zero_watts() -> Bool {
 }
 
 test fn two_survivors_without_policy_need_policy_not_first_element() -> Bool {
-  let left = entry(id: id_a, label: "tput winner" as NonEmptyStr, tput: 80, power: 80)
-  let right = entry(id: id_b, label: "power winner" as NonEmptyStr, tput: 20, power: 20)
-  match select_realization(
+  let left = entry(id: id_a, label: "tput winner" as std.types.NonEmptyStr, tput: 80, power: 80)
+  let right = entry(id: id_b, label: "power winner" as std.types.NonEmptyStr, tput: 20, power: 20)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [left, right],
     axes: axes_forward(),
     constraints: [],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectionNeedsPolicy { survivors: sv } =>
+    std.decision.SelectionNeedsPolicy { survivors: sv } =>
       (sv |> count) == 2
-        && any(sv, s => declaration_ref_eq(a: s, b: id_a))
-        && any(sv, s => declaration_ref_eq(a: s, b: id_b))
-    SelectedWithin { candidate: _, receipt: _ } => false
+        && any(sv, s => std.decl_ref.declaration_ref_eq(a: s, b: id_a))
+        && any(sv, s => std.decl_ref.declaration_ref_eq(a: s, b: id_b))
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => false
     _ => false
   }
 }
 
 test fn reversing_candidate_and_axis_order_preserves_answer() -> Bool {
-  let a = entry(id: id_a, label: "a" as NonEmptyStr, tput: 10, power: 90)
-  let b = entry(id: id_b, label: "b" as NonEmptyStr, tput: 50, power: 50)
-  let fwd = select_realization(
+  let a = entry(id: id_a, label: "a" as std.types.NonEmptyStr, tput: 10, power: 90)
+  let b = entry(id: id_b, label: "b" as std.types.NonEmptyStr, tput: 50, power: 50)
+  let fwd = std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [a, b],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: std.decision.UniqueSurvivorRequired { identity: id_policy_unique },
     evidence_snapshot: id_evidence,
   )
-  let rev = select_realization(
+  let rev = std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [b, a],
     axes: axes_reversed(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: std.decision.UniqueSurvivorRequired { identity: id_policy_unique },
     evidence_snapshot: id_evidence,
   )
   match fwd {
-    SelectedWithin { candidate: c1, receipt: _ } =>
+    std.decision.SelectedWithin { candidate: c1, receipt: _ } =>
       match rev {
-        SelectedWithin { candidate: c2, receipt: _ } => declaration_ref_eq(a: c1.identity, b: c2.identity)
+        std.decision.SelectedWithin { candidate: c2, receipt: _ } => std.decl_ref.declaration_ref_eq(a: c1.identity, b: c2.identity)
         _ => false
       }
     _ => false
@@ -467,62 +382,62 @@ test fn reversing_candidate_and_axis_order_preserves_answer() -> Bool {
 }
 
 test fn policy_cannot_choose_dominated_infeasible_or_absent() -> Bool {
-  let attractive = entry(id: id_a, label: "over cap" as NonEmptyStr, tput: 90, power: 200)
-  let feasible = entry(id: id_b, label: "under cap" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let attractive = entry(id: id_a, label: "over cap" as std.types.NonEmptyStr, tput: 90, power: 200)
+  let feasible = entry(id: id_b, label: "under cap" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [attractive, feasible],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: PreferSurvivor { identity: id_policy_a, preferred: id_a },
+    policy: (std.decision.PreferSurvivor { identity: id_policy_a, preferred: id_a }),
     evidence_snapshot: id_evidence,
   ) {
-    RealizationSelectionRefused { defects: _ } => true
+    std.decision.RealizationSelectionRefused { defects: _ } => true
     _ => false
   }
 }
 
 test fn changing_only_policy_may_choose_a_different_survivor() -> Bool {
-  let left = entry(id: id_a, label: "tput" as NonEmptyStr, tput: 80, power: 80)
-  let right = entry(id: id_b, label: "power" as NonEmptyStr, tput: 20, power: 20)
+  let left = entry(id: id_a, label: "tput" as std.types.NonEmptyStr, tput: 80, power: 80)
+  let right = entry(id: id_b, label: "power" as std.types.NonEmptyStr, tput: 20, power: 20)
   let field = [left, right]
-  match selected_id(field: field, axes: axes_forward(), constraints: [], pol: PreferSurvivor { identity: id_policy_a, preferred: id_a }, evidence: id_evidence, field_id: id_field) {
+  match selected_id(field: field, axes: axes_forward(), constraints: [], pol: (std.decision.PreferSurvivor { identity: id_policy_a, preferred: id_a }), evidence: id_evidence, field_id: id_field) {
     Absent => false
     Present { value: a } =>
-      match selected_id(field: field, axes: axes_forward(), constraints: [], pol: PreferSurvivor { identity: id_policy_b, preferred: id_b }, evidence: id_evidence, field_id: id_field) {
+      match selected_id(field: field, axes: axes_forward(), constraints: [], pol: (std.decision.PreferSurvivor { identity: id_policy_b, preferred: id_b }), evidence: id_evidence, field_id: id_field) {
         Absent => false
         Present { value: b } =>
-          declaration_ref_eq(a: a, b: id_a) && declaration_ref_eq(a: b, b: id_b)
+          std.decl_ref.declaration_ref_eq(a: a, b: id_a) && std.decl_ref.declaration_ref_eq(a: b, b: id_b)
       }
   }
 }
 
 test fn changing_evidence_or_field_identity_invalidates_receipt() -> Bool {
-  let feasible = entry(id: id_b, label: "ok" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let feasible = entry(id: id_b, label: "ok" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [feasible],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: _, receipt: r1 } =>
-      match select_realization(
+    std.decision.SelectedWithin { candidate: _, receipt: r1 } =>
+      match std.decision.select_realization(
         assessment: closed_selection_assessment(),
         candidate_field_identity: id_field2,
         field: [feasible],
         axes: axes_forward(),
         constraints: [power_cap],
         constraint_authority: id_constraints,
-        policy: UniqueSurvivorRequired { identity: id_policy_unique },
+        policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
         evidence_snapshot: id_evidence2,
       ) {
-        SelectedWithin { candidate: _, receipt: r2 } => !receipts_eq(a: r1, b: r2)
+        std.decision.SelectedWithin { candidate: _, receipt: r2 } => !std.decision.receipts_eq(a: r1, b: r2)
         _ => false
       }
     _ => false
@@ -530,29 +445,29 @@ test fn changing_evidence_or_field_identity_invalidates_receipt() -> Bool {
 }
 
 test fn different_funded_axes_are_a_different_receipt() -> Bool {
-  let feasible = entry(id: id_b, label: "ok" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let feasible = entry(id: id_b, label: "ok" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [feasible],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: _, receipt: r1 } =>
-      match select_realization(
+    std.decision.SelectedWithin { candidate: _, receipt: r1 } =>
+      match std.decision.select_realization(
         assessment: closed_selection_assessment(),
         candidate_field_identity: id_field,
         field: [feasible],
         axes: axes_power_only(),
         constraints: [power_cap],
         constraint_authority: id_constraints,
-        policy: UniqueSurvivorRequired { identity: id_policy_unique },
+        policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
         evidence_snapshot: id_evidence,
       ) {
-        SelectedWithin { candidate: _, receipt: r2 } => !receipts_eq(a: r1, b: r2)
+        std.decision.SelectedWithin { candidate: _, receipt: r2 } => !std.decision.receipts_eq(a: r1, b: r2)
         _ => false
       }
     _ => false
@@ -560,57 +475,42 @@ test fn different_funded_axes_are_a_different_receipt() -> Bool {
 }
 
 test fn selection_refuses_before_any_convergence() -> Bool {
-  match fleet_operating_point_selection() {
-    RealizationSelectionRefused { defects: ds } => (ds |> count) > 0
-    SelectedWithin { candidate: _, receipt: _ } => false
+  match product.fleet_operating_point.fleet_operating_point_selection() {
+    std.decision.RealizationSelectionRefused { defects: ds } => (ds |> count) > 0
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => false
     _ => false
   }
 }
 
-// MIGRATED FROM gunbc.world_converge, which #10814 deleted at the root. This binding is what
-// gunbc.design_argument::single_authority calls the census: the deletion made every real dependent refuse, and this one
-// refused loudly, so it is fixed forward rather than restored.
-//
-// TWO STAGES DISAPPEAR RATHER THAN BEING REWRITTEN, and their absence is the claim. The shape this
-// replaces required an `apply` and an `unchanged_receipt`; this witness supplied `WorldApplied`
-// over a context it threaded through, which asserted nothing about actuation and existed only
-// because the interface demanded the stage. std.goal_assessment has no actuator, so there is
-// nothing to supply and nothing to mistake for a proven write.
-//
-// THE EVIDENCE IS NOW DERIVED FROM THE OBSERVATION rather than from a threaded receipt, because
-// `assess` receives only what was observed. The claim under test is unchanged and is the section
-// 3d one: a SelectedWithin candidate feeds the convergence root as its SUBJECT, and the root
-// reaches a satisfied assessment over it. The receipt was never read by the old handler either --
-// it was returned unchanged -- so nothing that was asserted has been dropped.
-fn selection_observe(subject: ParetoEntry, _: SelectionReceipt) -> ObservationAttempt<DeclarationRef, NonEmptyStr> {
-  ObservationEstablished { observed: subject.identity }
+fn selection_observe(subject: std.pareto.ParetoEntry, _: std.decision.SelectionReceipt) -> std.goal_assessment.ObservationAttempt<std.decl_ref.DeclarationRef, std.types.NonEmptyStr> {
+  std.goal_assessment.ObservationEstablished { observed: subject.identity }
 }
 
-fn selection_assess(goal: DeclarationRef, observed: DeclarationRef) -> GoalAssessment<DeclarationRef, DeclarationRef, DeclarationRef, NonEmptyStr> {
-  assess_by_deviations(evidence: observed, deviations: [])
+fn selection_assess(goal: std.decl_ref.DeclarationRef, observed: std.decl_ref.DeclarationRef) -> std.goal_assessment.GoalAssessment<std.decl_ref.DeclarationRef, std.decl_ref.DeclarationRef, std.decl_ref.DeclarationRef, std.types.NonEmptyStr> {
+  std.goal_assessment.assess_by_deviations(evidence: observed, deviations: [])
 }
 
 test fn selected_within_feeds_the_goal_assessment_root() -> Bool {
-  let feasible = entry(id: id_b, label: "ok" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let feasible = entry(id: id_b, label: "ok" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [feasible],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: r } =>
-      match inspect_goal(
+    std.decision.SelectedWithin { candidate: c, receipt: r } =>
+      match std.goal_assessment.inspect_goal(
         subject: c,
         goal: c.identity,
         request: r,
         observe: selection_observe,
         assess: selection_assess,
       ) {
-        GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => true
+        std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } => true
         _ => false
       }
     _ => false
@@ -618,56 +518,56 @@ test fn selected_within_feeds_the_goal_assessment_root() -> Bool {
 }
 
 test fn incomplete_subject_cannot_mint_selected_within() -> Bool {
-  let feasible = entry(id: id_b, label: "ok" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let feasible = entry(id: id_b, label: "ok" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: unestablished_selection_assessment(),
     candidate_field_identity: id_field,
     field: [feasible],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: _, receipt: _ } => false
-    SelectionNeedsEvidence { needs: ns } => (ns |> count) > 0
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => false
+    std.decision.SelectionNeedsEvidence { needs: ns } => (ns |> count) > 0
     _ => false
   }
 }
 
 test fn generated_selection_section_and_reviewer_execute() -> Bool {
-  let md = expected_design_md()
+  let md = gunbc.design_document.expected_design_md()
   string_contains(s: md, pattern: "Selection precedes convergence")
     && string_contains(s: md, pattern: "std.decision")
-    && any(design_propositions, p => p.id == "selection_precedes_convergence")
-    && match review_criterion_by_key(key: "selection-precedes-convergence") {
+    && any(gunbc.design_argument.design_propositions, p => p.id == "selection_precedes_convergence")
+    && match gunbc.roadmap.roadmap_review_criteria.review_criterion_by_key(key: "selection-precedes-convergence") {
       Absent => false
       Present { value: c } => string_contains(s: c.question, pattern: "std.goal_assessment")
     }
 }
 
 test fn fleet_operating_point_names_throughput_and_ac_power_gaps() -> Bool {
-  match select_realization(
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
-    candidate_field_identity: fleet_operating_point_field,
-    field: fleet_operating_point_field_rows(),
-    axes: fleet_operating_point_axes(),
+    candidate_field_identity: product.fleet_operating_point.fleet_operating_point_field,
+    field: product.fleet_operating_point.fleet_operating_point_field_rows(),
+    axes: product.fleet_operating_point.fleet_operating_point_axes(),
     constraints: [],
-    constraint_authority: fleet_operating_point_constraints,
-    policy: UniqueSurvivorRequired { identity: fleet_operating_point_policy },
-    evidence_snapshot: fleet_operating_point_evidence,
+    constraint_authority: product.fleet_operating_point.fleet_operating_point_constraints,
+    policy: (std.decision.UniqueSurvivorRequired { identity: product.fleet_operating_point.fleet_operating_point_policy }),
+    evidence_snapshot: product.fleet_operating_point.fleet_operating_point_evidence,
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       (ns |> count) == 4
         && any(ns, n =>
           match n {
-            UnfundedAxis { gap: g } => declaration_ref_eq(a: g.axis, b: gap_aggregate_throughput.axis)
+            std.decision.UnfundedAxis { gap: g } => std.decl_ref.declaration_ref_eq(a: g.axis, b: product.fleet_operating_point.gap_aggregate_throughput.axis)
             _ => false
           }
         )
         && any(ns, n =>
           match n {
-            UnfundedAxis { gap: g } => declaration_ref_eq(a: g.axis, b: gap_ac_power_energy.axis)
+            std.decision.UnfundedAxis { gap: g } => std.decl_ref.declaration_ref_eq(a: g.axis, b: product.fleet_operating_point.gap_ac_power_energy.axis)
             _ => false
           }
         )
@@ -676,35 +576,35 @@ test fn fleet_operating_point_names_throughput_and_ac_power_gaps() -> Bool {
 }
 
 test fn fleet_operating_point_refuses_under_modeled_subject() -> Bool {
-  match fleet_operating_point_selection() {
-    RealizationSelectionRefused { defects: ds } =>
+  match product.fleet_operating_point.fleet_operating_point_selection() {
+    std.decision.RealizationSelectionRefused { defects: ds } =>
       any(ds, d => string_contains(s: d as String, pattern: "subject completeness join is not closed"))
     _ => false
   }
 }
 
 test fn deferred_subject_merges_into_field_evidence_needs() -> Bool {
-  let incomplete = entry_missing_power(id: id_a, label: "no power" as NonEmptyStr, tput: 90)
-  match select_realization(
+  let incomplete = entry_missing_power(id: id_a, label: "no power" as std.types.NonEmptyStr, tput: 90)
+  match std.decision.select_realization(
     assessment: unestablished_selection_assessment(),
     candidate_field_identity: id_field,
     field: [incomplete],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       any(ns, n =>
         match n {
-          UnfundedAxis { gap: g } => declaration_ref_eq(a: g.axis, b: ax_power)
+          std.decision.UnfundedAxis { gap: g } => std.decl_ref.declaration_ref_eq(a: g.axis, b: ax_power)
           _ => false
         }
       )
         && any(ns, n =>
           match n {
-            SubjectClosureIncomplete { subject: s, obligation: _ } => declaration_ref_eq(a: s, b: id_subject)
+            std.decision.SubjectClosureIncomplete { subject: s, obligation: _ } => std.decl_ref.declaration_ref_eq(a: s, b: id_subject)
             _ => false
           }
         )
@@ -713,55 +613,55 @@ test fn deferred_subject_merges_into_field_evidence_needs() -> Bool {
 }
 
 test fn unfunded_constraint_axis_refuses_not_needs_evidence() -> Bool {
-  let feasible = entry(id: id_b, label: "ok" as NonEmptyStr, tput: 10, power: 50)
-  match select_realization(
+  let feasible = entry(id: id_b, label: "ok" as std.types.NonEmptyStr, tput: 10, power: 50)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [feasible],
     axes: axes_forward(),
     constraints: [power_cap, orphan_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    RealizationSelectionRefused { defects: ds } =>
+    std.decision.RealizationSelectionRefused { defects: ds } =>
       any(ds, d => string_contains(s: d as String, pattern: "not a funded selection axis"))
-    SelectionNeedsEvidence { needs: _ } => false
+    std.decision.SelectionNeedsEvidence { needs: _ } => false
     _ => false
   }
 }
 
 test fn undecided_constraint_does_not_gap_decided_constraints() -> Bool {
-  let mixed = ParetoEntry {
+  let mixed = std.pareto.ParetoEntry {
     identity: id_b,
-    display_label: "sharp tput, wide power" as NonEmptyStr,
+    display_label: "sharp tput, wide power" as std.types.NonEmptyStr,
     readings: [
-      axis_point_reading(axis: ax_tput, point_micro: 90),
-      AxisReading { axis: ax_power, interval_micro: span(low: 40, high: 120) },
+      std.pareto.axis_point_reading(axis: ax_tput, point_micro: 90),
+      std.pareto.AxisReading { axis: ax_power, interval_micro: span(low: 40, high: 120) },
     ],
     missing_inputs: [],
   }
-  match select_realization(
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [mixed],
     axes: axes_forward(),
     constraints: [tput_floor, power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       (ns |> count) == 1
         && any(ns, n =>
           match n {
-            UnfundedAxis { gap: g } => declaration_ref_eq(a: g.axis, b: ax_power)
+            std.decision.UnfundedAxis { gap: g } => std.decl_ref.declaration_ref_eq(a: g.axis, b: ax_power)
             _ => false
           }
         )
         && !any(ns, n =>
           match n {
-            UnfundedAxis { gap: g } => declaration_ref_eq(a: g.axis, b: ax_tput)
+            std.decision.UnfundedAxis { gap: g } => std.decl_ref.declaration_ref_eq(a: g.axis, b: ax_tput)
             _ => false
           }
         )
@@ -770,60 +670,44 @@ test fn undecided_constraint_does_not_gap_decided_constraints() -> Bool {
 }
 
 test fn two_unevidenced_candidates_accumulate_every_gap() -> Bool {
-  match select_realization(
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [
-      entry_missing_power(id: id_a, label: "a missing power" as NonEmptyStr, tput: 90),
-      entry_missing_power(id: id_b, label: "b missing power" as NonEmptyStr, tput: 10),
+      entry_missing_power(id: id_a, label: "a missing power" as std.types.NonEmptyStr, tput: 90),
+      entry_missing_power(id: id_b, label: "b missing power" as std.types.NonEmptyStr, tput: 10),
     ],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectionNeedsEvidence { needs: ns } => (ns |> count) == 2
+    std.decision.SelectionNeedsEvidence { needs: ns } => (ns |> count) == 2
     _ => false
   }
 }
 
 
-// A SECOND FIELD IDENTITY, DECLARED BECAUSE THE CONTROL BELOW NEEDS TWO DECISIONS THAT DIFFER IN EXACTLY
-// ONE DISCRIMINATOR. Reusing id_field for both would compare a scope with itself and pass whatever
-// scopes_eq did.
-data id_other_field: DeclarationRef = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_other_field")
+data id_other_field: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_other_field")
 
-// ── A REFUSAL NOW CARRIES THE SCOPE IT REFUSED, AND TWO REFUSALS ARE TELLABLE APART ─────────────
-//
-// THIS IS THE CONTROL THE DECOMPOSITION EXISTS FOR, and without it the new field is a declaration
-// nothing reads -- the section 3c dangling finding. "Nothing is feasible" is the claim most likely to be
-// quoted outside its scope later, because it travels further than "this candidate won": a reader six
-// months on sees a refusal and concludes the SUBJECT cannot be served, when what was refused was one
-// field under one constraint set against one evidence snapshot.
-//
-// SO THE ASSERTION IS THAT THE SCOPES DIFFER, NOT THAT THE CAUSES DO. Cause text is display. The two
-// refusals below are over fields with DIFFERENT candidate-field identities, and `scopes_eq` separates
-// them -- which is section 3d's "a stale choice is mechanically detectable" holding on the negative arm
-// for the first time. Both halves are needed: the same-scope pair must compare EQUAL, or the test would
-// pass for a scope that merely varies with something incidental.
-fn refusal_scope_over(field_identity: DeclarationRef) -> DecisionScope? {
-  match select_realization(
+fn refusal_scope_over(field_identity: std.decl_ref.DeclarationRef) -> std.decision.DecisionScope? {
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: field_identity,
-    field: [entry_over_cap_missing_tput(id: id_a, label: "over cap" as NonEmptyStr, power: 200)],
+    field: [entry_over_cap_missing_tput(id: id_a, label: "over cap" as std.types.NonEmptyStr, power: 200)],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorRequired { identity: id_policy_unique },
+    policy: (std.decision.UniqueSurvivorRequired { identity: id_policy_unique }),
     evidence_snapshot: id_evidence,
   ) {
-    NoFeasibleRealization { causes: _, scope: sc } => Present { value: sc }
-    SelectedWithin { candidate: _, receipt: _ } => none
-    SelectionNeedsEvidence { needs: _ } => none
-    SelectionNeedsPolicy { survivors: _ } => none
-    RealizationSelectionRefused { defects: _ } => none
-    CandidateFieldUnestablished { causes: _ } => none
+    std.decision.NoFeasibleRealization { causes: _, scope: sc } => Present { value: sc }
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => none
+    std.decision.SelectionNeedsEvidence { needs: _ } => none
+    std.decision.SelectionNeedsPolicy { survivors: _ } => none
+    std.decision.RealizationSelectionRefused { defects: _ } => none
+    std.decision.CandidateFieldUnestablished { causes: _ } => none
   }
 }
 
@@ -834,335 +718,246 @@ test fn two_refusals_over_different_fields_carry_distinguishable_scopes() -> Boo
       match refusal_scope_over(field_identity: id_other_field) {
         Absent => false
         Present { value: s2 } =>
-          !scopes_eq(a: s1, b: s2)
-            && scopes_eq(a: s1, b: s1)
-            && declaration_ref_eq(a: s1.candidate_field_identity, b: id_field)
-            && declaration_ref_eq(a: s1.constraint_authority, b: id_constraints)
-            && declaration_ref_eq(a: s1.evidence_snapshot, b: id_evidence)
+          !std.decision.scopes_eq(a: s1, b: s2)
+            && std.decision.scopes_eq(a: s1, b: s1)
+            && std.decl_ref.declaration_ref_eq(a: s1.candidate_field_identity, b: id_field)
+            && std.decl_ref.declaration_ref_eq(a: s1.constraint_authority, b: id_constraints)
+            && std.decl_ref.declaration_ref_eq(a: s1.evidence_snapshot, b: id_evidence)
             && count(s1.funded_axes) > 0
       }
   }
 }
 
-// ── UniqueSurvivorElsePrefer: one arm, one witness per branch, each with a discriminating red ────
-
-// BRANCH 1 — a single survivor wins on its own merit even when it is NOT the preferred identity.
-// Here id_a strictly dominates id_b (higher tput AND lower power), so id_a is the sole survivor; the
-// preferred identity id_b is dominated and must NOT be chosen.
-// RED: swap the policy to PreferSurvivor { preferred: id_b } — id_b is dominated, so PreferSurvivor
-// returns RealizationSelectionRefused, not SelectedWithin(id_a). This is exactly the gap the new arm
-// closes: PreferSurvivor cannot let a dominating non-preferred candidate win.
 test fn usesep_single_survivor_wins_even_when_not_preferred() -> Bool {
-  let dominator = entry(id: id_a, label: "dominates" as NonEmptyStr, tput: 80, power: 20)
-  let dominated = entry(id: id_b, label: "dominated" as NonEmptyStr, tput: 20, power: 80)
-  match select_realization(
+  let dominator = entry(id: id_a, label: "dominates" as std.types.NonEmptyStr, tput: 80, power: 20)
+  let dominated = entry(id: id_b, label: "dominated" as std.types.NonEmptyStr, tput: 20, power: 80)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [dominator, dominated],
     axes: axes_forward(),
     constraints: [],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b },
+    policy: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: _ } => declaration_ref_eq(a: c.identity, b: id_a)
+    std.decision.SelectedWithin { candidate: c, receipt: _ } => std.decl_ref.declaration_ref_eq(a: c.identity, b: id_a)
     _ => false
   }
 }
 
-// BRANCH 2 — several nondominated ALTERNATIVES (a tradeoff, not an equality) that INCLUDE the preferred
-// identity select the preferred. id_a wins tput, id_b wins power: neither dominates, so both survive;
-// the preferred id_b is selected. This records a preference among incomparable alternatives — it does
-// NOT assert id_a and id_b are equal on any axis.
-// RED: swap the policy to UniqueSurvivorRequired — two survivors is not one, so it returns
-// SelectionNeedsPolicy and never selects id_b. The "else prefer" branch is what resolves the tradeoff.
 test fn usesep_tie_including_preferred_selects_preferred() -> Bool {
-  let tput_winner = entry(id: id_a, label: "tput winner" as NonEmptyStr, tput: 80, power: 80)
-  let power_winner = entry(id: id_b, label: "power winner" as NonEmptyStr, tput: 20, power: 20)
-  match select_realization(
+  let tput_winner = entry(id: id_a, label: "tput winner" as std.types.NonEmptyStr, tput: 80, power: 80)
+  let power_winner = entry(id: id_b, label: "power winner" as std.types.NonEmptyStr, tput: 20, power: 20)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [tput_winner, power_winner],
     axes: axes_forward(),
     constraints: [],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b },
+    policy: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: _ } => declaration_ref_eq(a: c.identity, b: id_b)
+    std.decision.SelectedWithin { candidate: c, receipt: _ } => std.decl_ref.declaration_ref_eq(a: c.identity, b: id_b)
     _ => false
   }
 }
 
-// BRANCH 3 — several nondominated alternatives that EXCLUDE the preferred identity stay
-// SelectionNeedsPolicy, never a silent refusal or a fallthrough. id_a and id_b both survive; the
-// preferred id_c is not in the field.
-// RED: swap the policy to PreferSurvivor { preferred: id_c } — id_c is not a survivor, so PreferSurvivor
-// returns RealizationSelectionRefused. The new arm defers instead of refusing an unresolved field.
 test fn usesep_tie_excluding_preferred_needs_policy_not_refused() -> Bool {
-  let tput_winner = entry(id: id_a, label: "tput winner" as NonEmptyStr, tput: 80, power: 80)
-  let power_winner = entry(id: id_b, label: "power winner" as NonEmptyStr, tput: 20, power: 20)
-  match select_realization(
+  let tput_winner = entry(id: id_a, label: "tput winner" as std.types.NonEmptyStr, tput: 80, power: 80)
+  let power_winner = entry(id: id_b, label: "power winner" as std.types.NonEmptyStr, tput: 20, power: 20)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [tput_winner, power_winner],
     axes: axes_forward(),
     constraints: [],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_c },
+    policy: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_c }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectionNeedsPolicy { survivors: sv } =>
+    std.decision.SelectionNeedsPolicy { survivors: sv } =>
       (sv |> count) == 2
-        && any(sv, s => declaration_ref_eq(a: s, b: id_a))
-        && any(sv, s => declaration_ref_eq(a: s, b: id_b))
+        && any(sv, s => std.decl_ref.declaration_ref_eq(a: s, b: id_a))
+        && any(sv, s => std.decl_ref.declaration_ref_eq(a: s, b: id_b))
     _ => false
   }
 }
 
-// BRANCH 4 — no survivors (the only candidate violates a hard constraint) is NoFeasibleRealization,
-// matching the existing arms. NOTE (corrected coverage): a hard-constraint exclusion empties the
-// remaining field at scan_feasibility, which short-circuits to NoFeasibleRealization BEFORE apply_policy
-// runs, so this end-to-end case does NOT exercise the arm's own count == 0 branch and is not a
-// discriminating red for it. It is kept as an end-to-end check that the arm agrees with the existing
-// arms on an all-infeasible field; the arm's count == 0 branch is reachable only when the Pareto fold
-// yields an empty survivor set from a non-empty feasible field, which no current input produces.
 test fn usesep_no_survivors_is_no_feasible_not_needs_policy() -> Bool {
-  let forbidden = entry(id: id_a, label: "over cap" as NonEmptyStr, tput: 10, power: 200)
-  match select_realization(
+  let forbidden = entry(id: id_a, label: "over cap" as std.types.NonEmptyStr, tput: 10, power: 200)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [forbidden],
     axes: axes_forward(),
     constraints: [power_cap],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_a },
+    policy: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_a }),
     evidence_snapshot: id_evidence,
   ) {
-    NoFeasibleRealization { causes: _, scope: _ } => true
+    std.decision.NoFeasibleRealization { causes: _, scope: _ } => true
     _ => false
   }
 }
 
-// BRANCH 5 — interval readings that leave dominance UNDECIDED stay SelectionNeedsEvidence; they are
-// never read as a tie that the policy could resolve. id_a's tput interval [50,100] and id_b's [0,60]
-// overlap, so neither dominates and neither is dominated: the standing is undecided, not two survivors.
-// RED: if undecided dominance were folded into the survivor set, both would survive and the preferred
-// id_b would be SelectedWithin — this witness asserts SelectionNeedsEvidence, so that mutation goes red.
 test fn usesep_undecided_dominance_stays_needs_evidence_never_a_tie() -> Bool {
-  let a = entry_interval_tput(id: id_a, label: "tput [50,100]" as NonEmptyStr, tput_low: 50, tput_high: 100, power: 20)
-  let b = entry_interval_tput(id: id_b, label: "tput [0,60]" as NonEmptyStr, tput_low: 0, tput_high: 60, power: 20)
-  match select_realization(
+  let a = entry_interval_tput(id: id_a, label: "tput [50,100]" as std.types.NonEmptyStr, tput_low: 50, tput_high: 100, power: 20)
+  let b = entry_interval_tput(id: id_b, label: "tput [0,60]" as std.types.NonEmptyStr, tput_low: 0, tput_high: 60, power: 20)
+  match std.decision.select_realization(
     assessment: closed_selection_assessment(),
     candidate_field_identity: id_field,
     field: [a, b],
     axes: axes_forward(),
     constraints: [],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b },
+    policy: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectionNeedsEvidence { needs: _ } => true
-    SelectedWithin { candidate: _, receipt: _ } => false
-    SelectionNeedsPolicy { survivors: _ } => false
+    std.decision.SelectionNeedsEvidence { needs: _ } => true
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => false
+    std.decision.SelectionNeedsPolicy { survivors: _ } => false
     _ => false
   }
 }
 
-// RECEIPT CONTROL — change the policy ARM, hold the question and the selected candidate fixed: the
-// receipts must differ. id_a strictly dominates id_b, so both policies select id_a; only the arm differs.
-// RED: if the receipt recorded only the authority reference (not the applied policy), the two receipts
-// would be receipts_eq and this witness would go red.
 test fn usesep_receipt_distinguishes_a_change_of_arm() -> Bool {
-  let dominator = entry(id: id_a, label: "dominates" as NonEmptyStr, tput: 80, power: 20)
-  let dominated = entry(id: id_b, label: "dominated" as NonEmptyStr, tput: 20, power: 80)
+  let dominator = entry(id: id_a, label: "dominates" as std.types.NonEmptyStr, tput: 80, power: 20)
+  let dominated = entry(id: id_b, label: "dominated" as std.types.NonEmptyStr, tput: 20, power: 80)
   let field = [dominator, dominated]
-  match receipt_for(field: field, pol: UniqueSurvivorRequired { identity: id_policy_usesep }) {
+  match receipt_for(field: field, pol: (std.decision.UniqueSurvivorRequired { identity: id_policy_usesep })) {
     Absent => false
     Present { value: r1 } =>
-      match receipt_for(field: field, pol: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b }) {
+      match receipt_for(field: field, pol: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b })) {
         Absent => false
         Present { value: r2 } =>
-          declaration_ref_eq(a: r1.selected_identity, b: id_a)
-            && declaration_ref_eq(a: r2.selected_identity, b: id_a)
-            && !receipts_eq(a: r1, b: r2)
+          std.decl_ref.declaration_ref_eq(a: r1.selected_identity, b: id_a)
+            && std.decl_ref.declaration_ref_eq(a: r2.selected_identity, b: id_a)
+            && !std.decision.receipts_eq(a: r1, b: r2)
       }
   }
 }
 
-// RECEIPT CONTROL — change the PREFERRED parameter, same arm, same selection: the receipts must differ.
-// id_a is the unique survivor under both, so the selection is identical; only the preferred parameter
-// differs, and it must still be visible in the receipt.
-// RED: if policy_equality ignored the preferred parameter, the two receipts would be receipts_eq -> red.
 test fn usesep_receipt_distinguishes_a_change_of_preferred_parameter() -> Bool {
-  let dominator = entry(id: id_a, label: "dominates" as NonEmptyStr, tput: 80, power: 20)
-  let dominated = entry(id: id_b, label: "dominated" as NonEmptyStr, tput: 20, power: 80)
+  let dominator = entry(id: id_a, label: "dominates" as std.types.NonEmptyStr, tput: 80, power: 20)
+  let dominated = entry(id: id_b, label: "dominated" as std.types.NonEmptyStr, tput: 20, power: 80)
   let field = [dominator, dominated]
-  match receipt_for(field: field, pol: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b }) {
+  match receipt_for(field: field, pol: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b })) {
     Absent => false
     Present { value: r1 } =>
-      match receipt_for(field: field, pol: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_c }) {
+      match receipt_for(field: field, pol: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_c })) {
         Absent => false
         Present { value: r2 } =>
-          declaration_ref_eq(a: r1.selected_identity, b: id_a)
-            && declaration_ref_eq(a: r2.selected_identity, b: id_a)
-            && !receipts_eq(a: r1, b: r2)
+          std.decl_ref.declaration_ref_eq(a: r1.selected_identity, b: id_a)
+            && std.decl_ref.declaration_ref_eq(a: r2.selected_identity, b: id_a)
+            && !std.decision.receipts_eq(a: r1, b: r2)
       }
   }
 }
 
-// RECEIPT CONTROL — repeat the IDENTICAL policy: the receipts must be equal. Guards against
-// over-discrimination (comparing the policy by reference rather than by structure).
-// RED: if policy_equality compared policies by identity/reference rather than structurally, the two
-// receipts would differ -> red.
 test fn usesep_receipt_is_stable_under_a_repeated_identical_policy() -> Bool {
-  let dominator = entry(id: id_a, label: "dominates" as NonEmptyStr, tput: 80, power: 20)
-  let dominated = entry(id: id_b, label: "dominated" as NonEmptyStr, tput: 20, power: 80)
+  let dominator = entry(id: id_a, label: "dominates" as std.types.NonEmptyStr, tput: 80, power: 20)
+  let dominated = entry(id: id_b, label: "dominated" as std.types.NonEmptyStr, tput: 20, power: 80)
   let field = [dominator, dominated]
-  match receipt_for(field: field, pol: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b }) {
+  match receipt_for(field: field, pol: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b })) {
     Absent => false
     Present { value: r1 } =>
-      match receipt_for(field: field, pol: UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b }) {
+      match receipt_for(field: field, pol: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_usesep, preferred: id_b })) {
         Absent => false
-        Present { value: r2 } => receipts_eq(a: r1, b: r2)
+        Present { value: r2 } => std.decision.receipts_eq(a: r1, b: r2)
       }
   }
 }
 
-// A fixed valuation on a given term, for the policy_equality multiset controls below. Only the term
-// identity varies between the valuations a control compares; scale and goal are held constant so the
-// comparison is about multiplicity, not about the valuation's other fields.
-fn tv(term: DeclarationRef) -> TermValuation {
-  TermValuation { term: term, scale_micro: money_amount_micro(count: 10), goal: HigherIsBetter }
+fn tv(term: std.decl_ref.DeclarationRef) -> std.decision.TermValuation {
+  std.decision.TermValuation { term: term, scale_micro: std.measure.money_amount_micro(count: 10), goal: std.pareto.HigherIsBetter }
 }
 
-// POLICY-EQUALITY CONTROL — the asymmetric pair. p has A twice, q has A once and B once. They have the
-// same membership and the same count, so a membership+cardinality comparator wrongly reports them equal
-// in one direction. The multiset comparator must report them unequal in BOTH directions.
-// RED: if the ValuedObjective arm compared valuations by membership plus cardinality (the pre-fix code),
-// policy_equality(p, q) would be true -> red.
 test fn policy_equality_refuses_a_duplicate_against_a_distinct_term() -> Bool {
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_a)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_b)], measure: NetValue, currency: Usd }
-  !policy_equality(a: p, b: q) && !policy_equality(a: q, b: p)
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_a)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_b)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  !std.decision.policy_equality(a: p, b: q) && !std.decision.policy_equality(a: q, b: p)
 }
 
-// POLICY-EQUALITY CONTROL — unequal multiplicities with the SAME membership in both directions.
-// [A,A,B] and [A,B,B] contain the same terms and the same total count, and every term of each matches
-// some term of the other in both directions, so a membership+cardinality comparator reports them equal.
-// The multiset comparator must report them unequal in both directions.
-// RED: if the arm compared by membership plus cardinality, both directions would be true -> red.
 test fn policy_equality_refuses_unequal_multiplicities_with_equal_membership() -> Bool {
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_a), tv(id_b)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_b), tv(id_b)], measure: NetValue, currency: Usd }
-  !policy_equality(a: p, b: q) && !policy_equality(a: q, b: p)
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_a), tv(id_b)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_b), tv(id_b)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  !std.decision.policy_equality(a: p, b: q) && !std.decision.policy_equality(a: q, b: p)
 }
 
-// POLICY-EQUALITY CONTROL — the positive control. Two UNIQUE valuation lists that differ only in ORDER
-// must be equal: the comparison is order-independent, and nothing is deduped.
-// RED: if the comparator were order-sensitive (elementwise by index), the reordered pair would be
-// reported unequal -> red.
 test fn policy_equality_accepts_reordered_unique_valuations() -> Bool {
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_b)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_b), tv(id_a)], measure: NetValue, currency: Usd }
-  policy_equality(a: p, b: q) && policy_equality(a: q, b: p)
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_b)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_b), tv(id_a)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  std.decision.policy_equality(a: p, b: q) && std.decision.policy_equality(a: q, b: p)
 }
 
-// A valuation with an explicit scale and goal, for the discrimination controls below.
-fn tv_with(term: DeclarationRef, scale: Int, goal: AxisGoal) -> TermValuation {
-  TermValuation { term: term, scale_micro: money_amount_micro(count: scale), goal: goal }
+fn tv_with(term: std.decl_ref.DeclarationRef, scale: Int, goal: std.pareto.AxisGoal) -> std.decision.TermValuation {
+  std.decision.TermValuation { term: term, scale_micro: std.measure.money_amount_micro(count: scale), goal: goal }
 }
 
-fn is_eq_ordering(o: Ordering) -> Bool {
-  match o { Equal => true _ => false }
+fn is_eq_ordering(o: std.algebra.Ordering) -> Bool {
+  match o { std.algebra.Equal => true _ => false }
 }
 
-// POLICY-EQUALITY CONTROL — reordered EQUAL DUPLICATES. [A,A,B] and [B,A,A] are the same multiset, so
-// they must be equal. This is the positive control for the sort-then-compare path: an order-sensitive
-// (elementwise-by-index) comparator, or one that deduped, would report them unequal.
-// RED: if the comparator compared valuations elementwise by index, the reordered duplicates would be
-// reported unequal -> red.
 test fn policy_equality_accepts_reordered_equal_duplicates() -> Bool {
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_a), tv(id_b)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_b), tv(id_a), tv(id_a)], measure: NetValue, currency: Usd }
-  policy_equality(a: p, b: q) && policy_equality(a: q, b: p)
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_a), tv(id_a), tv(id_b)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(id_b), tv(id_a), tv(id_a)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  std.decision.policy_equality(a: p, b: q) && std.decision.policy_equality(a: q, b: p)
 }
 
-// POLICY-EQUALITY CONTROL — same term, different scale. The scale is a behavior-affecting parameter, so
-// two valuations that share a term but differ in scale are different policies.
-// RED: if term_valuation_eq compared only the term (ignoring scale), these would be equal -> red.
 test fn policy_equality_refuses_same_term_different_scale() -> Bool {
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 10, goal: HigherIsBetter)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 20, goal: HigherIsBetter)], measure: NetValue, currency: Usd }
-  !policy_equality(a: p, b: q) && !policy_equality(a: q, b: p)
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 10, goal: std.pareto.HigherIsBetter)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 20, goal: std.pareto.HigherIsBetter)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  !std.decision.policy_equality(a: p, b: q) && !std.decision.policy_equality(a: q, b: p)
 }
 
-// POLICY-EQUALITY CONTROL — same term and scale, different goal.
-// RED: if term_valuation_eq ignored the axis goal, these would be equal -> red.
 test fn policy_equality_refuses_same_term_different_goal() -> Bool {
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 10, goal: HigherIsBetter)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 10, goal: LowerIsBetter)], measure: NetValue, currency: Usd }
-  !policy_equality(a: p, b: q) && !policy_equality(a: q, b: p)
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 10, goal: std.pareto.HigherIsBetter)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv_with(term: id_a, scale: 10, goal: std.pareto.LowerIsBetter)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  !std.decision.policy_equality(a: p, b: q) && !std.decision.policy_equality(a: q, b: p)
 }
 
-// POLICY-EQUALITY CONTROL — the DeclField alternatives. The same declaration named as a whole, as a
-// named field, and as a type parameter are three distinct terms; a comparator that ignored the field
-// variant would collapse them.
-// RED: if declaration_ref_compare compared only module_path and decl_name (ignoring the DeclField
-// variant), these would be equal -> red.
 test fn policy_equality_refuses_declfield_variants() -> Bool {
-  let whole = decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a")
-  let named = decl_field_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a", field_name: "x")
-  let param = decl_type_parameter_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a", parameter: "x")
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv(whole)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv(named)], measure: NetValue, currency: Usd }
-  let r = ValuedObjective { identity: id_policy_usesep, valuations: [tv(param)], measure: NetValue, currency: Usd }
-  !policy_equality(a: p, b: q) && !policy_equality(a: p, b: r) && !policy_equality(a: q, b: r)
+  let whole = std.decl_ref.decl_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a")
+  let named = std.decl_ref.decl_field_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a", field_name: "x")
+  let param = std.decl_ref.decl_type_parameter_ref(module_path: "test.claim.realization_selection_witness", decl_name: "id_a", parameter: "x")
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(whole)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(named)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let r = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(param)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  !std.decision.policy_equality(a: p, b: q) && !std.decision.policy_equality(a: p, b: r) && !std.decision.policy_equality(a: q, b: r)
 }
 
-// POLICY-EQUALITY CONTROL — two DISTINCT refs that share a display key. decl_name "n::x" with
-// WholeDeclaration and decl_name "n" with NamedField "x" both render "m::n::x", yet they are structurally
-// different refs. The order must separate them (order-equality agrees with structural equality, not with
-// the display key).
-// RED: if the comparator ordered refs by declaration_ref_display_key, the collision would compare Equal
-// and the two policies would be reported equal -> red.
 test fn policy_equality_orders_by_structure_not_display_key() -> Bool {
   let m = "test.claim.realization_selection_witness"
-  let ref1 = decl_ref(module_path: m, decl_name: "n::x")
-  let ref2 = decl_field_ref(module_path: m, decl_name: "n", field_name: "x")
-  let same_display = declaration_ref_display_key(ref: ref1) == declaration_ref_display_key(ref: ref2)
-  let structurally_distinct = !declaration_ref_eq(a: ref1, b: ref2)
-  let order_separates = !is_eq_ordering(o: declaration_ref_compare(a: ref1, b: ref2))
-  let p = ValuedObjective { identity: id_policy_usesep, valuations: [tv(ref1)], measure: NetValue, currency: Usd }
-  let q = ValuedObjective { identity: id_policy_usesep, valuations: [tv(ref2)], measure: NetValue, currency: Usd }
-  same_display && structurally_distinct && order_separates && !policy_equality(a: p, b: q)
+  let ref1 = std.decl_ref.decl_ref(module_path: m, decl_name: "n::x")
+  let ref2 = std.decl_ref.decl_field_ref(module_path: m, decl_name: "n", field_name: "x")
+  let same_display = std.decl_ref.declaration_ref_display_key(ref: ref1) == std.decl_ref.declaration_ref_display_key(ref: ref2)
+  let structurally_distinct = !std.decl_ref.declaration_ref_eq(a: ref1, b: ref2)
+  let order_separates = !is_eq_ordering(o: std.decl_ref.declaration_ref_compare(a: ref1, b: ref2))
+  let p = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(ref1)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  let q = std.decision.ValuedObjective { identity: id_policy_usesep, valuations: [tv(ref2)], measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd }
+  same_display && structurally_distinct && order_separates && !std.decision.policy_equality(a: p, b: q)
 }
 
-// LAW + DISCRIMINATION — term_valuation_eq is defined as term_valuation_compare == Equal, so the law
-// "compare == Equal iff eq" holds by construction. What this witness actually pins is that the ORDER
-// discriminates every axis: it returns Equal only for genuinely equal valuations, and non-Equal for a
-// differing scale, a differing goal, a differing DeclField variant, and the display-key collision. The
-// derived term_valuation_eq is asserted true/false on each pair to make that concrete.
-// RED: if the order failed to discriminate an axis (e.g. ignored the goal, or compared refs by display
-// key so the collision collapsed), the corresponding term_valuation_eq assertion would flip -> red.
 test fn term_valuation_order_agrees_with_equality() -> Bool {
   let m = "test.claim.realization_selection_witness"
-  let a_hi = tv_with(term: id_a, scale: 10, goal: HigherIsBetter)
-  let a_hi_again = tv_with(term: id_a, scale: 10, goal: HigherIsBetter)
-  let a_scale = tv_with(term: id_a, scale: 20, goal: HigherIsBetter)
-  let a_goal = tv_with(term: id_a, scale: 10, goal: LowerIsBetter)
-  let whole = tv(decl_ref(module_path: m, decl_name: "id_a"))
-  let named = tv(decl_field_ref(module_path: m, decl_name: "id_a", field_name: "x"))
-  let ref1 = tv(decl_ref(module_path: m, decl_name: "n::x"))
-  let ref2 = tv(decl_field_ref(module_path: m, decl_name: "n", field_name: "x"))
+  let a_hi = tv_with(term: id_a, scale: 10, goal: std.pareto.HigherIsBetter)
+  let a_hi_again = tv_with(term: id_a, scale: 10, goal: std.pareto.HigherIsBetter)
+  let a_scale = tv_with(term: id_a, scale: 20, goal: std.pareto.HigherIsBetter)
+  let a_goal = tv_with(term: id_a, scale: 10, goal: std.pareto.LowerIsBetter)
+  let whole = tv(std.decl_ref.decl_ref(module_path: m, decl_name: "id_a"))
+  let named = tv(std.decl_ref.decl_field_ref(module_path: m, decl_name: "id_a", field_name: "x"))
+  let ref1 = tv(std.decl_ref.decl_ref(module_path: m, decl_name: "n::x"))
+  let ref2 = tv(std.decl_ref.decl_field_ref(module_path: m, decl_name: "n", field_name: "x"))
   let law = fn(x, y) {
-    is_eq_ordering(o: term_valuation_compare(a: x, b: y)) == term_valuation_eq(a: x, b: y)
+    is_eq_ordering(o: std.decision.term_valuation_compare(a: x, b: y)) == std.decision.term_valuation_eq(a: x, b: y)
   }
   law(a_hi, a_hi_again) && law(a_hi, a_scale) && law(a_hi, a_goal)
     && law(whole, named) && law(ref1, ref2)
-    && term_valuation_eq(a: a_hi, b: a_hi_again)
-    && !term_valuation_eq(a: a_hi, b: a_scale)
-    && !term_valuation_eq(a: a_hi, b: a_goal)
-    && !term_valuation_eq(a: whole, b: named)
-    && !term_valuation_eq(a: ref1, b: ref2)
+    && std.decision.term_valuation_eq(a: a_hi, b: a_hi_again)
+    && !std.decision.term_valuation_eq(a: a_hi, b: a_scale)
+    && !std.decision.term_valuation_eq(a: a_hi, b: a_goal)
+    && !std.decision.term_valuation_eq(a: whole, b: named)
+    && !std.decision.term_valuation_eq(a: ref1, b: ref2)
 }

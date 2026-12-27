@@ -1,148 +1,69 @@
 module gunbc.auth.approval_capability
 
-import std.types { NonEmptyStr, String, Int, Timestamp }
-import extdeps.time.rfc3339 {
-  rfc3339_parse_instant, Rfc3339InstantParsed, Rfc3339InstantRefused, Rfc3339Spelling,
-  Rfc3339UtcDesignator, Rfc3339NumericOffset,
-}
-import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_unix_seconds_at, iso8601_seconds_since_midnight }
-import std.logic { Bool }
-import std.scoped_authorization { AttemptIdentity }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.encoding { base64_encode, base64_octets, base64_decode_canonical, UrlSafe }
-import extdeps.numeric.base16 { base16_encode_lower, base16_decode_lower }
-import extdeps.crypto.mac {
-  MacSuite, MacKeyId, MacKey, MacVerification, MacVerified, VerifiedMessage,
-  MacSigning, MacSigned, MacKeyMaterialNotHex,
-  mac_verification_reason, mac_suite_name, mac_sign,
-}
 
-// ── What a capability link is, and what it is not ────────────────────────────────────────────
-// The operator receives a URL on their phone and taps Approve or Deny. This module models what
-// that URL CARRIES and what a verifier must establish before the tap counts as a decision.
-//
-// A verified MAC establishes exactly two things: these claims were authored by a holder of the
-// named key, and they have not been altered. It does NOT establish that the request is still
-// pending, that the decision right is unspent, that the requested access is still within policy,
-// or that the person holding the link is the operator. Those are four separate checks, and three
-// of them are stateful. Signing removes the LOOKUP from authenticity; it does not remove the
-// decision store, and a design that reads "stateless" as "no durable state" has deleted the
-// single-use property along with the lookup.
-data signature_is_not_authorization_note: NonEmptyStr = "A valid MAC authenticates claims. It does not establish pending-ness, unspent-ness, current policy admissibility, or the identity of the bearer. The durable decision slot in the broker remains the authority on whether a decision may still be made; this envelope only establishes WHAT is being decided and that nobody rewrote it in transit."
+data signature_is_not_authorization_note: std.types.NonEmptyStr = "A valid MAC authenticates claims. It does not establish pending-ness, unspent-ness, current policy admissibility, or the identity of the bearer. The durable decision slot in the broker remains the authority on whether a decision may still be made; this envelope only establishes WHAT is being decided and that nobody rewrote it in transit."
 
-// A signed URL is bearer authority: anyone who obtains it can act, because nothing in the envelope
-// authenticates the recipient. That is a property of the mechanism, not a defect to be annotated
-// away, and it is why the delivery channel is a security boundary rather than a convenience: the
-// COMPLETE APPROVAL URL IS A SECRET even though it contains no secret payload.
-data the_link_is_bearer_authority_note: NonEmptyStr = "Nothing in a MAC-signed URL authenticates who is holding it, so the complete approval URL is itself the credential. Protecting it is the delivery channel's job -- a restricted-publisher, subscribe-authenticated notification topic -- and every place the URL could be recorded (notification history, proxy and broker logs, tracing, publish responses, browser referrers, workflow receipts) is in scope for that protection."
+data the_link_is_bearer_authority_note: std.types.NonEmptyStr = "Nothing in a MAC-signed URL authenticates who is holding it, so the complete approval URL is itself the credential. Protecting it is the delivery channel's job -- a restricted-publisher, subscribe-authenticated notification topic -- and every place the URL could be recorded (notification history, proxy and broker logs, tracing, publish responses, browser referrers, workflow receipts) is in scope for that protection."
 
-// ── The decision the link proposes ───────────────────────────────────────────────────────────
-// The decision is IN the signed claims rather than supplied beside them at redemption. If the link
-// said only "decide escalation X" and the verb arrived as a separate parameter, then one leaked
-// link would authorize either outcome, and an attacker who could replay an approve link could also
-// mint the deny. Binding the verb means an approve capability cannot be turned into a deny one.
 type ProposedDecision
   = ProposeApprove
   | ProposeDeny
 
-fn proposed_decision_name(d: ProposedDecision) -> NonEmptyStr {
+fn proposed_decision_name(d: ProposedDecision) -> std.types.NonEmptyStr {
   match d {
-    ProposeApprove => "approve" as NonEmptyStr
-    ProposeDeny => "deny" as NonEmptyStr
+    ProposeApprove => "approve" as std.types.NonEmptyStr
+    ProposeDeny => "deny" as std.types.NonEmptyStr
   }
 }
 
-// ── The authenticated envelope ───────────────────────────────────────────────────────────────
-// Every field here is bound by the MAC, and each is present because omitting it admits a specific
-// substitution:
-//
-//   protocol     -- a capability from one protocol version reinterpreted under another
-//   issuer       -- a tag minted by a different service that happens to share the key
-//   audience     -- a link for the lab broker redeemed against production
-//   authority    -- an approval for the secret-access authority replayed at another authority
-//   escalation   -- the decision applied to a different request
-//   revision     -- an approval issued for an older statement of the same request (the request
-//                   changed under the operator's feet; their consent was to the old text)
-//   decision     -- approve turned into deny, or the reverse
-//   attempt      -- a decision bound to one run replayed into another
-//   issued_at /
-//   expires_at   -- a link that never stops being redeemable
-//   key_id       -- which key to check, so rotation does not invalidate what is in flight
-//
-// This is the JOSE lesson without the JOSE machinery: the failures that ate that ecosystem were
-// cross-context substitution and algorithm confusion, and both are addressed by binding context
-// into the authenticated claims and fixing the suite at the verifier.
 type ApprovalCapabilityClaims {
-  protocol: NonEmptyStr
-  issuer: NonEmptyStr
-  audience: NonEmptyStr
-  authority: NonEmptyStr
-  escalation_id: NonEmptyStr
-  request_revision: NonEmptyStr
+  protocol: std.types.NonEmptyStr
+  issuer: std.types.NonEmptyStr
+  audience: std.types.NonEmptyStr
+  authority: std.types.NonEmptyStr
+  escalation_id: std.types.NonEmptyStr
+  request_revision: std.types.NonEmptyStr
   decision: ProposedDecision
-  attempt: AttemptIdentity
-  issued_at: Timestamp
-  expires_at: Timestamp
-  key_id: MacKeyId
+  attempt: std.scoped_authorization.AttemptIdentity
+  issued_at: std.types.Timestamp
+  expires_at: std.types.Timestamp
+  key_id: extdeps.crypto.mac.MacKeyId
 }
 
-data approval_capability_protocol: NonEmptyStr = "gunbc.approval-capability.v1" as NonEmptyStr
+data approval_capability_protocol: std.types.NonEmptyStr = "gunbc.approval-capability.v1" as std.types.NonEmptyStr
 
-// The tag travels beside the claims; the pair is the capability. `tag_b64url` is the rendering, not
-// the value -- the verifier hands it to the bound implementation's constant-time comparison and
-// never compares it here.
 type ApprovalCapability {
   claims: ApprovalCapabilityClaims
-  tag_b64url: NonEmptyStr
+  tag_b64url: std.types.NonEmptyStr
 }
 
-// ── Verification ─────────────────────────────────────────────────────────────────────────────
-// Ordered deliberately, and the order is part of the contract rather than an implementation
-// detail: the MAC is checked FIRST, before any claim is read for meaning. Reading unauthenticated
-// claims to decide how to verify them is the inversion that algorithm confusion exploits, and it
-// also leaks: a verifier that reports "unknown audience" before checking the tag tells an attacker
-// which forged audiences are interesting.
 type CapabilityRefusal
-  = CapabilityMacRefused { verification: MacVerification }
-  | CapabilityProtocolUnknown { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityIssuerUnexpected { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityAudienceUnexpected { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityAuthorityUnexpected { declared: NonEmptyStr, expected: NonEmptyStr }
-  | CapabilityExpired { expires_at: Timestamp, observed_at: Timestamp }
-  | CapabilityNotYetValid { issued_at: Timestamp, observed_at: Timestamp }
-  | CapabilityTimestampNotCanonical { field: NonEmptyStr, value: Timestamp }
-  | CapabilityEvidenceForAnotherMessage { verified_message: NonEmptyStr, presented_message: NonEmptyStr }
-  | CapabilitySuiteUnexpected { expected: MacSuite, verified_under: MacSuite }
-  | CapabilityKeyIdDisagrees { claimed: MacKeyId, verified_under: MacKeyId }
+  = CapabilityMacRefused { verification: extdeps.crypto.mac.MacVerification }
+  | CapabilityProtocolUnknown { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityIssuerUnexpected { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityAudienceUnexpected { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityAuthorityUnexpected { declared: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | CapabilityExpired { expires_at: std.types.Timestamp, observed_at: std.types.Timestamp }
+  | CapabilityNotYetValid { issued_at: std.types.Timestamp, observed_at: std.types.Timestamp }
+  | CapabilityTimestampNotCanonical { field: std.types.NonEmptyStr, value: std.types.Timestamp }
+  | CapabilityEvidenceForAnotherMessage { verified_message: std.types.NonEmptyStr, presented_message: std.types.NonEmptyStr }
+  | CapabilitySuiteUnexpected { expected: extdeps.crypto.mac.MacSuite, verified_under: extdeps.crypto.mac.MacSuite }
+  | CapabilityKeyIdDisagrees { claimed: extdeps.crypto.mac.MacKeyId, verified_under: extdeps.crypto.mac.MacKeyId }
 
 type CapabilityVerification
   = CapabilityAuthentic { claims: ApprovalCapabilityClaims }
   | CapabilityRefused { cause: CapabilityRefusal }
 
-// What the verifier is configured to accept. Supplied by the broker from its own configuration and
-// never from the message -- this is the "trusted enrollment" half of treating key_id as an
-// untrusted selector.
 type CapabilityExpectation {
-  issuer: NonEmptyStr
-  audience: NonEmptyStr
-  authority: NonEmptyStr
-  suite: MacSuite
+  issuer: std.types.NonEmptyStr
+  audience: std.types.NonEmptyStr
+  authority: std.types.NonEmptyStr
+  suite: extdeps.crypto.mac.MacSuite
 }
 
-// ── One signed-byte representation ───────────────────────────────────────────────────────────
-// ISSUANCE, VERIFICATION AND THE DECISION MUST AGREE ON EXACTLY THESE BYTES. If the tag were
-// computed over one rendering and the claims read from another, an envelope could be authenticated
-// under one interpretation and acted upon under a second -- the duplicate-field and
-// alternative-decoding family that has repeatedly broken signed-token formats. So there is ONE
-// projection, every field appears exactly once in a fixed order, and the separator is a character
-// no field may contain.
-//
-// The fields are joined by a unit separator rather than a comma or a colon precisely so that no
-// value can forge a boundary: an escalation id containing a comma would otherwise let one envelope
-// serialize identically to a different one, which is a signature collision authored in the data.
 data signing_field_separator: String = "\u{1f}"
 
-fn approval_capability_signing_input(c: ApprovalCapabilityClaims) -> NonEmptyStr {
+fn approval_capability_signing_input(c: ApprovalCapabilityClaims) -> std.types.NonEmptyStr {
   join(
     [
       approval_capability_protocol as String,
@@ -158,60 +79,35 @@ fn approval_capability_signing_input(c: ApprovalCapabilityClaims) -> NonEmptyStr
       c.key_id as String,
     ],
     signing_field_separator,
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-// ── Issuance ─────────────────────────────────────────────────────────────────────────────────
-// The broker, holding the key, mints the capability over THE SAME signing input verification
-// recomputes: approval_capability_signing_input is called here and nowhere is a second rendering of
-// the claims built. That is the whole of gunbc.design_argument::single_authority's obligation on this path -- if issuance serialized for
-// itself, the first field-order edit on one side would make every issued link unverifiable, or
-// worse, verifiable under a reading the operator did not see.
-//
-// The tag travels as base64url (RFC 4648 §5, std.encoding UrlSafe, padded as that encoder emits)
-// because it rides in a URL path; the bound implementation speaks hex. The transcoding is the
-// existing codecs composed, and capability_tag_hex below is its only inverse, so a link has one tag
-// spelling: a non-canonical b64url string is refused rather than normalized.
-//
-// Issuance refuses rather than minting something that cannot verify:
-//   key id disagreement -- claims naming key A signed under key B is a link verify_capability
-//                          would refuse as CapabilityKeyIdDisagrees; minting it is an issuer bug,
-//                          and the place to report it is here, before it reaches an operator.
-//   non-hex key material -- no key, no tag (extdeps.crypto.mac MacKeyMaterialNotHex).
-//   a tag that is not lowercase hex -- the bound implementation broke its own contract; named as
-//                          such rather than folded into a cause that did not happen.
 type CapabilityIssuanceRefusal
-  = IssuanceKeyIdDisagrees { claimed: MacKeyId, signing_key: MacKeyId }
-  | IssuanceKeyMaterialNotHex { key_id: MacKeyId }
-  | IssuanceImplementationTagNotHex { key_id: MacKeyId }
+  = IssuanceKeyIdDisagrees { claimed: extdeps.crypto.mac.MacKeyId, signing_key: extdeps.crypto.mac.MacKeyId }
+  | IssuanceKeyMaterialNotHex { key_id: extdeps.crypto.mac.MacKeyId }
+  | IssuanceImplementationTagNotHex { key_id: extdeps.crypto.mac.MacKeyId }
 
 type CapabilityIssuance
   = CapabilityIssued { capability: ApprovalCapability }
   | CapabilityIssuanceRefused { cause: CapabilityIssuanceRefusal }
 
-// THE SECOND ADMISSION IS GONE BECAUSE THE DECODER NOW CARRIES IT. base16_decode_lower returns
-// the sealed std.integer QualifiedOctets, so re-running its members through base64_octets asked
-// the same question twice, and the refusal arm that step needed -- IssuanceImplementationTagNotOctets
-// -- could not be reached by any hex string. An arm reporting a state no input produces is a
-// refusal vocabulary that lies about what can go wrong, so both the step and the arm are deleted;
-// the hex-shape refusal is the one real cause and it stays.
-fn issue_capability(claims: ApprovalCapabilityClaims, key: MacKey) -> CapabilityIssuance {
+fn issue_capability(claims: ApprovalCapabilityClaims, key: extdeps.crypto.mac.MacKey) -> CapabilityIssuance {
   if claims.key_id != key.id {
     CapabilityIssuanceRefused {
       cause: IssuanceKeyIdDisagrees { claimed: claims.key_id, signing_key: key.id }
     }
   } else {
-    match mac_sign(key: key, message: approval_capability_signing_input(c: claims)) {
-      MacKeyMaterialNotHex { key_id: k } =>
+    match extdeps.crypto.mac.mac_sign(key: key, message: approval_capability_signing_input(c: claims)) {
+      extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: k } =>
         CapabilityIssuanceRefused { cause: IssuanceKeyMaterialNotHex { key_id: k } }
-      MacSigned { tag: t } =>
-        match base16_decode_lower(hex: t.hex as String) {
+      extdeps.crypto.mac.MacSigned { tag: t } =>
+        match extdeps.numeric.base16.base16_decode_lower(hex: t.hex as String) {
           Absent => CapabilityIssuanceRefused { cause: IssuanceImplementationTagNotHex { key_id: t.key_id } }
           Present { value: qualified } =>
             CapabilityIssued {
               capability: ApprovalCapability {
                 claims: claims,
-                tag_b64url: base64_encode(octets: qualified, variant: UrlSafe) as NonEmptyStr,
+                tag_b64url: std.encoding.base64_encode(octets: qualified, variant: std.encoding.UrlSafe) as std.types.NonEmptyStr,
               }
             }
         }
@@ -219,98 +115,43 @@ fn issue_capability(claims: ApprovalCapabilityClaims, key: MacKey) -> Capability
   }
 }
 
-// The redemption half of the transcoding: the hex tag mac_verify takes, or absent when the presented
-// tag is not the one canonical base64url spelling of some octet string. Absent is the verifier's
-// MacTagMismatch -- a malformed tag authenticates nothing, and saying which malformation would help
-// only a prober.
-//
-// ONE SPELLING, BY CONSTRUCTION RATHER THAN A SECOND ENCODING. This used to decode and then re-encode
-// the octets to compare against what was presented -- a second encoding standing where the decoder's
-// own canonicality should have been. std.encoding base64_decode_canonical refuses non-zero pad bits
-// (RFC 4648 §3.5) and any padding but the encoder's (base64_padding_after), so the spelling is the
-// encoder's by construction, with one authority for both in std.encoding.
-fn capability_tag_hex(capability: ApprovalCapability) -> NonEmptyStr? {
+fn capability_tag_hex(capability: ApprovalCapability) -> std.types.NonEmptyStr? {
   let presented = capability.tag_b64url as String
-  match base64_decode_canonical(s: presented, variant: UrlSafe) {
+  match std.encoding.base64_decode_canonical(s: presented, variant: std.encoding.UrlSafe) {
     Absent => none
     Present { value: octets } =>
-      match base64_octets(values: octets) {
-        QualifiedOctetsRefused { observed: _ } => none
-        QualifiedOctetsReady { value: qualified } =>
-          if octets == [] { none } else { Present { value: base16_encode_lower(octets: qualified) as NonEmptyStr } }
+      match std.encoding.base64_octets(values: octets) {
+        std.integer.QualifiedOctetsRefused { observed: _ } => none
+        std.integer.QualifiedOctetsReady { value: qualified } =>
+          if octets == [] { none } else { Present { value: extdeps.numeric.base16.base16_encode_lower(octets: qualified) as std.types.NonEmptyStr } }
       }
   }
 }
 
-// ── The timestamp comparison contract ────────────────────────────────────────────────────────
-// Timestamp is an alias for String, so `a < b` is a LEXICOGRAPHIC comparison over arbitrary text.
-// That happens to be correct for one shape and silently wrong for every other: "2026-9-05T..."
-// sorts after "2026-10-05T...", a local-offset stamp compares against a Z stamp as if the offset
-// were absent, and a fractional-seconds stamp compares unequal to the same instant without them.
-// A verifier that admits any string and orders it is not comparing times, it is comparing bytes
-// and hoping.
-//
-// So the contract is stated and enforced rather than assumed: the ONLY comparable form is the
-// fixed-width UTC instant `YYYY-MM-DDTHH:MM:SSZ`, exactly 20 characters, and within that form
-// lexicographic order IS chronological order -- which is why the canonical form is worth requiring
-// rather than a parser worth writing. Anything else refuses (gunbc.design_argument::fail_closed: the failure arm refuses, never
-// widens). Refusing is not a limitation on the operator; the broker mints both stamps itself.
 data utc_instant_width: Int = 20
 
-// WIDTH AND PUNCTUATION ESTABLISH NEITHER DIGITS NOR CALENDARS. An earlier revision of this
-// predicate checked only the 20-character length and the six separator positions, which accepts
-// "2026-99-99T00:00:00Z", "2026-02-30T12:00:00Z", "2026-09-05T24:00:00Z" and "zzzz-zz-zzTzz:zz:zzZ".
-// That is not a reporting imperfection: an expires_at of 2026-99-99 passes the shape check and
-// sorts after every real instant, so it is a deadline that never arrives -- a link valid forever,
-// produced by a validator that believed it had bounded one. So the accepted domain is validated in
-// full: digits, then field ranges, then the calendar.
-//
-// THE PARSE IS SHARED; THE SPELLING POLICY IS THIS PROTOCOL'S. Digits, ranges, the calendar and the
-// leap-second refusal are RFC 3339 facts and are read from extdeps.time.rfc3339 rfc3339_parse_instant,
-// which consumes extdeps.units.iso8601_calendar rather than re-deriving the Gregorian rule (this module
-// used to carry its own copy of both). What stays here is what the capability protocol prescribes and
-// RFC 3339 does not: the ONE admitted spelling -- whole seconds, uppercase T and Z, exactly 20
-// characters. The signed bytes are the original text, so two spellings of one instant are two
-// different capabilities, and admitting .000Z or +00:00 would let one instant verify under a spelling
-// the broker never signed. Lexical order over that one spelling is chronological order, which is why
-// utc_instant_before below compares the text and not the parse.
-fn utc_instant_is_canonical(t: Timestamp) -> Bool {
-  match rfc3339_parse_instant(text: t as String) {
-    Rfc3339InstantRefused { cause: _ } => false
-    Rfc3339InstantParsed { instant: _, spelling: sp } => utc_instant_spelling_is_canonical(spelling: sp)
+fn utc_instant_is_canonical(t: std.types.Timestamp) -> Bool {
+  match extdeps.time.rfc3339.rfc3339_parse_instant(text: t as String) {
+    extdeps.time.rfc3339.Rfc3339InstantRefused { cause: _ } => false
+    extdeps.time.rfc3339.Rfc3339InstantParsed { instant: _, spelling: sp } => utc_instant_spelling_is_canonical(spelling: sp)
   }
 }
 
-fn utc_instant_spelling_is_canonical(spelling: Rfc3339Spelling) -> Bool {
+fn utc_instant_spelling_is_canonical(spelling: extdeps.time.rfc3339.Rfc3339Spelling) -> Bool {
   spelling.width == utc_instant_width
     && spelling.fraction_digits == 0
     && spelling.separator_uppercase
     && match spelling.offset {
-         Rfc3339UtcDesignator { uppercase: u } => u
-         Rfc3339NumericOffset { minutes_east: _ } => false
+         extdeps.time.rfc3339.Rfc3339UtcDesignator { uppercase: u } => u
+         extdeps.time.rfc3339.Rfc3339NumericOffset { minutes_east: _ } => false
        }
 }
 
-// Defined ONLY on canonical pairs. The caller establishes canonicity first and refuses when it does
-// not hold, so this function is never the place a bad comparison is made -- it is the place a good
-// one is named.
-fn utc_instant_before(a: Timestamp, b: Timestamp) -> Bool {
+fn utc_instant_before(a: std.types.Timestamp, b: std.types.Timestamp) -> Bool {
   a < b
 }
 
-// UNIX SECONDS AT A CANONICAL INSTANT, read from the fixed field positions of the one admitted
-// spelling, with the day count delegated to extdeps.units.iso8601_calendar (this module used to carry
-// a private proleptic count from an origin shifted by one 400-year cycle; only differences were
-// meaningful under it, and every consumer reads differences, so moving the origin to the Unix epoch
-// changes no difference). Like utc_instant_before it is defined ONLY on canonical input, which every
-// caller establishes first with utc_instant_is_canonical.
-//
-// IT IS TOTAL OVER A PARTIAL DOMAIN, AND THAT IS A PRE-EXISTING CONTRACT DEFECT, NOT A NEW ONE: on
-// non-canonical text it computes from whatever digits sit at those positions, exactly as the private
-// count it replaces did. The honest signature returns the parse (or Int?), which moves its ~20
-// consumers; that is recorded as its own follow-up rather than hidden behind a sentinel value here,
-// because any sentinel would be a fabricated instant inside every window computed from it.
-fn utc_instant_field(t: Timestamp, offsets: List<Int>) -> Int {
+fn utc_instant_field(t: std.types.Timestamp, offsets: List<Int>) -> Int {
   fold(offsets, init: 0, f: (acc, i) => acc * 10 + utc_instant_digit_value(c: char_at(t, i)))
 }
 
@@ -327,57 +168,32 @@ fn utc_instant_digit_value(c: String) -> Int {
   else if c == "7" { 7 } else if c == "8" { 8 } else if c == "9" { 9 } else { 0 }
 }
 
-fn utc_instant_seconds(t: Timestamp) -> Int {
-  iso8601_unix_seconds_at(
-    date: Iso8601CivilDate { year: utc_instant_field(t: t, offsets: utc_instant_year_offsets), month: utc_instant_field(t: t, offsets: utc_instant_month_offsets), day: utc_instant_field(t: t, offsets: utc_instant_day_offsets) },
-    since_midnight: iso8601_seconds_since_midnight(hour: utc_instant_field(t: t, offsets: utc_instant_hour_offsets), minute: utc_instant_field(t: t, offsets: utc_instant_minute_offsets), second: utc_instant_field(t: t, offsets: utc_instant_second_offsets)),
+fn utc_instant_seconds(t: std.types.Timestamp) -> Int {
+  extdeps.units.iso8601_calendar.iso8601_unix_seconds_at(
+    date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: utc_instant_field(t: t, offsets: utc_instant_year_offsets), month: utc_instant_field(t: t, offsets: utc_instant_month_offsets), day: utc_instant_field(t: t, offsets: utc_instant_day_offsets) },
+    since_midnight: extdeps.units.iso8601_calendar.iso8601_seconds_since_midnight(hour: utc_instant_field(t: t, offsets: utc_instant_hour_offsets), minute: utc_instant_field(t: t, offsets: utc_instant_minute_offsets), second: utc_instant_field(t: t, offsets: utc_instant_second_offsets)),
   )
 }
 
-fn utc_instant_seconds_after(later: Timestamp, earlier: Timestamp) -> Int {
+fn utc_instant_seconds_after(later: std.types.Timestamp, earlier: std.types.Timestamp) -> Int {
   utc_instant_seconds(t: later) - utc_instant_seconds(t: earlier)
 }
 
-// EXPIRY IS CHECKED WITH A STRICT COMPARISON AT THE BOUNDARY INSTANT.
-//
-// std.scoped_authorization grant_not_expired_at uses `<=`, which INCLUDES the expiry instant. That
-// is a defensible reading for a grant whose expiry means "valid through". It is the wrong reading
-// for a link: `expires_at` on a capability is the instant it stops being redeemable, so the
-// boundary belongs to the refusal. The two are deliberately not shared, and the difference is
-// witnessed at exactly that instant rather than left to whichever helper was nearest.
-fn capability_live_at(claims: ApprovalCapabilityClaims, observed_at: Timestamp) -> Bool {
+fn capability_live_at(claims: ApprovalCapabilityClaims, observed_at: std.types.Timestamp) -> Bool {
   utc_instant_before(a: observed_at, b: claims.expires_at)
     && !utc_instant_before(a: observed_at, b: claims.issued_at)
 }
 
-// THE AUTHENTICATION-TO-PAYLOAD JOIN, which is the correction that matters most in this module.
-//
-// An earlier shape took the MacVerification as an independent parameter and, on seeing a success,
-// proceeded to read `capability.claims`. Nothing related the two. A success obtained over envelope
-// A could be presented alongside envelope B -- different decision, different revision, different
-// attempt -- and the result was CapabilityAuthentic{B.claims}, with no MAC over B established
-// anywhere. Ordering the checks does not touch this: checking that SOME mac verified before reading
-// claims is not checking THIS message's mac.
-//
-// The repair is a join on the exact signed bytes. The verifier serializes the presented claims
-// itself and requires the evidence to carry that identical message; VerifiedMessage is
-// sole_constructor, so the only thing that can produce one is the bound implementation that
-// actually ran the comparison. Comparing key ids alone would not be enough -- that still admits the
-// same-key, different-message substitution -- so the message itself is the comparand.
-//
-// The suite and key id are checked too, and against the VERIFIED evidence rather than the claims:
-// the claims are attacker-chosen until the join succeeds, so a key_id read from them is only
-// meaningful once it agrees with the key the implementation actually used.
 fn verify_capability(
   capability: ApprovalCapability,
   expectation: CapabilityExpectation,
-  mac_result: MacVerification,
-  observed_at: Timestamp,
+  mac_result: extdeps.crypto.mac.MacVerification,
+  observed_at: std.types.Timestamp,
 ) -> CapabilityVerification {
   let c = capability.claims
   let presented = approval_capability_signing_input(c: c)
   match mac_result {
-    MacVerified { verified: v } =>
+    extdeps.crypto.mac.MacVerified { verified: v } =>
       if v.message != presented {
         CapabilityRefused {
           cause: CapabilityEvidenceForAnotherMessage {
@@ -404,13 +220,10 @@ fn verify_capability(
   }
 }
 
-// The claims policy, reachable only from the join above. It is a separate function so that the
-// order of the two stages is structural rather than a comment: nothing here can be reached with
-// claims whose bytes were not the ones authenticated.
 fn verify_authenticated_claims(
   claims: ApprovalCapabilityClaims,
   expectation: CapabilityExpectation,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> CapabilityVerification {
   let c = claims
   if c.protocol != approval_capability_protocol {
@@ -431,15 +244,15 @@ fn verify_authenticated_claims(
     }
   } else if !utc_instant_is_canonical(t: observed_at) {
     CapabilityRefused {
-      cause: CapabilityTimestampNotCanonical { field: "observed_at" as NonEmptyStr, value: observed_at }
+      cause: CapabilityTimestampNotCanonical { field: "observed_at" as std.types.NonEmptyStr, value: observed_at }
     }
   } else if !utc_instant_is_canonical(t: c.issued_at) {
     CapabilityRefused {
-      cause: CapabilityTimestampNotCanonical { field: "issued_at" as NonEmptyStr, value: c.issued_at }
+      cause: CapabilityTimestampNotCanonical { field: "issued_at" as std.types.NonEmptyStr, value: c.issued_at }
     }
   } else if !utc_instant_is_canonical(t: c.expires_at) {
     CapabilityRefused {
-      cause: CapabilityTimestampNotCanonical { field: "expires_at" as NonEmptyStr, value: c.expires_at }
+      cause: CapabilityTimestampNotCanonical { field: "expires_at" as std.types.NonEmptyStr, value: c.expires_at }
     }
   } else if utc_instant_before(a: observed_at, b: c.issued_at) {
     CapabilityRefused {
@@ -456,7 +269,7 @@ fn verify_authenticated_claims(
 
 fn capability_refusal_reason(r: CapabilityRefusal) -> String {
   match r {
-    CapabilityMacRefused { verification: v } => mac_verification_reason(v: v)
+    CapabilityMacRefused { verification: v } => extdeps.crypto.mac.mac_verification_reason(v: v)
     CapabilityProtocolUnknown { declared: d, expected: e } =>
       concat("approval capability protocol ", concat(d as String, concat(" is not ", e as String)))
     CapabilityIssuerUnexpected { declared: d, expected: e } =>
@@ -472,7 +285,7 @@ fn capability_refusal_reason(r: CapabilityRefusal) -> String {
     CapabilityEvidenceForAnotherMessage { verified_message: v, presented_message: p } =>
       concat("approval capability authentication is for a different message: verified ", concat(v as String, concat(", presented ", p as String)))
     CapabilitySuiteUnexpected { expected: e, verified_under: g } =>
-      concat("approval capability was verified under an unexpected suite: expected ", concat(mac_suite_name(s: e) as String, concat(", verified under ", mac_suite_name(s: g) as String)))
+      concat("approval capability was verified under an unexpected suite: expected ", concat(extdeps.crypto.mac.mac_suite_name(s: e) as String, concat(", verified under ", extdeps.crypto.mac.mac_suite_name(s: g) as String)))
     CapabilityKeyIdDisagrees { claimed: c2, verified_under: v } =>
       concat("approval capability claims key ", concat(c2 as String, concat(" but was verified under ", v as String)))
     CapabilityTimestampNotCanonical { field: f, value: v } =>

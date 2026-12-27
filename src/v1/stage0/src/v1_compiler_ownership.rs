@@ -3,25 +3,11 @@
 
 use self::EdgeKind::*;
 use self::OwnershipDecision::*;
-pub use crate::std_occurrence_identity::{authored_occurrence_of, OccurrenceId};
-pub use crate::v1_compiler_emit_core_support::to_string;
+pub use crate::std_occurrence_identity::OccurrenceId;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Cardinality::Required;
-use crate::v1_std_core::ExprData::{
-    ExprBlock, ExprCall, ExprElaboratedLiteral, ExprError, ExprFieldAccess, ExprForEach, ExprIf,
-    ExprLambda, ExprLet, ExprLiteral, ExprMatch, ExprMethodCall, ExprRecordLit, ExprReturn,
-    ExprVar, NoExprData,
-};
-use crate::v1_std_core::InferredNode::Resolved;
-use crate::v1_std_core::VarBindingKind::{FunctionValueBinding, LocalValueBinding};
-pub use crate::v1_std_core::{
-    arg_value, arm_body, authored_name_at, expr_call_func_at, expr_method_name_at,
-    expr_var_name_at, field_access_base, field_access_field_at, foreach_body, foreach_collection,
-    if_condition, if_else_branch, if_then_branch, lambda_body, lambda_param_names_at, let_body,
-    let_value, match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
-    param_node_type_expr, Cardinality, ExprData, InferredNode, NewlineIndex, Node, VarBindingKind,
-};
+use crate::v1_std_core::VarBindingKind::*;
+pub use crate::v1_std_core::{NewlineIndex, Node, VarBindingKind};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -45,13 +31,13 @@ pub struct EdgeClassification {
     pub kind: EdgeKind,
     pub site: String,
     pub span_start: i64,
-    pub occurrence: Option<OccurrenceId>,
+    pub occurrence: Option<crate::std_occurrence_identity::OccurrenceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BindingUsage {
     pub name: String,
-    pub binding_kind: Option<Rc<VarBindingKind>>,
+    pub binding_kind: Option<Rc<crate::v1_std_core::VarBindingKind>>,
     pub consumers: Rc<Vec<Rc<EdgeClassification>>>,
 }
 
@@ -60,7 +46,7 @@ pub fn semantic_consumer_count(usage: Rc<BindingUsage>) -> i64 {
         let mut __result = Vec::new();
         for c in usage.consumers.clone().iter().cloned() {
             if match c.kind.clone() {
-                EdgeKind::Consumed => true,
+                crate::v1_compiler_ownership::EdgeKind::Consumed => true,
                 _ => false,
             } {
                 __result.push(c);
@@ -76,8 +62,8 @@ pub fn binding_fan_out(usage: Rc<BindingUsage>) -> i64 {
         let mut __result = Vec::new();
         for c in usage.consumers.clone().iter().cloned() {
             if match c.kind.clone() {
-                EdgeKind::Threaded => false,
-                EdgeKind::Invoked => false,
+                crate::v1_compiler_ownership::EdgeKind::Threaded => false,
+                crate::v1_compiler_ownership::EdgeKind::Invoked => false,
                 _ => true,
             } {
                 __result.push(c);
@@ -132,7 +118,7 @@ pub struct OwnershipProof {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UsageAccum {
     pub bindings: Rc<HashMap<String, Rc<BindingUsage>>>,
-    pub fold_call_nodes: Rc<Vec<Rc<Node>>>,
+    pub fold_call_nodes: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub touched: Rc<Vec<String>>,
 }
 
@@ -224,9 +210,9 @@ pub fn record_use_at(
 
 pub fn names_a_binding(kind: Option<Rc<VarBindingKind>>) -> bool {
     match kind.clone().as_deref().cloned() {
-        Some(VarBindingKind::FunctionValueBinding) => false,
-        Some(VarBindingKind::VariantValueBinding { .. }) => false,
-        Some(VarBindingKind::ServiceValueBinding) => false,
+        Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => false,
+        Some(crate::v1_std_core::VarBindingKind::VariantValueBinding { .. }) => false,
+        Some(crate::v1_std_core::VarBindingKind::ServiceValueBinding) => false,
         _ => true,
     }
 }
@@ -272,7 +258,7 @@ pub fn max_usage_by_fan_out(a: Rc<BindingUsage>, b: Rc<BindingUsage>) -> Rc<Bind
             let mut __result = Vec::new();
             for edge in other.consumers.clone().iter().cloned() {
                 if match edge.kind.clone() {
-                    EdgeKind::Read => {
+                    crate::v1_compiler_ownership::EdgeKind::Read => {
                         ({
                             let mut __found = false;
                             for existing in selected.consumers.clone().iter().cloned() {
@@ -287,7 +273,7 @@ pub fn max_usage_by_fan_out(a: Rc<BindingUsage>, b: Rc<BindingUsage>) -> Rc<Bind
                             __found
                         } == false)
                     }
-                    EdgeKind::PassedByValue => {
+                    crate::v1_compiler_ownership::EdgeKind::PassedByValue => {
                         ({
                             let mut __found = false;
                             for existing in selected.consumers.clone().iter().cloned() {
@@ -302,7 +288,7 @@ pub fn max_usage_by_fan_out(a: Rc<BindingUsage>, b: Rc<BindingUsage>) -> Rc<Bind
                             __found
                         } == false)
                     }
-                    EdgeKind::Invoked => {
+                    crate::v1_compiler_ownership::EdgeKind::Invoked => {
                         ({
                             let mut __found = false;
                             for existing in selected.consumers.clone().iter().cloned() {
@@ -446,7 +432,7 @@ pub fn walk_expr(
 ) -> Rc<UsageAccum> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: bk, ..
             } => {
                 let n = crate::v1_std_core::expr_var_name_at(texpr.clone(), si.clone());
@@ -472,12 +458,12 @@ pub fn walk_expr(
                     )
                 }
             }
-            ExprData::ExprLiteral { value: _, .. } => accum.clone(),
-            ExprData::ExprElaboratedLiteral { .. } => accum.clone(),
-            ExprData::ExprFieldAccess { .. } => {
+            crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => accum.clone(),
+            crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => accum.clone(),
+            crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
                 let base_node = crate::v1_std_core::field_access_base(texpr.clone());
                 match (*base_node.expr_data.clone()).clone() {
-                    ExprData::ExprVar {
+                    crate::v1_std_core::ExprData::ExprVar {
                         binding_kind: bk, ..
                     } => {
                         let vn =
@@ -497,7 +483,7 @@ pub fn walk_expr(
                     _ => walk_expr(accum.clone(), base_node.clone(), false, si.clone()),
                 }
             }
-            ExprData::ExprCall { .. } => {
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
                 let fname = crate::v1_std_core::expr_call_func_at(texpr.clone(), si.clone());
                 let called = record_use(
                     accum.clone(),
@@ -509,25 +495,18 @@ pub fn walk_expr(
                 );
                 if (fname.clone() == "fold".to_string()) {
                     {
-                        let init_arg = Rc::new({
-                            let mut __result = Vec::new();
-                            for a in texpr.children.clone().iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(si.clone(), a.clone())
-                                    == "init".to_string())
-                                {
-                                    __result.push(a);
-                                }
-                            }
-                            __result
-                        })
-                        .first()
-                        .cloned();
+                        let init_arg = crate::v1_std_core::find_child_named(
+                            texpr.clone(),
+                            "init".to_string(),
+                            si.clone(),
+                        );
                         let threaded_accum = match init_arg.clone() {
                             Some(ia) => {
                                 let ia_val = crate::v1_std_core::arg_value(ia.clone());
                                 match (*ia_val.expr_data.clone()).clone() {
-                                    ExprData::ExprVar {
-                                        binding_kind: bk, ..
+                                    crate::v1_std_core::ExprData::ExprVar {
+                                        binding_kind: bk,
+                                        ..
                                     } => {
                                         let vn = crate::v1_std_core::expr_var_name_at(
                                             ia_val.clone(),
@@ -563,7 +542,7 @@ pub fn walk_expr(
                         });
                         non_init.iter().cloned().fold(
                             threaded_accum.clone(),
-                            |acc: Rc<UsageAccum>, a: Rc<Node>| {
+                            |acc: Rc<UsageAccum>, a: Rc<crate::v1_std_core::Node>| {
                                 walk_expr(
                                     acc,
                                     crate::v1_std_core::arg_value(a.clone()),
@@ -576,7 +555,7 @@ pub fn walk_expr(
                 } else {
                     texpr.children.clone().iter().cloned().fold(
                         called.clone(),
-                        |acc: Rc<UsageAccum>, a: Rc<Node>| {
+                        |acc: Rc<UsageAccum>, a: Rc<crate::v1_std_core::Node>| {
                             walk_call_argument(
                                 acc,
                                 crate::v1_std_core::arg_value(a.clone()),
@@ -586,7 +565,7 @@ pub fn walk_expr(
                     )
                 }
             }
-            ExprData::ExprMethodCall { .. } => {
+            crate::v1_std_core::ExprData::ExprMethodCall { .. } => {
                 let recv = crate::v1_std_core::method_receiver(texpr.clone());
                 let mc_args = crate::v1_std_core::method_arg_nodes(texpr.clone());
                 let mname = crate::v1_std_core::expr_method_name_at(texpr.clone(), si.clone());
@@ -610,8 +589,9 @@ pub fn walk_expr(
                             Some(ia) => {
                                 let ia_val = crate::v1_std_core::arg_value(ia.clone());
                                 match (*ia_val.expr_data.clone()).clone() {
-                                    ExprData::ExprVar {
-                                        binding_kind: bk, ..
+                                    crate::v1_std_core::ExprData::ExprVar {
+                                        binding_kind: bk,
+                                        ..
                                     } => {
                                         let vn = crate::v1_std_core::expr_var_name_at(
                                             ia_val.clone(),
@@ -685,7 +665,7 @@ pub fn walk_expr(
                     }
                 }
             }
-            ExprData::ExprMatch => {
+            crate::v1_std_core::ExprData::ExprMatch => {
                 let scrut = crate::v1_std_core::match_scrutinee(texpr.clone());
                 let arm_nodes = crate::v1_std_core::match_arm_nodes(texpr.clone());
                 let s_accum = walk_expr(accum.clone(), scrut, false, si.clone());
@@ -704,7 +684,7 @@ pub fn walk_expr(
                 });
                 merge_branch_usages(s_accum.clone(), branch_accums)
             }
-            ExprData::ExprIf => {
+            crate::v1_std_core::ExprData::ExprIf => {
                 let c = crate::v1_std_core::if_condition(texpr.clone());
                 let t = crate::v1_std_core::if_then_branch(texpr.clone());
                 let c_accum = walk_expr(accum.clone(), c, false, si.clone());
@@ -719,7 +699,7 @@ pub fn walk_expr(
                     Rc::new(vec![t_accum.clone(), e_accum.clone()]),
                 )
             }
-            ExprData::ExprLet => {
+            crate::v1_std_core::ExprData::ExprLet => {
                 let v = crate::v1_std_core::let_value(texpr.clone());
                 let v_accum = walk_expr(accum.clone(), v, false, si.clone());
                 match crate::v1_std_core::let_body(texpr.clone()) {
@@ -727,7 +707,7 @@ pub fn walk_expr(
                     std::option::Option::None => v_accum.clone(),
                 }
             }
-            ExprData::ExprBlock => {
+            crate::v1_std_core::ExprData::ExprBlock => {
                 let ss = texpr.children.clone();
                 let ss_count = (ss.clone().len() as i64);
                 if (ss_count.clone() == 0) {
@@ -773,13 +753,15 @@ pub fn walk_expr(
                     }
                 }
             }
-            ExprData::ExprReturn => texpr.children.clone().iter().cloned().fold(
-                accum.clone(),
-                |acc: Rc<UsageAccum>, child: Rc<Node>| {
-                    walk_expr(acc, child.clone(), true, si.clone())
-                },
-            ),
-            ExprData::ExprLambda => {
+            crate::v1_std_core::ExprData::ExprReturn => {
+                texpr.children.clone().iter().cloned().fold(
+                    accum.clone(),
+                    |acc: Rc<UsageAccum>, child: Rc<crate::v1_std_core::Node>| {
+                        walk_expr(acc, child.clone(), true, si.clone())
+                    },
+                )
+            }
+            crate::v1_std_core::ExprData::ExprLambda => {
                 let body = crate::v1_std_core::lambda_body(texpr.clone());
                 let inner = walk_expr(empty_usage_accum(), body.clone(), false, si.clone());
                 let binding_merged = Rc::new(v1_rt::map_values(&inner.bindings.clone()))
@@ -807,7 +789,7 @@ pub fn walk_expr(
                     touched: binding_merged.touched.clone(),
                 })
             }
-            ExprData::ExprForEach => {
+            crate::v1_std_core::ExprData::ExprForEach => {
                 let coll = crate::v1_std_core::foreach_collection(texpr.clone());
                 let coll_accum = walk_expr(accum.clone(), coll, false, si.clone());
                 let body = crate::v1_std_core::foreach_body(texpr.clone());
@@ -839,7 +821,7 @@ pub fn walk_expr(
             }
             _ => texpr.children.clone().iter().cloned().fold(
                 accum.clone(),
-                |acc: Rc<UsageAccum>, child: Rc<Node>| {
+                |acc: Rc<UsageAccum>, child: Rc<crate::v1_std_core::Node>| {
                     walk_expr(acc, child.clone(), false, si.clone())
                 },
             ),
@@ -853,7 +835,7 @@ pub fn walk_call_argument(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<UsageAccum> {
     match (*arg.expr_data.clone()).clone() {
-        ExprData::ExprVar {
+        crate::v1_std_core::ExprData::ExprVar {
             binding_kind: bk, ..
         } => record_var_use(
             accum.clone(),
@@ -877,7 +859,7 @@ pub fn make_decision(usage: Rc<BindingUsage>) -> Rc<OwnershipDecision> {
                     let mut __result = Vec::new();
                     for c in usage.consumers.clone().iter().cloned() {
                         if match c.kind.clone() {
-                            EdgeKind::Consumed => true,
+                            crate::v1_compiler_ownership::EdgeKind::Consumed => true,
                             _ => false,
                         } {
                             __result.push(c);
@@ -912,7 +894,7 @@ pub fn make_decision(usage: Rc<BindingUsage>) -> Rc<OwnershipDecision> {
 
 pub fn is_owned_local(kind: Option<Rc<VarBindingKind>>) -> bool {
     match kind.clone().as_deref().cloned() {
-        Some(VarBindingKind::LocalValueBinding) => true,
+        Some(crate::v1_std_core::VarBindingKind::LocalValueBinding) => true,
         _ => false,
     }
 }
@@ -922,10 +904,10 @@ pub fn whole_value_borrow_count(usage: Rc<BindingUsage>) -> i64 {
         let mut __result = Vec::new();
         for c in usage.consumers.clone().iter().cloned() {
             if match c.kind.clone() {
-                EdgeKind::Read => true,
-                EdgeKind::Threaded => true,
-                EdgeKind::PassedByValue => true,
-                EdgeKind::Invoked => true,
+                crate::v1_compiler_ownership::EdgeKind::Read => true,
+                crate::v1_compiler_ownership::EdgeKind::Threaded => true,
+                crate::v1_compiler_ownership::EdgeKind::PassedByValue => true,
+                crate::v1_compiler_ownership::EdgeKind::Invoked => true,
                 _ => false,
             } {
                 __result.push(c);
@@ -960,7 +942,7 @@ pub fn build_movable_set(
             .cloned()
         {
             if ((match (*make_decision(usage.clone())).clone() {
-                OwnershipDecision::SoleOwner { .. } => true,
+                crate::v1_compiler_ownership::OwnershipDecision::SoleOwner { .. } => true,
                 _ => false,
             } && (whole_value_borrow_count(usage.clone()) == 0))
                 && (is_owned_local(usage.binding_kind.clone())
@@ -1037,11 +1019,11 @@ pub fn build_read_only_params(
                     let mut __all = true;
                     for c in usage.consumers.clone().iter().cloned() {
                         if !(match c.kind.clone() {
-                            EdgeKind::Read => true,
-                            EdgeKind::Projected => true,
-                            EdgeKind::Threaded => true,
-                            EdgeKind::PassedByValue => true,
-                            EdgeKind::Invoked => true,
+                            crate::v1_compiler_ownership::EdgeKind::Read => true,
+                            crate::v1_compiler_ownership::EdgeKind::Projected => true,
+                            crate::v1_compiler_ownership::EdgeKind::Threaded => true,
+                            crate::v1_compiler_ownership::EdgeKind::PassedByValue => true,
+                            crate::v1_compiler_ownership::EdgeKind::Invoked => true,
                             _ => false,
                         }) {
                             __all = false;
@@ -1072,31 +1054,40 @@ pub fn collect_callable_refs(
 ) -> Rc<BTreeSet<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: bk, ..
             } => match bk.clone().as_deref().cloned() {
-                Some(VarBindingKind::FunctionValueBinding) => {
+                Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => {
                     let n = crate::v1_std_core::expr_var_name_at(texpr.clone(), si.clone());
                     v1_rt::rc_set_insert(v1_rt::rc_empty_set::<_>(), n)
                 }
                 _ => v1_rt::rc_empty_set::<String>(),
             },
-            ExprData::ExprLiteral { value: _, .. } => v1_rt::rc_empty_set::<String>(),
-            ExprData::ExprElaboratedLiteral { .. } => v1_rt::rc_empty_set::<String>(),
-            ExprData::ExprFieldAccess { .. } => collect_callable_refs(
+            crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => {
+                v1_rt::rc_empty_set::<String>()
+            }
+            crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => {
+                v1_rt::rc_empty_set::<String>()
+            }
+            crate::v1_std_core::ExprData::ExprFieldAccess { .. } => collect_callable_refs(
                 crate::v1_std_core::field_access_base(texpr.clone()),
                 si.clone(),
             ),
-            ExprData::ExprCall { .. } => texpr.children.clone().iter().cloned().fold(
-                v1_rt::rc_empty_set::<String>(),
-                |acc: Rc<BTreeSet<String>>, a: Rc<Node>| {
-                    v1_rt::rc_set_union(
-                        acc,
-                        collect_callable_refs(crate::v1_std_core::arg_value(a.clone()), si.clone()),
-                    )
-                },
-            ),
-            ExprData::ExprMethodCall {
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
+                texpr.children.clone().iter().cloned().fold(
+                    v1_rt::rc_empty_set::<String>(),
+                    |acc: Rc<BTreeSet<String>>, a: Rc<crate::v1_std_core::Node>| {
+                        v1_rt::rc_set_union(
+                            acc,
+                            collect_callable_refs(
+                                crate::v1_std_core::arg_value(a.clone()),
+                                si.clone(),
+                            ),
+                        )
+                    },
+                )
+            }
+            crate::v1_std_core::ExprData::ExprMethodCall {
                 method_semantics: _,
                 ..
             } => {
@@ -1117,7 +1108,7 @@ pub fn collect_callable_refs(
                         )
                     })
             }
-            ExprData::ExprIf => {
+            crate::v1_std_core::ExprData::ExprIf => {
                 let cond = collect_callable_refs(
                     crate::v1_std_core::if_condition(texpr.clone()),
                     si.clone(),
@@ -1132,7 +1123,7 @@ pub fn collect_callable_refs(
                 };
                 v1_rt::rc_set_union(v1_rt::rc_set_union(cond, then_br), else_br)
             }
-            ExprData::ExprMatch => {
+            crate::v1_std_core::ExprData::ExprMatch => {
                 let scrut = collect_callable_refs(
                     crate::v1_std_core::match_scrutinee(texpr.clone()),
                     si.clone(),
@@ -1150,7 +1141,7 @@ pub fn collect_callable_refs(
                         )
                     })
             }
-            ExprData::ExprLet => {
+            crate::v1_std_core::ExprData::ExprLet => {
                 let val =
                     collect_callable_refs(crate::v1_std_core::let_value(texpr.clone()), si.clone());
                 match crate::v1_std_core::let_body(texpr.clone()) {
@@ -1160,20 +1151,22 @@ pub fn collect_callable_refs(
                     std::option::Option::None => val.clone(),
                 }
             }
-            ExprData::ExprBlock => texpr.children.clone().iter().cloned().fold(
+            crate::v1_std_core::ExprData::ExprBlock => texpr.children.clone().iter().cloned().fold(
                 v1_rt::rc_empty_set::<String>(),
-                |acc: Rc<BTreeSet<String>>, child: Rc<Node>| {
+                |acc: Rc<BTreeSet<String>>, child: Rc<crate::v1_std_core::Node>| {
                     v1_rt::rc_set_union(acc, collect_callable_refs(child.clone(), si.clone()))
                 },
             ),
-            ExprData::ExprReturn => match texpr.children.clone().first().cloned() {
-                Some(child) => collect_callable_refs(child.clone(), si.clone()),
-                std::option::Option::None => v1_rt::rc_empty_set::<String>(),
-            },
-            ExprData::ExprLambda => {
+            crate::v1_std_core::ExprData::ExprReturn => {
+                match texpr.children.clone().first().cloned() {
+                    Some(child) => collect_callable_refs(child.clone(), si.clone()),
+                    std::option::Option::None => v1_rt::rc_empty_set::<String>(),
+                }
+            }
+            crate::v1_std_core::ExprData::ExprLambda => {
                 collect_callable_refs(crate::v1_std_core::lambda_body(texpr.clone()), si.clone())
             }
-            ExprData::ExprForEach => {
+            crate::v1_std_core::ExprData::ExprForEach => {
                 let col = collect_callable_refs(
                     crate::v1_std_core::foreach_collection(texpr.clone()),
                     si.clone(),
@@ -1186,18 +1179,20 @@ pub fn collect_callable_refs(
                     ),
                 )
             }
-            ExprData::ExprRecordLit { .. } => texpr.children.clone().iter().cloned().fold(
-                v1_rt::rc_empty_set::<String>(),
-                |acc: Rc<BTreeSet<String>>, field: Rc<Node>| {
-                    v1_rt::rc_set_union(
-                        acc,
-                        collect_callable_refs(
-                            crate::v1_std_core::arg_value(field.clone()),
-                            si.clone(),
-                        ),
-                    )
-                },
-            ),
+            crate::v1_std_core::ExprData::ExprRecordLit { .. } => {
+                texpr.children.clone().iter().cloned().fold(
+                    v1_rt::rc_empty_set::<String>(),
+                    |acc: Rc<BTreeSet<String>>, field: Rc<crate::v1_std_core::Node>| {
+                        v1_rt::rc_set_union(
+                            acc,
+                            collect_callable_refs(
+                                crate::v1_std_core::arg_value(field.clone()),
+                                si.clone(),
+                            ),
+                        )
+                    },
+                )
+            }
             _ => v1_rt::rc_empty_set::<String>(),
         }
     })
@@ -1209,26 +1204,30 @@ pub fn fold_terminal_expr(mut __tco_loop_body: Rc<Node>) -> Rc<Node> {
             #[allow(unused_mut)]
             let mut body = __tco_loop_body;
             match (*body.expr_data.clone()).clone() {
-                ExprData::ExprLet => match crate::v1_std_core::let_body(body.clone()) {
-                    Some(inner) => {
-                        let __tco_0 = inner.clone();
-                        __tco_loop_body = __tco_0;
-                        continue;
+                crate::v1_std_core::ExprData::ExprLet => {
+                    match crate::v1_std_core::let_body(body.clone()) {
+                        Some(inner) => {
+                            let __tco_0 = inner.clone();
+                            __tco_loop_body = __tco_0;
+                            continue;
+                        }
+                        std::option::Option::None => {
+                            break body.clone();
+                        }
                     }
-                    std::option::Option::None => {
-                        break body.clone();
+                }
+                crate::v1_std_core::ExprData::ExprBlock => {
+                    match body.children.clone().last().cloned() {
+                        Some(last_child) => {
+                            let __tco_0 = last_child.clone();
+                            __tco_loop_body = __tco_0;
+                            continue;
+                        }
+                        std::option::Option::None => {
+                            break body.clone();
+                        }
                     }
-                },
-                ExprData::ExprBlock => match body.children.clone().last().cloned() {
-                    Some(last_child) => {
-                        let __tco_0 = last_child.clone();
-                        __tco_loop_body = __tco_0;
-                        continue;
-                    }
-                    std::option::Option::None => {
-                        break body.clone();
-                    }
-                },
+                }
                 _ => {
                     break body.clone();
                 }
@@ -1280,7 +1279,7 @@ pub fn summarize_fold_acc_uses(
 ) -> Rc<FoldAccUseSummary> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*node.expr_data.clone()).clone() {
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
                 if (crate::v1_std_core::expr_var_name_at(node.clone(), si.clone())
@@ -1303,10 +1302,10 @@ pub fn summarize_fold_acc_uses(
                     empty_fold_acc_use_summary()
                 }
             }
-            ExprData::ExprFieldAccess { summary: _, .. } => {
+            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
                 let base = crate::v1_std_core::field_access_base(node.clone());
                 let is_direct = match (*base.expr_data.clone()).clone() {
-                    ExprData::ExprVar {
+                    crate::v1_std_core::ExprData::ExprVar {
                         binding_kind: _, ..
                     } => {
                         (crate::v1_std_core::expr_var_name_at(base.clone(), si.clone())
@@ -1334,7 +1333,7 @@ pub fn summarize_fold_acc_uses(
                 } else {
                     node.children.clone().iter().cloned().fold(
                         empty_fold_acc_use_summary(),
-                        |acc: Rc<FoldAccUseSummary>, child: Rc<Node>| {
+                        |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
                             merge_fold_acc_use_summaries(
                                 acc,
                                 summarize_fold_acc_uses(
@@ -1348,7 +1347,7 @@ pub fn summarize_fold_acc_uses(
                     )
                 }
             }
-            ExprData::ExprLambda => {
+            crate::v1_std_core::ExprData::ExprLambda => {
                 let body_summary = summarize_fold_acc_uses(
                     crate::v1_std_core::lambda_body(node.clone()),
                     acc_name.clone(),
@@ -1368,7 +1367,7 @@ pub fn summarize_fold_acc_uses(
                     empty_fold_acc_use_summary()
                 }
             }
-            ExprData::ExprForEach => {
+            crate::v1_std_core::ExprData::ExprForEach => {
                 let coll_summary = summarize_fold_acc_uses(
                     crate::v1_std_core::foreach_collection(node.clone()),
                     acc_name.clone(),
@@ -1397,7 +1396,7 @@ pub fn summarize_fold_acc_uses(
             }
             _ => node.children.clone().iter().cloned().fold(
                 empty_fold_acc_use_summary(),
-                |acc: Rc<FoldAccUseSummary>, child: Rc<Node>| {
+                |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
                     merge_fold_acc_use_summaries(
                         acc,
                         summarize_fold_acc_uses(
@@ -1419,7 +1418,7 @@ pub fn fold_lambda_acc_use_summary(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<FoldAccUseSummary> {
     match (*lambda_node.expr_data.clone()).clone() {
-        ExprData::ExprLambda => summarize_fold_acc_uses(
+        crate::v1_std_core::ExprData::ExprLambda => summarize_fold_acc_uses(
             crate::v1_std_core::lambda_body(lambda_node.clone()),
             acc_name,
             si,
@@ -1435,11 +1434,11 @@ pub fn fold_body_constructs_acc_struct(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*lambda_node.expr_data.clone()).clone() {
-        ExprData::ExprLambda => {
+        crate::v1_std_core::ExprData::ExprLambda => {
             let body = crate::v1_std_core::lambda_body(lambda_node.clone());
             let terminal = fold_terminal_expr(body);
             match (*terminal.expr_data.clone()).clone() {
-                ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
                     (crate::v1_std_core::authored_name_at(si, terminal.clone())
                         == acc_type_name.clone())
                 }
@@ -1488,7 +1487,7 @@ pub fn fold_branch_ends_move_acc(
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*node.expr_data.clone()).clone() {
-            ExprData::ExprIf => {
+            crate::v1_std_core::ExprData::ExprIf => {
                 let cond = summarize_fold_acc_uses(
                     crate::v1_std_core::if_condition(node.clone()),
                     acc_name.clone(),
@@ -1524,18 +1523,20 @@ pub fn fold_body_branch_ends_move_acc(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*lambda_node.expr_data.clone()).clone() {
-        ExprData::ExprLambda => match (*crate::v1_std_core::lambda_body(lambda_node.clone())
-            .expr_data
-            .clone())
-        .clone()
-        {
-            ExprData::ExprIf => fold_branch_ends_move_acc(
-                crate::v1_std_core::lambda_body(lambda_node.clone()),
-                acc_name,
-                si,
-            ),
-            _ => false,
-        },
+        crate::v1_std_core::ExprData::ExprLambda => {
+            match (*crate::v1_std_core::lambda_body(lambda_node.clone())
+                .expr_data
+                .clone())
+            .clone()
+            {
+                crate::v1_std_core::ExprData::ExprIf => fold_branch_ends_move_acc(
+                    crate::v1_std_core::lambda_body(lambda_node.clone()),
+                    acc_name,
+                    si,
+                ),
+                _ => false,
+            }
+        }
         _ => false,
     }
 }
@@ -1555,28 +1556,32 @@ pub fn analyze_single_fold(
             std::option::Option::None => method_call.clone(),
         };
         let acc_param_name = match (*fold_lambda_node.expr_data.clone()).clone() {
-            ExprData::ExprLambda => match crate::v1_std_core::lambda_param_names_at(
-                fold_lambda_node.clone(),
-                si.clone(),
-            )
-            .first()
-            .cloned()
-            {
-                Some(n) => n.clone(),
-                std::option::Option::None => "".to_string(),
-            },
+            crate::v1_std_core::ExprData::ExprLambda => {
+                match crate::v1_std_core::lambda_param_names_at(
+                    fold_lambda_node.clone(),
+                    si.clone(),
+                )
+                .first()
+                .cloned()
+                {
+                    Some(n) => n.clone(),
+                    std::option::Option::None => "".to_string(),
+                }
+            }
             _ => "".to_string(),
         };
         let acc_type_name = match init_arg_node.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved {
+            Some(crate::v1_std_core::InferredNode::Resolved {
                 node: type_node, ..
             }) => crate::v1_std_core::authored_name_at(si.clone(), type_node.clone()),
             _ => "".to_string(),
         };
         let cond_required = match init_arg_node.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved {
+            Some(crate::v1_std_core::InferredNode::Resolved {
                 node: type_node, ..
-            }) => (type_node.return_cardinality.clone() == Cardinality::Required),
+            }) => {
+                (type_node.return_cardinality.clone() == crate::v1_std_core::Cardinality::Required)
+            }
             _ => false,
         };
         let cond_struct = fold_body_constructs_acc_struct(
@@ -1619,15 +1624,19 @@ pub fn analyze_single_fold(
 pub fn terminal_record_literals(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*body.expr_data.clone()).clone() {
-            ExprData::ExprLet => match crate::v1_std_core::let_body(body.clone()) {
-                Some(inner) => terminal_record_literals(inner.clone()),
-                std::option::Option::None => Rc::new(vec![]),
-            },
-            ExprData::ExprBlock => match body.children.clone().last().cloned() {
-                Some(last_child) => terminal_record_literals(last_child.clone()),
-                std::option::Option::None => Rc::new(vec![]),
-            },
-            ExprData::ExprIf => {
+            crate::v1_std_core::ExprData::ExprLet => {
+                match crate::v1_std_core::let_body(body.clone()) {
+                    Some(inner) => terminal_record_literals(inner.clone()),
+                    std::option::Option::None => Rc::new(vec![]),
+                }
+            }
+            crate::v1_std_core::ExprData::ExprBlock => {
+                match body.children.clone().last().cloned() {
+                    Some(last_child) => terminal_record_literals(last_child.clone()),
+                    std::option::Option::None => Rc::new(vec![]),
+                }
+            }
+            crate::v1_std_core::ExprData::ExprIf => {
                 let then_sites =
                     terminal_record_literals(crate::v1_std_core::if_then_branch(body.clone()));
                 match crate::v1_std_core::if_else_branch(body.clone()) {
@@ -1637,7 +1646,7 @@ pub fn terminal_record_literals(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
                     std::option::Option::None => then_sites.clone(),
                 }
             }
-            ExprData::ExprMatch => Rc::new({
+            crate::v1_std_core::ExprData::ExprMatch => Rc::new({
                 let mut __result = Vec::new();
                 for arm in crate::v1_std_core::match_arm_nodes(body.clone())
                     .iter()
@@ -1651,7 +1660,7 @@ pub fn terminal_record_literals(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
                 }
                 __result
             }),
-            ExprData::ExprRecordLit {
+            crate::v1_std_core::ExprData::ExprRecordLit {
                 parent_enum: parent,
                 ..
             } => match parent.clone() {

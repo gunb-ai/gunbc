@@ -1,0 +1,529 @@
+module gunbc.roadmap.roadmap_store_identity_key
+
+
+data store_key_member: String = "identity"
+data name_key_member: String = "node"
+data leaf_name_member: String = "item"
+data stored_record_suffix: String = ".json"
+
+type StoredRecord { path: String, text: String }
+
+type RecordMove { old_path: String, new_path: String, old_id: String, new_id: String }
+
+type HistoryRefusal
+  = RecordPathUnrecognized { path: String }
+  | RecordNotJson { path: String, detail: String }
+  | RecordShapeUnreadable { path: String, detail: String }
+  | RecordIdDisagreesWithContent { path: String, claimed: String, computed: String }
+  | RecordPathDisagreesWithContent { path: String, expected: String }
+  | RecordNameUnknown { path: String, name: String }
+  | RecordNameAmbiguous { path: String, name: String, matches: Int }
+  | RecordIdentityUnknown { path: String, identity: String }
+  | RecordReferenceUnresolved { path: String, reference: String }
+  | HistoryHalfMigrated { by_name: Int, by_identity: Int }
+  | OperationWithoutCommittedEvent { path: String }
+  | MigratedPathCollision { path: String }
+
+type HistoryMigration
+  = HistoryMigrated { records: std.types.List<StoredRecord>, moves: std.types.List<RecordMove> }
+  | HistoryMigrationRefused { causes: std.types.List<HistoryRefusal> }
+
+type StoreKeyRead
+  = StoreKeyHeld { identity: String }
+  | StoreKeyIsAName { name: String }
+  | StoreKeyUnknownIdentity { identity: String }
+  | StoreKeyUnreadable { detail: String }
+
+type RecordKey
+  = KeyedByName { name: String }
+  | KeyedByIdentity { identity: String }
+
+type HistoryEntry {
+  path: String
+  root: String
+  directory: String
+  stem: String
+  id: String
+  event: extdeps.languages.json.emit.JsonValue
+  key: RecordKey
+  text: String
+}
+
+type EntryRead
+  = EntryParsed { entry: HistoryEntry }
+  | EntryRefused { cause: HistoryRefusal }
+
+type MemberText
+  = MemberTextHeld { value: String }
+  | MemberTextMissing
+  | MemberTextMalformed
+
+fn member_text(v: extdeps.languages.json.emit.JsonValue, key: String) -> MemberText {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } => match found {
+      extdeps.languages.json.emit.JsonString { value: s } => MemberTextHeld { value: s }
+      extdeps.languages.json.emit.JsonNull => MemberTextMalformed
+      extdeps.languages.json.emit.JsonBool { value: _ } => MemberTextMalformed
+      extdeps.languages.json.emit.JsonNumber { lexeme: _ } => MemberTextMalformed
+      extdeps.languages.json.emit.JsonArray { elements: _ } => MemberTextMalformed
+      extdeps.languages.json.emit.JsonObject { members: _ } => MemberTextMalformed
+    }
+    extdeps.languages.json.parse.JsonMemberAbsent => MemberTextMissing
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => MemberTextMalformed
+    extdeps.languages.json.parse.JsonMemberNotAnObject => MemberTextMalformed
+  }
+}
+
+fn object_members(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  match v {
+    extdeps.languages.json.emit.JsonObject { members: m } => m
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: _ } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+    extdeps.languages.json.emit.JsonString { value: _ } => []
+    extdeps.languages.json.emit.JsonArray { elements: _ } => []
+  }
+}
+
+fn stored_event_id(event: extdeps.languages.json.emit.JsonValue) -> String {
+  std.content_hash.content_hash_atom(value: extdeps.languages.json.emit.serialize_json(v: event) as std.types.NonEmptyStr).digest as String
+}
+
+fn stored_event_text(id: String, event: extdeps.languages.json.emit.JsonValue) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: id)),
+    extdeps.languages.json.emit.json_kv(key: "event", value: event),
+  ]))
+}
+
+fn stored_record_path(root: String, directory: String, stem: String) -> String {
+  join([root, "/", directory, "/", stem, stored_record_suffix], "")
+}
+
+fn event_store_key(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, event: extdeps.languages.json.emit.JsonValue) -> StoreKeyRead {
+  match member_text(v: event, key: store_key_member) {
+    MemberTextMalformed => StoreKeyUnreadable { detail: "the identity member is not one string" }
+    MemberTextHeld { value: identity } =>
+      match member_text(v: event, key: name_key_member) {
+        MemberTextMissing =>
+          if gunbc.roadmap.roadmap_identity.identity_index_holds(index: index, identity: identity) { StoreKeyHeld { identity: identity } }
+          else { StoreKeyUnknownIdentity { identity: identity } }
+        MemberTextHeld { value: _ } => StoreKeyUnreadable { detail: "the record carries both an identity and a name" }
+        MemberTextMalformed => StoreKeyUnreadable { detail: "the record carries both an identity and a name" }
+      }
+    MemberTextMissing =>
+      match member_text(v: event, key: name_key_member) {
+        MemberTextHeld { value: name } => StoreKeyIsAName { name: name }
+        MemberTextMissing => StoreKeyUnreadable { detail: "the record carries no identity" }
+        MemberTextMalformed => StoreKeyUnreadable { detail: "the record carries no identity" }
+      }
+  }
+}
+
+fn stored_record_key(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, text: String) -> StoreKeyRead {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => StoreKeyUnreadable { detail: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "event") {
+        extdeps.languages.json.parse.JsonMemberFound { value: event } => event_store_key(index: index, event: event)
+        extdeps.languages.json.parse.JsonMemberAbsent => StoreKeyUnreadable { detail: "the record has no event member" }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => StoreKeyUnreadable { detail: "the record has no event member" }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => StoreKeyUnreadable { detail: "the record has no event member" }
+      }
+  }
+}
+
+fn records_of_identity(records: std.types.List<StoredRecord>, root: String, identity: String) -> std.types.List<StoredRecord> {
+  let prefix = join([root, "/", identity, "/"], "")
+  filter(records, r => starts_with(s: r.path, prefix: prefix))
+}
+
+fn entry_of_document(record: StoredRecord, root: String, directory: String, stem: String, doc: extdeps.languages.json.emit.JsonValue) -> EntryRead {
+  if count(object_members(v: doc)) != 2 {
+    EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "a stored record holds exactly an id and an event" } }
+  } else {
+    match member_text(v: doc, key: "id") {
+      MemberTextMissing => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "no id member" } }
+      MemberTextMalformed => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "no id member" } }
+      MemberTextHeld { value: id } =>
+        match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "event") {
+          extdeps.languages.json.parse.JsonMemberAbsent => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "no event member" } }
+          extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "no event member" } }
+          extdeps.languages.json.parse.JsonMemberNotAnObject => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "no event member" } }
+          extdeps.languages.json.parse.JsonMemberFound { value: event } => {
+            let computed = stored_event_id(event: event)
+            if computed != id {
+              EntryRefused { cause: RecordIdDisagreesWithContent { path: record.path, claimed: id, computed: computed } }
+            } else if root == gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment && stem != id {
+              EntryRefused { cause: RecordPathDisagreesWithContent { path: record.path, expected: stored_record_path(root: root, directory: directory, stem: id) } }
+            } else {
+              match member_text(v: event, key: store_key_member) {
+                MemberTextMalformed => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "the identity member is not one string" } }
+                MemberTextHeld { value: identity } =>
+                  match member_text(v: event, key: name_key_member) {
+                    MemberTextMissing =>
+                      if identity != directory {
+                        EntryRefused { cause: RecordPathDisagreesWithContent { path: record.path, expected: stored_record_path(root: root, directory: identity, stem: stem) } }
+                      } else {
+                        EntryParsed { entry: HistoryEntry { path: record.path, root: root, directory: directory, stem: stem, id: id, event: event, key: KeyedByIdentity { identity: identity }, text: record.text } }
+                      }
+                    MemberTextHeld { value: _ } => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "the record carries both an identity and a name" } }
+                    MemberTextMalformed => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "the record carries both an identity and a name" } }
+                  }
+                MemberTextMissing =>
+                  match member_text(v: event, key: name_key_member) {
+                    MemberTextMissing => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "the record carries neither an identity nor a name" } }
+                    MemberTextMalformed => EntryRefused { cause: RecordShapeUnreadable { path: record.path, detail: "the name member is not one string" } }
+                    MemberTextHeld { value: name } =>
+                      if name != directory {
+                        EntryRefused { cause: RecordPathDisagreesWithContent { path: record.path, expected: stored_record_path(root: root, directory: name, stem: stem) } }
+                      } else {
+                        EntryParsed { entry: HistoryEntry { path: record.path, root: root, directory: directory, stem: stem, id: id, event: event, key: KeyedByName { name: name }, text: record.text } }
+                      }
+                  }
+              }
+            }
+          }
+        }
+    }
+  }
+}
+
+fn entry_of_record(record: StoredRecord) -> EntryRead {
+  let segments = split(s: record.path, delimiter: "/")
+  if count(segments) != 3 {
+    EntryRefused { cause: RecordPathUnrecognized { path: record.path } }
+  } else {
+    let root = match segments.first() { Present { value: s } => s  Absent => "" }
+    let directory = match skip(xs: segments, n: 1).first() { Present { value: s } => s  Absent => "" }
+    let file = match skip(xs: segments, n: 2).first() { Present { value: s } => s  Absent => "" }
+    if (root != gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment && root != gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment) || directory == "" || !ends_with(s: file, suffix: stored_record_suffix) || string_length(s: file) <= string_length(s: stored_record_suffix) {
+      EntryRefused { cause: RecordPathUnrecognized { path: record.path } }
+    } else {
+      let stem = substring(s: file, start: 0, end: string_length(s: file) - string_length(s: stored_record_suffix))
+      match extdeps.languages.json.parse.parse_json_document(s: record.text) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => EntryRefused { cause: RecordNotJson { path: record.path, detail: extdeps.languages.json.parse.json_document_gap_text(gap: gap) } }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => entry_of_document(record: record, root: root, directory: directory, stem: stem, doc: doc)
+      }
+    }
+  }
+}
+
+type EntriesRead { entries: std.types.List<HistoryEntry>, causes: std.types.List<HistoryRefusal> }
+
+fn entries_of_records(records: std.types.List<StoredRecord>) -> EntriesRead {
+  fold(records, init: EntriesRead { entries: [], causes: [] }, f: (acc, record) => match entry_of_record(record: record) {
+    EntryParsed { entry } => EntriesRead { entries: concat(acc.entries, [entry]), causes: acc.causes }
+    EntryRefused { cause } => EntriesRead { entries: acc.entries, causes: concat(acc.causes, [cause]) }
+  })
+}
+
+fn entry_is_keyed_by_name(entry: HistoryEntry) -> Bool {
+  match entry.key {
+    KeyedByName { name: _ } => true
+    KeyedByIdentity { identity: _ } => false
+  }
+}
+
+type Rekeyed
+  = RekeyedMember { member: extdeps.languages.json.emit.JsonKeyValue }
+  | RekeyRefused { cause: HistoryRefusal }
+
+fn rekey_name(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, path: String, name: String) -> Rekeyed {
+  match gunbc.roadmap.roadmap_identity.resolve_slug_in(index: index, slug: name) {
+    gunbc.roadmap.roadmap_identity.IdentityResolved { identity } => RekeyedMember { member: extdeps.languages.json.emit.json_kv(key: store_key_member, value: extdeps.languages.json.emit.json_string(s: identity as String)) }
+    gunbc.roadmap.roadmap_identity.IdentityUnknown { slug } => RekeyRefused { cause: RecordNameUnknown { path: path, name: slug } }
+    gunbc.roadmap.roadmap_identity.IdentityAmbiguous { slug, matches } => RekeyRefused { cause: RecordNameAmbiguous { path: path, name: slug, matches: matches } }
+  }
+}
+
+fn rekey_name_member(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, path: String, member: extdeps.languages.json.emit.JsonKeyValue) -> Rekeyed {
+  match member.value {
+    extdeps.languages.json.emit.JsonString { value: name } => rekey_name(index: index, path: path, name: name)
+    extdeps.languages.json.emit.JsonNull => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "a name member is not a string" } }
+    extdeps.languages.json.emit.JsonBool { value: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "a name member is not a string" } }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "a name member is not a string" } }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "a name member is not a string" } }
+    extdeps.languages.json.emit.JsonObject { members: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "a name member is not a string" } }
+  }
+}
+
+fn rekey_reference_member(ids: std.types.Map<String, String>, path: String, member: extdeps.languages.json.emit.JsonKeyValue) -> Rekeyed {
+  match member.value {
+    extdeps.languages.json.emit.JsonString { value: reference } =>
+      if reference == "" { RekeyedMember { member: member } } else {
+        match std.algebra.map_lookup(m: ids, key: reference) {
+          Present { value: new_id } => RekeyedMember { member: extdeps.languages.json.emit.json_kv(key: member.key, value: extdeps.languages.json.emit.json_string(s: new_id)) }
+          Absent => RekeyRefused { cause: RecordReferenceUnresolved { path: path, reference: reference } }
+        }
+      }
+    extdeps.languages.json.emit.JsonNull => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "an event reference is not a string" } }
+    extdeps.languages.json.emit.JsonBool { value: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "an event reference is not a string" } }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "an event reference is not a string" } }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "an event reference is not a string" } }
+    extdeps.languages.json.emit.JsonObject { members: _ } => RekeyRefused { cause: RecordShapeUnreadable { path: path, detail: "an event reference is not a string" } }
+  }
+}
+
+type RekeyedMembers { members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, causes: std.types.List<HistoryRefusal> }
+
+fn rekey_members_step(acc: RekeyedMembers, rekeyed: Rekeyed) -> RekeyedMembers {
+  match rekeyed {
+    RekeyedMember { member } => RekeyedMembers { members: concat(acc.members, [member]), causes: acc.causes }
+    RekeyRefused { cause } => RekeyedMembers { members: acc.members, causes: concat(acc.causes, [cause]) }
+  }
+}
+
+fn rekey_nested(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, path: String, member: extdeps.languages.json.emit.JsonKeyValue, name_member: String) -> Rekeyed {
+  let inner = fold(object_members(v: member.value), init: RekeyedMembers { members: [], causes: [] }, f: (acc, m) =>
+    rekey_members_step(acc: acc, rekeyed: if m.key == name_member { rekey_name_member(index: index, path: path, member: m) } else { RekeyedMember { member: m } }))
+  let causes = inner.causes
+  match causes.first() {
+    Present { value: cause } => RekeyRefused { cause: cause }
+    Absent => RekeyedMember { member: extdeps.languages.json.emit.json_kv(key: member.key, value: extdeps.languages.json.emit.json_object(members: inner.members)) }
+  }
+}
+
+fn rekey_event_member(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, ids: std.types.Map<String, String>, path: String, member: extdeps.languages.json.emit.JsonKeyValue) -> Rekeyed {
+  if member.key == name_key_member { rekey_name_member(index: index, path: path, member: member) }
+  else if member.key == "parent" || member.key == "claim" { rekey_reference_member(ids: ids, path: path, member: member) }
+  else if member.key == "leaf" { rekey_nested(index: index, path: path, member: member, name_member: leaf_name_member) }
+  else if member.key == "receipt" || member.key == "exact_prior_receipt" { rekey_nested(index: index, path: path, member: member, name_member: name_key_member) }
+  else { RekeyedMember { member: member } }
+}
+
+fn rekey_event(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, ids: std.types.Map<String, String>, entry: HistoryEntry) -> RekeyedMembers {
+  fold(object_members(v: entry.event), init: RekeyedMembers { members: [], causes: [] }, f: (acc, m) =>
+    rekey_members_step(acc: acc, rekeyed: rekey_event_member(index: index, ids: ids, path: entry.path, member: m)))
+}
+
+fn name_refusals(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, entry: HistoryEntry) -> std.types.List<HistoryRefusal> {
+  let no_ids: std.types.Map<String, String> = std.algebra.empty_map()
+  fold(object_members(v: entry.event), init: [], f: (acc, m) =>
+    if m.key == "parent" || m.key == "claim" { acc } else {
+      match rekey_event_member(index: index, ids: no_ids, path: entry.path, member: m) {
+        RekeyedMember { member: _ } => acc
+        RekeyRefused { cause } => concat(acc, [cause])
+      }
+    })
+}
+
+fn entry_references(entry: HistoryEntry) -> std.types.List<String> {
+  let parent = match member_text(v: entry.event, key: "parent") {
+    MemberTextHeld { value: p } => if p == "" { [] } else { [p] }
+    MemberTextMissing => []
+    MemberTextMalformed => []
+  }
+  match member_text(v: entry.event, key: "claim") {
+    MemberTextHeld { value: c } => if c == "" || any(parent, p => p == c) { parent } else { concat(parent, [c]) }
+    MemberTextMissing => parent
+    MemberTextMalformed => parent
+  }
+}
+
+fn rekeyed_operation_stem(stem: String, name: String, identity: String) -> String {
+  let prefix = join([name, "-"], "")
+  if stem == name { identity }
+  else if starts_with(s: stem, prefix: prefix) {
+    join([identity, "-", substring(s: stem, start: string_length(s: prefix), end: string_length(s: stem))], "")
+  } else { stem }
+}
+
+type MigratedEvent { entry: HistoryEntry, identity: String, new_id: String, record: StoredRecord }
+
+type Drain {
+  ids: std.types.Map<String, String>
+  migrated: std.types.Map<String, MigratedEvent>
+  causes: std.types.List<HistoryRefusal>
+}
+
+type DrainStep { drain: Drain, next: std.types.List<HistoryEntry> }
+
+fn dependents_index(events: std.types.List<HistoryEntry>) -> std.types.Map<String, std.types.List<HistoryEntry>> {
+  let none_waiting: std.types.Map<String, std.types.List<HistoryEntry>> = std.algebra.empty_map()
+  fold(events, init: none_waiting, f: (acc, entry) =>
+    fold(entry_references(entry: entry), init: acc, f: (inner, reference) => std.algebra.map_insert(m: inner, key: reference, value: match std.algebra.map_lookup(m: inner, key: reference) {
+      Present { value: waiting } => concat(waiting, [entry])
+      Absent => [entry]
+    })))
+}
+
+fn drain_entry(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, dependents: std.types.Map<String, std.types.List<HistoryEntry>>, step: DrainStep, entry: HistoryEntry) -> DrainStep {
+  let rekeyed = rekey_event(index: index, ids: step.drain.ids, entry: entry)
+  let identity = match member_text(v: extdeps.languages.json.emit.json_object(members: rekeyed.members), key: store_key_member) {
+    MemberTextHeld { value: i } => i
+    MemberTextMissing => ""
+    MemberTextMalformed => ""
+  }
+  if count(rekeyed.causes) > 0 || identity == "" {
+    DrainStep {
+      drain: Drain { ids: step.drain.ids, migrated: step.drain.migrated, causes: concat(step.drain.causes, rekeyed.causes) },
+      next: step.next,
+    }
+  } else {
+    let event = extdeps.languages.json.emit.json_object(members: rekeyed.members)
+    let new_id = stored_event_id(event: event)
+    let record = StoredRecord {
+      path: stored_record_path(root: entry.root, directory: identity, stem: new_id),
+      text: stored_event_text(id: new_id, event: event),
+    }
+    let ids = std.algebra.map_insert(m: step.drain.ids, key: entry.id, value: new_id)
+    let waiting = match std.algebra.map_lookup(m: dependents, key: entry.id) {
+      Present { value: held } => held
+      Absent => []
+    }
+    let released = filter(waiting, w => all(entry_references(entry: w), reference => match std.algebra.map_lookup(m: ids, key: reference) {
+      Present { value: _ } => true
+      Absent => false
+    }))
+    DrainStep {
+      drain: Drain {
+        ids: ids,
+        migrated: std.algebra.map_insert(m: step.drain.migrated, key: entry.id, value: MigratedEvent { entry: entry, identity: identity, new_id: new_id, record: record }),
+        causes: step.drain.causes,
+      },
+      next: concat(step.next, released),
+    }
+  }
+}
+
+fn drain_frontier(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, dependents: std.types.Map<String, std.types.List<HistoryEntry>>, frontier: std.types.List<HistoryEntry>, drain: Drain) -> Drain {
+  if count(frontier) == 0 { drain } else {
+    let step = fold(frontier, init: DrainStep { drain: drain, next: [] }, f: (acc, entry) =>
+      drain_entry(index: index, dependents: dependents, step: acc, entry: entry))
+    drain_frontier(index: index, dependents: dependents, frontier: step.next, drain: step.drain)
+  }
+}
+
+fn unresolved_reference_causes(events: std.types.List<HistoryEntry>, ids: std.types.Map<String, String>) -> std.types.List<HistoryRefusal> {
+  fold(events, init: [], f: (acc, entry) => match std.algebra.map_lookup(m: ids, key: entry.id) {
+    Present { value: _ } => acc
+    Absent => concat(acc, map(
+      filter(entry_references(entry: entry), reference => match std.algebra.map_lookup(m: ids, key: reference) {
+        Present { value: _ } => false
+        Absent => true
+      }),
+      reference => RecordReferenceUnresolved { path: entry.path, reference: reference }))
+  })
+}
+
+type OperationMove
+  = OperationMoved { old_path: String, old_id: String, new_id: String, record: StoredRecord }
+  | OperationRefused { cause: HistoryRefusal }
+
+fn operation_move(migrated: std.types.Map<String, MigratedEvent>, operation: HistoryEntry) -> OperationMove {
+  match std.algebra.map_lookup(m: migrated, key: operation.id) {
+    Absent => OperationRefused { cause: OperationWithoutCommittedEvent { path: operation.path } }
+    Present { value: event } =>
+      if event.entry.text != operation.text || event.entry.directory != operation.directory {
+        OperationRefused { cause: OperationWithoutCommittedEvent { path: operation.path } }
+      } else {
+        OperationMoved {
+          old_path: operation.path,
+          old_id: operation.id,
+          new_id: event.new_id,
+          record: StoredRecord {
+            path: stored_record_path(
+              root: operation.root,
+              directory: event.identity,
+              stem: rekeyed_operation_stem(stem: operation.stem, name: operation.directory, identity: event.identity),
+            ),
+            text: event.record.text,
+          },
+        }
+      }
+  }
+}
+
+type PathCheck { seen: std.types.Set<String>, causes: std.types.List<HistoryRefusal> }
+
+fn path_collision_causes(records: std.types.List<StoredRecord>) -> std.types.List<HistoryRefusal> {
+  let none_seen: std.types.Set<String> = empty_set()
+  let checked = fold(records, init: PathCheck { seen: none_seen, causes: [] }, f: (acc, record) =>
+    if set_contains(acc.seen, record.path) { PathCheck { seen: acc.seen, causes: concat(acc.causes, [MigratedPathCollision { path: record.path }]) } }
+    else { PathCheck { seen: set_insert(acc.seen, record.path), causes: acc.causes } })
+  checked.causes
+}
+
+fn committed_operation_causes(entries: std.types.List<HistoryEntry>) -> std.types.List<HistoryRefusal> {
+  let no_events: std.types.Map<String, HistoryEntry> = std.algebra.empty_map()
+  let events = fold(entries, init: no_events, f: (acc, entry) =>
+    if entry.root == gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment { std.algebra.map_insert(m: acc, key: entry.id, value: entry) } else { acc })
+  fold(entries, init: [], f: (acc, entry) =>
+    if entry.root != gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment { acc } else {
+      match std.algebra.map_lookup(m: events, key: entry.id) {
+        Absent => concat(acc, [OperationWithoutCommittedEvent { path: entry.path }])
+        Present { value: event } =>
+          if event.text != entry.text || event.directory != entry.directory { concat(acc, [OperationWithoutCommittedEvent { path: entry.path }]) } else { acc }
+      }
+    })
+}
+
+fn identity_keyed_history(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, records: std.types.List<StoredRecord>, entries: std.types.List<HistoryEntry>) -> HistoryMigration {
+  let unknown = fold(entries, init: [], f: (acc, entry) => match entry.key {
+    KeyedByIdentity { identity } => if gunbc.roadmap.roadmap_identity.identity_index_holds(index: index, identity: identity) { acc } else { concat(acc, [RecordIdentityUnknown { path: entry.path, identity: identity }]) }
+    KeyedByName { name: _ } => acc
+  })
+  let causes = concat(unknown, concat(committed_operation_causes(entries: entries), path_collision_causes(records: records)))
+  if count(causes) > 0 { HistoryMigrationRefused { causes: causes } } else { HistoryMigrated { records: records, moves: [] } }
+}
+
+type MovedRecords { records: std.types.List<StoredRecord>, moves: std.types.List<RecordMove>, causes: std.types.List<HistoryRefusal> }
+
+fn name_keyed_history(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, entries: std.types.List<HistoryEntry>) -> HistoryMigration {
+  let unnamed = fold(entries, init: [], f: (acc, entry) => concat(acc, name_refusals(index: index, entry: entry)))
+  if count(unnamed) > 0 { HistoryMigrationRefused { causes: unnamed } } else { rekeyed_history(index: index, entries: entries) }
+}
+
+fn rekeyed_history(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, entries: std.types.List<HistoryEntry>) -> HistoryMigration {
+  let events = filter(entries, e => e.root == gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment)
+  let no_ids: std.types.Map<String, String> = std.algebra.empty_map()
+  let no_events: std.types.Map<String, MigratedEvent> = std.algebra.empty_map()
+  let drained = drain_frontier(
+    index: index,
+    dependents: dependents_index(events: events),
+    frontier: filter(events, e => count(entry_references(entry: e)) == 0),
+    drain: Drain { ids: no_ids, migrated: no_events, causes: [] },
+  )
+  let causes = concat(drained.causes, unresolved_reference_causes(events: events, ids: drained.ids))
+  if count(causes) > 0 { HistoryMigrationRefused { causes: causes } } else {
+    let moved = fold(entries, init: MovedRecords { records: [], moves: [], causes: [] }, f: (acc, entry) =>
+      if entry.root == gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment {
+        match std.algebra.map_lookup(m: drained.migrated, key: entry.id) {
+          Present { value: event } => MovedRecords {
+            records: concat(acc.records, [event.record]),
+            moves: concat(acc.moves, [RecordMove { old_path: entry.path, new_path: event.record.path, old_id: entry.id, new_id: event.new_id }]),
+            causes: acc.causes,
+          }
+          Absent => MovedRecords { records: acc.records, moves: acc.moves, causes: concat(acc.causes, [RecordReferenceUnresolved { path: entry.path, reference: entry.id }]) }
+        }
+      } else {
+        match operation_move(migrated: drained.migrated, operation: entry) {
+          OperationMoved { old_path, old_id, new_id, record } => MovedRecords {
+            records: concat(acc.records, [record]),
+            moves: concat(acc.moves, [RecordMove { old_path: old_path, new_path: record.path, old_id: old_id, new_id: new_id }]),
+            causes: acc.causes,
+          }
+          OperationRefused { cause } => MovedRecords { records: acc.records, moves: acc.moves, causes: concat(acc.causes, [cause]) }
+        }
+      })
+    let all_causes = concat(moved.causes, path_collision_causes(records: moved.records))
+    if count(all_causes) > 0 { HistoryMigrationRefused { causes: all_causes } }
+    else { HistoryMigrated { records: moved.records, moves: moved.moves } }
+  }
+}
+
+fn migrate_history_to_identity_keys(index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex, records: std.types.List<StoredRecord>) -> HistoryMigration {
+  let read = entries_of_records(records: records)
+  if count(read.causes) > 0 { HistoryMigrationRefused { causes: read.causes } } else {
+    let by_name = count(filter(read.entries, e => entry_is_keyed_by_name(entry: e)))
+    let by_identity = count(read.entries) - by_name
+    if by_name > 0 && by_identity > 0 {
+      HistoryMigrationRefused { causes: [HistoryHalfMigrated { by_name: by_name, by_identity: by_identity }] }
+    } else if by_name == 0 {
+      identity_keyed_history(index: index, records: records, entries: read.entries)
+    } else {
+      name_keyed_history(index: index, entries: read.entries)
+    }
+  }
+}

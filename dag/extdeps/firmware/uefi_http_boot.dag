@@ -1,23 +1,19 @@
 module extdeps.firmware.uefi_http_boot
 
-import std.types { NonEmptyStr, String }
-import extdeps.uri { Uri, Https, uri_wire }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "uefi.org/specs/UEFI/2.10/24_Network_Protocols_HTTP_Boot.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.uefi_http_boot",
       decl_name: "UefiHttpBootEntry",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -25,15 +21,15 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type UefiHttpBootEntry {
-  description: NonEmptyStr
-  boot_file_uri: Uri
-  interface_name: NonEmptyStr
+  description: std.types.NonEmptyStr
+  boot_file_uri: extdeps.uri.Uri
+  interface_name: std.types.NonEmptyStr
 }
 
 fn uefi_http_boot_uri_wire(entry: UefiHttpBootEntry) -> String {
-  uri_wire(uri: entry.boot_file_uri)
+  extdeps.uri.uri_wire(uri: entry.boot_file_uri)
 }
 
 type UefiHttpBootProvisioning
   = FirmwareHttpBootDhcp
-  | BcfgUriDevicePath { device_path: NonEmptyStr }
+  | BcfgUriDevicePath { device_path: std.types.NonEmptyStr }

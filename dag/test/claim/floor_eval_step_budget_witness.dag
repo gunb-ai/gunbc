@@ -1,432 +1,273 @@
 module test.claim.floor_eval_step_budget_witness
 
-import v2.std.integer { Int, int_add, int_mul, int_gt }
-import v2.std.text { String }
-import std.types { NonEmptyStr, List }
-import std.measure { Millisecond, millisecond_count, EvalStepCount, eval_step_count, eval_step_count_value }
-import v2.workflow.required_floor {
-  ClaimSafetyOutcome, CompletedWithinSafetyLimits, SafetyInterrupted, CompletedPastSafetyLimit,
-  ClaimPreemptionReachability, CooperativelyPollable,
-  ClaimEvalStepStanding, EvalStepsWithinBudget, EvalStepsOverBudget, EvalStepsOverBudgetUnderDeclaredDrop,
-  claim_eval_step_standing, claim_eval_step_standing_blocks, claim_eval_step_standing_for_identity,
-  claim_safety_outcome, claim_safety_outcome_blocks,
-  ClaimCeilingTier, GrandfatheredTier, NewWitnessTier,
-  claim_ceiling_tier, claim_ceiling_envelope_ms, claim_ceiling_eval_step_budget,
-  claim_eval_step_budget_for_identity,
-  required_floor_claim_work_envelope_ms, required_floor_per_subject_cpu_line_ms,
-  required_floor_new_witness_envelope_ms,
-  required_floor_claim_cost_line_ms,
-  required_floor_claim_wall_safety_limit_ms,
-  required_floor_eval_step_rate_grounding,
-  new_witness_over_budget_first_remedy,
-}
-import v2.workflow.floor_eval_step_calibration {
-  EvalStepRateGrounding, RateIsTheFlooredRatio,
-  RateAboveMeasuredRatio, RateBelowMeasuredRatio,
-  eval_step_rate_grounding_holds,
-  SpecimenStepsGrounding, SpecimenStepsMatchThePin, SpecimenStepsDiffer,
-  specimen_steps_grounding, specimen_steps_grounding_holds,
-  floor_eval_step_calibration, calibration_specimen_eval_steps,
-}
-import v2.workflow.floor_eval_step_cost_drop {
-  floor_eval_step_cost_drop_holds, floor_eval_step_cost_drop_has_duplicate,
-}
-import v2.workflow.floor_grandfathered_roster {
-  GrandfatheredRemoval, WitnessDeleted, WitnessRenamed, WitnessNowInsideNewTier,
-  RosterChangeVerdict, RosterChangeAdmitted, RosterAdditionRefused, RosterRemovalWithoutDisposition,
-  roster_change_verdict, roster_change_admitted, removal_identity,
-  first_addition, first_undisposed_removal,
-  floor_grandfathered_holds, grandfathered_cut_holds, floor_grandfathered_cut_size,
-  floor_grandfathered_cut, floor_grandfathered_removals,
-  floor_grandfathered_chunk_000, floor_grandfathered_chunk_001, floor_grandfathered_chunk_002,
-  floor_grandfathered_chunk_003, floor_grandfathered_chunk_004, floor_grandfathered_chunk_005,
-  floor_grandfathered_chunk_006, floor_grandfathered_chunk_007,
-}
-import std.algebra { Cons, Empty, list_flat_map }
-import std.optional { Optional, Absent, Present }
 
-// THE REQUIRED FLOOR'S CLAIM CEILING IS TWO-TIER, GATES ON EVAL STEPS, AND ITS CPU READING IS
-// OBSERVED ONLY (operator ruling via fierce-lark-661, 2026-09-12 and 2026-09-13). This module is
-// that ruling's executing evidence.
-//
-// WHY A WITNESS AND NOT A REVIEW OF THE DIFF. gunbc.design_argument::fail_closed rules that a typecheck and a grep
-// are not consumers, and the thing that has to be refutable here is a set of DIRECTIONS: a
-// derivation collapsed to a constant refusal satisfies a red-only fixture, one collapsed to a
-// constant pass satisfies a control-only fixture, and one that ignores the tier satisfies either
-// taken alone. So the tiers are separated at a cost BETWEEN the two ceilings, where the only thing
-// that can decide the outcome is which tier the identity is in.
-//
-// A NOTE ON THE FIXTURE ROSTERS BELOW. The roster-contract witnesses plant three-row rosters rather
-// than folding the live 3,795-row one. That is not a weaker test: `roster_change_verdict` takes
-// both rosters as parameters, so the fixtures exercise the SAME function the regeneration gate will
-// call, and a three-row roster discriminates the addition and undisposed-removal arms exactly as a
-// three-thousand-row one would. It is also the difference between a witness that costs a few
-// hundred eval steps and one that costs tens of thousands -- against a ceiling this very module
-// installs.
-
-// ── THE TIERS ARE DISTINGUISHED AT A COST BETWEEN THE TWO CEILINGS ─────────────────────────
-//
-// THIS IS THE CENTRAL PAIR AND IT IS ONE FACT TESTED TWICE. 150,000 eval steps is above the
-// new-witness ceiling (100ms-equivalent) and below the grandfathered one (500ms-equivalent), so
-// NOTHING about the claim decides the outcome except which tier its identity is in. A budget that
-// ignored the tier, or a tier that always answered the same way, fails one of these two.
-fn tier_probe_steps() -> Int {
+fn tier_probe_steps() -> std.nat.Nat {
   150000
 }
 
 test fn a_cost_between_the_ceilings_passes_for_a_grandfathered_identity() -> Bool {
-  int_gt(a: tier_probe_steps(), b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})))
-    && int_gt(a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})), b: tier_probe_steps())
-    && match claim_safety_outcome(
+  v2.std.integer.int_gt(a: tier_probe_steps(), b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
+    && v2.std.integer.int_gt(a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})), b: tier_probe_steps())
+    && match v2.workflow.required_floor.claim_safety_outcome(
       identity: "test.claim.fixture.an_identity_in_no_floor_roster",
       reached_verdict: true,
       observed_cpu_ms: 3,
       observed_wall_ms: 42,
-      observed_eval_steps: eval_step_count(count: tier_probe_steps()),
-      eval_step_budget: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}),
-      wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+      observed_eval_steps: std.measure.eval_step_count(count: tier_probe_steps()),
+      eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.GrandfatheredTier {})),
+      wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
       raised_by: "",
-      preemption: CooperativelyPollable,
+      preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
     ) {
-      CompletedWithinSafetyLimits => true
-      SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-      CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
+      v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => true
+      v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+      v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
     }
 }
 
-// RED: the SAME cost, the SAME everything else, refuses on the new-witness tier.
 test fn a_cost_between_the_ceilings_refuses_for_a_new_identity() -> Bool {
-  match claim_safety_outcome(
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 3,
     observed_wall_ms: 42,
-    observed_eval_steps: eval_step_count(count: tier_probe_steps()),
-    eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    observed_eval_steps: std.measure.eval_step_count(count: tier_probe_steps()),
+    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    CompletedWithinSafetyLimits => false
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: _, preemption: _ } =>
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: _, preemption: _ } =>
       (cpu == 3)
-        && claim_safety_outcome_blocks(
-             CompletedPastSafetyLimit {
-               observed_cpu: 3, observed_wall: 42, preemption: CooperativelyPollable,
+        && v2.workflow.required_floor.claim_safety_outcome_blocks(
+             v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
+               observed_cpu: 3, observed_wall: 42, preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
              }
            )
   }
 }
 
-// ── THE TIER IS DERIVED FROM ROSTER MEMBERSHIP AND FROM NOTHING A CALLER SUPPLIES ──────────
-//
-// RED: a planted rename of a grandfathered identity classifies as NEW. The base identity is a real
-// roster member; the renamed spelling differs by one suffix and is not. Nothing but identity-grain
-// membership separates them, which is the point -- an implementation keyed on module prefix, on
-// "looks like an existing witness", or on any caller-supplied label passes the first half of this
-// and fails the second.
 fn a_real_grandfathered_identity() -> String {
   "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse"
 }
 
 test fn a_renamed_grandfathered_identity_is_classified_new() -> Bool {
-  match claim_ceiling_tier(identity: a_real_grandfathered_identity()) {
-    NewWitnessTier => false
-    GrandfatheredTier =>
-      match claim_ceiling_tier(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed") {
-        GrandfatheredTier => false
-        NewWitnessTier =>
-          (claim_eval_step_budget_for_identity(identity: a_real_grandfathered_identity())
-             == claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}))
-            && (claim_eval_step_budget_for_identity(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed")
-             == claim_ceiling_eval_step_budget(tier: NewWitnessTier {}))
+  match v2.workflow.required_floor.claim_ceiling_tier(identity: a_real_grandfathered_identity()) {
+    v2.workflow.required_floor.NewWitnessTier => false
+    v2.workflow.required_floor.GrandfatheredTier =>
+      match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed") {
+        v2.workflow.required_floor.GrandfatheredTier => false
+        v2.workflow.required_floor.NewWitnessTier =>
+          (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: a_real_grandfathered_identity())
+             == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {}))
+            && (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed")
+             == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
       }
   }
 }
 
-// CONTROL: the identity join is exact, and it is asserted in BOTH directions rather than by a
-// count. A roster that had silently become empty, or one whose membership test answered `true` for
-// everything, passes a count check and fails this.
-// SPLIT FROM THE SIZE CHECK BELOW, AND THE REASON IS THIS MODULE'S OWN SUBJECT. Folded together
-// they cost 90,086 eval steps -- ABOVE the 72,300 new-witness ceiling this very file installs, and
-// these witnesses are new, so the evidence for the tier would have been refused by the tier. The
-// two assertions are independent questions and neither is weakened by asking them separately.
 test fn the_roster_identity_join_is_exact_in_both_directions() -> Bool {
-  floor_grandfathered_holds(name: a_real_grandfathered_identity())
-    && (floor_grandfathered_holds(name: "test.claim.this.identity.was.never.on.the.floor") == false)
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: a_real_grandfathered_identity())
+    && (v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: "test.claim.this.identity.was.never.on.the.floor") == false)
 }
 
-// THE ROSTER IS NOT TRUNCATED. A size floor is a weaker check than the identity join above and is
-// deliberately NOT the membership test -- gunbc.design_argument::fail_closed requires completeness at identity grain,
-// never by count. What it catches is a different failure: a roster that decoded partially, or a
-// chunk fold that lost its tail, would still answer correctly for the one identity the join probes.
 test fn the_roster_is_not_truncated() -> Bool {
-  int_gt(a: floor_grandfathered_cut_size(), b: 3000)
+  v2.std.integer.int_gt(a: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut_size(), b: 3000)
 }
 
-// ── THE MONOTONE CONTRACT REFUSES BOTH WAYS A ROSTER CAN GO WRONG ──────────────────────────
-fn fixture_current_roster() -> List<String> {
-  Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Empty {} } } }
+test fn the_withdrawn_structural_fixture_identity_is_no_longer_grandfathered() -> Bool {
+  (v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == false)
+    && (match v2.workflow.required_floor.claim_ceiling_tier(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") {
+          v2.workflow.required_floor.GrandfatheredTier => false
+          v2.workflow.required_floor.NewWitnessTier => (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
+        })
 }
 
-// RED: a proposed roster carrying a row the current one does not have is an ADDITION and refuses.
-// This is the arm that keeps the roster a debt rather than a list: without it every expensive new
-// witness joins the old ceiling on the day it lands.
+fn fixture_current_roster() -> std.types.List<String> {
+  std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } }
+}
+
 test fn a_roster_addition_refuses() -> Bool {
-  match roster_change_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_change_verdict(
     current: fixture_current_roster(),
-    proposed: Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Cons { head: "m.NEW", tail: Empty {} } } } },
+    proposed: (std.algebra.Cons { head: "m.a", tail: (std.algebra.Cons { head: "m.b", tail: (std.algebra.Cons { head: "m.c", tail: (std.algebra.Cons { head: "m.NEW", tail: (std.algebra.Empty {}) }) }) }) }),
     removals: [],
   ) {
-    RosterChangeAdmitted => false
-    RosterRemovalWithoutDisposition { removed: _ } => false
-    RosterAdditionRefused { added: a } => (a == "m.NEW")
+    v2.workflow.floor_grandfathered_roster.RosterChangeAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RosterRemovalWithoutDisposition { removed: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterAdditionRefused { added: a } => (a == "m.NEW")
   }
 }
 
-// RED: a row that simply disappears, with no typed disposition naming it, refuses. Shrinking is the
-// only admitted direction, and gunbc.design_argument::fail_closed admits it only when every removal is typed.
 test fn a_removal_without_a_typed_disposition_refuses() -> Bool {
-  match roster_change_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_change_verdict(
     current: fixture_current_roster(),
-    proposed: Cons { head: "m.a", tail: Cons { head: "m.c", tail: Empty {} } },
+    proposed: (std.algebra.Cons { head: "m.a", tail: (std.algebra.Cons { head: "m.c", tail: (std.algebra.Empty {}) }) }),
     removals: [],
   ) {
-    RosterChangeAdmitted => false
-    RosterAdditionRefused { added: _ } => false
-    RosterRemovalWithoutDisposition { removed: r } => (r == "m.b")
+    v2.workflow.floor_grandfathered_roster.RosterChangeAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RosterAdditionRefused { added: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterRemovalWithoutDisposition { removed: r } => (r == "m.b")
   }
 }
 
-// CONTROL, and the direction that proves the two REDs above are not a constant refusal: the same
-// shrink WITH a typed disposition naming the row is admitted.
 test fn a_removal_with_a_typed_disposition_is_admitted() -> Bool {
-  roster_change_admitted(
-    verdict: roster_change_verdict(
+  v2.workflow.floor_grandfathered_roster.roster_change_admitted(
+    verdict: v2.workflow.floor_grandfathered_roster.roster_change_verdict(
       current: fixture_current_roster(),
-      proposed: Cons { head: "m.a", tail: Cons { head: "m.c", tail: Empty {} } },
-      removals: Cons {
-        head: WitnessDeleted {
-          identity: "m.b" as NonEmptyStr,
-          deleted_in: "the change that deleted the witness" as NonEmptyStr,
+      proposed: std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } },
+      removals: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.WitnessDeleted {
+          identity: "m.b" as std.types.NonEmptyStr,
+          deleted_in: "the change that deleted the witness" as std.types.NonEmptyStr,
         },
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     )
   )
 }
 
-// A RENAME DISPOSITION NAMES THE ROW THAT LEAVES, NOT THE ONE THAT ARRIVES. Planting the rename as
-// a removal of the old identity is admitted; the new identity does NOT thereby enter the roster,
-// which the addition arm still refuses. This is the fourth RED and the rename rule in one fold.
 test fn a_rename_disposition_retires_the_old_row_and_does_not_admit_the_new_one() -> Bool {
-  roster_change_admitted(
-    verdict: roster_change_verdict(
+  v2.workflow.floor_grandfathered_roster.roster_change_admitted(
+    verdict: v2.workflow.floor_grandfathered_roster.roster_change_verdict(
       current: fixture_current_roster(),
-      proposed: Cons { head: "m.a", tail: Cons { head: "m.c", tail: Empty {} } },
-      removals: Cons {
-        head: WitnessRenamed {
-          previous_identity: "m.b" as NonEmptyStr,
-          new_identity: "m.b_renamed" as NonEmptyStr,
-          renamed_in: "the change that renamed the witness" as NonEmptyStr,
+      proposed: std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } },
+      removals: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.WitnessRenamed {
+          previous_identity: "m.b" as std.types.NonEmptyStr,
+          new_identity: "m.b_renamed" as std.types.NonEmptyStr,
+          renamed_in: "the change that renamed the witness" as std.types.NonEmptyStr,
         },
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     )
-  ) && (roster_change_admitted(
-    verdict: roster_change_verdict(
+  ) && (v2.workflow.floor_grandfathered_roster.roster_change_admitted(
+    verdict: v2.workflow.floor_grandfathered_roster.roster_change_verdict(
       current: fixture_current_roster(),
-      proposed: Cons { head: "m.a", tail: Cons { head: "m.b_renamed", tail: Cons { head: "m.c", tail: Empty {} } } },
-      removals: Cons {
-        head: WitnessRenamed {
-          previous_identity: "m.b" as NonEmptyStr,
-          new_identity: "m.b_renamed" as NonEmptyStr,
-          renamed_in: "the change that renamed the witness" as NonEmptyStr,
+      proposed: std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b_renamed", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } },
+      removals: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.WitnessRenamed {
+          previous_identity: "m.b" as std.types.NonEmptyStr,
+          new_identity: "m.b_renamed" as std.types.NonEmptyStr,
+          renamed_in: "the change that renamed the witness" as std.types.NonEmptyStr,
         },
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     )
   ) == false)
 }
 
-// ── CPU IS OBSERVED AND DOES NOT SECRETLY GATE ─────────────────────────────────────────────
-//
-// THIS IS THE DIRECTION THE FIRST RULING CHANGED, and it would have been RED before 2026-09-12.
-// 4000ms of CPU is forty times `required_floor_claim_cost_line_ms` and eight times
-// `required_floor_per_subject_cpu_line_ms`; under the deleted CPU deadline it derived
-// `CompletedPastSafetyLimit`
-// on the CPU comparison alone. The step count is drawn from bright-boar-435's gunbc#11173 evidence:
-// one identity at an IDENTICAL eval_steps of 2884 read 34ms, then 455ms, then 511ms across three
-// heads that changed no executable source.
-//
-// IT ASSERTS THE OBSERVATION SURVIVED, not merely that the gate stood down. A mechanism that
-// stopped refusing AND stopped counting is the absorbing fallback gunbc.design_argument::fail_closed forbids, so the
-// control is "it passes AND the 4000ms is still reachable in the receipt".
 test fn a_claim_far_over_the_cpu_line_with_in_budget_steps_passes_on_either_tier() -> Bool {
-  cpu_does_not_gate(budget: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}))
-    && cpu_does_not_gate(budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}))
+  cpu_does_not_gate(budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {}))
+    && cpu_does_not_gate(budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
 }
 
-fn cpu_does_not_gate(budget: EvalStepCount) -> Bool {
-  match claim_safety_outcome(
+fn cpu_does_not_gate(budget: std.measure.EvalStepCount) -> Bool {
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 4000,
     observed_wall_ms: 4200,
-    observed_eval_steps: eval_step_count(count: 2884),
+    observed_eval_steps: std.measure.eval_step_count(count: 2884),
     eval_step_budget: budget,
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
-    CompletedWithinSafetyLimits =>
-      int_gt(a: 4000, b: required_floor_claim_cost_line_ms())
-        && int_gt(a: 4000, b: millisecond_count(m: required_floor_per_subject_cpu_line_ms()))
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits =>
+      v2.std.integer.int_gt(a: 4000, b: v2.workflow.required_floor.required_floor_claim_cost_line_ms())
+        && v2.std.integer.int_gt(a: 4000, b: std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms()))
   }
 }
 
 test fn the_cpu_observation_is_still_carried_when_another_limit_fires() -> Bool {
-  match claim_safety_outcome(
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 4000,
-    observed_wall_ms: int_add(a: required_floor_claim_wall_safety_limit_ms(), b: 1),
-    observed_eval_steps: eval_step_count(count: 2884),
-    eval_step_budget: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}),
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_eval_steps: std.measure.eval_step_count(count: 2884),
+    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.GrandfatheredTier {})),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    CompletedWithinSafetyLimits => false
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: wall, preemption: _ } =>
-      (cpu == 4000) && (wall == int_add(a: required_floor_claim_wall_safety_limit_ms(), b: 1))
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: wall, preemption: _ } =>
+      (cpu == 4000) && (wall == v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1))
   }
 }
 
-// ── THE BUDGETS ARE GROUNDED IN THE PINNED CALIBRATION ─────────────────────────────────────
-//
-// The policy inputs are milliseconds and the ceilings are eval steps; this is the executing join
-// that the conversion between them still describes the fixture it came from.
 test fn the_pinned_rate_is_the_floored_ratio_of_its_own_sample() -> Bool {
-  eval_step_rate_grounding_holds(grounding: required_floor_eval_step_rate_grounding())
+  v2.workflow.floor_eval_step_calibration.eval_step_rate_grounding_holds(grounding: v2.workflow.required_floor.required_floor_eval_step_rate_grounding())
 }
 
-// CONTROL: both ceilings are the tier's policy milliseconds put through the same conversion, so
-// neither is a literal and the two cannot drift apart. Asserting the PRODUCTS rather than the
-// numbers is deliberate -- a fixture carrying 361500 and 72300 would go stale the moment the rate
-// is re-pinned, and would then be asserting the old rate rather than the derivation.
 test fn both_ceilings_are_the_same_conversion_over_different_policy_inputs() -> Bool {
-  (millisecond_count(m: claim_ceiling_envelope_ms(tier: GrandfatheredTier {}))
-     == millisecond_count(m: required_floor_claim_work_envelope_ms()))
-    && (millisecond_count(m: claim_ceiling_envelope_ms(tier: NewWitnessTier {}))
-     == millisecond_count(m: required_floor_new_witness_envelope_ms()))
-    && int_gt(
-         a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})),
-         b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+  (std.measure.millisecond_count(m: v2.workflow.required_floor.claim_ceiling_envelope_ms(tier: v2.workflow.required_floor.GrandfatheredTier {}))
+     == std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_claim_work_envelope_ms()))
+    && (std.measure.millisecond_count(m: v2.workflow.required_floor.claim_ceiling_envelope_ms(tier: v2.workflow.required_floor.NewWitnessTier {}))
+     == std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_new_witness_envelope_ms()))
+    && v2.std.integer.int_gt(
+         a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
+         b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
        )
 }
 
-// THE STANDING CARRIES BOTH FIGURES IN ITS REFUSING ARM. A `claim_safety_outcome` arm reports THAT
-// a claim was over its limits and carries its CPU and wall observations; only `ClaimEvalStepStanding`
-// says by how much work, against what budget. A collapse of that carrier into a bare Bool leaves
-// every fixture above green.
 test fn the_eval_step_standing_carries_both_figures_in_its_refusing_arm() -> Bool {
-  match claim_eval_step_standing(
-    observed_eval_steps: eval_step_count(
-      count: int_add(
-        a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+  match v2.workflow.required_floor.claim_eval_step_standing(
+    observed_eval_steps: std.measure.eval_step_count(
+      count: std.nat.nat_add(
+        a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {}))),
         b: 1,
       ),
     ),
-    budget_steps: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
+    budget_steps: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
   ) {
-    EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudget { observed_steps: observed, budget_steps: budget } =>
-      (eval_step_count_value(s: observed)
-         == int_add(
-              a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+    v2.workflow.required_floor.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget } =>
+      (std.measure.eval_step_count_value(s: observed)
+         == v2.std.integer.int_add(
+              a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
               b: 1,
             ))
-        && (eval_step_count_value(s: budget)
-         == eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})))
-        && claim_eval_step_standing_blocks(
-             standing: EvalStepsOverBudget { observed_steps: observed, budget_steps: budget }
+        && (std.measure.eval_step_count_value(s: budget)
+         == std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
+        && v2.workflow.required_floor.claim_eval_step_standing_blocks(
+             standing: v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget }
            )
   }
 }
 
-// THE REFUSAL NAMES THE REMEDY BY SYMBOL (fierce-lark-661, 2026-09-13). A new witness over budget
-// is usually a nested membership scan, and the map-backed join is the repair; the text names the
-// primitive so an author does not have to know that `dag/std` has one.
-//
-// IT DELIBERATELY CARRIES NO n-DEPENDENCE. This lane measured the same primitive costing 36,000ms of
-// host CPU at 3,795 rows and proposed teaching authors to choose by n; that was refused as pricing a
-// per-site exception around a defect. The quadratic is filed as a realization defect against the
-// primitive instead, so this witness asserts the symbols and asserts that no such hedge crept back.
 test fn the_new_witness_remedy_names_the_primitive_by_symbol() -> Bool {
-  string_contains(s: new_witness_over_budget_first_remedy(), pattern: "map_insert")
-    && string_contains(s: new_witness_over_budget_first_remedy(), pattern: "map_lookup")
-    && (string_contains(s: new_witness_over_budget_first_remedy(), pattern: "CHECK n") == false)
+  string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "map_insert")
+    && string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "map_lookup")
+    && (string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "CHECK n") == false)
 }
 
-// ── THE CONTRACT'S PRODUCTION INSTANCE, NOT ONLY ITS FIXTURES ──────────────────────────────
-//
-// THE CONTRACT HAS TWO HALVES AND THEY ARE DIFFERENT QUESTIONS. This witness covers ONE of them,
-// and says which, because a consumer that checked one and reported "the contract holds" would be
-// the vacuous pass the contract exists to prevent:
-//
-//   (a) EVERY DECLARED REMOVAL NAMES A ROW THE CUT HELD, AND HAS SINCE LEFT THE ROSTER -- what
-//       this witness asserts, in two conjuncts. The first is the anti-fiction half: a disposition
-//       naming something the cut never held retires nothing while satisfying
-//       `roster_change_verdict`, so the verdict would pass over a list of fictions. The second is
-//       the half that makes it a REMOVAL rather than an annotation: the identity must be absent
-//       from `floor_grandfathered_holds`, which is the cut minus the declared removals. It is
-//       asserted against the CUT and the ROSTER separately because those are now different
-//       predicates, and a removal has to be present in one and absent from the other.
-//
-//   (b) EVERY REMOVED MEMBER HAS A VALID DISPOSITION -- the complement, and NOT checkable here.
-//       It quantifies over the LIVE MEASURED POPULATION, which is a run artifact and not a
-//       declaration: no `.dag` fold can see which roster rows have no live identity. It is
-//       supplied by the identity join `G \ L` over a floor run's own measured population, and
-//       `first_undisposed_removal` is the fold that decides it once a caller can hand it both
-//       sides. `a_removal_without_a_typed_disposition_refuses` exercises that arm at fixture
-//       scale, where both sides ARE declarations.
-//
-// NO COUNT STANDS IN FOR EITHER HALF. An earlier revision of this witness asserted
-// `removal_count(...) == 4` beside (a), which is exactly the substitution gunbc.design_argument::fail_closed
-// forbids -- "Completeness is an identity join, not a count equality". Four is not a property of
-// the contract; it is how many rows happened to leave in this change, and the assertion would go
-// red on a fifth honest removal while passing over four wrong ones. What replaces it is a
-// NON-VACUITY check: the list is non-empty, so (a) is asserted over a real population rather than
-// being trivially true over nothing.
-// THE SUBTRACTION IS THE HALF THIS WITNESS USED TO ASSERT BACKWARDS (review 65986). It required
-// `floor_grandfathered_holds` to be TRUE of every removed identity, which welded the removed rows
-// into the roster: completing a removal would have turned this witness red, so the contract had no
-// downward direction and the header's claim that the removal half executed was inflated. Both
-// halves are now asserted in the direction the contract actually runs.
 test fn every_declared_removal_names_a_cut_row_and_has_left_the_roster() -> Bool {
-  removals_are_present(removals: floor_grandfathered_removals)
-    && all_removals_name_cut_members(removals: floor_grandfathered_removals)
-    && all_removals_have_left(removals: floor_grandfathered_removals)
+  removals_are_present(removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals)
+    && all_removals_name_cut_members(removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals)
+    && all_removals_have_left(removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals)
 }
 
-fn removals_are_present(removals: List<GrandfatheredRemoval>) -> Bool {
+fn removals_are_present(removals: std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval>) -> Bool {
   match removals {
-    Empty {} => false
-    Cons { head: _, tail: _ } => true
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: _, tail: _ } => true
   }
 }
 
-fn all_removals_name_cut_members(removals: List<GrandfatheredRemoval>) -> Bool {
+fn all_removals_name_cut_members(removals: std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval>) -> Bool {
   match removals {
-    Empty {} => true
-    Cons { head: r, tail: rest } =>
-      if grandfathered_cut_holds(name: removal_identity(removal: r)) {
+    std.algebra.Empty {} => true
+    std.algebra.Cons { head: r, tail: rest } =>
+      if v2.workflow.floor_grandfathered_roster.grandfathered_cut_holds(name: v2.workflow.floor_grandfathered_roster.removal_identity(removal: r)) {
         all_removals_name_cut_members(removals: rest)
       } else {
         false
@@ -434,11 +275,11 @@ fn all_removals_name_cut_members(removals: List<GrandfatheredRemoval>) -> Bool {
   }
 }
 
-fn all_removals_have_left(removals: List<GrandfatheredRemoval>) -> Bool {
+fn all_removals_have_left(removals: std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval>) -> Bool {
   match removals {
-    Empty {} => true
-    Cons { head: r, tail: rest } =>
-      if floor_grandfathered_holds(name: removal_identity(removal: r)) {
+    std.algebra.Empty {} => true
+    std.algebra.Cons { head: r, tail: rest } =>
+      if v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: v2.workflow.floor_grandfathered_roster.removal_identity(removal: r)) {
         false
       } else {
         all_removals_have_left(removals: rest)
@@ -446,32 +287,24 @@ fn all_removals_have_left(removals: List<GrandfatheredRemoval>) -> Bool {
   }
 }
 
-// THE SPECIMEN PIN'S JOIN DISCRIMINATES, exercised here on both arms so the classifier is on the
-// acceptance path (review 5190625335). The LIVE join -- against the step count the floor actually
-// observed -- runs in `gunbc.instruments.floor_cost_distribution_instrument`
-// `calibration_specimen_grounding`, because its input is an artifact written after the run and no
-// claim can read its own step count. What these two witness is the decision the instrument feeds.
 test fn the_observed_specimen_step_count_matching_the_pin_holds() -> Bool {
-  specimen_steps_grounding_holds(
-    grounding: specimen_steps_grounding(
-      calibration: floor_eval_step_calibration,
-      observed_eval_steps: eval_step_count_value(
-        s: calibration_specimen_eval_steps(calibration: floor_eval_step_calibration)
+  v2.workflow.floor_eval_step_calibration.specimen_steps_grounding_holds(
+    grounding: v2.workflow.floor_eval_step_calibration.specimen_steps_grounding(
+      calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration,
+      observed_eval_steps: std.measure.eval_step_count_value(
+        s: v2.workflow.floor_eval_step_calibration.calibration_specimen_eval_steps(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
       ),
     )
   )
 }
 
-// THE RED. A specimen whose depth moved reports a different step count, and the pin must refuse
-// rather than rescale every derived ceiling in silence -- the failure the calibration module's
-// header names and the one the three-literal rate check cannot see.
 test fn an_observed_specimen_step_count_that_moved_refuses() -> Bool {
-  !specimen_steps_grounding_holds(
-    grounding: specimen_steps_grounding(
-      calibration: floor_eval_step_calibration,
-      observed_eval_steps: int_add(
-        a: eval_step_count_value(
-          s: calibration_specimen_eval_steps(calibration: floor_eval_step_calibration)
+  !v2.workflow.floor_eval_step_calibration.specimen_steps_grounding_holds(
+    grounding: v2.workflow.floor_eval_step_calibration.specimen_steps_grounding(
+      calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration,
+      observed_eval_steps: v2.std.integer.int_add(
+        a: std.measure.eval_step_count_value(
+          s: v2.workflow.floor_eval_step_calibration.calibration_specimen_eval_steps(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
         ),
         b: 1,
       ),
@@ -479,231 +312,141 @@ test fn an_observed_specimen_step_count_that_moved_refuses() -> Bool {
   )
 }
 
-// THE ROSTER DOES NOT GRANDFATHER THIS CHANGE'S OWN NEW WITNESSES, which is the escape hatch the
-// roster exists to deny and which it had granted (review 65549). The generating floor run was taken
-// part-way through this lane, so three claims this change ADDS were discovered as population and
-// enrolled on the day they were written -- including the calibration specimen, whose own module
-// records that it was REDUCED specifically so it would not need grandfathering.
-//
-// THIS IS THE CONSTRUCTION THAT REPLACES THE TWO PARAGRAPHS THAT SAID IT COULD NOT HAPPEN. Both the
-// roster header and the calibration header asserted the rule while the mechanism broke it, which is
-// precisely why gunbc.design_argument::fail_closed prefers a wall to prose. Each goes red if a later re-cut of the
-// roster takes a run that post-dates a lane's own additions again.
-//
-// ONE IDENTITY PER WITNESS, AND THE SPLIT IS THE CEILING'S OWN DOING RATHER THAN A DODGE. A single
-// witness asserting all three refused at 114,570 eval steps against the 72,300-step new-witness
-// budget: `floor_grandfathered_holds` is a short-circuiting descent, so an ABSENT name is the worst
-// case and visits every row of the roster, and three absences are three full scans. The budget is
-// per claim and one membership probe is the natural unit of this question, so three probes are three
-// claims -- which is what the refusal text itself asks for ("reduce what the witness reaches for").
-// Folding them into one claim to save a scan is what produced the refusal, not what cures it.
-//
-// THAT REFUSAL IS ALSO THE CONTROL NOBODY HAD TO AUTHOR: the tier this lane built judged this lane's
-// own new witness, on its own work, and named the remedy. It is recorded here because a ceiling that
-// has refused its author once is better evidence than a fixture.
 test fn the_calibration_specimen_is_not_grandfathered() -> Bool {
-  floor_grandfathered_holds(
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(
     name: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work",
   ) == false
 }
 
-// THE SPECIMEN ABOVE IS THE SHARPEST OF THE THREE -- it is deliberately the most expensive claim this
-// lane adds, so it is the one an accidental grandfathering would most flatter. These two are the
-// other rows the cut captured, kept as their own claims for the budget reason stated above.
 test fn the_eval_step_standing_witness_is_not_grandfathered() -> Bool {
-  floor_grandfathered_holds(
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(
     name: "test.claim.floor_eval_step_budget_witness.the_eval_step_standing_carries_both_figures_in_its_refusing_arm",
   ) == false
 }
 
 test fn the_cpu_observation_witness_is_not_grandfathered() -> Bool {
-  floor_grandfathered_holds(
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(
     name: "test.claim.floor_eval_step_budget_witness.the_cpu_observation_is_still_carried_when_another_limit_fires",
   ) == false
 }
 
-// AND THEY FACE THE NEW TIER RATHER THAN NO TIER, which is the other half: a name absent from the
-// roster must select NewWitnessTier, not fall through. Without this, striking a row would look
-// identical to deleting the tier selection.
 test fn a_struck_identity_selects_the_new_witness_tier() -> Bool {
-  match claim_ceiling_tier(
+  match v2.workflow.required_floor.claim_ceiling_tier(
     identity: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work",
   ) {
-    GrandfatheredTier => false
-    NewWitnessTier => true
+    v2.workflow.required_floor.GrandfatheredTier => false
+    v2.workflow.required_floor.NewWitnessTier => true
   }
 }
 
-// ── THE DECLARED gunbc.design_argument::guarantee_ladder (no silent regression) EVAL-STEP COST DROP IS NARROW, AND THE WALL STILL STANDS OUTSIDE IT ─────
-//
-// ONE FACT, TESTED FROM BOTH SIDES AT THE SAME COST. A member of `v2.workflow.floor_eval_step_cost_drop`
-// and an identity outside it, over the same new-witness budget by the same amount: only membership
-// may separate the two outcomes. A drop arm that ignored identity (every overrun admitted) fails the
-// RED; one that never fired fails the control; one that dropped the figures fails both.
 fn drop_member_identity() -> String {
   "test.claim.roadmap.roadmap_authority.witness_projected_dependency_edges_include_active_edges"
 }
 
-fn drop_probe_steps() -> EvalStepCount {
-  eval_step_count(
-    count: int_add(a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})), b: 1),
+fn drop_probe_steps() -> std.measure.EvalStepCount {
+  std.measure.eval_step_count(
+    count: std.nat.nat_add(a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})), b: 1),
   )
 }
 
-// RED: an identity outside the drop, over budget, still refuses -- the drop does not widen the wall.
 test fn an_over_budget_identity_outside_the_declared_drop_still_refuses() -> Bool {
-  (floor_eval_step_cost_drop_holds(name: "test.claim.fixture.an_identity_in_no_floor_roster") == false)
-    && match claim_safety_outcome(
+  (v2.workflow.floor_eval_step_cost_drop.floor_eval_step_cost_drop_holds(name: "test.claim.fixture.an_identity_in_no_floor_roster") == false)
+    && match v2.workflow.required_floor.claim_safety_outcome(
       identity: "test.claim.fixture.an_identity_in_no_floor_roster",
       reached_verdict: true,
       observed_cpu_ms: 3,
       observed_wall_ms: 42,
       observed_eval_steps: drop_probe_steps(),
-      eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-      wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+      eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+      wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
       raised_by: "",
-      preemption: CooperativelyPollable,
+      preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
     ) {
-      CompletedWithinSafetyLimits => false
-      SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-      CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
+      v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+      v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+      v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
     }
 }
 
-// CONTROL: a member at the same cost does not block on steps, and its standing keeps both figures.
 test fn an_over_budget_member_of_the_declared_drop_is_reported_not_refused() -> Bool {
-  match claim_eval_step_standing_for_identity(
+  match v2.workflow.required_floor.claim_eval_step_standing_for_identity(
     identity: drop_member_identity(),
     observed_eval_steps: drop_probe_steps(),
-    budget_steps: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
+    budget_steps: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
   ) {
-    EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudget { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b } =>
-      (eval_step_count_value(s: o) == eval_step_count_value(s: drop_probe_steps()))
-        && (eval_step_count_value(s: b) == eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})))
-        && match claim_safety_outcome(
+    v2.workflow.required_floor.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b } =>
+      (std.measure.eval_step_count_value(s: o) == std.measure.eval_step_count_value(s: drop_probe_steps()))
+        && (std.measure.eval_step_count_value(s: b) == std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
+        && match v2.workflow.required_floor.claim_safety_outcome(
           identity: drop_member_identity(),
           reached_verdict: true,
           observed_cpu_ms: 3,
           observed_wall_ms: 42,
           observed_eval_steps: drop_probe_steps(),
-          eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-          wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+          eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+          wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
           raised_by: "",
-          preemption: CooperativelyPollable,
+          preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
         ) {
-          CompletedWithinSafetyLimits => true
-          SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-          CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
+          v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => true
+          v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+          v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
         }
   }
 }
 
-// RED: the drop lowers ONLY the step comparison. A member that crosses the wall still blocks.
 test fn a_member_of_the_declared_drop_still_blocks_on_the_wall() -> Bool {
-  match claim_safety_outcome(
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: drop_member_identity(),
     reached_verdict: true,
     observed_cpu_ms: 3,
-    observed_wall_ms: int_add(a: required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
     observed_eval_steps: drop_probe_steps(),
-    eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    CompletedWithinSafetyLimits => false
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
   }
 }
 
-// THE ROSTER IS UNAMBIGUOUS. A duplicated row makes the population overstate what is dropped, and
-// the second copy survives removal of the first. The seed runner refuses the same thing at decode
-// time; this is the model-level wall that survives the floor self-hosting.
-//
-// Deliberately NOT asserted here: that the roster is non-empty or holds the member above -- the
-// control pair already goes red if the member leaves -- and that the rows' recorded eval_steps
-// exceed the budget, which would be authored on both sides of the comparison and could never go
-// red (gunbc.design_argument::guarantee_ladder, section 5). The drop's retirement clause (ii) is read out of band.
 test fn the_declared_drop_roster_has_no_duplicate_identity() -> Bool {
-  floor_eval_step_cost_drop_has_duplicate() == false
+  v2.workflow.floor_eval_step_cost_drop.floor_eval_step_cost_drop_has_duplicate() == false
 }
 
 
-// ── THE FOLD, CALLED ON THE LIVE ROSTER ──────────────────────────────────────────────
-//
-// (debt-grandfathered-fold-enrolled.) The fixture pair above establishes that the fold answers
-// correctly. It does not establish that anything RUNS it against the roster the floor consults --
-// `v2.workflow.floor_grandfathered_roster` says so itself, where it calls the corpus scale a
-// declared frontier. This section calls the SAME fold, `roster_change_verdict` and its
-// `first_undisposed_removal` arm and no checker written beside them, against the live roster's own
-// rows and the live disposition rows.
-//
-// EVERY STEP COUNT BELOW IS A MEASUREMENT, NOT A FIGURE OF SPEECH: `claim_batch --source-root dag
-// --source-root src/v2 --entry dag/test/claim/floor_eval_step_budget_witness.dag --functions
-// <these four>`, run against the CI-built release binary; the invocation, the raw PASS lines, the
-// binary's sha256 and the head they ran on are posted at gunbc#16610. They are read against the
-// ceiling this module installs (a new identity pays 72,300 eval steps; one non-member question
-// against the live 3,795-row cut costs the roster's own descent 43,583). An ADDITION question
-// terminates at the first proposed row, so the WHOLE live cut goes through the verdict: 22,700 eval
-// steps for the three struck identities, 60,902 for the same claim on a cold corpus, 20,303 for one
-// identity alone. The UNDISPOSED-REMOVAL arm scans all of `current`, and the roster's list form --
-// the cut minus its 449 disposition rows -- materializes at millions of steps: the one corpus-wide
-// live claim this module already carries, `every_declared_removal_names_a_cut_row_and_has_left_the_roster`,
-// measures 6,483,308 eval steps and 23s of wall. So that arm runs against eight live chunks, 200
-// live rows, at 8,618 eval steps. Corpus scale for it stays the frontier the roster module declares,
-// and the corpus-wide sweep over the departure dispositions already runs through
-// `floor_grandfathered_holds` in that same claim.
-
-// WHICH ROUTE EXECUTES THEM, STATED HONESTLY. The run above was IN-SESSION, at the head of
-// gunbc#16610, and that run is these claims' executing consumer: the PR carries it as a run link
-// (invocation, raw PASS lines, binary sha256, the head it ran on). Nothing in CI executes them. The
-// required lane IS `.github/workflows/witnesses.yml` -- its run 43986394322, job `v2-bootstrap`, is
-// the check that ran on that PR -- and that file fires on `pull_request`, on `merge_group` and on
-// `push` to main with no path filter, while containing no `claim_batch` invocation anywhere in it
-// (grep for `claim_batch`: no match). Its steps build the compiler, typecheck the v1 unit-test
-// population ("no codegen, no link, no assertion runs here"), check layout and marked references,
-// and walk the PARSE population. So on no event does a CI route carry a live-roster claim, and that
-// is recorded here, where the verdict is declared, rather than answered with a schedule row invented
-// to look like one.
-
-// THREE LIVE IDENTITIES THE FROZEN CUT HAS NEVER HELD. The roster module names them where it
-// records the strike: the generating floor run was taken part-way through the lane that ADDED
-// them, so they entered the discovered population as this change's own new witnesses and were
-// struck from the chunks rather than kept. They are live claims -- two of them are in this very
-// module -- and the roster holds no row and no disposition for any of them. Each is therefore
-// exactly the state the addition arm exists for: a hold in the exempted population with no row and
-// no removal behind it. If a regeneration ever re-admits one, this claim goes red; that is the
-// gate, and it is the state every check on main passes through today.
-fn struck_live_identities() -> List<String> {
-  Cons {
+fn struck_live_identities() -> std.types.List<String> {
+  std.algebra.Cons {
     head: "test.claim.floor_eval_step_budget_witness.the_cpu_observation_is_still_carried_when_another_limit_fires",
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: "test.claim.floor_eval_step_budget_witness.the_eval_step_standing_carries_both_figures_in_its_refusing_arm",
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work",
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     },
   }
 }
 
-fn every_identity_refused_as_an_addition(xs: List<String>) -> Bool {
+fn every_identity_refused_as_an_addition(xs: std.types.List<String>) -> Bool {
   match xs {
-    Empty {} => true
-    Cons { head: name, tail: rest } =>
-      let verdict = roster_change_verdict(
-        current: floor_grandfathered_cut(),
-        proposed: Cons { head: name, tail: Empty {} },
-        removals: floor_grandfathered_removals,
+    std.algebra.Empty {} => true
+    std.algebra.Cons { head: name, tail: rest } =>
+      let verdict = v2.workflow.floor_grandfathered_roster.roster_change_verdict(
+        current: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut(),
+        proposed: std.algebra.Cons { head: name, tail: std.algebra.Empty {} },
+        removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals,
       )
       match verdict {
-        RosterAdditionRefused { added: a } =>
-          (a == name) && (roster_change_admitted(verdict: verdict) == false) && every_identity_refused_as_an_addition(xs: rest)
-        RosterChangeAdmitted => false
-        RosterRemovalWithoutDisposition { removed: _ } => false
+        v2.workflow.floor_grandfathered_roster.RosterAdditionRefused { added: a } =>
+          (a == name) && (v2.workflow.floor_grandfathered_roster.roster_change_admitted(verdict: verdict) == false) && every_identity_refused_as_an_addition(xs: rest)
+        v2.workflow.floor_grandfathered_roster.RosterChangeAdmitted => false
+        v2.workflow.floor_grandfathered_roster.RosterRemovalWithoutDisposition { removed: _ } => false
       }
   }
 }
@@ -712,61 +455,44 @@ test fn the_live_roster_refuses_a_live_identity_its_cut_never_held() -> Bool {
   every_identity_refused_as_an_addition(xs: struck_live_identities())
 }
 
-// THE PAIR'S OTHER HALF, AND THE REASON THE REFUSAL ABOVE IS NOT A CONSTANT. The same fold, over
-// the same live cut, does NOT call a retired row an addition: the row is in the cut the roster
-// froze, which is why its disposition is a disposition at all. Nothing but the name decides the
-// two answers.
-//
-// THE IDENTITY IS PINNED, AND IT HAS TO BE. Deriving it from the first live disposition row was
-// tried, and the red control caught it: delete that row and the claim re-anchors to the next one
-// and stays green, which is the drift it exists to refuse. A gate over a stored list has to name
-// the row it guards. The name below is the first live disposition row as measured, not a fixture:
-// the claim refuses the moment the roster stops holding a disposition for it.
 fn retired_live_identity() -> String {
   "v2.test.claim.cross_tree_import_model.witness_closure_denied_on_less_fundamental_holds"
 }
 
-// The live disposition rows with ONE row withheld -- taken out of the live list by identity, not
-// replaced by a planted list. This is the state under test, not a fixture standing in for it.
-fn live_disposition_rows_except(name: String) -> List<GrandfatheredRemoval> {
+fn live_disposition_rows_except(name: String) -> std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval> {
   filter(
-    xs: floor_grandfathered_removals,
-    predicate: fn(r) { removal_identity(removal: r) != name },
+    xs: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals,
+    predicate: fn(r) { v2.workflow.floor_grandfathered_roster.removal_identity(removal: r) != name },
   )
 }
 
 test fn the_live_roster_does_not_refuse_a_row_its_cut_holds() -> Bool {
-  match first_addition(
-    current: floor_grandfathered_cut(),
-    proposed: Cons { head: retired_live_identity(), tail: Empty {} },
+  match v2.workflow.floor_grandfathered_roster.first_addition(
+    current: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut(),
+    proposed: (std.algebra.Cons { head: retired_live_identity(), tail: (std.algebra.Empty {}) }),
   ) {
-    Present { value: _ } => false
-    Absent {} => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent {} => true
   }
 }
 
-// THE DISPOSITION ARM OVER LIVE ROWS: the live identity, the live roster's own stored rows, and the
-// live disposition rows with THIS row's disposition withheld. The fold names the row -- a departure
-// nobody typed is not a shrink, it is a row going quietly missing -- and with the live rows intact
-// the same call admits it. The second claim is the one that gates drift: delete a declared
-// disposition from the roster file and it is the claim that says so.
-fn eight_live_chunks_of_the_roster() -> List<String> {
-  list_flat_map(
-    xs: Cons {
-      head: floor_grandfathered_chunk_000(),
-      tail: Cons {
-        head: floor_grandfathered_chunk_001(),
-        tail: Cons {
-          head: floor_grandfathered_chunk_002(),
-          tail: Cons {
-            head: floor_grandfathered_chunk_003(),
-            tail: Cons {
-              head: floor_grandfathered_chunk_004(),
-              tail: Cons {
-                head: floor_grandfathered_chunk_005(),
-                tail: Cons {
-                  head: floor_grandfathered_chunk_006(),
-                  tail: Cons { head: floor_grandfathered_chunk_007(), tail: Empty {} },
+fn eight_live_chunks_of_the_roster() -> std.types.List<String> {
+  std.algebra.list_flat_map(
+    xs: std.algebra.Cons {
+      head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_000(),
+      tail: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_001(),
+        tail: std.algebra.Cons {
+          head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_002(),
+          tail: std.algebra.Cons {
+            head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_003(),
+            tail: std.algebra.Cons {
+              head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_004(),
+              tail: std.algebra.Cons {
+                head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_005(),
+                tail: std.algebra.Cons {
+                  head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_006(),
+                  tail: std.algebra.Cons { head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_007(), tail: std.algebra.Empty {} },
                 },
               },
             },
@@ -779,23 +505,23 @@ fn eight_live_chunks_of_the_roster() -> List<String> {
 }
 
 test fn a_live_row_that_left_the_roster_with_its_disposition_withheld_refuses_the_fold() -> Bool {
-  match first_undisposed_removal(
-    current: Cons { head: retired_live_identity(), tail: Empty {} },
+  match v2.workflow.floor_grandfathered_roster.first_undisposed_removal(
+    current: (std.algebra.Cons { head: retired_live_identity(), tail: (std.algebra.Empty {}) }),
     proposed: eight_live_chunks_of_the_roster(),
     removals: live_disposition_rows_except(name: retired_live_identity()),
   ) {
-    Present { value: name } => name == retired_live_identity()
-    Absent {} => false
+    std.optional.Present { value: name } => name == retired_live_identity()
+    std.optional.Absent {} => false
   }
 }
 
 test fn the_live_disposition_rows_dispose_the_live_row_they_name() -> Bool {
-  match first_undisposed_removal(
-    current: Cons { head: retired_live_identity(), tail: Empty {} },
+  match v2.workflow.floor_grandfathered_roster.first_undisposed_removal(
+    current: (std.algebra.Cons { head: retired_live_identity(), tail: (std.algebra.Empty {}) }),
     proposed: eight_live_chunks_of_the_roster(),
-    removals: floor_grandfathered_removals,
+    removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals,
   ) {
-    Present { value: _ } => false
-    Absent {} => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent {} => true
   }
 }

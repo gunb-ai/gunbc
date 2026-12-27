@@ -68,14 +68,21 @@ pub(super) fn serve_budget_refusal_from_exceeded(
 /// text it likes, so the response could still carry another machine code without the sealed value
 /// ever being touched. Construction and rendering are two boundaries and both had to close.
 ///
-/// The child reaches `super::serve_json_string` directly -- a descendant may read ancestor-private
-/// items -- so the parent supplies neither the code, nor the entry, nor a function able to replace
-/// either.
+/// The renderer is reached directly too, and it is not a child of this module at all: quoting goes to
+/// `v1.compiler.dag_collect_support` `json_quote`, the emitted authority the compiler's own JSON
+/// renderers call and whose escape set `v1.tests.claim.escape_json_string_differential` pins against
+/// RFC 8259. The entry comes from the binding rather than a request and is escaped anyway: a body that
+/// can be malformed by its own configuration is a fabricated-output path, and this module now holds no
+/// second spelling of a JSON string to drift from the first. So the parent supplies neither the code,
+/// nor the entry, nor a function able to replace either.
 pub(super) fn serve_budget_refusal_machine_body(refusal: &ServeBudgetRefusal) -> String {
     format!(
         "{{\"code\":{},\"entry\":{},\"clock\":\"{}\",\"elapsed_ns\":{},\"limit_ms\":{}}}\n",
-        json_string(crate::evaluation_budget_consequence_generated::EVALUATION_BUDGET_REFUSAL_CODE),
-        json_string(&refusal.entry),
+        crate::v1_compiler_dag_collect_support::json_quote(
+            crate::evaluation_budget_consequence_generated::EVALUATION_BUDGET_REFUSAL_CODE
+                .to_string(),
+        ),
+        crate::v1_compiler_dag_collect_support::json_quote(refusal.entry.clone()),
         refusal.clock_key,
         refusal.elapsed_nanos,
         refusal.limit_ms
@@ -169,25 +176,4 @@ pub(super) fn serve_refusal_names_contract(
     contract: &ServeArmedContract,
 ) -> bool {
     refusal.entry == contract.entry
-}
-
-/// Minimal JSON string escaping for the machine body. The entry name comes from the binding rather
-/// than a request, but it is escaped anyway: a body that can be malformed by its own configuration is
-/// a fabricated-output path.
-fn json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }

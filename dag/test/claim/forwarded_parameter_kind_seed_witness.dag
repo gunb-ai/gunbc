@@ -1,0 +1,154 @@
+module test.claim.forwarded_parameter_kind_seed_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn prelude() -> String {
+  "import std.types { Int, String }\n\ntype Quantity\n  = Seconds\n  | Meters\n\ntype Scale\n  = One\n  | Milli\n\ntype Phantom\ntype Kinded<Q: Quantity> = Phantom\ntype Scaled<S: Scale> = Phantom\n\n"
+}
+
+fn field_same_kind_source() -> String {
+  concat(concat("module fwdprobe.field_same_kind\n\n", prelude()), "type Wrapper<Q: Quantity> {\n  value: Kinded<Q>\n}\n\n")
+}
+
+fn field_unkinded_source() -> String {
+  concat(concat("module fwdprobe.field_unkinded\n\n", prelude()), "type Wrapper<Q> {\n  value: Kinded<Q>\n}\n\n")
+}
+
+fn field_wrong_kind_source() -> String {
+  concat(concat("module fwdprobe.field_wrong_kind\n\n", prelude()), "type Wrapper<S: Scale> {\n  value: Kinded<S>\n}\n\n")
+}
+
+fn fn_param_same_kind_source() -> String {
+  concat(concat("module fwdprobe.fn_param_same_kind\n\n", prelude()), "fn pass_through<Q: Quantity>(slot: Kinded<Q>) -> Int {\n  0\n}\n\n")
+}
+
+fn fn_param_unkinded_source() -> String {
+  concat(concat("module fwdprobe.fn_param_unkinded\n\n", prelude()), "fn pass_through<Q>(slot: Kinded<Q>) -> Int {\n  0\n}\n\n")
+}
+
+fn fn_param_wrong_kind_source() -> String {
+  concat(concat("module fwdprobe.fn_param_wrong_kind\n\n", prelude()), "fn pass_through<S: Scale>(slot: Kinded<S>) -> Int {\n  0\n}\n\n")
+}
+
+fn alias_rhs_same_kind_source() -> String {
+  concat(concat("module fwdprobe.alias_rhs_same_kind\n\n", prelude()), "type Alias<Q: Quantity> = Kinded<Q>\n\n")
+}
+
+fn alias_rhs_wrong_kind_source() -> String {
+  concat(concat("module fwdprobe.alias_rhs_wrong_kind\n\n", prelude()), "type Alias<S: Scale> = Kinded<S>\n\n")
+}
+
+fn unbound_argument_source() -> String {
+  concat(concat("module fwdprobe.unbound_argument\n\n", prelude()), "type Broken = Kinded<Undeclared>\n\n")
+}
+
+fn declared_wrong_kind_argument_source() -> String {
+  concat(concat("module fwdprobe.declared_wrong_kind\n\n", prelude()), "type Bad = Kinded<Int>\n\n")
+}
+
+fn cast_target_same_kind_source() -> String {
+  concat(concat("module fwdprobe.cast_target_same_kind\n\n", prelude()), "fn cast_slot<Q: Quantity>(slot: Kinded<Q>) -> Kinded<Q> {\n  slot as Kinded<Q>\n}\n\n")
+}
+
+fn cast_target_wrong_kind_source() -> String {
+  concat(concat("module fwdprobe.cast_target_wrong_kind\n\n", prelude()), "fn cast_slot<Q: Quantity>(slot: Kinded<Q>) -> Scaled<Q> {\n  slot as Scaled<Q>\n}\n\n")
+}
+
+fn kind_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+fn no_kind_refusal(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let fx = kind_fixture(source)
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fx,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fx,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["TypeArgumentKindMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+fn some_kind_refusal(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let fx = kind_fixture(source)
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fx,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["TypeArgumentKindMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn some_blocking_refusal(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let fx = kind_fixture(source)
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fx,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_same_kind_forwarder_in_a_type_declaration_field_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  no_kind_refusal(field_same_kind_source())
+}
+
+test fn an_unkinded_forwarder_in_a_type_declaration_field_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_kind_refusal(field_unkinded_source())
+}
+
+test fn a_wrong_kind_forwarder_in_a_type_declaration_field_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_kind_refusal(field_wrong_kind_source())
+}
+
+test fn a_same_kind_forwarder_in_a_fn_signature_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  no_kind_refusal(fn_param_same_kind_source())
+}
+
+test fn an_unkinded_forwarder_in_a_fn_signature_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_kind_refusal(fn_param_unkinded_source())
+}
+
+test fn a_wrong_kind_forwarder_in_a_fn_signature_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_kind_refusal(fn_param_wrong_kind_source())
+}
+
+test fn a_same_kind_forwarder_on_an_alias_right_hand_side_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  no_kind_refusal(alias_rhs_same_kind_source())
+}
+
+test fn a_wrong_kind_forwarder_on_an_alias_right_hand_side_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_kind_refusal(alias_rhs_wrong_kind_source())
+}
+
+test fn a_same_kind_forwarder_in_a_cast_target_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  no_kind_refusal(cast_target_same_kind_source())
+}
+
+test fn a_wrong_kind_forwarder_in_a_cast_target_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_kind_refusal(cast_target_wrong_kind_source())
+}
+
+test fn an_unbound_name_in_a_kinded_application_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_blocking_refusal(unbound_argument_source())
+}
+
+test fn a_declared_type_of_the_wrong_kind_in_an_application_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  some_kind_refusal(declared_wrong_kind_argument_source())
+}
+fn field_access_same_kind_source() -> String {
+  return "import std.types { Int, String }\ntype Quantity { Seconds, Meters }\ntype Scale { One, Milli }\ntype Phantom { v: Int }\ntype Kinded<Q: Quantity> = Phantom\ntype Holder<Q: Quantity> {\n  item: Kinded<Q>\n}\ntype Wrapped<Q: Quantity> = Holder<Q>\nfn read_wrapped<Q: Quantity>(w: Wrapped<Q>) -> Phantom {\n  w.item\n}\n"
+}
+
+fn field_access_wrong_kind_source() -> String {
+  return "import std.types { Int, String }\ntype Quantity { Seconds, Meters }\ntype Scale { One, Milli }\ntype Phantom { v: Int }\ntype Kinded<Q: Quantity> = Phantom\ntype Holder<Q: Quantity> {\n  item: Kinded<Q>\n}\ntype Wrapped<S: Scale> = Holder<S>\nfn read_wrapped<S: Scale>(w: Wrapped<S>) -> Phantom {\n  w.item\n}\n"
+}
+

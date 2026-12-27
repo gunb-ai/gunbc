@@ -1,31 +1,15 @@
 module gunbc.recurring_failure_mode.a_path_admission_guard_that_judges_the_string_and_not_the_location
 
-import std.types { NonEmptyStr }
-import std.decl_ref { decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A GUARD THAT DECIDES WHERE A PATH MAY GO BY READING THE PATH'S CHARACTERS ADMITS EVERY NAME WHOSE
-// SPELLING IS NOT ITS LOCATION. Found 2026-11-20 by the REQUEST_CHANGES review (GitHub review 5999428189)
-// of gunb-ai/gunbc#15794, and twice more in the same review round in files this row does not touch.
-//
-// WHY THIS IS ITS OWN ROW AND NOT THE SIBLING IT SITS NEXT TO. The row
-// `a_pathname_reresolves_its_ancestry_between_calls` indicts a producer that creates a location, KEEPS A
-// PATH, and addresses it again in every later operation. This row indicts the other end: a guard that
-// judges the STRING at the moment of admission -- and the ORDER, because an admission that runs after the
-// create or the install it governs is not an admission at all. The two rows agree where it matters: this row
-// adopts that row's ruling about its own repair rather than restating it as coverage, and says so in the
-// receipts.
-data a_path_admission_guard_that_judges_the_string_and_not_the_location: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_path_admission_guard_that_judges_the_string_and_not_the_location" as NonEmptyStr,
+data a_path_admission_guard_that_judges_the_string_and_not_the_location: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_path_admission_guard_that_judges_the_string_and_not_the_location" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "the capability to ask a host primitive for an OPENED DIRECTORY HANDLE and operate relative to that handle, so ancestry is a capability held open rather than a name re-resolved per call. While an admission must accept an arbitrary caller-named base it has exactly one strong form -- ask the kernel what the name is where it resolves, refuse unless the ANSWER is under the admitted root, and run before the first byte is written -- and that form sits at Mitigatable, not above it: the resolution is the answer at the moment of asking. Where the invalid state can instead be DELETED, a carrier (a path segment, or a root only the provider can build) reaches the ceiling without any check at all.",
     },
   },
@@ -55,16 +39,16 @@ data a_path_admission_guard_that_judges_the_string_and_not_the_location: Recurri
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.recurring_failure_mode.a_pathname_reresolves_its_ancestry_between_calls", decl_name: "a_pathname_reresolves_its_ancestry_between_calls"),
-    decl_ref(module_path: "gunbc.recurring_failure_mode.a_confinement_witness_whose_only_writable_root_is_the_live_host", decl_name: "a_confinement_witness_whose_only_writable_root_is_the_live_host"),
-    decl_ref(module_path: "test.claim.roadmap.witness_supplied_instance", decl_name: "witness_resolved_root_is_refused"),
-    decl_ref(module_path: "test.claim.roadmap.witness_supplied_instance", decl_name: "witness_path_spelling_is_refused"),
-    decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "wet_claim_is_confined"),
-    decl_ref(module_path: "test.claim.roadmap.witness_supplied_instance", decl_name: "witness_supplied_credential_is_confined"),
-    decl_ref(module_path: "extdeps.tools.gnu_coreutils", decl_name: "realpath_canonicalize_missing_command"),
-    decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_sandbox_base_that_spells_its_way_into_the_live_lab_root_is_refused_before_any_create"),
-    decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_sandbox_base_that_is_a_symlink_alias_escaping_the_admitted_prefix_is_refused"),
-    decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_locus_base_that_spells_its_way_into_the_live_lab_root_never_reaches_the_fold"),
-    decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_guard_refuses_a_path_it_cannot_resolve"),
+    std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.a_pathname_reresolves_its_ancestry_between_calls", decl_name: "a_pathname_reresolves_its_ancestry_between_calls"),
+    std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.a_confinement_witness_whose_only_writable_root_is_the_live_host", decl_name: "a_confinement_witness_whose_only_writable_root_is_the_live_host"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.witness_supplied_instance", decl_name: "witness_resolved_root_is_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.witness_supplied_instance", decl_name: "witness_path_spelling_is_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "wet_claim_is_confined"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.witness_supplied_instance", decl_name: "witness_supplied_credential_is_confined"),
+    std.decl_ref.decl_ref(module_path: "extdeps.tools.gnu_coreutils", decl_name: "realpath_canonicalize_missing_command"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_sandbox_base_that_spells_its_way_into_the_live_lab_root_is_refused_before_any_create"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_sandbox_base_that_is_a_symlink_alias_escaping_the_admitted_prefix_is_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_locus_base_that_spells_its_way_into_the_live_lab_root_never_reaches_the_fold"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_guard_refuses_a_path_it_cannot_resolve"),
   ],
 }

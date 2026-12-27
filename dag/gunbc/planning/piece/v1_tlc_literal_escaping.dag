@@ -1,0 +1,41 @@
+module gunbc.planning.piece.v1_tlc_literal_escaping
+
+
+data v1_tlc_literal_escaping_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.v1_tlc_literal_escaping_witness")
+
+data v1_tlc_literal_escaping_shared_literal_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "extdeps.languages.string_literal")
+
+data v1_tlc_literal_escaping_interp_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.v1_tlc_literal_escaping_interp_witness")
+
+data v1_tlc_literal_escaping: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v1-tlc-literal-escaping"),
+  identity: gunbc.planning.piece.minted(s: "rn_JAPE6X5ZLN6ZKG5TEHDGM3VN3U"),
+  owner: gunbc.planning.piece.SelfHostOwner,
+  name: "Rust literals preserve source bytes across target and seed escaping",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "extdeps.languages.rust.string_literal", decl_name: "escape_rust_cooked_string_literal_body"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_core_support", decl_name: "escape_string_literal_body"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit", decl_name: "escape_rust_interp_text"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.languages", decl_name: "StringInterpSyntax"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.languages", decl_name: "rust_spec"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.languages", decl_name: "python_spec"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.languages", decl_name: "go_spec"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.languages", decl_name: "dag_spec"),
+    gunbc.planning.piece.changes(module_path: "extdeps.languages.rust.string_literal", decl_name: "rust_string_interp_escape_pairs"),
+    gunbc.planning.piece.changes(module_path: "extdeps.languages.python.emit", decl_name: "python_string_interp_escape_pairs"),
+    gunbc.planning.piece.changes(module_path: "extdeps.languages.go.emit", decl_name: "go_string_interp_escape_pairs"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit", decl_name: "escape_go_interp_text"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit", decl_name: "escape_python_interp_text"),
+    gunbc.planning.piece.creates(module_path: v1_tlc_literal_escaping_shared_literal_module),
+    gunbc.planning.piece.creates(module_path: v1_tlc_literal_escaping_interp_witness_module),
+    gunbc.planning.piece.creates(module_path: v1_tlc_literal_escaping_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.rust_string_literal_escape_witness", anchor: "witness_carriage_return_becomes_backslash_r"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.rust_string_literal_escape_witness", anchor: "witness_double_quote_is_escaped"),
+    gunbc.planning.piece.owed_tests(module_path: v1_tlc_literal_escaping_witness_module),
+    gunbc.planning.piece.owed_tests(module_path: v1_tlc_literal_escaping_interp_witness_module),
+  ],
+}

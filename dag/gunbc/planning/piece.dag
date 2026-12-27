@@ -1,0 +1,300 @@
+module gunbc.planning.piece
+
+
+type PieceId = std.types.NonEmptyStr where brand("PieceId")
+
+type ResultId = std.types.NonEmptyStr where brand("ResultId")
+
+type MintedIdentity = std.types.NonEmptyStr where brand("MintedIdentity")
+
+type PieceOwner
+  = BuyerReviewOwner
+  | CiControlOwner
+  | CiCostOwner
+  | CiPerformanceOwner
+  | CompilerGuaranteeOwner
+  | DebtOwner
+  | DeductionOwner
+  | DemandEngineOwner
+  | FleetOwner
+  | GeneratedArtifactOwner
+  | HarnessOwner
+  | LanguageIntegrityOwner
+  | ModelOwner
+  | NamespaceOwner
+  | NominalTypingOwner
+  | OperatorOwner
+  | ParseOwner
+  | PlanOwner
+  | PlanningOwner
+  | PrimitiveEgressOwner
+  | RoadmapOwner
+  | SelfHostOwner
+  | ShellOwner
+  | SiteOwner
+  | SourceIntentOwner
+
+type NewModule { path: std.types.NonEmptyStr }
+
+type CheckRoute = SeedClaims | NativeTyped
+
+type CheckSubject
+  = TestsThatExist { anchor: std.decl_ref.DeclarationRef }
+  | TestsOwed { module_path: std.types.NonEmptyStr }
+
+type Check
+  = Tests { route: CheckRoute, subject: CheckSubject }
+  | Approval { principal: std.decl_ref.DeclarationRef }
+
+type Produced
+  = Creates { module_path: std.types.NonEmptyStr }
+  | Changes { declaration: std.decl_ref.DeclarationRef }
+
+type Piece {
+  id: PieceId
+  identity: MintedIdentity
+  owner: PieceOwner
+  name: String
+  produces: std.types.List<Produced>
+  delivers: std.types.List<ResultId>
+  needs: std.types.List<PieceId>
+  checks: std.types.List<Check>
+}
+
+type Plan { pieces: std.types.List<Piece> }
+
+type PlanRefusal
+  = NameTooLong { piece: PieceId, length: Int }
+  | NameMissing { piece: PieceId }
+  | NameHasLineBreak { piece: PieceId }
+  | NoChecks { piece: PieceId }
+  | NeedsUnknownPiece { piece: PieceId, needed: PieceId }
+  | DuplicatePiece { piece: PieceId }
+  | OwedTestsHaveNoProducer { piece: PieceId, module_path: std.types.NonEmptyStr }
+  | NeedsCycle { piece: PieceId }
+  | IdentityUsedTwice { piece: PieceId, identity: MintedIdentity }
+  | DuplicateCheck { piece: gunbc.planning.piece.PieceId, check: std.types.NonEmptyStr }
+
+data piece_name_limit: Int = 80
+
+fn pid(s: String) -> PieceId { s as PieceId }
+
+fn rid(s: String) -> ResultId { s as ResultId }
+
+fn minted(s: String) -> MintedIdentity { s as MintedIdentity }
+
+fn new_module(path: String) -> NewModule { NewModule { path: path as std.types.NonEmptyStr } }
+
+fn owner_text(owner: PieceOwner) -> String {
+  match owner {
+    BuyerReviewOwner => "buyer-review"
+    CiControlOwner => "ci-control"
+    CiCostOwner => "ci-cost"
+    CiPerformanceOwner => "ci-performance"
+    CompilerGuaranteeOwner => "compiler-guarantee"
+    DebtOwner => "debt"
+    DeductionOwner => "deduction"
+    DemandEngineOwner => "demand-engine"
+    FleetOwner => "fleet"
+    GeneratedArtifactOwner => "generated-artifact"
+    HarnessOwner => "harness"
+    LanguageIntegrityOwner => "language-integrity"
+    ModelOwner => "model"
+    NamespaceOwner => "namespace"
+    NominalTypingOwner => "nominal-typing"
+    OperatorOwner => "operator"
+    ParseOwner => "parse"
+    PlanOwner => "plan"
+    PlanningOwner => "planning"
+    PrimitiveEgressOwner => "primitive-egress"
+    RoadmapOwner => "roadmap"
+    SelfHostOwner => "self-host"
+    ShellOwner => "shell"
+    SiteOwner => "site"
+    SourceIntentOwner => "source-intent"
+  }
+}
+
+type KeyWalk { seen: std.types.Set<String>, repeated: std.types.Set<String> }
+
+fn repeated_keys(keys: std.types.List<String>) -> std.types.Set<String> {
+  let walk = fold(keys, init: KeyWalk { seen: empty_set(), repeated: empty_set() }, f: (acc, k) =>
+    if set_contains(acc.seen, k) { KeyWalk { seen: acc.seen, repeated: set_insert(acc.repeated, k) } }
+    else { KeyWalk { seen: set_insert(acc.seen, k), repeated: acc.repeated } })
+  walk.repeated
+}
+
+fn identity_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
+  let repeated = repeated_keys(keys: plan.pieces |> map(p => p.identity as String))
+  fold(plan.pieces, init: [], f: (acc, p) => if set_contains(repeated, p.identity as String) { concat(acc, [IdentityUsedTwice { piece: p.id, identity: p.identity }]) } else { acc })
+}
+
+fn seed_tests(module_path: String, anchor: String) -> Check {
+  Tests { route: SeedClaims, subject: TestsThatExist { anchor: std.decl_ref.decl_ref(module_path: module_path, decl_name: anchor) } }
+}
+
+fn native_tests(module_path: String, anchor: String) -> Check {
+  Tests { route: NativeTyped, subject: TestsThatExist { anchor: std.decl_ref.decl_ref(module_path: module_path, decl_name: anchor) } }
+}
+
+fn approval(module_path: String, decl_name: String) -> Check { Approval { principal: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+
+fn creates(module_path: NewModule) -> Produced { Creates { module_path: module_path.path } }
+
+fn owed_tests(module_path: NewModule) -> Check {
+  Tests { route: if starts_with(module_path.path as String, "v2.test.") { NativeTyped } else { SeedClaims }, subject: TestsOwed { module_path: module_path.path } }
+}
+
+fn changes(module_path: String, decl_name: String) -> Produced { Changes { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+
+fn id_in(ids: std.types.List<PieceId>, id: PieceId) -> Bool {
+  count(filter(ids, x => (x as String) == (id as String))) > 0
+}
+
+fn piece_id_set(plan: Plan) -> std.types.Set<PieceId> { fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.id)) }
+
+fn created_modules(plan: Plan) -> std.types.Set<String> {
+  fold(plan.pieces, init: empty_set(), f: (acc, p) => fold(p.produces, init: acc, f: (inner, made) => match made {
+    Creates { module_path } => set_insert(inner, module_path as String)
+    Changes { declaration: _ } => inner
+  }))
+}
+
+fn name_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    if p.name == "" {
+      concat(acc, [NameMissing { piece: p.id }])
+    } else if std.algebra.string_contains(s: p.name, pattern: "\n") || std.algebra.string_contains(s: p.name, pattern: "\r") {
+      concat(acc, [NameHasLineBreak { piece: p.id }])
+    } else {
+      if string_length(s: p.name) > piece_name_limit {
+        concat(acc, [NameTooLong { piece: p.id, length: string_length(s: p.name) }])
+      } else {
+        acc
+      }
+    }
+  })
+}
+
+fn check_text(check: gunbc.planning.piece.Check) -> String {
+  match check {
+    gunbc.planning.piece.Approval { principal } => concat("approval ", std.decl_ref.declaration_ref_display_key(ref: principal))
+    gunbc.planning.piece.Tests { route, subject } => join([
+      match route { gunbc.planning.piece.SeedClaims => "seed "  gunbc.planning.piece.NativeTyped => "native " },
+      match subject {
+        gunbc.planning.piece.TestsThatExist { anchor } => std.decl_ref.declaration_ref_display_key(ref: anchor)
+        gunbc.planning.piece.TestsOwed { module_path } => concat("owed ", module_path as String)
+      },
+    ], "")
+  }
+}
+
+fn duplicate_check_refusals(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.planning.piece.PlanRefusal> {
+  let repeated = gunbc.planning.piece.repeated_keys(keys: map(p.checks, c => gunbc.planning.piece.check_text(check: c)))
+  fold(p.checks, init: [], f: (acc, c) => {
+    let text = gunbc.planning.piece.check_text(check: c)
+    if set_contains(repeated, text) { concat(acc, [gunbc.planning.piece.DuplicateCheck { piece: p.id, check: text as std.types.NonEmptyStr }]) } else { acc }
+  })
+}
+
+fn check_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
+  let made = created_modules(plan: plan)
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    let missing = if count(p.checks) == 0 { [NoChecks { piece: p.id }] } else { [] }
+    let unowed = fold(p.checks, init: [], f: (inner, c) => match c {
+      Approval { principal: _ } => inner
+      Tests { route: _, subject: TestsThatExist { anchor: _ } } => inner
+      Tests { route: _, subject: TestsOwed { module_path } } => if set_contains(made, module_path as String) { inner } else { concat(inner, [OwedTestsHaveNoProducer { piece: p.id, module_path: module_path }]) }
+    })
+    concat(acc, concat(missing, concat(unowed, gunbc.planning.piece.duplicate_check_refusals(p: p))))
+  })
+}
+
+fn needs_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
+  let known = piece_id_set(plan: plan)
+  fold(plan.pieces, init: [], f: (acc, p) => fold(p.needs, init: acc, f: (inner, needed) => {
+    if set_contains(known, needed) { inner } else { concat(inner, [NeedsUnknownPiece { piece: p.id, needed: needed }]) }
+  }))
+}
+
+fn duplicate_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
+  let repeated = repeated_keys(keys: plan.pieces |> map(p => p.id as String))
+  fold(plan.pieces, init: [], f: (acc, p) => if set_contains(repeated, p.id as String) { concat(acc, [DuplicatePiece { piece: p.id }]) } else { acc })
+}
+
+fn plan_roots(plan: Plan) -> std.types.List<PieceId> {
+  let needed: std.types.Set<PieceId> = fold(plan.pieces, init: empty_set(), f: (acc, p) => fold(p.needs, init: acc, f: (inner, n) => set_insert(inner, n)))
+  fold(plan.pieces, init: [], f: (acc, p) => if set_contains(needed, p.id) { acc } else { concat(acc, [p.id]) })
+}
+
+fn settle_round(pending: std.types.List<Piece>, known: std.types.Set<PieceId>, settled: std.types.Set<PieceId>) -> std.types.Set<PieceId> {
+  fold(pending, init: settled, f: (acc, p) =>
+    if all(p.needs, needed => !set_contains(known, needed) || set_contains(acc, needed)) {
+      set_insert(acc, p.id)
+    } else { acc })
+}
+
+fn unsettled_pieces(pending: std.types.List<Piece>, known: std.types.Set<PieceId>, settled: std.types.Set<PieceId>) -> std.types.List<Piece> {
+  let next = settle_round(pending: pending, known: known, settled: settled)
+  let left = filter(pending, p => !set_contains(next, p.id))
+  if count(left) == 0 || count(left) == count(pending) { left }
+  else { unsettled_pieces(pending: left, known: known, settled: next) }
+}
+
+fn cycle_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
+  let known = piece_id_set(plan: plan)
+  map(unsettled_pieces(pending: plan.pieces, known: known, settled: empty_set()), p => NeedsCycle { piece: p.id })
+}
+
+fn plan_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
+  concat(name_refusals(plan: plan), concat(check_refusals(plan: plan), concat(needs_refusals(plan: plan), concat(duplicate_refusals(plan: plan), concat(identity_refusals(plan: plan), cycle_refusals(plan: plan))))))
+}
+
+fn plan_is_admitted(plan: Plan) -> Bool { count(plan_refusals(plan: plan)) == 0 }
+
+fn plan_index(given: Plan) -> std.types.Map<String, Piece> {
+  fold(given.pieces, init: std.algebra.empty_map(), f: (acc, p) => std.algebra.map_insert(m: acc, key: p.id as String, value: p))
+}
+
+type NeedWalk { reached: std.types.Set<PieceId>, pending: std.types.List<PieceId> }
+
+fn add_needs(walk: NeedWalk, needs: std.types.List<PieceId>) -> NeedWalk {
+  fold(needs, init: walk, f: (acc, id) => if set_contains(acc.reached, id) { acc } else {
+    NeedWalk { reached: set_insert(acc.reached, id), pending: concat(acc.pending, [id]) }
+  })
+}
+
+fn need_closure(index: std.types.Map<String, Piece>, walk: NeedWalk) -> std.types.Set<PieceId> {
+  if count(walk.pending) == 0 { walk.reached } else {
+    let next = fold(walk.pending, init: NeedWalk { reached: walk.reached, pending: [] }, f: (acc, id) =>
+      match std.algebra.map_lookup(m: index, key: id as String) {
+        Absent => acc
+        Present { value: p } => add_needs(walk: acc, needs: p.needs)
+      })
+    need_closure(index: index, walk: next)
+  }
+}
+
+fn reached_from(index: std.types.Map<String, Piece>, piece: PieceId) -> std.types.Set<PieceId> {
+  need_closure(index: index, walk: NeedWalk { reached: set_insert(empty_set(), piece), pending: [piece] })
+}
+
+fn pieces_needed_by(plan: Plan, piece: PieceId) -> std.types.List<PieceId> {
+  let reached = reached_from(index: plan_index(given: plan), piece: piece)
+  map(filter(plan.pieces, p => set_contains(reached, p.id)), p => p.id)
+}
+
+fn id_set(ids: std.types.List<PieceId>) -> std.types.Set<PieceId> { fold(ids, init: empty_set(), f: (acc, id) => set_insert(acc, id)) }
+
+fn pieces_left(plan: Plan, piece: PieceId, done: std.types.List<PieceId>) -> std.types.List<PieceId> {
+  let finished = id_set(ids: done)
+  filter(pieces_needed_by(plan: plan, piece: piece), id => !set_contains(finished, id))
+}
+
+fn pieces_ready(plan: Plan, piece: PieceId, done: std.types.List<PieceId>) -> std.types.List<PieceId> {
+  let finished = id_set(ids: done)
+  let left = id_set(ids: pieces_left(plan: plan, piece: piece, done: done))
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    if count(p.checks) > 0 && set_contains(left, p.id) && all(p.needs, needed => set_contains(finished, needed)) { concat(acc, [p.id]) } else { acc }
+  })
+}

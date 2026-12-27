@@ -3,19 +3,14 @@
 
 use self::SemVerIdentifier::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-use crate::extdeps_version::ComparisonSide::{LeftOperand, RightOperand};
-use crate::extdeps_version::VersionComparison::{VersionCompared, VersionComparisonRefused};
-pub use crate::extdeps_version::{
-    ComparisonSide, VersionComparison, VersionConstraint, VersionIdentity, VersionScheme,
-};
-use crate::std_algebra::Ordering::{Equal, Greater, Less};
-pub use crate::std_algebra::{trim, Ordering};
-pub use crate::std_coercion::unicode_scalar_fold;
-pub use crate::std_host_text::chars;
-pub use crate::std_integer::NonNegativeInt;
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+use crate::extdeps_version::ComparisonSide::*;
+use crate::extdeps_version::VersionComparison::*;
+pub use crate::extdeps_version::{ComparisonSide, VersionComparison, VersionScheme};
+pub use crate::std_algebra::Ordering;
+use crate::std_algebra::Ordering::*;
+pub use crate::std_types::NonEmptyStr;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -26,8 +21,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "semver.org/".to_string(),
     }),
@@ -37,9 +32,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     CACHED.with(|c: &Rc<ExternalAuthority>| c.clone())
 }
 
-pub type SemVerIdentity = NonEmptyStr;
+pub type SemVerIdentity = crate::std_types::NonEmptyStr;
 
-pub type SemVerConstraint = NonEmptyStr;
+pub type SemVerConstraint = crate::std_types::NonEmptyStr;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SemVerNumericField {
@@ -87,8 +82,12 @@ pub fn semver_numeric_field(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerNumericField>>
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "_variant")]
 pub enum SemVerIdentifier {
-    SemVerNumericIdentifier { digits: Rc<SemVerNumericField> },
-    SemVerAlphanumericIdentifier { label: NonEmptyStr },
+    SemVerNumericIdentifier {
+        digits: Rc<SemVerNumericField>,
+    },
+    SemVerAlphanumericIdentifier {
+        label: crate::std_types::NonEmptyStr,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -166,30 +165,42 @@ pub fn semver_compare_digits_lexical(
 
 pub fn semver_compare_identifier(a: Rc<SemVerIdentifier>, b: Rc<SemVerIdentifier>) -> Ordering {
     match (*a.clone()).clone() {
-        SemVerIdentifier::SemVerNumericIdentifier { digits: ad, .. } => {
-            match (*b.clone()).clone() {
-                SemVerIdentifier::SemVerNumericIdentifier { digits: bd, .. } => {
-                    semver_compare_numeric_digits(ad.clone(), bd.clone())
-                }
-                SemVerIdentifier::SemVerAlphanumericIdentifier { label: _, .. } => Ordering::Less,
-            }
-        }
-        SemVerIdentifier::SemVerAlphanumericIdentifier { label: al, .. } => {
-            match (*b.clone()).clone() {
-                SemVerIdentifier::SemVerNumericIdentifier { digits: _, .. } => Ordering::Greater,
-                SemVerIdentifier::SemVerAlphanumericIdentifier { label: bl, .. } => {
-                    if (al.clone() < bl.clone()) {
-                        Ordering::Less
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+            digits: ad,
+            ..
+        } => match (*b.clone()).clone() {
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+                digits: bd,
+                ..
+            } => semver_compare_numeric_digits(ad.clone(), bd.clone()),
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+                label: _,
+                ..
+            } => Ordering::Less,
+        },
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+            label: al,
+            ..
+        } => match (*b.clone()).clone() {
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+                digits: _,
+                ..
+            } => Ordering::Greater,
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+                label: bl,
+                ..
+            } => {
+                if (al.clone() < bl.clone()) {
+                    Ordering::Less
+                } else {
+                    if (al.clone() > bl.clone()) {
+                        Ordering::Greater
                     } else {
-                        if (al.clone() > bl.clone()) {
-                            Ordering::Greater
-                        } else {
-                            Ordering::Equal
-                        }
+                        Ordering::Equal
                     }
                 }
             }
-        }
+        },
     }
 }
 
@@ -216,7 +227,7 @@ pub fn semver_compare_identifiers(
                             Some(ah) => match b.clone().first().cloned() {
                                 Some(bh) => {
                                     match semver_compare_identifier(ah.clone(), bh.clone()) {
-                                        Ordering::Equal => {
+                                        crate::std_algebra::Ordering::Equal => {
                                             let __tco_0 = Rc::new(v1_rt::list_skip(&a, 1));
                                             let __tco_1 = Rc::new(v1_rt::list_skip(&b, 1));
                                             __tco_loop_a = __tco_0;
@@ -264,17 +275,19 @@ pub fn semver_compare_pre_release(
 
 pub fn semver_compare(a: Rc<SemVerVersion>, b: Rc<SemVerVersion>) -> Ordering {
     match semver_compare_numeric_digits(a.major.clone(), b.major.clone()) {
-        Ordering::Equal => match semver_compare_numeric_digits(a.minor.clone(), b.minor.clone()) {
-            Ordering::Equal => {
-                match semver_compare_numeric_digits(a.patch.clone(), b.patch.clone()) {
-                    Ordering::Equal => {
-                        semver_compare_pre_release(a.pre_release.clone(), b.pre_release.clone())
+        crate::std_algebra::Ordering::Equal => {
+            match semver_compare_numeric_digits(a.minor.clone(), b.minor.clone()) {
+                crate::std_algebra::Ordering::Equal => {
+                    match semver_compare_numeric_digits(a.patch.clone(), b.patch.clone()) {
+                        crate::std_algebra::Ordering::Equal => {
+                            semver_compare_pre_release(a.pre_release.clone(), b.pre_release.clone())
+                        }
+                        other => other.clone(),
                     }
-                    other => other.clone(),
                 }
+                other => other.clone(),
             }
-            other => other.clone(),
-        },
+        }
         other => other.clone(),
     }
 }
@@ -345,10 +358,14 @@ pub fn semver_minimum_of_constraint(constraint: NonEmptyStr) -> Option<Rc<SemVer
 
 pub fn semver_identifier_label(id: Rc<SemVerIdentifier>) -> String {
     match (*id.clone()).clone() {
-        SemVerIdentifier::SemVerNumericIdentifier { digits: d, .. } => {
-            semver_label_from_code_points(d.digits())
-        }
-        SemVerIdentifier::SemVerAlphanumericIdentifier { label: s, .. } => s.clone(),
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+            digits: d,
+            ..
+        } => semver_label_from_code_points(d.digits()),
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+            label: s,
+            ..
+        } => s.clone(),
     }
 }
 
@@ -706,10 +723,13 @@ pub fn semver_version_parse(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerVersion>> {
             v1_rt::int_add(bi.clone(), 1),
         ))) {
             std::option::Option::None => std::option::Option::None,
-            Some(build) => semver_identity_head_parse(
-                Rc::new(v1_rt::list_take(&cps.clone(), bi.clone())),
-                build.clone(),
-            ),
+            Some(build) => {
+                let identifiers = build.clone();
+                semver_identity_head_parse(
+                    Rc::new(v1_rt::list_take(&cps.clone(), bi.clone())),
+                    identifiers,
+                )
+            }
         },
         std::option::Option::None => semver_identity_head_parse(cps.clone(), Rc::new(vec![])),
     }
@@ -718,7 +738,7 @@ pub fn semver_version_parse(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerVersion>> {
 pub fn semver_scheme() -> Rc<VersionScheme> {
     thread_local! {
             static CACHED: Rc<VersionScheme> = {
-                Rc::new(VersionScheme {
+                Rc::new(crate::extdeps_version::VersionScheme {
         compare: Rc::new(semver_identity_compare),
     })
             };

@@ -1,17 +1,9 @@
 module extdeps.ssh.keys
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.encoding { base64_decode_canonical, base64_encode, Standard }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints }
-import extdeps.crypto.sha2 { sha256 }
-import std.algebra { list_at_optional, skip }
-import std.optional { Absent, Present }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT"
   }
 }
@@ -21,48 +13,35 @@ type SshKeyAlgorithm
   | Rsa
   | EcdsaP256
 
-data ssh_key_algorithm_token_registry_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ssh_key_algorithm_token_registry_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.iana.org/assignments/ssh-parameters/ssh-parameters.xhtml#ssh-parameters-19"
   }
 }
 
-// ssh_key_algorithm_token emits registered wire tokens: the token SET is owned by the IANA SSH
-// Protocol Parameters public-key-algorithm-names registry (anchor above); each variant's
-// cryptosystem and token carry their own upstream authorities in the per-variant rows below — a
-// referenced entity carries ITS authority, never its consumer's (the Vendor<Domain> precedent).
-data ed25519_cryptosystem_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ed25519_cryptosystem_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ed25519.cr.yp.to/"
   }
 }
 
-// Ed25519: design authority ed25519.cr.yp.to (Bernstein et al.); EdDSA specified in RFC 8032; the
-// ssh-ed25519 wire token is registered by RFC 8709.
-
-data rsa_cryptosystem_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rsa_cryptosystem_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc8017"
   }
 }
 
-// Rsa: PKCS #1 v2.2 (RFC 8017); the ssh-rsa wire token is defined in RFC 4253 section 6.6. POSTURE:
-// ssh-rsa SIGNATURES (SHA-1) are deprecated by RFC 8332 in favor of rsa-sha2-256/rsa-sha2-512 — an
-// authorized_keys ssh-rsa KEY line remains valid, but selecting Rsa for new fleet keys is a
-// deprecated posture and the fleet's declared keys are Ed25519.
-
-data ecdsa_p256_cryptosystem_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ecdsa_p256_cryptosystem_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc5656"
   }
 }
 
-// EcdsaP256: ECC in SSH per RFC 5656; curve P-256 per FIPS 186 / SEC 2; wire token ecdsa-sha2-nistp256.
-fn ssh_key_algorithm_token(a: SshKeyAlgorithm) -> NonEmptyStr {
+fn ssh_key_algorithm_token(a: SshKeyAlgorithm) -> std.types.NonEmptyStr {
   match a {
     Ed25519 => "ssh-ed25519"
     Rsa => "ssh-rsa"
@@ -72,7 +51,7 @@ fn ssh_key_algorithm_token(a: SshKeyAlgorithm) -> NonEmptyStr {
 
 type SshPublicKey {
   algorithm: SshKeyAlgorithm
-  material: NonEmptyStr
+  material: std.types.NonEmptyStr
   comment: String
 }
 
@@ -83,133 +62,101 @@ fn ssh_public_key_line(k: SshPublicKey) -> String {
   )
 }
 
-// RFC 8709 section 4 (with RFC 4251 section 5 string encoding): an ssh-ed25519 public key blob is
-// uint32 11, the 11 octets "ssh-ed25519", uint32 32, then the 32 key octets, and nothing after. The
-// identity is parsed exactly -- every header octet, both declared lengths, the total -- so a blob
-// declaring any other key length, or carrying trailing octets, has no identity. Canonical base64
-// admits one spelling per blob, so the parsed key octets and the canonical material are the same
-// identity; a comment never participates in it.
-type SshEd25519KeyIdentity sole_constructor { key_octets: List<Int>, canonical_material: NonEmptyStr }
+type SshEd25519KeyIdentity sole_constructor { key_octets: std.types.List<Int>, canonical_material: std.types.NonEmptyStr }
 
-data ssh_ed25519_blob_header: List<Int> = [0, 0, 0, 11, 115, 115, 104, 45, 101, 100, 50, 53, 53, 49, 57, 0, 0, 0, 32]
+data ssh_ed25519_blob_header: std.types.List<Int> = [0, 0, 0, 11, 115, 115, 104, 45, 101, 100, 50, 53, 53, 49, 57, 0, 0, 0, 32]
 
-type SshBlobScan { index: Int, header_matches: Bool, key_reversed: List<Int> }
+type SshBlobScan { index: Int, header_matches: Bool, key_reversed: std.types.List<Int> }
 
-fn ssh_ed25519_key_identity(material: NonEmptyStr) -> SshEd25519KeyIdentity? {
-  match base64_decode_canonical(s: material as String, variant: Standard) {
-    Absent => none
-    Present { value: octets } => if count(octets) != count(ssh_ed25519_blob_header) + 32 { none } else {
+fn ssh_ed25519_key_identity(material: std.types.NonEmptyStr) -> SshEd25519KeyIdentity? {
+  match std.encoding.base64_decode_canonical(s: material as String, variant: std.encoding.Standard) {
+    std.optional.Absent => none
+    std.optional.Present { value: octets } => if count(octets) != count(ssh_ed25519_blob_header) + 32 { none } else {
       let scan = fold(octets, init: SshBlobScan { index: 0, header_matches: true, key_reversed: [] }, f: fn(acc, octet) {
-        match list_at_optional(xs: ssh_ed25519_blob_header, index: acc.index) {
-          Present { value: expected } => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches && expected == octet, key_reversed: acc.key_reversed }
-          Absent => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches, key_reversed: concat([octet], acc.key_reversed) }
+        match std.algebra.list_at_optional(xs: ssh_ed25519_blob_header, index: acc.index) {
+          std.optional.Present { value: expected } => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches && expected == octet, key_reversed: acc.key_reversed }
+          std.optional.Absent => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches, key_reversed: concat([octet], acc.key_reversed) }
         }
       })
       if !scan.header_matches || count(scan.key_reversed) != 32 { none }
-      else { Present { value: SshEd25519KeyIdentity { key_octets: reverse(scan.key_reversed), canonical_material: material } } }
+      else { std.optional.Present { value: SshEd25519KeyIdentity { key_octets: reverse(scan.key_reversed), canonical_material: material } } }
     }
   }
 }
 
-// OpenSSH's fingerprint of a public key blob (ssh-keygen -l -E sha256, PROTOCOL/RFC 4253 key blob): the literal
-// "SHA256:" and the UNPADDED standard base64 of the SHA-256 of the DECODED blob. Absent when the blob is not
-// canonical base64, so a fingerprint is never rendered over bytes that were not the key.
-fn ssh_key_blob_sha256_fingerprint(material: NonEmptyStr) -> String? {
-  match base64_decode_canonical(s: material as String, variant: Standard) {
-    Absent => none
-    Present { value: blob } => match uint8_octets_of_ints(values: sha256(message: blob)) {
-      QualifiedOctetsRefused { observed: _ } => none
-      QualifiedOctetsReady { value: digest } => match split(s: base64_encode(octets: digest, variant: Standard), delimiter: "=") |> first {
-        Absent => none
-        Present { value: unpadded } => Present { value: join(["SHA256:", unpadded], "") }
+fn ssh_key_blob_sha256_fingerprint(material: std.types.NonEmptyStr) -> String? {
+  match std.encoding.base64_decode_canonical(s: material as String, variant: std.encoding.Standard) {
+    std.optional.Absent => none
+    std.optional.Present { value: blob } => match std.integer.uint8_octets_of_ints(values: extdeps.crypto.sha2.sha256(message: blob)) {
+      std.integer.QualifiedOctetsRefused { observed: _ } => none
+      std.integer.QualifiedOctetsReady { value: digest } => match split(s: std.encoding.base64_encode(octets: digest, variant: std.encoding.Standard), delimiter: "=") |> first {
+        std.optional.Absent => none
+        std.optional.Present { value: unpadded } => std.optional.Present { value: join(["SHA256:", unpadded], "") }
       }
     }
   }
 }
 
-// RFC 4253 section 6.6: a public key blob begins with its key format identifier as an SSH string (RFC 4251 section 5:
-// a uint32 length, then that many octets of the name), and an authorized_keys line names the same identifier as its
-// keytype field (sshd(8), this module's anchor). So a blob whose decoded name is not the line's algorithm is not that
-// algorithm's key. The blob must also be canonical base64 (one spelling per blob).
-data ssh_public_key_format_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ssh_public_key_format_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc4253#section-6.6"
   }
 }
 
-fn ssh_ascii_octets_from(text: String, i: Int, len: Int) -> List<Int> {
+fn ssh_ascii_octets_from(text: String, i: Int, len: Int) -> std.types.List<Int> {
   if i >= len { [] } else { concat([code_point(ch: char_at(text, i))], ssh_ascii_octets_from(text: text, i: i + 1, len: len)) }
 }
 
-fn ssh_ascii_octets(text: String) -> List<Int> {
+fn ssh_ascii_octets(text: String) -> std.types.List<Int> {
   ssh_ascii_octets_from(text: text, i: 0, len: length(text))
 }
 
-fn ssh_public_key_blob_names(material: NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
-  match base64_decode_canonical(s: material as String, variant: Standard) {
-    Absent => false
-    Present { value: octets } => {
+fn ssh_public_key_blob_names(material: std.types.NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
+  match std.encoding.base64_decode_canonical(s: material as String, variant: std.encoding.Standard) {
+    std.optional.Absent => false
+    std.optional.Present { value: octets } => {
       let name = ssh_ascii_octets(text: ssh_key_algorithm_token(a: algorithm) as String)
       let n = count(name)
-      count(octets) > 4 + n && octets.take(n: 4) == [0, 0, n / 256, n % 256] && skip(xs: octets, n: 4).take(n: n) == name
+      count(octets) > 4 + n && octets.take(n: 4) == [0, 0, n / 256, n % 256] && std.algebra.skip(xs: octets, n: 4).take(n: n) == name
     }
   }
 }
 
-// THE CANONICAL LINE: keytype and base64 key, and NO comment. sshd(8) treats the comment as free text it never
-// interprets, so a consumer that must not carry caller text (a public install seed) renders keys this way.
 fn ssh_public_key_canonical_line(k: SshPublicKey) -> String {
   concat(concat(ssh_key_algorithm_token(a: k.algorithm) as String, " "), k.material as String)
 }
 
-// The per-algorithm exact parse where this module has one: ssh-ed25519 (RFC 8709). The other keytypes are held to
-// the RFC 4253 name check above.
-fn ssh_key_blob_parses_for(material: NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
+fn ssh_key_blob_parses_for(material: std.types.NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
   match algorithm {
     Ed25519 => match ssh_ed25519_key_identity(material: material) {
-      Present { value: _ } => true
-      Absent => false
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
     Rsa => true
     EcdsaP256 => true
   }
 }
 
-// A LINE IS A CANONICAL PUBLIC KEY when it is exactly two fields -- a keytype this module names and a canonical
-// base64 blob that names the same keytype -- and, for ssh-ed25519, the blob parses as an exact RFC 8709 key
-// (ssh_ed25519_key_identity). A comment, an option field, or any third word refuses.
 fn ssh_canonical_public_key_line_admitted(line: String) -> Bool {
   let words = split(s: line, delimiter: " ")
   if count(words) != 2 { false } else {
-    match list_at_optional(xs: words, index: 0) {
-      Absent => false
-      Present { value: keytype } =>
-        match list_at_optional(xs: words, index: 1) {
-          Absent => false
-          Present { value: blob } =>
+    match std.algebra.list_at_optional(xs: words, index: 0) {
+      std.optional.Absent => false
+      std.optional.Present { value: keytype } =>
+        match std.algebra.list_at_optional(xs: words, index: 1) {
+          std.optional.Absent => false
+          std.optional.Present { value: blob } =>
             if blob == "" { false } else {
               any([Ed25519, Rsa, EcdsaP256], a => (ssh_key_algorithm_token(a: a) as String) == keytype
-                && ssh_public_key_blob_names(material: blob as NonEmptyStr, algorithm: a)
-                && ssh_key_blob_parses_for(material: blob as NonEmptyStr, algorithm: a))
+                && ssh_public_key_blob_names(material: blob as std.types.NonEmptyStr, algorithm: a)
+                && ssh_key_blob_parses_for(material: blob as std.types.NonEmptyStr, algorithm: a))
             }
         }
     }
   }
 }
 
-// ── THE OPTIONS FIELD OF AN authorized_keys LINE (sshd(8) AUTHORIZED_KEYS FILE FORMAT, this module's
-// anchor). A line is "options, keytype, base64-encoded key, comment", space-separated, with the options
-// field optional; options are "comma-separated option specifications" with no spaces "except within
-// double quotes". The names below are sshd's own spellings. Only the options this corpus writes are
-// modeled; sshd defines more (from=, permitopen=, environment=, expiry-time=, ...), and a reader of a
-// live file must not assume this set is the whole vocabulary.
-//
-// command="command": the command "is executed whenever this key is used for authentication. The command
-// supplied by the user (if any) is ignored" -- it reaches the forced command only as SSH_ORIGINAL_COMMAND.
-// So a key carrying it runs that one command and nothing a client asks for. restrict is the umbrella
-// for every restriction, including future ones; the individual no-* options are named here so a line
-// says exactly which it disables.
 type AuthorizedKeyOption
   = ForcedCommandOption { command: AuthorizedKeyForcedCommand }
   | NoAgentForwardingOption
@@ -219,16 +166,13 @@ type AuthorizedKeyOption
   | NoX11ForwardingOption
   | RestrictOption
 
-// A FORCED COMMAND IS ADMITTED ONLY WHEN IT NEEDS NO QUOTING. The value sits inside double quotes, so a
-// double quote, a backslash or a line break in it would need escaping whose reading this module does not
-// model; such a command has no constructor here rather than an escape that might be read differently.
-type AuthorizedKeyForcedCommand sole_constructor { text: NonEmptyStr }
+type AuthorizedKeyForcedCommand sole_constructor { text: std.types.NonEmptyStr }
 
 fn authorized_key_forced_command(text: String) -> AuthorizedKeyForcedCommand? {
   if text == "" || text.contains("\"") || text.contains("\\") || text.contains("\n") || text.contains("\r") {
     none
   } else {
-    Present { value: AuthorizedKeyForcedCommand { text: text as NonEmptyStr } }
+    std.optional.Present { value: AuthorizedKeyForcedCommand { text: text as std.types.NonEmptyStr } }
   }
 }
 
@@ -245,15 +189,10 @@ fn authorized_key_option_text(o: AuthorizedKeyOption) -> String {
 }
 
 type AuthorizedKeyEntry {
-  options: List<AuthorizedKeyOption>
+  options: std.types.List<AuthorizedKeyOption>
   key: SshPublicKey
 }
 
-// THE LINE: the options field when there is one, then the key line this module already renders.
-// CONSUMPTION (gunbc.design_argument::consumption): a declared frontier. Its production reader is the managed-host file row
-// that writes an authorized_keys file from AuthorizedKeyEntry rows (gunbc.runner.runner_host_file_converge,
-// the second change of work item adhoc-0abea207-7ec); until then the boot medium reader key's witness reads
-// it.
 fn authorized_key_entry_line(e: AuthorizedKeyEntry) -> String {
   if e.options.length() == 0 {
     ssh_public_key_line(k: e.key)

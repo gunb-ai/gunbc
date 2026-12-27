@@ -1,28 +1,17 @@
 module std.decl_ref
 
-import std.types { NonEmptyStr, List }
-import std.algebra { collection_concat_shape, Ordering, int_compare_canonical, string_compare_canonical }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural }
 
-// A TYPE PARAMETER IS A NAMED COMPONENT OF ITS OWNER DECLARATION, declared in the owner's header,
-// exactly as a field is declared in its body. So a reference to one is identified by
-// (owner, TypeParameter { name }) on this one carrier, not by a second identity type
-// (quiet-gull-780 ruling, cause 3 of node adhoc-439a4122-576). The owner is the nearest enclosing
-// declaration whose header binds the name.
 type DeclField
   = WholeDeclaration
-  | NamedField { field_name: NonEmptyStr }
-  | TypeParameter { name: NonEmptyStr }
+  | NamedField { field_name: std.types.NonEmptyStr }
+  | TypeParameter { name: std.types.NonEmptyStr }
 
 type DeclarationRef {
-  module_path: NonEmptyStr
-  decl_name: NonEmptyStr
+  module_path: std.types.NonEmptyStr
+  decl_name: std.types.NonEmptyStr
   field: DeclField
 }
 
-// WHETHER A REFERENCE NAMES A TYPE PARAMETER, read from the carrier and never from a spelling. It
-// lives beside the type for the reason the constructors do: one authority for what the field arm
-// means (gunbc.design_argument::single_authority).
 fn declaration_ref_is_type_parameter(ref: DeclarationRef) -> Bool {
   match ref.field {
     TypeParameter { name: _ } => true
@@ -31,29 +20,6 @@ fn declaration_ref_is_type_parameter(ref: DeclarationRef) -> Bool {
   }
 }
 
-// The constructors live HERE, beside the type they construct — single authority (gunbc.design_argument::single_authority).
-// Two parallel lanes each minted an identical fn decl_ref/decl_field_ref pair
-// (std.primitive_identity and std.roster_frontier, both 2026-08-01), and because v1-seed fn names
-// are not module-scoped, any closure containing both modules refused every bare decl_ref reference
-// as ambiguous — the collision that redded the primitive_identity_join witness closure on main.
-// Both duplicates are deleted in favor of these; a module needing a DeclarationRef imports the
-// constructor from the type's own module, never re-mints it.
-
-// WHETHER A TRUE CITATION IS EVEN ASKABLE OF THE RESOLVER. Distinct from whether it resolves:
-// `v2.std.decl_index` `decl_facts` SKIPS TEST .dag FILES DELIBERATELY (gunbc.ci.ci_layer_roots records
-// the exclusion in the row that exists because a second walk must NOT skip them), so a declaration
-// authored in a witness module is absent from the index while its MODULE is present in
-// `module_declaration_facts_live`. A reference to it is TRUE and UNRESOLVABLE at once: resolution
-// answers "does this name a real declaration", coverage answers "is this declaration inside the
-// universe the resolver indexes".
-//
-// This exists so the second answer is CARRIED AND COUNTED rather than handled by dropping the row
-// from a population. A carrier excluding its uncitable rows would report a green meaning "nothing
-// left to check"; carrying the disposition makes it "N resolved, M outside the index, here is which
-// and why" — the number stays readable.
-// One axis, one variant per reason a declaration sits outside the index — NOT a wrapper carrying a
-// nested class enum. A single-variant coproduct is read as a type ALIAS here, the gunbc.design_argument::single_authority hollow-alias
-// shape, and, measured, does not even export its name.
 type CitationIndexCoverage
   = CitableThroughDeclIndex
   | OutsideDeclIndexTestWitnessModule
@@ -67,31 +33,28 @@ fn citation_is_outside_index(coverage: CitationIndexCoverage) -> Bool {
 
 fn decl_ref(module_path: String, decl_name: String) -> DeclarationRef {
   DeclarationRef {
-    module_path: module_path as NonEmptyStr,
-    decl_name: decl_name as NonEmptyStr,
+    module_path: module_path as std.types.NonEmptyStr,
+    decl_name: decl_name as std.types.NonEmptyStr,
     field: WholeDeclaration,
   }
 }
 
 fn decl_field_ref(module_path: String, decl_name: String, field_name: String) -> DeclarationRef {
   DeclarationRef {
-    module_path: module_path as NonEmptyStr,
-    decl_name: decl_name as NonEmptyStr,
-    field: NamedField { field_name: field_name as NonEmptyStr },
+    module_path: module_path as std.types.NonEmptyStr,
+    decl_name: decl_name as std.types.NonEmptyStr,
+    field: NamedField { field_name: field_name as std.types.NonEmptyStr },
   }
 }
 
 fn decl_type_parameter_ref(module_path: String, decl_name: String, parameter: String) -> DeclarationRef {
   DeclarationRef {
-    module_path: module_path as NonEmptyStr,
-    decl_name: decl_name as NonEmptyStr,
-    field: TypeParameter { name: parameter as NonEmptyStr },
+    module_path: module_path as std.types.NonEmptyStr,
+    decl_name: decl_name as std.types.NonEmptyStr,
+    field: TypeParameter { name: parameter as std.types.NonEmptyStr },
   }
 }
 
-// The DeclField total order is the SINGLE source for both ordering and equality of a DeclField: the
-// variant tag first (WholeDeclaration < NamedField < TypeParameter), then the payload. decl_field_eq is
-// defined from it, so ordering and equality can never drift apart (gunbc.design_argument::single_authority: one fact, one place).
 fn decl_field_rank(f: DeclField) -> Int {
   match f {
     WholeDeclaration => 0
@@ -100,18 +63,18 @@ fn decl_field_rank(f: DeclField) -> Int {
   }
 }
 
-fn decl_field_compare(a: DeclField, b: DeclField) -> Ordering {
-  let rank = int_compare_canonical(a: decl_field_rank(a), b: decl_field_rank(b))
+fn decl_field_compare(a: DeclField, b: DeclField) -> std.algebra.Ordering {
+  let rank = std.algebra.int_compare_canonical(a: decl_field_rank(a), b: decl_field_rank(b))
   match rank {
-    Equal => match a {
-      WholeDeclaration => Equal
+    std.algebra.Equal => match a {
+      WholeDeclaration => std.algebra.Equal
       NamedField { field_name: fa } => match b {
-        NamedField { field_name: fb } => string_compare_canonical(a: fa as String, b: fb as String)
-        _ => Equal
+        NamedField { field_name: fb } => std.algebra.string_compare_canonical(a: fa as String, b: fb as String)
+        _ => std.algebra.Equal
       }
       TypeParameter { name: ta } => match b {
-        TypeParameter { name: tb } => string_compare_canonical(a: ta as String, b: tb as String)
-        _ => Equal
+        TypeParameter { name: tb } => std.algebra.string_compare_canonical(a: ta as String, b: tb as String)
+        _ => std.algebra.Equal
       }
     }
     other => other
@@ -119,22 +82,16 @@ fn decl_field_compare(a: DeclField, b: DeclField) -> Ordering {
 }
 
 fn decl_field_eq(a: DeclField, b: DeclField) -> Bool {
-  match decl_field_compare(a: a, b: b) { Equal => true _ => false }
+  match decl_field_compare(a: a, b: b) { std.algebra.Equal => true _ => false }
 }
 
-// The DeclarationRef total order is the SINGLE source for both ordering and equality of a ref:
-// lexicographic over module_path, then decl_name, then the DeclField order. It is deliberately NOT the
-// display key: distinct refs can share a display key (decl_name "n::x" with WholeDeclaration renders
-// "m::n::x", the same string as decl_name "n" with NamedField "x"), so ordering by the display key could
-// collapse distinct refs into Equal. This compares the variant tag and payload structurally.
-// declaration_ref_eq is defined from the order, so order-equality and equality are one fact (gunbc.design_argument::single_authority).
-fn declaration_ref_compare(a: DeclarationRef, b: DeclarationRef) -> Ordering {
-  let m = string_compare_canonical(a: a.module_path as String, b: b.module_path as String)
+fn declaration_ref_compare(a: DeclarationRef, b: DeclarationRef) -> std.algebra.Ordering {
+  let m = std.algebra.string_compare_canonical(a: a.module_path as String, b: b.module_path as String)
   match m {
-    Equal => {
-      let n = string_compare_canonical(a: a.decl_name as String, b: b.decl_name as String)
+    std.algebra.Equal => {
+      let n = std.algebra.string_compare_canonical(a: a.decl_name as String, b: b.decl_name as String)
       match n {
-        Equal => decl_field_compare(a: a.field, b: b.field)
+        std.algebra.Equal => decl_field_compare(a: a.field, b: b.field)
         other => other
       }
     }
@@ -143,10 +100,10 @@ fn declaration_ref_compare(a: DeclarationRef, b: DeclarationRef) -> Ordering {
 }
 
 fn declaration_ref_eq(a: DeclarationRef, b: DeclarationRef) -> Bool {
-  match declaration_ref_compare(a: a, b: b) { Equal => true _ => false }
+  match declaration_ref_compare(a: a, b: b) { std.algebra.Equal => true _ => false }
 }
 
-fn declaration_ref_in_list(target: DeclarationRef, refs: List<DeclarationRef>) -> Bool {
+fn declaration_ref_in_list(target: DeclarationRef, refs: std.types.List<DeclarationRef>) -> Bool {
   fold(refs, init: false, f: fn(acc, r) { acc || declaration_ref_eq(a: target, b: r) })
 }
 
@@ -167,20 +124,16 @@ fn declaration_ref_display_key(ref: DeclarationRef) -> String {
   }
 }
 
-// THE STRUCTURAL IDENTITY OF A DeclarationRef, beside the type, its equality and its order: module path,
-// declaration name and the field coordinate, each tagged so that no two coordinates share a preimage. A
-// consumer that keys on a declaration reference (gunbc.serving.serving_layout's grant identity) asks the
-// type's own home instead of a census module.
-fn declaration_ref_identity(reference: DeclarationRef) -> Fnv1a64Structural {
-  let module_part = content_hash_tagged_structural(tag: "declaration-module", payload: content_hash_atom(value: reference.module_path))
-  let name_part = content_hash_tagged_structural(tag: "declaration-name", payload: content_hash_atom(value: reference.decl_name))
+fn declaration_ref_identity(reference: DeclarationRef) -> std.content_hash.Fnv1a64Structural {
+  let module_part = std.content_hash.content_hash_tagged_structural(tag: "declaration-module", payload: std.content_hash.content_hash_atom(value: reference.module_path))
+  let name_part = std.content_hash.content_hash_tagged_structural(tag: "declaration-name", payload: std.content_hash.content_hash_atom(value: reference.decl_name))
   let field_part = match reference.field {
     WholeDeclaration =>
-      content_hash_tagged_structural(tag: "declaration-field-whole", payload: content_hash_atom(value: "whole"))
+      std.content_hash.content_hash_tagged_structural(tag: "declaration-field-whole", payload: std.content_hash.content_hash_atom(value: "whole"))
     NamedField { field_name: named } =>
-      content_hash_tagged_structural(tag: "declaration-field-named", payload: content_hash_atom(value: named))
+      std.content_hash.content_hash_tagged_structural(tag: "declaration-field-named", payload: std.content_hash.content_hash_atom(value: named))
     TypeParameter { name: parameter } =>
-      content_hash_tagged_structural(tag: "declaration-field-type-parameter", payload: content_hash_atom(value: parameter))
+      std.content_hash.content_hash_tagged_structural(tag: "declaration-field-type-parameter", payload: std.content_hash.content_hash_atom(value: parameter))
   }
-  content_hash_combine_structural(left: module_part, right: content_hash_combine_structural(left: name_part, right: field_part))
+  std.content_hash.content_hash_combine_structural(left: module_part, right: std.content_hash.content_hash_combine_structural(left: name_part, right: field_part))
 }

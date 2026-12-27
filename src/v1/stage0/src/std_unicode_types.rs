@@ -55,9 +55,9 @@ pub enum DisplayWidth {
 
 pub fn display_width_columns(w: DisplayWidth) -> i64 {
     match w.clone() {
-        DisplayWidth::ZeroWidth => 0,
-        DisplayWidth::Narrow => 1,
-        DisplayWidth::Wide => 2,
+        crate::std_unicode_types::DisplayWidth::ZeroWidth => 0,
+        crate::std_unicode_types::DisplayWidth::Narrow => 1,
+        crate::std_unicode_types::DisplayWidth::Wide => 2,
     }
 }
 

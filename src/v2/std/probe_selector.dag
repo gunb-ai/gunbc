@@ -1,15 +1,5 @@
 module v2.std.probe_selector
 
-import std.types { List }
-import std.algebra { Cons, Empty, contains, count_where, fold_list, fold_list_right, length }
-import v2.std.node { Node }
-import v2.std.text { String }
-import v2.std.verification {
-  TestClaim,
-  test_claim_ci_selection_fail_closed,
-  test_claim_evaluation_touches_rerun_frontier,
-  test_claim_label
-}
 
 type DiagnosticInterfaceKind
   = DiagnosticSsh
@@ -20,7 +10,7 @@ type DiagnosticInterfaceKind
   | DiagnosticBmcSensors
 
 type DiagnosticCapabilityFacts {
-  interfaces: List<DiagnosticInterfaceKind>
+  interfaces: std.types.List<DiagnosticInterfaceKind>
 }
 
 type HostSupplyProjectionInput {
@@ -47,18 +37,18 @@ type HostHealthProbeKind
 
 type ProbePrior
   = HostHealthPrior { hypothesis: HostHealthHypothesis }
-  | CiRerunPrior { frontier: List<Node> }
+  | CiRerunPrior { frontier: std.types.List<v2.std.node.Node> }
   | CiFailClosedPrior {}
 
 type ProbeCatalogEntry {
   label: String
   coverage: Int
   cost: Int
-  requires: List<DiagnosticInterfaceKind>
+  requires: std.types.List<DiagnosticInterfaceKind>
 }
 
 type ProbeCatalog<P> {
-  entries: List<ProbeCatalogEntry>
+  entries: std.types.List<ProbeCatalogEntry>
 }
 
 type ProbeResult {
@@ -72,7 +62,7 @@ type TemporalAggregator {
   min_down_ms: Int
 }
 
-data ci_probe_requires_none: List<DiagnosticInterfaceKind> = []
+data ci_probe_requires_none: std.types.List<DiagnosticInterfaceKind> = []
 
 data probe_ci_unbounded_budget: CostBudget = CostBudget { max_cost: 1000000 }
 
@@ -83,7 +73,7 @@ fn diagnostic_capability_contains(
   available: DiagnosticCapabilityFacts,
   required: DiagnosticInterfaceKind
 ) -> Bool {
-  contains(
+  std.algebra.contains(
     xs: available.interfaces,
     item: required,
     eq: fn(a, b) { a == b }
@@ -91,10 +81,10 @@ fn diagnostic_capability_contains(
 }
 
 fn diagnostic_all_requires_available(
-  requires: List<DiagnosticInterfaceKind>,
+  requires: std.types.List<DiagnosticInterfaceKind>,
   available: DiagnosticCapabilityFacts
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: requires,
     empty: true,
     cons: fn(acc, req) {
@@ -117,7 +107,7 @@ fn probe_catalog_entry_label(entry: ProbeCatalogEntry) -> String {
 
 fn probe_catalog_entry_requires(
   entry: ProbeCatalogEntry
-) -> List<DiagnosticInterfaceKind> {
+) -> std.types.List<DiagnosticInterfaceKind> {
   entry.requires
 }
 
@@ -198,11 +188,11 @@ fn probe_discrimination_beats_with_coverage(
 }
 
 fn probe_select_best_under_budget(
-  entries: List<ProbeCatalogEntry>,
+  entries: std.types.List<ProbeCatalogEntry>,
   budget: CostBudget,
   available: DiagnosticCapabilityFacts,
   prior: ProbePrior
-) -> List<ProbeCatalogEntry> {
+) -> std.types.List<ProbeCatalogEntry> {
   let eligible = filter(
     xs: entries,
     predicate: fn(entry) {
@@ -216,29 +206,29 @@ fn probe_select_best_under_budget(
         && probe_catalog_entry_within_budget(entry: entry, budget: budget)
     }
   )
-  let best_singleton = fold_list(
+  let best_singleton = std.algebra.fold_list(
     xs: eligible,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(best, entry) {
       match best {
-        Empty =>
-          Cons { head: entry, tail: Empty }
-        Cons { head: current, tail: _ } =>
+        std.algebra.Empty =>
+          std.algebra.Cons { head: entry, tail: std.algebra.Empty }
+        std.algebra.Cons { head: current, tail: _ } =>
           match probe_discrimination_beats_with_coverage(
             challenger: entry,
             challenger_coverage: probe_effective_coverage(entry: entry, prior: prior),
             incumbent: current,
             incumbent_coverage: probe_effective_coverage(entry: current, prior: prior)
           ) {
-            true => Cons { head: entry, tail: Empty }
+            true => std.algebra.Cons { head: entry, tail: std.algebra.Empty }
             false => best
           }
       }
     }
   )
   match best_singleton {
-    Empty => Empty
-    Cons { head: best, tail: _ } =>
+    std.algebra.Empty => std.algebra.Empty
+    std.algebra.Cons { head: best, tail: _ } =>
       filter(
         xs: eligible,
         predicate: fn(entry) {
@@ -253,11 +243,11 @@ fn probe_select_best_under_budget(
   }
 }
 
-fn ci_test_claim_coverage_for_frontier(claim: TestClaim, frontier: List<Node>) -> Int {
-  if test_claim_ci_selection_fail_closed(c: claim) {
+fn ci_test_claim_coverage_for_frontier(claim: v2.std.verification.TestClaim, frontier: std.types.List<v2.std.node.Node>) -> Int {
+  if v2.std.verification.test_claim_ci_selection_fail_closed(c: claim) {
     1
   } else {
-    if test_claim_evaluation_touches_rerun_frontier(c: claim, frontier: frontier) {
+    if v2.std.verification.test_claim_evaluation_touches_rerun_frontier(c: claim, frontier: frontier) {
       1
     } else {
       0
@@ -265,7 +255,7 @@ fn ci_test_claim_coverage_for_frontier(claim: TestClaim, frontier: List<Node>) -
   }
 }
 
-fn ci_test_claim_coverage(claim: TestClaim, prior: ProbePrior) -> Int {
+fn ci_test_claim_coverage(claim: v2.std.verification.TestClaim, prior: ProbePrior) -> Int {
   match prior {
     HostHealthPrior { hypothesis: _ } => 0
     CiRerunPrior { frontier: frontier } =>
@@ -275,11 +265,11 @@ fn ci_test_claim_coverage(claim: TestClaim, prior: ProbePrior) -> Int {
 }
 
 fn ci_probe_catalog_entry_for_claim_with_prior(
-  claim: TestClaim,
+  claim: v2.std.verification.TestClaim,
   prior: ProbePrior
 ) -> ProbeCatalogEntry {
   ProbeCatalogEntry {
-    label: test_claim_label(c: claim),
+    label: v2.std.verification.test_claim_label(c: claim),
     coverage: ci_test_claim_coverage(claim: claim, prior: prior),
     cost: 1,
     requires: ci_probe_requires_none
@@ -287,14 +277,14 @@ fn ci_probe_catalog_entry_for_claim_with_prior(
 }
 
 fn ci_probe_catalog_entries_from_roster_with_prior(
-  roster: List<TestClaim>,
+  roster: std.types.List<v2.std.verification.TestClaim>,
   prior: ProbePrior
-) -> List<ProbeCatalogEntry> {
-  fold_list_right(
+) -> std.types.List<ProbeCatalogEntry> {
+  std.algebra.fold_list_right(
     xs: roster,
-    empty: Empty,
+    empty: std.algebra.Empty,
     snoc: fn(acc, claim) {
-      Cons {
+      std.algebra.Cons {
         head: ci_probe_catalog_entry_for_claim_with_prior(claim: claim, prior: prior),
         tail: acc
       }
@@ -304,7 +294,7 @@ fn ci_probe_catalog_entries_from_roster_with_prior(
 
 fn probe_catalog_for_prior(
   prior: ProbePrior,
-  roster: List<TestClaim>
+  roster: std.types.List<v2.std.verification.TestClaim>
 ) -> ProbeCatalog<String> {
   match prior {
     HostHealthPrior { hypothesis: _ } =>
@@ -320,8 +310,8 @@ fn probe_select(
   prior: ProbePrior,
   budget: CostBudget,
   available: DiagnosticCapabilityFacts,
-  roster: List<TestClaim>
-) -> List<ProbeCatalogEntry> {
+  roster: std.types.List<v2.std.verification.TestClaim>
+) -> std.types.List<ProbeCatalogEntry> {
   let catalog = probe_catalog_for_prior(prior: prior, roster: roster)
   probe_select_best_under_budget(
     entries: catalog.entries,
@@ -332,21 +322,21 @@ fn probe_select(
 }
 
 fn test_claim_selected_by_probe_catalog(
-  claim: TestClaim,
-  selected: List<ProbeCatalogEntry>
+  claim: v2.std.verification.TestClaim,
+  selected: std.types.List<ProbeCatalogEntry>
 ) -> Bool {
   probe_catalog_contains_label(
     selected: selected,
-    label: test_claim_label(c: claim)
+    label: v2.std.verification.test_claim_label(c: claim)
   )
 }
 
 fn probe_select_test_claims(
-  roster: List<TestClaim>,
+  roster: std.types.List<v2.std.verification.TestClaim>,
   prior: ProbePrior,
   budget: CostBudget,
   available: DiagnosticCapabilityFacts
-) -> List<TestClaim> {
+) -> std.types.List<v2.std.verification.TestClaim> {
   let selected = probe_select(
     prior: prior,
     budget: budget,
@@ -362,11 +352,11 @@ fn probe_select_test_claims(
 }
 
 fn probe_select_rerun_test_claims(
-  roster: List<TestClaim>,
-  frontier: List<Node>,
+  roster: std.types.List<v2.std.verification.TestClaim>,
+  frontier: std.types.List<v2.std.node.Node>,
   budget: CostBudget,
   available: DiagnosticCapabilityFacts
-) -> List<TestClaim> {
+) -> std.types.List<v2.std.verification.TestClaim> {
   probe_select_test_claims(
     roster: roster,
     prior: CiRerunPrior { frontier: frontier },
@@ -393,12 +383,12 @@ fn host_supply_projection_input(
   }
 }
 
-data diagnostic_capability_ssh_only: List<DiagnosticInterfaceKind> = [
+data diagnostic_capability_ssh_only: std.types.List<DiagnosticInterfaceKind> = [
   DiagnosticSsh,
   DiagnosticDockerReachability
 ]
 
-data diagnostic_capability_srv_bare_metal: List<DiagnosticInterfaceKind> = [
+data diagnostic_capability_srv_bare_metal: std.types.List<DiagnosticInterfaceKind> = [
   DiagnosticSsh,
   DiagnosticIpmi,
   DiagnosticRedfish,
@@ -447,9 +437,9 @@ fn diagnostic_capability_cloud_vm() -> DiagnosticCapabilityFacts {
 
 fn diagnostic_capability_ci_in_repo() -> DiagnosticCapabilityFacts {
   DiagnosticCapabilityFacts {
-    interfaces: Cons {
+    interfaces: std.algebra.Cons {
       head: DiagnosticSsh,
-      tail: Cons { head: DiagnosticDockerReachability, tail: Empty }
+      tail: std.algebra.Cons { head: DiagnosticDockerReachability, tail: std.algebra.Empty }
     }
   }
 }
@@ -458,27 +448,27 @@ data host_probe_docker_reachability: ProbeCatalogEntry = ProbeCatalogEntry {
   label: "docker-reachability",
   coverage: 10,
   cost: 1,
-  requires: Cons { head: DiagnosticDockerReachability, tail: Empty }
+  requires: std.algebra.Cons { head: DiagnosticDockerReachability, tail: std.algebra.Empty }
 }
 
 data host_probe_edac_summary: ProbeCatalogEntry = ProbeCatalogEntry {
   label: "edac-correctable-summary",
   coverage: 40,
   cost: 2,
-  requires: Cons { head: DiagnosticEdac, tail: Empty }
+  requires: std.algebra.Cons { head: DiagnosticEdac, tail: std.algebra.Empty }
 }
 
 data host_probe_ipmi_ecc_stress: ProbeCatalogEntry = ProbeCatalogEntry {
   label: "ecc-watched-stress",
   coverage: 101,
   cost: 5,
-  requires: Cons {
+  requires: std.algebra.Cons {
     head: DiagnosticIpmi,
-    tail: Cons { head: DiagnosticBmcSensors, tail: Cons { head: DiagnosticEdac, tail: Empty } }
+    tail: std.algebra.Cons { head: DiagnosticBmcSensors, tail: std.algebra.Cons { head: DiagnosticEdac, tail: std.algebra.Empty } }
   }
 }
 
-data host_health_probe_catalog_entries: List<ProbeCatalogEntry> = [
+data host_health_probe_catalog_entries: std.types.List<ProbeCatalogEntry> = [
   host_probe_docker_reachability,
   host_probe_edac_summary,
   host_probe_ipmi_ecc_stress
@@ -493,10 +483,10 @@ fn probe_catalog_entry_label_eq(entry: ProbeCatalogEntry, label: String) -> Bool
 }
 
 fn probe_catalog_contains_label(
-  selected: List<ProbeCatalogEntry>,
+  selected: std.types.List<ProbeCatalogEntry>,
   label: String
 ) -> Bool {
-  count_where(
+  std.algebra.count_where(
     xs: selected,
     predicate: fn(entry) { probe_catalog_entry_label_eq(entry: entry, label: label) }
   ) > 0
@@ -522,10 +512,10 @@ fn probe_catalog_entry_matches_host_probe(
 }
 
 fn probe_catalog_contains_host_probe_kind(
-  selected: List<ProbeCatalogEntry>,
+  selected: std.types.List<ProbeCatalogEntry>,
   kind: HostHealthProbeKind
 ) -> Bool {
-  count_where(
+  std.algebra.count_where(
     xs: selected,
     predicate: fn(entry) {
       probe_catalog_entry_matches_host_probe(entry: entry, kind: kind)
@@ -537,12 +527,12 @@ fn probe_select_host_health(
   prior: SuspectedCausePrior<HostHealthHypothesis>,
   budget: CostBudget,
   available: DiagnosticCapabilityFacts
-) -> List<ProbeCatalogEntry> {
+) -> std.types.List<ProbeCatalogEntry> {
   probe_select(
     prior: HostHealthPrior { hypothesis: prior.hypothesis },
     budget: budget,
     available: available,
-    roster: Empty
+    roster: std.algebra.Empty
   )
 }
 
@@ -576,7 +566,7 @@ fn probe_degenerate_today_selects_docker_only_holds() -> Bool {
     budget: CostBudget { max_cost: 100 },
     available: diagnostic_capability_ci_in_repo()
   )
-  length(xs: selected) == 1
+  std.algebra.length(xs: selected) == 1
     && probe_catalog_contains_host_probe_kind(
       selected: selected,
       kind: HostHealthProbeDockerReachability

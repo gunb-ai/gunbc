@@ -1,15 +1,10 @@
 module gunbc.recurring_failure_mode.equality_bound_not_forwarded_past_one_hop_or_arity_one
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-data equality_bound_not_forwarded_past_one_hop_or_arity_one: RecurringFailureMode = RecurringFailureMode {
-  identity: "equality_bound_not_forwarded_past_one_hop_or_arity_one" as NonEmptyStr,
+data equality_bound_not_forwarded_past_one_hop_or_arity_one: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "equality_bound_not_forwarded_past_one_hop_or_arity_one" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: AwaitsOneGrounding { grounding: GroundingUndeclared }, trigger_capability: "a std-modeled equality kind that a generic parameter declares, whose inhabitance is the equality operand admission, so the type check refuses == on a parameter that does not declare it and the emitted bound is rendered from the declaration instead of derived from the body" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.AwaitsOneGrounding { grounding: gunbc.rung_climb.GroundingUndeclared }, trigger_capability: "a std-modeled equality kind that a generic parameter declares, whose inhabitance is the equality operand admission, so the type check refuses == on a parameter that does not declare it and the emitted bound is rendered from the declaration instead of derived from the body" } },
 
   receipts: [
     "**a caller of a generic fn that compares its type parameters is emitted without the PartialEq bound the callee carries** (INVALID STATE: an emitted generic fn whose body reaches a == on its own type parameters only through a callee, either more than one call away or through a callee parameter applying two or more type arguments, emitted with `<T: Clone>` while the callee carries `<T: Clone + PartialEq>`.",
@@ -25,9 +20,9 @@ data equality_bound_not_forwarded_past_one_hop_or_arity_one: RecurringFailureMod
     "RUNG: found at and still mitigatable, because the bound is DERIVED from the body: the source never states that a parameter must admit equality, and the 04_infer equality wall admits == on a type parameter by design (equality_admission_wall_note boundary 1). Ceiling structurally guaranteed: when a std-modeled equality kind exists (Charter 1's type floor), the check refuses == on a parameter that does not declare it, and the emitter renders the declared bound, after which this inference is deleted. Not modeled here, on stern-bat-401's ruling.",
   ],
   evidence: [
-    DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_equality_bound_table", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_bound_fixpoint", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1.compiler.trait_bound_witness", decl_name: "v1_call_forwarding_bound_wrapper_param_names", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.fn_equality_bound_witness", decl_name: "two_hop_caller_inherits_the_equality_bound", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_equality_bound_table", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_bound_fixpoint", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.trait_bound_witness", decl_name: "v1_call_forwarding_bound_wrapper_param_names", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.fn_equality_bound_witness", decl_name: "two_hop_caller_inherits_the_equality_bound", field: std.decl_ref.WholeDeclaration },
   ],
 }

@@ -6,11 +6,10 @@ use self::BoundaryKind::*;
 use self::DagInferredRecord::*;
 use self::PartitionRule::*;
 use self::RenderTarget::*;
+use self::RustEmitOutputForm::*;
 use self::RustModuleRenderSelection::*;
-pub use crate::std_types::SourceSpan;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-pub use crate::v1_std_core::TextFile;
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -55,6 +54,15 @@ impl RustModuleRenderSelection {
     }
 }
 
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum RustEmitOutputForm {
+    StandaloneAssembly,
+    WorkspaceFinalFiles,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Artifact {
     pub name: String,
@@ -63,6 +71,7 @@ pub struct Artifact {
     pub entry_modules: Rc<Vec<String>>,
     pub dependencies: Rc<Vec<String>>,
     pub module_selection: Rc<RustModuleRenderSelection>,
+    pub output_form: RustEmitOutputForm,
 }
 
 #[derive(
@@ -108,7 +117,7 @@ impl PartitionRule {
 
 pub fn plan_artifacts(rule: Rc<PartitionRule>) -> Rc<ArtifactPlan> {
     match (*rule.clone()).clone() {
-        PartitionRule::Explicit {
+        crate::v1_compiler_artifact::PartitionRule::Explicit {
             artifacts: arts, ..
         } => Rc::new(ArtifactPlan {
             artifacts: arts.clone(),
@@ -120,7 +129,7 @@ pub fn plan_artifacts(rule: Rc<PartitionRule>) -> Rc<ArtifactPlan> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ArtifactOutput {
     pub artifact: Rc<Artifact>,
-    pub files: Rc<Vec<Rc<TextFile>>>,
+    pub files: Rc<Vec<Rc<crate::v1_std_core::TextFile>>>,
 }
 
 pub fn default_artifact_plan(
@@ -131,6 +140,7 @@ pub fn default_artifact_plan(
         root_modules,
         target,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
+        RustEmitOutputForm::StandaloneAssembly,
     )
 }
 
@@ -138,6 +148,7 @@ pub fn selected_artifact_plan(
     root_modules: Rc<Vec<String>>,
     target: RenderTarget,
     selection: Rc<RustModuleRenderSelection>,
+    output_form: RustEmitOutputForm,
 ) -> Rc<ArtifactPlan> {
     plan_artifacts(Rc::new(PartitionRule::Explicit {
         artifacts: Rc::new(vec![Rc::new(Artifact {
@@ -147,6 +158,7 @@ pub fn selected_artifact_plan(
             entry_modules: root_modules.clone(),
             dependencies: Rc::new(vec![]),
             module_selection: selection.clone(),
+            output_form: output_form.clone(),
         })]),
     }))
 }
@@ -164,7 +176,7 @@ pub enum DagInferredRecord {
     },
     CompilerErrorRecord {
         message: String,
-        span: Rc<SourceSpan>,
+        span: Rc<crate::std_types::SourceSpan>,
     },
 }
 
@@ -179,7 +191,7 @@ pub struct DagModuleRef {
 pub struct DagDiagnosticRecord {
     pub severity: String,
     pub message: String,
-    pub span: Rc<SourceSpan>,
+    pub span: Rc<crate::std_types::SourceSpan>,
     pub module_name: Option<String>,
     pub category: Option<String>,
 }
@@ -210,6 +222,10 @@ pub struct Library;
 pub struct Frontend;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GeneratedSupport;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StandaloneAssembly;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WorkspaceFinalFiles;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DirectCall;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

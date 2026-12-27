@@ -1,0 +1,185 @@
+module gunbc.fleet.site_router_citizenship
+
+
+type SiteRouterCitizenshipIntent sole_constructor {
+  wan_list: std.types.NonEmptyStr
+  non_internet_list: std.types.NonEmptyStr
+  non_internet: std.types.List<std.types.NonEmptyStr>
+  forward_chain: std.types.NonEmptyStr
+  refusal_action: std.types.NonEmptyStr
+  resolvers: std.types.NonEmptyStr
+}
+
+data site_router_non_internet_list: std.types.NonEmptyStr = "non-internet"
+
+fn site_router_citizenship_intent() -> SiteRouterCitizenshipIntent {
+  SiteRouterCitizenshipIntent {
+    wan_list: extdeps.network.mikrotik_rb5009.rb5009_factory_wan_interface_list,
+    non_internet_list: site_router_non_internet_list,
+    non_internet: map(gunbc.network_citizenship.non_internet_ipv4_destinations, p => extdeps.network.ipv4.render_ipv4_prefix(p: p)),
+    forward_chain: "forward",
+    refusal_action: "reject",
+    resolvers: extdeps.network.ipv4.render_ipv4_address(addr: gunbc.network_citizenship.fleet_public_resolver()),
+  }
+}
+
+type SiteRouterCitizenshipWire {
+  address_list: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressListEntryWire>
+  filter: std.types.List<extdeps.mikrotik.routeros.RouterOsFilterRuleWire>
+  dns: extdeps.mikrotik.routeros.RouterOsDnsWire
+  dhcp_clients: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpClientWire>
+  upnp: extdeps.mikrotik.routeros.RouterOsUpnpWire
+}
+
+type SiteRouterCitizenshipRead
+  = SiteRouterCitizenshipReadTaken { wire: SiteRouterCitizenshipWire }
+  | SiteRouterCitizenshipReadRefused { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
+
+fn read_site_router_citizenship(base: String, username: String, password: Secret) -> SiteRouterCitizenshipRead uses net: std.resources.Network {
+  match extdeps.mikrotik.routeros.routeros.Rest.ListFirewallAddressList(base: base, username: username, password: password) {
+    extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipReadRefused { operation: "routeros.Rest.ListFirewallAddressList", refusal: r }
+    extdeps.transports.rest.RestAnswered { answer: entries } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.ListFirewallFilter(base: base, username: username, password: password) {
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipReadRefused { operation: "routeros.Rest.ListFirewallFilter", refusal: r }
+        extdeps.transports.rest.RestAnswered { answer: rules } =>
+          match extdeps.mikrotik.routeros.routeros.Rest.GetDns(base: base, username: username, password: password) {
+            extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipReadRefused { operation: "routeros.Rest.GetDns", refusal: r }
+            extdeps.transports.rest.RestAnswered { answer: dns } =>
+              match extdeps.mikrotik.routeros.routeros.Rest.ListDhcpClients(base: base, username: username, password: password) {
+                extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipReadRefused { operation: "routeros.Rest.ListDhcpClients", refusal: r }
+                extdeps.transports.rest.RestAnswered { answer: clients } =>
+                  match extdeps.mikrotik.routeros.routeros.Rest.GetUpnp(base: base, username: username, password: password) {
+                    extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipReadRefused { operation: "routeros.Rest.GetUpnp", refusal: r }
+                    extdeps.transports.rest.RestAnswered { answer: upnp } => SiteRouterCitizenshipReadTaken { wire: SiteRouterCitizenshipWire {
+                      address_list: entries.items,
+                      filter: rules.items,
+                      dns: extdeps.mikrotik.routeros.RouterOsDnsWire { servers: dns.servers },
+                      dhcp_clients: clients.items,
+                      upnp: extdeps.mikrotik.routeros.RouterOsUpnpWire { enabled: upnp.enabled },
+                    } }
+                  }
+              }
+          }
+      }
+  }
+}
+
+type ObservedFilterRule {
+  chain: String
+  action: String
+  out_interface_list: String
+  dst_address_list: String
+  disabled: String
+}
+
+type ObservedDhcpClient {
+  id: String
+  interface: String
+  use_peer_dns: String
+}
+
+type SiteRouterCitizenshipObserved {
+  address_list: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressListEntryWire>
+  filter: std.types.List<ObservedFilterRule>
+  resolvers: String
+  dhcp_clients: std.types.List<ObservedDhcpClient>
+  upnp_enabled: String
+}
+
+fn citizenship_text(x: std.optional.Optional<String>) -> String {
+  match x {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
+  }
+}
+
+fn observe_site_router_citizenship(w: SiteRouterCitizenshipWire) -> SiteRouterCitizenshipObserved {
+  SiteRouterCitizenshipObserved {
+    address_list: map(w.address_list, e => extdeps.mikrotik.routeros.RouterOsAddressListEntryWire { list: e.list, address: e.address }),
+    filter: map(w.filter, r => ObservedFilterRule {
+      chain: r.chain, action: r.action,
+      out_interface_list: citizenship_text(x: r.out_interface_list),
+      dst_address_list: citizenship_text(x: r.dst_address_list),
+      disabled: citizenship_text(x: r.disabled),
+    }),
+    resolvers: citizenship_text(x: w.dns.servers),
+    dhcp_clients: map(w.dhcp_clients, c => ObservedDhcpClient { id: c.id, interface: c.interface, use_peer_dns: citizenship_text(x: c.use_peer_dns) }),
+    upnp_enabled: citizenship_text(x: w.upnp.enabled),
+  }
+}
+
+type SiteRouterCitizenshipDeviation
+  = NonInternetEntryMissing { address: std.types.NonEmptyStr }
+  | NonInternetRefusalMissing
+  | ResolversDiffer { reported: String }
+  | PeerResolversInUse { id: String, interface: String }
+  | UpnpEnabled { reported: String }
+
+fn refuses_non_internet(goal: SiteRouterCitizenshipIntent, r: ObservedFilterRule) -> Bool {
+  r.chain == (goal.forward_chain as String) && r.action == (goal.refusal_action as String)
+    && r.out_interface_list == (goal.wan_list as String) && r.dst_address_list == (goal.non_internet_list as String)
+    && r.disabled != "true"
+}
+
+fn site_router_citizenship_deviations(goal: SiteRouterCitizenshipIntent, observed: SiteRouterCitizenshipObserved) -> std.types.List<SiteRouterCitizenshipDeviation> {
+  let entries = flat_map(goal.non_internet, a =>
+    if any(observed.address_list, e => e.list == (goal.non_internet_list as String) && e.address == (a as String)) { [] }
+    else { [NonInternetEntryMissing { address: a }] })
+  let refusal = if any(observed.filter, r => refuses_non_internet(goal: goal, r: r)) { [] } else { [NonInternetRefusalMissing] }
+  let resolvers = if observed.resolvers == (goal.resolvers as String) { [] } else { [ResolversDiffer { reported: observed.resolvers }] }
+  let peers = flat_map(observed.dhcp_clients, c =>
+    if c.use_peer_dns == "false" { [] } else { [PeerResolversInUse { id: c.id, interface: c.interface }] })
+  let upnp = if observed.upnp_enabled == "false" { [] } else { [UpnpEnabled { reported: observed.upnp_enabled }] }
+  entries + refusal + resolvers + peers + upnp
+}
+
+type SiteRouterCitizenshipChange
+  = AddNonInternetEntry { list: std.types.NonEmptyStr, address: std.types.NonEmptyStr }
+  | AddNonInternetRefusal { chain: std.types.NonEmptyStr, action: std.types.NonEmptyStr, wan_list: std.types.NonEmptyStr, list: std.types.NonEmptyStr }
+  | SetResolvers { servers: std.types.NonEmptyStr }
+  | StopPeerResolvers { id: String }
+  | DisableUpnp
+
+fn site_router_citizenship_remedy(goal: SiteRouterCitizenshipIntent, d: SiteRouterCitizenshipDeviation) -> SiteRouterCitizenshipChange {
+  match d {
+    NonInternetEntryMissing { address: a } => AddNonInternetEntry { list: goal.non_internet_list, address: a }
+    NonInternetRefusalMissing => AddNonInternetRefusal { chain: goal.forward_chain, action: goal.refusal_action, wan_list: goal.wan_list, list: goal.non_internet_list }
+    ResolversDiffer { reported: _ } => SetResolvers { servers: goal.resolvers }
+    PeerResolversInUse { id: i, interface: _ } => StopPeerResolvers { id: i }
+    UpnpEnabled { reported: _ } => DisableUpnp
+  }
+}
+
+type SiteRouterCitizenshipApplied
+  = SiteRouterCitizenshipChangeApplied
+  | SiteRouterCitizenshipChangeRefused { refusal: extdeps.transports.rest.RestRefusal }
+
+fn apply_site_router_citizenship_change(base: String, username: String, password: Secret, change: SiteRouterCitizenshipChange) -> SiteRouterCitizenshipApplied uses net: std.resources.Network {
+  match change {
+    AddNonInternetEntry { list: l, address: a } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.AddFirewallAddressListEntry(base: base, username: username, password: password, list: l as String, address: a as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterCitizenshipChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipChangeRefused { refusal: r }
+      }
+    AddNonInternetRefusal { chain: c, action: a, wan_list: w, list: l } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.AddFirewallFilterRule(base: base, username: username, password: password, chain: c as String, action: a as String, out_interface_list: w as String, dst_address_list: l as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterCitizenshipChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipChangeRefused { refusal: r }
+      }
+    SetResolvers { servers: s } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.SetDnsServers(base: base, username: username, password: password, servers: s as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterCitizenshipChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipChangeRefused { refusal: r }
+      }
+    StopPeerResolvers { id: i } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.SetDhcpClientUsePeerDns(base: base, username: username, password: password, id: i, use_peer_dns: "no") {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterCitizenshipChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipChangeRefused { refusal: r }
+      }
+    DisableUpnp =>
+      match extdeps.mikrotik.routeros.routeros.Rest.SetUpnpEnabled(base: base, username: username, password: password, enabled: "no") {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterCitizenshipChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipChangeRefused { refusal: r }
+      }
+  }
+}

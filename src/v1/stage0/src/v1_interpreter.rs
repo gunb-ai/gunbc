@@ -41,17 +41,21 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use im::HashMap as HamtMap;
 use im::OrdSet;
 use im::Vector as RrbVector;
 
-use crate::cli_run::value_to_wire_json;
+use crate::cli_run::{value_to_wire_json, value_to_wire_json_at};
+pub use crate::std_execution_mode::{
+    execution_mode_is_hermetic, execution_mode_is_record, execution_mode_is_wet_dispatch,
+    ExecutionMode,
+};
 use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
-use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
+use crate::v1_compiler_emit::extract_string_interp_parts;
+use crate::v1_compiler_emit_core_support::has_mock_prefix;
 use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
 // PR-2 of the emitted-REST-leak closure: the four declared-side RestBodyUndecodable cause renderers
 // below read their fixed wording from the single authority `v1.compiler.rest_cause_text`
@@ -112,7 +116,6 @@ impl Hash for Symbol {
 #[derive(Debug, Default)]
 pub struct SymbolInterner {
     index: HashMap<String, Symbol>,
-    calls: u64,
 }
 
 const CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP: usize = 16 * 1024 * 1024;
@@ -209,43 +212,14 @@ mod selected_identity_path_tests {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct InternStats {
-    pub calls: u64,
-    pub distinct: u64,
-    pub hits: u64,
-    pub heap_bytes: u64,
-    pub canonical_entries: u64,
-    pub canonical_retained_spelling_bytes: u64,
-    pub canonical_spelling_cap_bytes: u64,
-}
-
 impl SymbolInterner {
     pub fn intern(&mut self, s: &str) -> Symbol {
-        self.calls += 1;
         if let Some(&symbol) = self.index.get(s) {
             return symbol;
         }
         let symbol = Symbol(canonical_symbol_spelling(s));
         self.index.insert(s.to_string(), symbol);
         symbol
-    }
-
-    pub fn stats(&self) -> InternStats {
-        let distinct = self.index.len() as u64;
-        let canonical = CANONICAL_SYMBOLS
-            .get_or_init(|| std::sync::Mutex::new(CanonicalSymbolTable::default()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        InternStats {
-            calls: self.calls,
-            distinct,
-            hits: self.calls.saturating_sub(distinct),
-            heap_bytes: self.heap_bytes(),
-            canonical_entries: canonical.spellings.len() as u64,
-            canonical_retained_spelling_bytes: canonical.retained_spelling_bytes as u64,
-            canonical_spelling_cap_bytes: CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP as u64,
-        }
     }
 
     pub fn resolve(&self, sym: Symbol) -> &str {
@@ -257,14 +231,6 @@ impl SymbolInterner {
     pub fn get(&self, s: &str) -> Option<Symbol> {
         self.index.get(s).copied()
     }
-
-    fn heap_bytes(&self) -> u64 {
-        let mut bytes = (self.index.len() * std::mem::size_of::<(String, Symbol)>()) as u64;
-        for key in self.index.keys() {
-            bytes += key.len() as u64;
-        }
-        bytes
-    }
 }
 
 thread_local! {
@@ -272,27 +238,6 @@ thread_local! {
         const { std::cell::Cell::new(None) };
     static LEXICAL_BASE_ENV: std::cell::RefCell<Option<Rc<Env>>> =
         const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-thread_local! {
-    static CALL_ENV_DEPTH_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Default-off: when `interp_test_witness` is compiled in, the hook is a guarded no-op (one
-/// relaxed atomic load per `eval_call`) until a test arms it.
-#[cfg(any(test, feature = "interp_test_witness"))]
-static CALL_ENV_DEPTH_WITNESS_ARMED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn call_env_depth_witness_enabled() -> bool {
-    CALL_ENV_DEPTH_WITNESS_ARMED.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn arm_call_env_depth_witness_for_test() {
-    CALL_ENV_DEPTH_WITNESS_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn with_lexical_base_env<R>(base: &Rc<Env>, f: impl FnOnce() -> R) -> R {
@@ -310,10 +255,6 @@ fn with_lexical_base_env<R>(base: &Rc<Env>, f: impl FnOnce() -> R) -> R {
             }
         }
         let _guard = LexicalBaseGuard { prev };
-        #[cfg(any(test, feature = "interp_test_witness"))]
-        if call_env_depth_witness_enabled() {
-            CALL_ENV_DEPTH_PEAK.with(|peak| peak.set(0));
-        }
         f()
     })
 }
@@ -324,20 +265,6 @@ fn lexical_base_env(caller_env: &Rc<Env>) -> Rc<Env> {
             .clone()
             .unwrap_or_else(|| Env::root(caller_env))
     })
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn record_call_env_depth(env: &Env) {
-    if !call_env_depth_witness_enabled() {
-        return;
-    }
-    let depth = env.chain_depth();
-    CALL_ENV_DEPTH_PEAK.with(|peak| {
-        let current = peak.get();
-        if depth > current {
-            peak.set(depth);
-        }
-    });
 }
 
 // ── THE CHECKER'S RECORDED CALL TARGET, AND THE TIER LEDGER THAT RETIRES THE NAME SEARCH ──────
@@ -360,8 +287,8 @@ fn record_call_env_depth(env: &Env) {
 // survives with a non-zero count is a second answerer that has not been retired. (The tiers named
 // above are gone from the CALL ladder only: a bare name used as a VALUE still resolves by spelling in
 // `eval_var`, through `InterpContext::lookup_fn_from` — `site_resolved_fn` then the bare slot — which
-// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.) Same default-off
-// discipline as the call-env-depth witness above: compiled only under `interp_test_witness`, and at
+// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.)
+// The ledger is compiled only under `interp_test_witness`, and at
 // run time inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
 fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
     match node.expr_data.as_ref() {
@@ -898,25 +825,122 @@ fn last_qualified_segment(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
 
-fn coproduct_disj_node(ctx: &InterpContext, item: &Rc<Node>) -> Option<Rc<Node>> {
-    if item.connective == Connective::Disj && !item.children.is_empty() {
-        return Some(item.clone());
-    }
-    if let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() {
-        if node.connective == Connective::Disj && !node.children.is_empty() {
-            return Some(node.clone());
-        }
-    }
-    if let Some(rhs) = type_item_alias_rhs_name(ctx, item) {
-        return resolve_coproduct_type_node(ctx, &rhs);
-    }
-    None
+#[derive(Clone, Debug, PartialEq)]
+enum RuntimeTypeIdentity {
+    Declared(Rc<crate::std_decl_ref::DeclarationRef>),
+    TypeVariable {
+        id: String,
+        owner: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
+    },
+    Kernel(String),
+    Deferred,
 }
 
-/// The NODE-LOCAL half of [`coproduct_disj_node`]: the coproduct THIS ITEM ITSELF IS.
-///
+fn runtime_type_identity(node: &Rc<Node>) -> RuntimeTypeIdentity {
+    if let Some(d) = &node.declaration {
+        return match d.field.as_ref() {
+            crate::std_decl_ref::DeclField::WholeDeclaration => {
+                RuntimeTypeIdentity::Declared(d.clone())
+            }
+            crate::std_decl_ref::DeclField::TypeParameter { name } => {
+                RuntimeTypeIdentity::TypeVariable {
+                    id: name.clone(),
+                    owner: Some(d.clone()),
+                }
+            }
+            _ => RuntimeTypeIdentity::Deferred,
+        };
+    }
+    if let Some(id) = crate::v1_std_core::type_variable_binder_name(node.clone()) {
+        return RuntimeTypeIdentity::TypeVariable { id, owner: None };
+    }
+    if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+        node.clone(),
+        node.name.clone(),
+    ) {
+        return RuntimeTypeIdentity::Kernel(node.name.clone());
+    }
+    RuntimeTypeIdentity::Deferred
+}
+
+fn kernel_of_identity(identity: &RuntimeTypeIdentity) -> Option<&str> {
+    match identity {
+        RuntimeTypeIdentity::Kernel(name) => Some(name),
+        RuntimeTypeIdentity::Declared(d)
+            if crate::std_kernel_spelling::kernel_spelling_holds_home(
+                d.module_path.clone(),
+                d.decl_name.clone(),
+            ) =>
+        {
+            Some(&d.decl_name)
+        }
+        _ => None,
+    }
+}
+
+enum RuntimeTypeHead {
+    TypeVariable,
+    Kernel(String),
+    Structural(Rc<Node>),
+}
+
+fn runtime_type_head(
+    ctx: &InterpContext,
+    mut identity: RuntimeTypeIdentity,
+    reference: &str,
+) -> Result<RuntimeTypeHead, String> {
+    let mut visited = BTreeSet::new();
+    loop {
+        let d = match &identity {
+            RuntimeTypeIdentity::Declared(d) => d,
+            RuntimeTypeIdentity::TypeVariable { .. } => return Ok(RuntimeTypeHead::TypeVariable),
+            RuntimeTypeIdentity::Kernel(name) => return Ok(RuntimeTypeHead::Kernel(name.clone())),
+            RuntimeTypeIdentity::Deferred => return Err(reference.to_owned()),
+        };
+        if matches!(
+            kernel_of_identity(&identity),
+            Some("Int" | "Float" | "String")
+        ) {
+            return Ok(RuntimeTypeHead::Kernel(d.decl_name.clone()));
+        }
+        let key = format!("{}.{}", d.module_path, d.decl_name);
+        if !visited.insert(key.clone()) {
+            return Err(key);
+        }
+        let item = ctx
+            .indexes
+            .type_declarations
+            .get(&d.module_path)
+            .and_then(|types| types.get(&d.decl_name))
+            .cloned()
+            .ok_or_else(|| key.clone())?;
+        if item.connective != Connective::NoConnective {
+            return Ok(RuntimeTypeHead::Structural(item));
+        }
+        let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() else {
+            return Ok(RuntimeTypeHead::Structural(item));
+        };
+        let mut rhs = node;
+        while runtime_type_identity(rhs) == RuntimeTypeIdentity::Deferred
+            && crate::v1_compiler_infer_env::is_where_refinement_node(rhs.clone())
+        {
+            rhs = rhs.children.iter().next().ok_or_else(|| key.clone())?;
+        }
+        identity = runtime_type_identity(rhs);
+        if identity == RuntimeTypeIdentity::Deferred {
+            if rhs.connective != Connective::NoConnective {
+                return Ok(RuntimeTypeHead::Structural(rhs.clone()));
+            }
+            return Err(format!(
+                "{key} -> {}",
+                authored_name_at(ctx.si(), rhs.clone())
+            ));
+        }
+    }
+}
+
 /// Deliberately does NOT follow an alias right-hand side, because that tier needs an
-/// `InterpContext` and this runs during fragment derivation, before any scope exists. Missing
+/// `InterpContext` and this runs during index construction, before any scope exists. Missing
 /// such an arm is the safe direction -- the read stays in the ambiguous population rather than
 /// being excused by a resolution nothing verified.
 ///
@@ -936,28 +960,33 @@ fn fragment_coproduct_disj_node(item: &Rc<Node>) -> Option<Rc<Node>> {
     None
 }
 
-fn resolve_coproduct_type_node(ctx: &InterpContext, parent_enum: &str) -> Option<Rc<Node>> {
-    let bare = qualified_last_segment(parent_enum.to_string());
-    if let Some(item) = lookup_type_item_across_modules(ctx, parent_enum)
-        .or_else(|| lookup_type_item_across_modules(ctx, &bare))
-    {
-        if let Some(disj) = coproduct_disj_node(ctx, &item) {
-            return Some(disj);
+fn resolve_coproduct_type_node(
+    ctx: &InterpContext,
+    parent_enum: &str,
+    parent: &crate::std_target_representation::VariantParentIdentity,
+) -> Option<Rc<Node>> {
+    use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+    let identity = match parent {
+        VariantParentIdentity::VariantParentIdentified { key } => match key.as_ref() {
+            VariantParentKey::VariantParentDeclaration { declaration } => {
+                RuntimeTypeIdentity::Declared(declaration.clone())
+            }
+            VariantParentKey::VariantParentKernelType { kernel_name } => {
+                RuntimeTypeIdentity::Kernel(kernel_name.name.clone())
+            }
+        },
+        _ => RuntimeTypeIdentity::Deferred,
+    };
+    let missing = match runtime_type_head(ctx, identity, parent_enum) {
+        Ok(RuntimeTypeHead::Structural(item)) if item.connective == Connective::Disj => {
+            return Some(item)
         }
-        return Some(item);
-    }
-    for module in ctx.modules.iter() {
-        let env = module.type_env.clone();
-        let node =
-            crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), parent_enum.to_string())
-                .or_else(|| crate::v1_compiler_infer_env::lookup_type_by_name(env, bare.clone()))?;
-        if let Some(disj) = coproduct_disj_node(ctx, &node) {
-            return Some(disj);
-        }
-        if node.connective == Connective::Disj {
-            return Some(node);
-        }
-    }
+        Ok(_) => parent_enum.to_owned(),
+        Err(missing) => missing,
+    };
+    ctx.coproduct_type_refusal
+        .borrow_mut()
+        .get_or_insert(missing);
     None
 }
 
@@ -965,58 +994,38 @@ fn coproduct_parent_spellings_match(
     ctx: &InterpContext,
     value_parent: &str,
     pattern_parent: &str,
+    parent: &crate::std_target_representation::VariantParentIdentity,
 ) -> bool {
     if value_parent == pattern_parent {
         return true;
     }
-    let value_parent = value_parent.to_string();
-    if qualified_last_segment(value_parent.clone())
-        == qualified_last_segment(pattern_parent.to_string())
-    {
-        if let (Some(value_coproduct), Some(pattern_coproduct)) = (
-            resolve_coproduct_type_node(ctx, &value_parent),
-            resolve_coproduct_type_node(ctx, pattern_parent),
-        ) {
-            if Rc::ptr_eq(&value_coproduct, &pattern_coproduct) {
-                return true;
-            }
-            let value_authored = authored_name_at(ctx.si(), value_coproduct);
-            let pattern_authored = authored_name_at(ctx.si(), pattern_coproduct);
-            if value_authored == pattern_authored {
-                return true;
-            }
-        }
+    let Some(owner) = resolve_coproduct_type_node(ctx, pattern_parent, parent) else {
+        return false;
+    };
+    let name = authored_name_at(ctx.si(), owner.clone());
+    if let Some((module, name)) = value_parent.rsplit_once('.') {
+        return ctx
+            .indexes
+            .type_declarations
+            .get(module)
+            .and_then(|types| types.get(name))
+            .is_some_and(|item| Rc::ptr_eq(item, &owner));
     }
-    let coproduct = resolve_coproduct_type_node(ctx, pattern_parent);
-    match coproduct {
-        Some(coproduct_node) => {
-            let authored = authored_name_at(ctx.si(), coproduct_node.clone());
-            authored == value_parent
-                || qualified_last_segment(authored) == qualified_last_segment(value_parent.clone())
-        }
-        None => false,
-    }
+    name == value_parent || last_qualified_segment(&name) == value_parent
 }
 
 fn variant_arm_is_declared_in_coproduct(
     ctx: &InterpContext,
     variant_name: Symbol,
     pattern_parent: &str,
+    parent: &crate::std_target_representation::VariantParentIdentity,
 ) -> bool {
-    let coproduct = match resolve_coproduct_type_node(ctx, pattern_parent) {
-        Some(node) => node,
-        None => return false,
-    };
-    if coproduct.connective != Connective::Disj {
+    let Some(coproduct) = resolve_coproduct_type_node(ctx, pattern_parent, parent) else {
         return false;
-    }
-    let variant_last = qualified_last_segment(resolve_sym(variant_name));
-    for child in coproduct.children.iter() {
-        if qualified_last_segment(authored_name_at(ctx.si(), child.clone())) == variant_last {
-            return true;
-        }
-    }
-    false
+    };
+    coproduct.children.iter().any(|child| {
+        coproduct_arm_name_matches(variant_name.0, &authored_name_at(ctx.si(), child.clone()))
+    })
 }
 
 fn kernel_raw_payload_constructor(name: &str, parent: Option<&String>) -> bool {
@@ -1036,41 +1045,16 @@ fn record_pattern_type_name_matches(
     record_type_name: Symbol,
     pattern_name: &str,
     parent_enum: Option<&String>,
+    parent_identity: &crate::std_target_representation::VariantParentIdentity,
 ) -> bool {
     let resolved = resolve_sym(record_type_name);
     let name_matches = record_type_name == ctx.sym(pattern_name)
         || resolved == pattern_name
         || type_name_compatible(resolved.clone(), pattern_name.to_string());
-    match parent_enum {
-        Some(parent) => {
-            record_nominal_is_declared_variant_of_coproduct(ctx, resolved.clone(), parent)
-                || variant_arm_is_declared_in_coproduct(ctx, record_type_name, parent)
-                || name_matches
-        }
-        None => name_matches,
-    }
-}
-
-fn record_nominal_is_declared_variant_of_coproduct(
-    ctx: &InterpContext,
-    record_nominal: String,
-    pattern_parent: &str,
-) -> bool {
-    let coproduct = match resolve_coproduct_type_node(ctx, pattern_parent) {
-        Some(node) => node,
-        None => return false,
-    };
-    if coproduct.connective != Connective::Disj {
-        return false;
-    }
-    let record_last = qualified_last_segment(record_nominal.clone());
-    for child in coproduct.children.iter() {
-        let child_name = authored_name_at(ctx.si(), child.clone());
-        if child_name == record_nominal || qualified_last_segment(child_name) == record_last {
-            return true;
-        }
-    }
-    false
+    name_matches
+        || parent_enum.is_some_and(|parent| {
+            variant_arm_is_declared_in_coproduct(ctx, record_type_name, parent, parent_identity)
+        })
 }
 
 pub fn free_monoid_symbol_value_to_dotted_string(value: &Value) -> String {
@@ -1127,7 +1111,10 @@ pub fn free_monoid_symbol_value_to_dotted_string(value: &Value) -> String {
             }
         }
         other => {
-            panic!("free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {other:?}")
+            panic!(
+                "free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {}",
+                other.type_and_arm()
+            )
         }
     })
 }
@@ -1507,6 +1494,20 @@ impl Value {
             Value::Closure { .. } => "Closure",
             Value::Fn { .. } => "Fn",
             Value::Unit => "Unit",
+        }
+    }
+
+    fn type_and_arm(&self) -> String {
+        match self {
+            Value::Record { type_name, .. } if !resolve_sym(*type_name).is_empty() => {
+                resolve_sym(*type_name)
+            }
+            Value::Variant {
+                type_name,
+                variant_name,
+                ..
+            } => format!("{}.{}", resolve_sym(*type_name), resolve_sym(*variant_name)),
+            other => other.type_label().to_string(),
         }
     }
 
@@ -1953,9 +1954,105 @@ impl PartialEq for Value {
     }
 }
 
+/// One activation frame's bindings: what a call, a match arm, a closure application or a `let`
+/// binds, keyed by `Symbol`. A frame is built once, read by name, and dropped when the frame ends; it
+/// is never shared, extended in place after construction or iterated in key order, so it needs none of
+/// a persistent map's structure. It used to be an `im::HashMap` (a hash array mapped trie with an
+/// `Arc`-held hasher), whose allocation and drop were the largest single cost of a call: about 44% of
+/// an integer fold's step.
+///
+/// A frame of at most `ENV_FRAME_SCAN_MAX` members (every call frame in practice: a fn's parameters,
+/// a pattern's names) is a vector searched linearly; a larger one (the unit-arm frame, a wide
+/// parameter list) is a `std` hash map, so a lookup never scans more than that many members.
+/// `insert` keeps one member per name and the later value wins, which is what the map it replaces did.
+#[derive(Debug, Clone, Default)]
+pub struct EnvBindings {
+    frame: EnvFrame,
+}
+
+#[derive(Debug, Clone)]
+enum EnvFrame {
+    Scanned(Vec<(Symbol, Value)>),
+    Hashed(std::collections::HashMap<Symbol, Value>),
+}
+
+impl Default for EnvFrame {
+    fn default() -> Self {
+        EnvFrame::Scanned(Vec::new())
+    }
+}
+
+/// The largest frame searched linearly; one more member moves the frame to a hash map.
+const ENV_FRAME_SCAN_MAX: usize = 16;
+
+impl EnvBindings {
+    pub fn new() -> Self {
+        EnvBindings::default()
+    }
+
+    /// Bind `name`, replacing the value it already has in this frame.
+    pub fn insert(&mut self, name: Symbol, value: Value) {
+        match &mut self.frame {
+            EnvFrame::Scanned(members) => {
+                if let Some(slot) = members.iter_mut().find(|(n, _)| *n == name) {
+                    slot.1 = value;
+                } else if members.len() < ENV_FRAME_SCAN_MAX {
+                    members.push((name, value));
+                } else {
+                    let mut hashed: std::collections::HashMap<Symbol, Value> =
+                        std::mem::take(members).into_iter().collect();
+                    hashed.insert(name, value);
+                    self.frame = EnvFrame::Hashed(hashed);
+                }
+            }
+            EnvFrame::Hashed(map) => {
+                map.insert(name, value);
+            }
+        }
+    }
+
+    pub fn get(&self, name: &Symbol) -> Option<&Value> {
+        match &self.frame {
+            EnvFrame::Scanned(members) => members.iter().find(|(n, _)| n == name).map(|(_, v)| v),
+            EnvFrame::Hashed(map) => map.get(name),
+        }
+    }
+
+    pub fn contains_key(&self, name: &Symbol) -> bool {
+        self.get(name).is_some()
+    }
+
+    pub fn len(&self) -> usize {
+        match &self.frame {
+            EnvFrame::Scanned(members) => members.len(),
+            EnvFrame::Hashed(map) => map.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Bind every member of `other` in turn; a name `other` binds replaces this frame's value.
+    pub fn extend(&mut self, other: EnvBindings) {
+        match other.frame {
+            EnvFrame::Scanned(members) => {
+                for (name, value) in members {
+                    self.insert(name, value);
+                }
+            }
+            EnvFrame::Hashed(map) => {
+                for (name, value) in map {
+                    self.insert(name, value);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Env {
-    bindings: HashMap<Symbol, Value>,
+    bindings: EnvBindings,
     parent: Option<Rc<Env>>,
 }
 
@@ -1964,7 +2061,7 @@ pub struct Env {
 /// aborted the process on a deep chain. The outermost Env drop drains iteratively: contents of any
 /// Env released while it runs are queued on `ENV_DROP_QUEUE` rather than dropped in place.
 /// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
-type EnvContents = (HashMap<Symbol, Value>, Option<Rc<Env>>);
+type EnvContents = (EnvBindings, Option<Rc<Env>>);
 
 thread_local! {
     static ENV_DROP_DRAINING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -2010,12 +2107,12 @@ impl Drop for Env {
 impl Env {
     pub fn empty() -> Rc<Self> {
         Rc::new(Env {
-            bindings: HashMap::new(),
+            bindings: EnvBindings::new(),
             parent: None,
         })
     }
 
-    pub fn extend(parent: &Rc<Env>, bindings: HashMap<Symbol, Value>) -> Rc<Self> {
+    pub fn extend(parent: &Rc<Env>, bindings: EnvBindings) -> Rc<Self> {
         Rc::new(Env {
             bindings,
             parent: Some(parent.clone()),
@@ -2023,7 +2120,7 @@ impl Env {
     }
 
     pub fn with_binding(parent: &Rc<Env>, name: Symbol, value: Value) -> Rc<Self> {
-        let mut bindings = HashMap::new();
+        let mut bindings = EnvBindings::new();
         bindings.insert(name, value);
         Rc::new(Env {
             bindings,
@@ -2041,7 +2138,7 @@ impl Env {
         }
     }
 
-    /// Outermost frame of the parent-linked chain (globals / eager data env).
+    /// Outermost frame of the parent-linked chain.
     pub fn root(env: &Rc<Self>) -> Rc<Self> {
         let mut current = env.clone();
         while let Some(parent) = current.parent.clone() {
@@ -2049,14 +2146,15 @@ impl Env {
         }
         current
     }
+}
 
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    pub fn chain_depth(&self) -> usize {
-        1 + self
-            .parent
-            .as_ref()
-            .map(|parent| parent.chain_depth())
-            .unwrap_or(0)
+/// The value of a `return` on its way to its function's frame; printed by its type.
+#[derive(Clone)]
+pub struct ReturnedValue(Value);
+
+impl fmt::Debug for ReturnedValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.type_and_arm())
     }
 }
 
@@ -2079,6 +2177,14 @@ pub enum InterpError {
     /// string: the count is the refusal's whole content, and a sentence cannot be told apart from
     /// any other type error by a caller or a witness classifier. `at` names the fn, or the closure
     /// application, whose frame crossed the limit.
+    /// A tail self-call frame loop (TAIL FRAME REUSE) exceeded TAIL_ITERATION_LIMIT inside ONE
+    /// activation. This is the refusal `CallDepthExceeded` issued for the same run before frame
+    /// reuse, kept fail-closed at the same count: a divergent tail self-recursion refuses,
+    /// typed and located, it does not hang.
+    TailDivergenceExceeded {
+        limit: u32,
+        at: String,
+    },
     CallDepthExceeded {
         limit: u32,
         at: String,
@@ -2120,7 +2226,7 @@ pub enum InterpError {
         refusal: crate::coproduct_reflection::DeclFactsKeyedRefusal,
     },
     PatternMatchFailure {
-        value: String,
+        found: String,
     },
     /// A match-arm guard evaluated to a non-`Bool`. The guard decides whether a structurally
     /// matching arm admits; a value that is neither `true` nor `false` answers neither, so the
@@ -2136,6 +2242,17 @@ pub enum InterpError {
     /// Rust emitter consumes.
     VariantRealizationRefused {
         detail: String,
+    },
+    CastTypeUnresolved {
+        name: String,
+        at: String,
+    },
+    /// A match arm's pattern named a coproduct that no declaration in the prepared scope carries,
+    /// so whether the scrutinee is one of its arms is undecided; the match refuses at `at` rather
+    /// than falling through to a later arm.
+    CoproductTypeUnresolved {
+        parent: String,
+        at: String,
     },
     /// A REST response value did not inhabit the coproduct its declared output type names.
     /// Raised by `decode_json_by_declared_type`; see `RestResponseDecodeRefusal`.
@@ -2156,7 +2273,7 @@ pub enum InterpError {
         what: String,
     },
     EarlyReturn {
-        value: Value,
+        value: ReturnedValue,
     },
     AuthDeclaredButUnwired {
         service: String,
@@ -2320,6 +2437,16 @@ pub enum InterpError {
 }
 
 impl InterpError {
+    fn escapes_witness_frame(&self) -> bool {
+        matches!(
+            self,
+            Self::HostEffectRefused { .. }
+                | Self::NoSuchFunction { .. }
+                | Self::CastTypeUnresolved { .. }
+                | Self::CoproductTypeUnresolved { .. }
+        )
+    }
+
     /// The one constructor for `HostIoFailed`, so every effect site maps the host error the same
     /// way.
     pub fn host_io(operation: &'static str, path: &std::path::Path, e: &std::io::Error) -> Self {
@@ -2426,6 +2553,10 @@ impl fmt::Display for InterpError {
                     elapsed_ms, budget_ms
                 )
             }
+            InterpError::TailDivergenceExceeded { limit, at } => write!(
+                f,
+                "tail self-call frame loop reached iteration limit {{ limit: {limit}, at: {at} }}"
+            ),
             InterpError::CallDepthExceeded { limit, at } => write!(
                 f,
                 "call depth exceeded {} at {} -- the interpreted call chain did not terminate within the limit (a divergent chain, or a host seam whose realization this binary lacks); refused, never a host stack overflow",
@@ -2440,6 +2571,15 @@ impl fmt::Display for InterpError {
             InterpError::VariantRealizationRefused { detail } => {
                 write!(f, "{}", detail)
             }
+            InterpError::CastTypeUnresolved { name, at } => write!(
+                f,
+                "cast at {at} needs the type identity of `{name}`, which is unavailable in this program",
+            ),
+            InterpError::CoproductTypeUnresolved { parent, at } => write!(
+                f,
+                "match at {}: the pattern names coproduct `{}`, which no declaration in this program's scope carries, so whether the value is one of its arms is undecided",
+                at, parent
+            ),
             InterpError::PoolRootContributesNothing {
                 caller,
                 declared,
@@ -2460,11 +2600,11 @@ impl fmt::Display for InterpError {
                     crate::coproduct_reflection::decl_facts_keyed_refusal_sentence(refusal)
                 )
             }
-            InterpError::PatternMatchFailure { value } => {
-                write!(f, "non-exhaustive pattern match on: {}", value)
+            InterpError::PatternMatchFailure { found } => {
+                write!(f, "no arm of the match fits a value of type {}", found)
             }
             InterpError::MatchGuardNotBool { at, found } => {
-                write!(f, "match guard at {} evaluated to {}, not a Bool", at, found)
+                write!(f, "match guard at {} has a value of type {}, not a Bool", at, found)
             }
             InterpError::RestResponseUndecodable { refusal } => {
                 write!(f, "REST response undecodable: {}", refusal)
@@ -2582,7 +2722,7 @@ pub enum AuthResolution {
     /// The service declares no auth; unauthenticated send is correct.
     NoAuthDeclared,
     /// Auth is declared and a non-empty token was resolved; attach the header.
-    Resolved { header: String, token: String },
+    Resolved { header: AuthHeader, token: String },
     /// Auth is declared (svc_auth / svc_auth_input / svc_auth_source present) but no token
     /// resolved — the caller must raise a typed error, never send unauthenticated.
     DeclaredButUnwired { reason: String },
@@ -2592,11 +2732,202 @@ pub type InterpResult<T> = Result<T, InterpError>;
 
 type ServiceOp = (Rc<Node>, Rc<Node>);
 
+/// One stored call: the result, plus the LIVENESS WITNESSES for the key. The memo key is a
+/// vector of ADDRESSES, so an entry may only be served while every address in its key still
+/// names the allocation it named at store time -- the fn node and each argument carrier are
+/// held as `Weak` handles beside the entry, and the read refuses (see
+/// `allocation_keyed_memo_get`) as soon as any one of them dies. This is the same rule the
+/// cross-claim content-hash memo applies through `eval_recompute_memo_get` and
+/// `CompositeWeak::alive`; one rule, one place, here as there.
+#[derive(Clone)]
+struct AllocationKeyedMemoEntry {
+    result: Value,
+    arg_weaks: Vec<CompositeWeak>,
+    fn_weak: std::rc::Weak<Node>,
+    /// Bytes this entry contributes to `AllocationKeyedMemo::bytes` (portable payload plus
+    /// `ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES`). Kept on the entry so a re-store under
+    /// the same key nets the old accounting out instead of double-charging the budget.
+    accounted: usize,
+}
+
 #[derive(Default)]
 struct AllocationKeyedMemo {
-    map: HashMap<(usize, Vec<usize>), Value>,
-    keepalive: Vec<Value>,
-    keepalive_fns: Vec<Rc<Node>>,
+    map: HashMap<(usize, Vec<usize>), AllocationKeyedMemoEntry>,
+    /// Admission is by RESOLVED DECLARATION IDENTITY, never by a call-site spelling: the six
+    /// rostered declarations are resolved ONCE through the registry's own lookup (no new
+    /// by-spelling binder) and their fn-node addresses compared against the call's RESOLVED
+    /// node. A foreign homonym of an admitted callee is therefore not memoized, and the one
+    /// real declaration keeps one answer under both the bare and the qualified spelling.
+    /// The precedent for this admission shape is the cross-claim tier
+    /// (`install_cross_claim_pure_share_roster`; review 57446 F1: "two modules may declare the
+    /// same bare name, and merging them would report one producer that does not exist").
+    roster_ptrs: Option<std::collections::HashSet<usize>>,
+    /// The roster's fn-node Rcs, held so the identity set is never compared against a recycled
+    /// address. Bounded by the roster: one Rc per admitted declaration, AST nodes owned by the
+    /// registry anyway. This is the ONLY retention the memo has: the argument vectors the old
+    /// `keepalive` pinned for the ctx's lifetime (whole parse trees, tens of MiB per admitted
+    /// call) are gone -- liveness is validated, not prevented.
+    roster_keepalive: Vec<Rc<Node>>,
+    roster_unresolved: u64,
+    /// Which resolved declaration each rostered address answers to, so a store can be
+    /// ATTRIBUTED to the callee whose result holds bytes (manager msg_7cfc1408: "name which
+    /// callee's results hold the bytes"). Built once, beside `roster_ptrs`, from the same
+    /// qualified lookups -- no second binder.
+    roster_qn_by_ptr: std::collections::HashMap<usize, String>,
+    /// (stores, accounted bytes) per qualified callee name.
+    stores_by_qn: std::collections::HashMap<String, (u64, usize)>,
+    hits: u64,
+    misses: u64,
+    stale_refusals: u64,
+    stores: u64,
+    refused_entry_cap: u64,
+    refused_byte_budget: u64,
+    /// Entries REMOVED because their key witnesses had died -- such an entry can never serve
+    /// (get refuses a dead witness), so freeing it cannot cost a hit; it only releases bytes
+    /// that were retained for nothing. This is what keeps a fresh-parse loop FLAT: each round
+    /// mints fresh carriers and hence fresh keys, and the previous round's entries die with
+    /// the previous tree. Retention tracks LIVE demand, not the history of keys.
+    purged_entries: u64,
+    purged_bytes: usize,
+    /// When the next dead-witness sweep runs (`DeadEntrySweep`, shared with the recompute
+    /// hash memo). Every store attempt counts toward it, refused ones included, so a budget held
+    /// by dead entries is swept.
+    sweep: DeadEntrySweep,
+    /// Stores of results that TRANSITIVELY CARRY a tree (Value::Fn / Value::Closure, or a
+    /// container holding one). A stored tree-carrying result pins what the weak keys no longer
+    /// do -- retention through the payload instead of the key. The memo's job is answering pure
+    /// scalar producers (content_hash, well_formed, ...); a fold whose result IS a tree is
+    /// recomputed, not hoarded (leaf #17984 done-when: normalizing N fresh modules stays FLAT).
+    // stores refused because the result holds a tree (Fn/Closure in its walk)
+    refused_tree_payload: u64,
+    non_portable_stores: u64,
+    bytes: usize,
+}
+
+/// The admitted callees, by QUALIFIED PATH, resolved to declarations at first use.
+const ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS: [&str; 6] = [
+    "v2.std.node.content_hash",
+    "v2.std.node.well_formed",
+    "v2.std.node.locally_well_formed",
+    "v2.std.node.fold_node",
+    "v2.std.node.fold_node_content_hash",
+    "v2.std.node.node_subtree_count",
+];
+
+/// Counted and disclosed, never silent: a refusal to store costs a recomputation, never
+/// correctness, and every refusal is counted. The VALUES coincide with the cross-claim tier's
+/// (CROSS_CLAIM_PURE_MEMO_ENTRY_CAP / CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET) but this is NOT the
+/// same policy and does not share the constants:
+/// - The entry cap sizes THIS memo's legitimate population: admitted callees are the six
+///   v2.std.node readers, and every distinct LIVE argument allocation that is called more than
+///   once deserves a key. With honest per-entry accounting (below) the COUNT is no longer
+///   the binding limit -- the byte budget is -- so this is insurance against a pathological
+///   map only: a fold that mints an unbounded stream of one-call carriers. The earlier 4096
+///   starved the memo on the lc route (244,027 refused_cap against 4,741 hits, manager
+///   msg_9c32a26a); main has no count limit at all.
+/// - The byte budget guards a different hazard than cross-claim's: the five digest/Bool/Int
+///   callees return at most a few hundred bytes; the budget exists for FOLD_NODE, whose
+///   result is the fold's R and can be any value the program builds. 256 MiB is orders of
+///   magnitude above any legitimate fold result stored by one context, and its harm class is
+///   the same ctx-lifetime retention regression (the 2026-07-10 20 GiB class) the cross-claim
+///   budget cites -- same harm, its own line of defence, sized by this memo's result shape
+///   rather than cross-claim's fill population. Every stored byte is now counted, including
+///   a fixed per-entry map/key/weak overhead, so the budget binds the WHOLE retention and
+///   the count merely follows.
+const ALLOCATION_KEYED_MEMO_ENTRY_CAP: usize = 1_000_000;
+const ALLOCATION_KEYED_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
+/// Per-entry overhead the portable sizing cannot see (HashMap slot, the key's `Vec<usize>`
+/// allocation, the arg-witness and fn weaks, the entry struct). 192 bytes is a conservative
+/// per-entry upper bound for these shapes; counting it makes the byte budget an honest cap
+/// on total retained memory rather than payload-only, which is what lets the count limit
+/// stand down.
+const ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES: usize = 192;
+/// THE ONE SWEEP SCHEDULE FOR A CONTEXT-LIFETIME MEMO KEYED BY ALLOCATION ADDRESS. Such a memo
+/// holds, per entry, a weak witness of the allocation its key names (`CompositeWeak`, plus the
+/// fn weak for the allocation-keyed memo), and its read refuses an entry whose witness died. A
+/// dead-witness entry can therefore never serve again, so dropping it is exact: it cannot cost
+/// a hit, and it releases the slot and the dead allocation's `RcBox` the weak still holds.
+/// Without a sweep such entries live until the context dies -- a fresh-parse loop ratchets the
+/// allocation-keyed memo up to its budget (manager msg_a83aa876), and a long-lived serve process
+/// grew the recompute hash memo by every composite each request keyed. Expiry is by DEATH, never
+/// by age or recency: a TTL or LRU would evict live entries on a guess and keep dead ones until
+/// their turn.
+///
+/// WHEN: after `max(DEAD_ENTRY_SWEEP_FLOOR, L_prev)` ATTEMPTS since the previous sweep, where
+/// `L_prev` is the live count that sweep left. An attempt is every store: a new entry, a
+/// replacement under an existing key, and -- in a memo with an admission cap -- a refused store.
+/// Admission pressure must bring the sweep closer, or a table whose budget is held by dead
+/// entries refuses every fresh store and never sweeps again; and replacements must count, or a
+/// workload whose fresh allocations reuse freed addresses never sweeps the dead ones it left.
+///
+/// WHAT THAT BOUNDS, kept apart because they differ:
+/// - LOGICAL ENTRIES between two sweeps: `N <= L_prev + max(DEAD_ENTRY_SWEEP_FLOOR, L_prev)`.
+///   New entries are at most the attempts since that sweep. The bound uses the live count at the
+///   PREVIOUS sweep, not the current one: once a large live population dies, up to `L_prev` dead
+///   entries stay until that many more attempts arrive.
+/// - SWEEP COST: a sweep visits the table's whole allocated capacity, empty slots included, and
+///   is paid for by the `max(DEAD_ENTRY_SWEEP_FLOOR, L_prev)` attempts before it -- O(1) amortized
+///   per attempt only while capacity stays proportional to that interval. Removing entries never
+///   shrinks a `std` table -- and `capacity()` is only a lower bound on what a scan visits, so
+///   the hash memo tracks its full capacity itself -- so after a burst dies the table is shrunk
+///   once (`shrink_target`);
+///   a refusal against a table full of live entries is counted the same way, so it too costs O(1)
+///   amortized and every live entry survives.
+/// - ALLOCATED CAPACITY and PROCESS RSS are not the entry count: capacity follows the largest
+///   population since the last shrink, and RSS also depends on what the allocator returns.
+///
+/// A fixed interval would rescan a large live set every few inserts; a sweep at every evaluation
+/// root would rescan it at every root, which a serve request opens several of.
+///
+/// SEED MAINTENANCE, NOT A CACHE FRAMEWORK: both memos that use this schedule are slated for
+/// deletion with the seed's input-keyed memos (`gunbc.planning.piece.input_keyed_memos_are_deleted`,
+/// `gunbc.plans.demand_engine_program`); this schedule keeps a long-lived process bounded until
+/// then.
+#[derive(Default, Debug, Clone, Copy)]
+struct DeadEntrySweep {
+    attempts_since: u64,
+    live_after_last: usize,
+    /// Sweeps run, and the table capacity they visited (the full capacity, 7/8 of a `std`
+    /// table's buckets): the cost a control reads.
+    #[cfg(test)]
+    sweeps: u64,
+    #[cfg(test)]
+    slots_scanned: u64,
+}
+
+/// The fewest attempts between two sweeps: well above a small working set, so a memo that never
+/// grows past it is scanned rarely.
+const DEAD_ENTRY_SWEEP_FLOOR: u64 = 1024;
+
+impl DeadEntrySweep {
+    /// Count one store attempt (new, replacing or refused); `true` when the caller must sweep
+    /// now and then report it through `swept`.
+    fn note_attempt(&mut self) -> bool {
+        self.attempts_since = self.attempts_since.saturating_add(1);
+        self.attempts_since >= DEAD_ENTRY_SWEEP_FLOOR.max(self.live_after_last as u64)
+    }
+
+    /// A sweep finished: `live` entries survived, and it visited `scanned` slots.
+    fn swept(&mut self, live: usize, scanned: usize) {
+        self.attempts_since = 0;
+        self.live_after_last = live;
+        #[cfg(test)]
+        {
+            self.sweeps += 1;
+            self.slots_scanned += scanned as u64;
+        }
+        #[cfg(not(test))]
+        let _ = scanned;
+    }
+
+    /// After a sweep, the capacity to shrink a `std` table to, only when it has collapsed far
+    /// below what it holds: more than four times `max(floor, live)` shrinks to twice that. The
+    /// hysteresis keeps a steady population from being reallocated sweep after sweep, and the
+    /// shrink's own cost is no more than the scan that preceded it.
+    fn shrink_target(capacity: usize, live: usize) -> Option<usize> {
+        let keep = (DEAD_ENTRY_SWEEP_FLOOR as usize).max(live);
+        (capacity > 4 * keep).then_some(2 * keep)
+    }
 }
 
 /// Origin-free mirror of `Value`, used as the cross-claim memo's storage shape.
@@ -3170,17 +3501,6 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
     })
 }
 
-thread_local! {
-    /// The most recent typed store refusal, retained for the warm path's line-stop message.
-    static CROSS_CLAIM_LAST_UNPORTABLE: RefCell<Option<(String, ServeCacheValueNotPortable)>> =
-        const { RefCell::new(None) };
-}
-
-/// The most recent typed store refusal `(producer bare name, refusal)`, taken (cleared).
-pub fn cross_claim_take_last_unportable() -> Option<(String, ServeCacheValueNotPortable)> {
-    CROSS_CLAIM_LAST_UNPORTABLE.with(|c| c.borrow_mut().take())
-}
-
 #[derive(Default)]
 struct CrossClaimPureMemo {
     /// Hash-bucketed like the eval-frame memo, served ONLY after the stored argument row
@@ -3222,9 +3542,8 @@ struct CrossClaimPureMemo {
     bytes: usize,
     /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
     below_cost_floor: u64,
-    /// Stores refused because the value failed TOTAL reification (`ServeCacheValueNotPortable`).
-    /// Counted, and the most recent refusal is retained for the warm path's diagnostics.
-    unportable_refusals: u64,
+    #[cfg(test)]
+    serves: u64,
 }
 
 /// One retained call: its argument row in portable form, each composite argument's content digest
@@ -3367,6 +3686,7 @@ fn cross_claim_entry_matches(
     Some(true)
 }
 
+#[cfg(test)]
 /// Composite-argument reifications performed by lookups so far (see `lookup_arg_reifies`).
 pub fn cross_claim_lookup_arg_reify_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().lookup_arg_reifies)
@@ -3443,26 +3763,6 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
     })
 }
 
-/// Observes cross-claim memo traffic for the floor's shared-fill ledger. Installed by
-/// required-floor preparation; `None` outside it. The interpreter nets fill CPU via
-/// `record_shared_artifact_fill_cpu_nanos`; the observer carries the ledger rows and wall
-/// clock, which live in `cli_run`.
-pub struct CrossClaimShareObserver {
-    /// Called when an admitted call MAY become a fill — before it computes. Paired with
-    /// exactly one `on_fill` or `on_fill_abandon`, so a nesting ledger on the other side
-    /// (the floor's shared-fill child stack) stays balanced.
-    pub on_fill_begin: Box<dyn Fn()>,
-    /// (producer name, inclusive fill wall nanos, SELF fill wall nanos — inclusive minus
-    /// stored descendants) — called once per store that landed. CPU is netted inside the
-    /// interpreter (`record_shared_artifact_fill_cpu_nanos`) and appears nowhere here.
-    pub on_fill: Box<dyn Fn(&str, u128, u128)>,
-    /// The admitted call computed but did not store (effects, unportable value, cap,
-    /// duplicate key) — closes the `on_fill_begin`.
-    pub on_fill_abandon: Box<dyn Fn()>,
-    /// producer name — called once per served hit.
-    pub on_hit: Box<dyn Fn(&str)>,
-}
-
 thread_local! {
     static CROSS_CLAIM_PURE_MEMO: RefCell<CrossClaimPureMemo> =
         RefCell::new(CrossClaimPureMemo::default());
@@ -3474,8 +3774,6 @@ thread_local! {
     /// fn in the subject). Nodes are kept alive by `CROSS_CLAIM_FN_KEEPALIVE` at install.
     static CROSS_CLAIM_PURE_ROSTER: RefCell<std::collections::HashSet<usize>> =
         RefCell::new(std::collections::HashSet::new());
-    static CROSS_CLAIM_SHARE_OBSERVER: RefCell<Option<CrossClaimShareObserver>> =
-        const { RefCell::new(None) };
     /// Producers admitted by the DERIVED share (`v2.workflow.floor_pure_producer_share`
     /// `derive_cross_claim_share`): fn nodes whose admission is not the producer but specific
     /// call sites of it, so a call from any other site -- whose argument row the derivation never
@@ -3505,6 +3803,7 @@ struct CrossClaimSiteSet {
 }
 
 impl CrossClaimSiteSet {
+    #[cfg(test)]
     fn from_sites(sites: std::collections::HashSet<(String, i64, i64)>) -> CrossClaimSiteSet {
         let mut by_span: std::collections::HashMap<(i64, i64), Vec<String>> =
             std::collections::HashMap::new();
@@ -3534,6 +3833,7 @@ impl CrossClaimSiteSet {
     }
 }
 
+#[cfg(test)]
 /// Clears stored values, roster and observer together: the tier's lifetime is ONE prepared
 /// execution frame (called from register/clear of the floor's prepared authority), and a
 /// roster outliving its subject would let a later, differently-prepared evaluation store
@@ -3548,26 +3848,15 @@ pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_NET_ONLY_SITES.with(|n| n.borrow_mut().clear());
     CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(0));
     CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(0));
-    CROSS_CLAIM_STORE_DECLINES.with(|d| d.borrow_mut().clear());
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(0));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(0));
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = None);
-    // The prepared effect inputs are tier state too, and for the sharpest reason: a carry that
-    // outlived its subject would serve a later, differently-prepared evaluation a value acquired
-    // from ANOTHER COMMIT — a stale serve the key cannot catch, because the key represents the
-    // carried content and the carried content would be exactly what is wrong.
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow_mut().clear());
-    CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.set(false));
-    CROSS_CLAIM_IMPLICIT_CARRY.with(|m| m.borrow_mut().clear());
-    // The retained refusal is tier state too: leaving it across a reset is how a stale path
-    // outlives the store that produced it (review 57554).
-    CROSS_CLAIM_LAST_UNPORTABLE.with(|c| *c.borrow_mut() = None);
 }
 
+#[cfg(test)]
 /// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
 /// qualified spelling in a frame over the prepared subject). Replaces any previous roster and
-/// keeps the nodes alive for the tier's lifetime; the built-in `prepare_grammar` arm stays
-/// admitted, so roster-less surfaces (`gunbc run`) are unchanged.
+/// keeps the nodes alive for the tier's lifetime; the grammar-preparation declaration of the
+/// caller's index stays admitted, so roster-less surfaces (`gunbc run`) are unchanged.
 pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(nodes: I) {
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
     CROSS_CLAIM_PURE_ROSTER.with(|r| {
@@ -3578,23 +3867,32 @@ pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(n
     }
 }
 
+#[cfg(test)]
 /// Install the DERIVED share: each producer node is admitted at the listed call sites only.
-/// Adds to whatever the roster install admitted (carried-input producers keep their own
-/// admission); the site set replaces any previous derivation's.
+/// Roster admissions survive replacement of the derived site set.
 pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
+    ctx: &InterpContext,
 ) {
-    install_cross_claim_derived_share_with_net_only(nodes, sites, std::collections::HashSet::new())
+    install_cross_claim_derived_share_with_net_only(
+        nodes,
+        sites,
+        std::collections::HashSet::new(),
+        ctx,
+    )
 }
 
+#[cfg(test)]
 /// As `install_cross_claim_derived_share`, with the subset of `sites` that are net-only (see
 /// `CROSS_CLAIM_NET_ONLY_SITES`). A net-only site must also be in `sites`.
 pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
     net_only_sites: std::collections::HashSet<(String, i64, i64)>,
+    ctx: &InterpContext,
 ) {
+    let prepared_grammar = ctx.indexes.prepare_grammar_declaration.as_ref();
     CROSS_CLAIM_NET_ONLY_SITES
         .with(|n| *n.borrow_mut() = CrossClaimSiteSet::from_sites(net_only_sites));
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
@@ -3604,10 +3902,10 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     let previous: Vec<usize> =
         CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().iter().copied().collect());
     // A SITE GATE MAY ONLY NARROW WHAT THE DERIVATION ALONE ADMITS. A producer already admitted
-    // without a gate -- a carried-input producer on the roster, or the built-in `prepare_grammar`
-    // arm admitted by name -- keeps every call site: gating it would withdraw an admission the
-    // derivation never granted, which is how floor probe 37114012751 made 59 claims each
-    // re-prepare the grammar.
+    // without a gate -- a producer on the roster, or the grammar-preparation declaration of the
+    // caller's index (`prepared_grammar`, compared by node identity) -- keeps every call site:
+    // gating it would withdraw an admission the derivation never granted, which is how floor
+    // probe 37114012751 made 59 claims each re-prepare the grammar.
     let gated: Vec<usize> = CROSS_CLAIM_PURE_ROSTER.with(|r| {
         let mut r = r.borrow_mut();
         for ptr in &previous {
@@ -3616,7 +3914,7 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
         let mut gated = Vec::new();
         for node in &nodes {
             let ptr = Rc::as_ptr(node) as usize;
-            if node.name == "prepare_grammar" || r.contains(&ptr) {
+            if prepared_grammar.is_some_and(|decl| Rc::ptr_eq(decl, node)) || r.contains(&ptr) {
                 continue;
             }
             r.insert(ptr);
@@ -3691,12 +3989,11 @@ fn cross_claim_fill_below_cost_floor(guard: &CrossClaimFillGuard) -> bool {
 
 /// Publish one completed admitted fill: retain it in the tier, or -- at a net-only site -- net its
 /// cost from the paying claim without retaining the value. The cost floor applies to both: a fill
-/// below it is neither retained nor netted. Every declined outcome is counted by producer.
+/// below it is neither retained nor netted.
 fn publish_cross_claim_fill(
     ctx: &InterpContext,
     call_node: &Node,
     fn_node: &Rc<Node>,
-    func_name: &str,
     args: &[(Option<String>, Value)],
     value: &Value,
     fill_guard: Option<&CrossClaimFillGuard>,
@@ -3706,10 +4003,6 @@ fn publish_cross_claim_fill(
         if let Some(guard) = fill_guard {
             if cross_claim_fill_below_cost_floor(guard) {
                 CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().below_cost_floor += 1);
-                note_cross_claim_store_outcome(
-                    func_name,
-                    &CrossClaimStoreOutcome::RefusedBelowCostFloor,
-                );
                 retire_cross_claim_site_below_cost_floor(fn_node, call_node);
             } else {
                 guard.mark_stored();
@@ -3717,52 +4010,24 @@ fn publish_cross_claim_fill(
         }
         return;
     }
-    let outcome = store_cross_claim_pure_memo(ctx, fn_node, func_name, args, value, fill_guard);
-    note_cross_claim_store_outcome(func_name, &outcome);
+    let outcome = store_cross_claim_pure_memo(ctx, fn_node, args, value, fill_guard);
     if outcome == CrossClaimStoreOutcome::RefusedBelowCostFloor {
         retire_cross_claim_site_below_cost_floor(fn_node, call_node);
     }
 }
 
-/// Install the shared-fill observer for the cross-claim tier. `None` uninstalls.
-pub fn install_cross_claim_share_observer(observer: Option<CrossClaimShareObserver>) {
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = observer);
-}
-
-thread_local! {
-    /// Every store the tier DECLINED for an admitted fill, by (producer, cause): the fill ran and
-    /// was not retained, so its cost stayed on the paying claim. Counted here so a claim that pays
-    /// for an admitted identity is explained by the run's own log rather than inferred.
-    static CROSS_CLAIM_STORE_DECLINES: RefCell<std::collections::BTreeMap<(String, &'static str), u64>> =
-        const { RefCell::new(std::collections::BTreeMap::new()) };
-}
-
-/// The declined stores of admitted fills on this thread, as (producer, cause, count).
-pub fn cross_claim_store_declines() -> Vec<(String, &'static str, u64)> {
-    CROSS_CLAIM_STORE_DECLINES.with(|d| {
-        d.borrow()
-            .iter()
-            .map(|((producer, cause), n)| (producer.clone(), *cause, *n))
-            .collect()
-    })
-}
-
-fn note_cross_claim_store_outcome(func_name: &str, outcome: &CrossClaimStoreOutcome) {
-    if outcome.is_servable() || matches!(outcome, CrossClaimStoreOutcome::NotAdmitted) {
-        return;
-    }
-    CROSS_CLAIM_STORE_DECLINES.with(|d| {
-        *d.borrow_mut()
-            .entry((func_name.to_string(), outcome.cause()))
-            .or_insert(0) += 1;
-    });
-}
-
+#[cfg(test)]
 /// Derived-share fills declined below the cost floor on this thread — receipt fodder only.
 pub fn cross_claim_below_cost_floor_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().below_cost_floor)
 }
 
+#[cfg(test)]
+pub fn cross_claim_pure_memo_serves() -> u64 {
+    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().serves)
+}
+
+#[cfg(test)]
 /// (stores, overflow) for the cross-claim tier on this thread — receipt fodder only.
 pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
     CROSS_CLAIM_PURE_MEMO.with(|m| {
@@ -3782,17 +4047,22 @@ fn cross_claim_portable_args_match(
             .all(|((sn, sv), (an, av))| sn == an && portable_value_eq(sv, av))
 }
 
-fn cross_claim_pure_admitted(fn_node: &Rc<Node>, func_name: &str) -> bool {
-    func_name == "prepare_grammar"
-        || CROSS_CLAIM_PURE_ROSTER.with(|r| r.borrow().contains(&(Rc::as_ptr(fn_node) as usize)))
+const CROSS_CLAIM_PREPARED_GRAMMAR_MODULE: &str = "v2.compiler.parse";
+const CROSS_CLAIM_PREPARED_GRAMMAR_DECL: &str = "prepare_grammar";
+
+fn cross_claim_prepared_grammar_key() -> String {
+    format!(
+        "{CROSS_CLAIM_PREPARED_GRAMMAR_MODULE}.{}",
+        CROSS_CLAIM_PREPARED_GRAMMAR_DECL
+    )
 }
 
-fn cross_claim_observe_hit(func_name: &str) {
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-        if let Some(obs) = o.borrow().as_ref() {
-            (obs.on_hit)(func_name);
-        }
-    });
+fn cross_claim_pure_admitted(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
+    ctx.indexes
+        .prepare_grammar_declaration
+        .as_ref()
+        .is_some_and(|decl| Rc::ptr_eq(decl, fn_node))
+        || CROSS_CLAIM_PURE_ROSTER.with(|r| r.borrow().contains(&(Rc::as_ptr(fn_node) as usize)))
 }
 
 thread_local! {
@@ -3814,8 +4084,7 @@ struct CrossClaimFillFrame {
 }
 
 /// RAII scope for one admitted call that missed the cross-claim memo. Every path out of the
-/// call — store, non-store, error — runs `Drop`, which keeps the child stack and the
-/// observer's begin/record/abandon protocol balanced by construction.
+/// call runs Drop to keep the child stack balanced.
 struct CrossClaimFillGuard {
     func_name: String,
     cpu_started: u128,
@@ -3838,11 +4107,6 @@ impl CrossClaimFillGuard {
                 stored_children_wall: 0,
                 stored_children_steps: 0,
             })
-        });
-        CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-            if let Some(obs) = o.borrow().as_ref() {
-                (obs.on_fill_begin)();
-            }
         });
         CrossClaimFillGuard {
             func_name: func_name.to_string(),
@@ -3881,7 +4145,6 @@ impl Drop for CrossClaimFillGuard {
             // Net SELF time only: stored descendants already netted their own inclusive time.
             record_shared_artifact_fill_cpu_nanos(inclusive_cpu.saturating_sub(children_cpu));
             record_shared_artifact_fill_eval_steps(inclusive_steps.saturating_sub(children_steps));
-            let self_wall = inclusive_wall.saturating_sub(children_wall);
             CROSS_CLAIM_FILL_FRAMES.with(|s| {
                 if let Some(parent) = s.borrow_mut().last_mut() {
                     parent.stored_children_cpu =
@@ -3890,11 +4153,6 @@ impl Drop for CrossClaimFillGuard {
                         parent.stored_children_wall.saturating_add(inclusive_wall);
                     parent.stored_children_steps =
                         parent.stored_children_steps.saturating_add(inclusive_steps);
-                }
-            });
-            CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-                if let Some(obs) = o.borrow().as_ref() {
-                    (obs.on_fill)(&self.func_name, inclusive_wall, self_wall);
                 }
             });
         } else {
@@ -3908,11 +4166,6 @@ impl Drop for CrossClaimFillGuard {
                         parent.stored_children_wall.saturating_add(children_wall);
                     parent.stored_children_steps =
                         parent.stored_children_steps.saturating_add(children_steps);
-                }
-            });
-            CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-                if let Some(obs) = o.borrow().as_ref() {
-                    (obs.on_fill_abandon)();
                 }
             });
         }
@@ -3949,25 +4202,17 @@ fn cross_claim_args_hash(ctx: &InterpContext, args: &[(Option<String>, Value)]) 
 
 // This tier is the generic cross-claim pure memo, keyed on fn-node identity +
 // content-hashed args, admission held to a DECLARED
-// roster (`v2.workflow.floor_pure_producer_share`) plus the built-in `prepare_grammar` arm,
-// not every pure call: cross-claim retention is byte-unbounded by construction (the
+// roster (`v2.workflow.floor_pure_producer_share`) plus the caller's index grammar-preparation
+// declaration, not every pure call: cross-claim retention is byte-unbounded by construction (the
 // 2026-07-10 20GiB ctx-lifetime regression), so admission stays a bounded row.
 fn try_cross_claim_pure_memo(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
-    func_name: &str,
     args: &[(Option<String>, Value)],
 ) -> Option<Value> {
-    if !cross_claim_pure_admitted(fn_node, func_name) {
+    if !cross_claim_pure_admitted(ctx, fn_node) {
         return None;
     }
-    // A nullary call of a producer bound to a carried input is keyed on that input's CONTENT,
-    // so the entry a claim serves is the one preparation stored for THIS carrier and no other.
-    let carried_key_args = cross_claim_key_args(fn_node, args);
-    let args: &[(Option<String>, Value)] = match &carried_key_args {
-        Some(rows) => rows,
-        None => args,
-    };
     let args_hash = cross_claim_args_hash(ctx, args)?;
     let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
     // Hash first, then the argument row itself, so a hash collision cannot alias: each argument
@@ -3979,23 +4224,36 @@ fn try_cross_claim_pure_memo(
     // machinery it obsoletes.
     let mut fallback: Vec<Option<PortableValue>> = vec![None; args.len()];
     let mut reifies = 0u64;
+    #[cfg(test)]
+    let mut hit = false;
     let value = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let m = m.borrow();
         let bucket = m.map.get(&memo_key)?;
         for entry in bucket {
             match cross_claim_entry_matches(ctx, entry, args, &probes, &mut fallback, &mut reifies)
             {
-                Some(true) => return Some(Some(entry.served.clone())),
+                Some(true) => {
+                    #[cfg(test)]
+                    {
+                        hit = true;
+                    }
+                    return Some(Some(entry.served.clone()));
+                }
                 Some(false) => {}
                 None => return None,
             }
         }
         Some(None)
     });
-    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().lookup_arg_reifies += reifies);
-    let value = value.flatten()?;
-    cross_claim_observe_hit(func_name);
-    Some(value)
+    CROSS_CLAIM_PURE_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        m.lookup_arg_reifies += reifies;
+        #[cfg(test)]
+        if hit {
+            m.serves += 1;
+        }
+    });
+    value.flatten()
 }
 
 /// Store a just-computed admitted call. Fill cost is recorded (netted from the paying claim,
@@ -4023,12 +4281,7 @@ pub enum CrossClaimStoreOutcome {
     RefusedArgsNotHashable,
     /// The argument row failed TOTAL reification.
     RefusedArgsNotPortable,
-    /// The VALUE failed TOTAL reification. THE LOCATED REFUSAL IS CARRIED ON THE VARIANT, not
-    /// a side channel: review 57554 found that reading `CROSS_CLAIM_LAST_UNPORTABLE` for EVERY
-    /// non-servable outcome decorated a byte-budget or entry-cap refusal with a stale path/kind
-    /// from an earlier producer (only this arm writes the slot, nothing clears it) — one cause
-    /// carrying another's evidence, the fabrication this type removes. Binding the detail to
-    /// its arm makes the mismatch UNCONSTRUCTIBLE, not guarded (gunbc.design_argument::fail_closed).
+    /// Only a portability refusal carries a path and kind.
     RefusedValueNotPortable(ServeCacheValueNotPortable),
     /// The key population is at `CROSS_CLAIM_PURE_MEMO_ENTRY_CAP`.
     RefusedEntryCap,
@@ -4040,6 +4293,7 @@ pub enum CrossClaimStoreOutcome {
 }
 
 impl CrossClaimStoreOutcome {
+    #[cfg(test)]
     /// Whether the value is retained and servable to later claims after this attempt —
     /// true for a fresh store AND for one that found its entry already present.
     pub fn is_servable(&self) -> bool {
@@ -4049,6 +4303,7 @@ impl CrossClaimStoreOutcome {
         )
     }
 
+    #[cfg(test)]
     /// The located detail for the ONE arm that has any, so a caller cannot pair a cause with
     /// another cause's evidence.
     pub fn not_portable_detail(&self) -> Option<&ServeCacheValueNotPortable> {
@@ -4077,12 +4332,11 @@ impl CrossClaimStoreOutcome {
 fn store_cross_claim_pure_memo(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
-    func_name: &str,
     args: &[(Option<String>, Value)],
     result: &Value,
     fill_guard: Option<&CrossClaimFillGuard>,
 ) -> CrossClaimStoreOutcome {
-    if !cross_claim_pure_admitted(fn_node, func_name) {
+    if !cross_claim_pure_admitted(ctx, fn_node) {
         return CrossClaimStoreOutcome::NotAdmitted;
     }
     // THE COST FLOOR, applied to a derived producer's fill at the moment it would be retained: the
@@ -4096,13 +4350,6 @@ fn store_cross_claim_pure_memo(
             return CrossClaimStoreOutcome::RefusedBelowCostFloor;
         }
     }
-    // The same substitution the lookup makes, in the same place in the fold, so a warm and a
-    // serve cannot disagree about what the key represents.
-    let carried_key_args = cross_claim_key_args(fn_node, args);
-    let args: &[(Option<String>, Value)] = match &carried_key_args {
-        Some(rows) => rows,
-        None => args,
-    };
     let Some(args_hash) = cross_claim_args_hash(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
@@ -4112,21 +4359,9 @@ fn store_cross_claim_pure_memo(
     };
     let portable = match portable_value_from_ctx_at(ctx, result, &mut String::new()) {
         Ok(p) => p,
-        Err(refusal) => {
-            // TOTAL publication check: the first origin-bound child refuses the whole store,
-            // typed and located, and is retained so the warm path can stop the line with the
-            // exact path instead of a bare "not stored".
-            CROSS_CLAIM_LAST_UNPORTABLE
-                .with(|c| *c.borrow_mut() = Some((func_name.to_string(), refusal.clone())));
-            CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().unportable_refusals += 1);
-            return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal);
-        }
+        Err(refusal) => return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal),
     };
-    // The evaluated value's content identity, recorded for the caller BEFORE the presence
-    // check, so an `AlreadyPresent` warm still reports what THIS evaluation produced.
     let value_digest = portable_value_digest(&portable);
-    CROSS_CLAIM_LAST_STORE_DIGEST
-        .with(|d| *d.borrow_mut() = Some((func_name.to_string(), value_digest.clone())));
     let outcome = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let mut m = m.borrow_mut();
         if let Some(bucket) = m.map.get(&memo_key) {
@@ -4193,57 +4428,6 @@ fn store_cross_claim_pure_memo(
         }
     }
     outcome
-}
-
-thread_local! {
-    static CROSS_CLAIM_LAST_STORE_DIGEST: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
-}
-
-/// The portable-form digest of the value the most recent cross-claim store evaluated for
-/// `func_name`, taken (and cleared) so a later caller can never read an earlier producer's
-/// identity. `None` when that store refused before the value was reified.
-pub fn take_cross_claim_store_digest(func_name: &str) -> Option<String> {
-    CROSS_CLAIM_LAST_STORE_DIGEST.with(|d| match d.borrow_mut().take() {
-        Some((name, digest)) if name == func_name => Some(digest),
-        _ => None,
-    })
-}
-
-/// ONE PREPARED EFFECT INPUT, ACQUIRED ONCE AND CARRIED.
-///
-/// The floor acquires a committed carrier's content at PREPARATION and binds it for the
-/// prepared subject's lifetime, so the pure fold over it is a warm row: nullary from the row's
-/// point of view, because the input is bound before any claim runs. This is NOT a memo of an
-/// effect. Hermetic evaluation already classifies a readonly `Filesystem.Read`/`List` of a path
-/// `hermetic_checkout_input_disposition` confirms under the checkout root as INPUT ACCESS rather
-/// than a host effect, so the value is a function of the commit the run prepared and is constant
-/// across the whole subject; anything that wall cannot confirm is refused there and is therefore
-/// never carryable here.
-///
-/// `digest` is the carried CONTENT IDENTITY, minted through the same fnv1a64 structural family
-/// as `std.content_hash.content_hash_atom` (`v1_rt::atom_identity_hash` / `hash_combine`) — not
-/// a `DefaultHasher` hex wearing that carrier. `variant` is the outermost variant name when the
-/// carried value is one, carried for the floor's phase line so a run whose carrier REFUSED is
-/// diagnosable rather than silent: the floor never reads a domain type, but it can print which
-/// arm it carried, and "all seven claims refused identically" then reads as a carrier problem
-/// instead of a corpus one.
-#[derive(Clone)]
-pub struct PreparedEffectInputCarry {
-    pub identity: String,
-    pub digest: String,
-    pub variant: Option<String>,
-    value: Value,
-}
-
-impl PreparedEffectInputCarry {
-    /// The carried value's own disposition, for the receipt: the outermost variant name, or the
-    /// value's shape when it is not a variant. Never an interpretation of what the arm MEANS.
-    pub fn disposition(&self) -> String {
-        match &self.variant {
-            Some(v) => v.clone(),
-            None => "not-a-variant".to_string(),
-        }
-    }
 }
 
 /// A structural digest over the portable form — total, like the reification it walks, so no
@@ -4339,247 +4523,6 @@ fn portable_value_digest(v: &PortableValue) -> String {
     })
 }
 
-thread_local! {
-    /// ACQUISITION fn node -> the value acquired once at preparation. A claim's call of that
-    /// declaration is served this value instead of re-dispatching the read. Keyed on RESOLVED
-    /// NODE IDENTITY like every other admission here, so a bare-name homonym in another module
-    /// is a different declaration and is never served.
-    static CROSS_CLAIM_PREPARED_INPUT: RefCell<HashMap<usize, Rc<PreparedEffectInputCarry>>> =
-        RefCell::new(HashMap::new());
-    /// Whether ANY prepared input is installed on this thread. `eval_call` consults the carry on
-    /// every nullary call, and a `RefCell` borrow plus a hash lookup per call is a cost-shape
-    /// defect on the interpreter's hottest path when the usual answer is "none installed" —
-    /// gunbc.design_argument::how_to_work's bare-minimum-cost rule, which is not priced per site. A `Cell<bool>`
-    /// read answers the common case without touching the map, and is set only where the map is.
-    static CROSS_CLAIM_PREPARED_INPUT_PRESENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// PRODUCER fn node -> the carried input its value depends on, for rows whose producer
-    /// reaches the acquisition INSIDE itself (`ImplicitAcquisition`). The carried content is
-    /// folded into the key on both the warm and the serve, so such an entry is content-keyed
-    /// exactly as a parameterised one is — an entry stored under the EMPTY argument row would
-    /// serve a stale value the moment the carrier changed, which is the defect this map exists
-    /// to make unwritable.
-    ///
-    /// IT HOLDS THE ACQUISITION NODE AND NOT THE CARRY, and the difference is a real stale serve
-    /// rather than a style preference: an earlier cut stored a CLONE of the carry here, so
-    /// re-binding the acquisition to a different content left this map pointing at the old value,
-    /// the key stayed the same, and the producer was SERVED a value derived from the PREVIOUS
-    /// carrier. Its own control caught it before this landed
-    /// (`a_changed_carrier_content_is_not_served_the_value_derived_from_the_old_one`). One
-    /// authority for the carried value — the acquisition's binding — read through at every key
-    /// derivation.
-    static CROSS_CLAIM_IMPLICIT_CARRY: RefCell<HashMap<usize, usize>> =
-        RefCell::new(HashMap::new());
-}
-
-/// Acquire one prepared effect input: evaluate the NULLARY acquisition once in `ctx`, reify its
-/// value totally, and return the carry. Every failure is typed and located and none of them has
-/// an empty default — an unreadable or absent carrier reaches this as an evaluation error or as
-/// the domain's OWN refusal arm, and in the second case the refusal is what gets carried, so
-/// every claim receives the identical typed value it would have computed for itself.
-pub fn acquire_prepared_effect_input(
-    ctx: &InterpContext,
-    qualified_fn: &str,
-) -> Result<PreparedEffectInputCarry, String> {
-    with_active_ctx(ctx, || {
-        let fn_node = ctx
-            .lookup_fn(qualified_fn)
-            .ok_or_else(|| format!("no declaration named '{qualified_fn}' in this frame"))?
-            .clone();
-        if !fn_node.params.is_empty() {
-            return Err(format!(
-                "'{qualified_fn}' takes {} parameter(s): a prepared effect input must be NULLARY, \
-                 because a carried input WITH arguments is a different concept and must not \
-                 arrive under this one",
-                fn_node.params.len()
-            ));
-        }
-        let env = Env::empty();
-        let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &[], &env))
-            .map_err(|e| format!("{qualified_fn}: {e}"))?;
-        // TOTAL reification is the portability check AND the identity walk in one pass: a value
-        // carrying any origin-bound child refuses here, located, rather than being discovered
-        // when a later claim is handed something frame-bound.
-        let portable =
-            portable_value_from_ctx_at(ctx, &value, &mut String::new()).map_err(|r| {
-                format!(
-                    "{qualified_fn}: the acquired value is not portable at path {} (kind {})",
-                    if r.path_into_value.is_empty() {
-                        "<root>".to_string()
-                    } else {
-                        r.path_into_value.clone()
-                    },
-                    r.encountered_kind
-                )
-            })?;
-        let variant = match &value {
-            Value::Variant { variant_name, .. } => Some(ctx.resolve(*variant_name).to_string()),
-            _ => None,
-        };
-        Ok(PreparedEffectInputCarry {
-            identity: qualified_fn.to_string(),
-            digest: portable_value_digest(&portable),
-            variant,
-            value,
-        })
-    })
-}
-
-/// Bind an acquired input to its acquisition node for the prepared subject's lifetime. Cleared
-/// with the tier by `clear_cross_claim_pure_memos`, because a carry outliving its subject would
-/// serve a later, differently-prepared evaluation a value acquired from another commit.
-pub fn install_prepared_effect_input(acquisition_node: &Rc<Node>, carry: PreparedEffectInputCarry) {
-    let carry = Rc::new(carry);
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| {
-        m.borrow_mut()
-            .insert(Rc::as_ptr(acquisition_node) as usize, carry);
-    });
-    CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.set(true));
-    keep_cross_claim_fn(acquisition_node);
-}
-
-/// Declare that a producer's value depends on an already-installed carried input, for the
-/// `ImplicitAcquisition` shape.
-pub fn install_carried_input_producer(
-    producer_node: &Rc<Node>,
-    acquisition_node: &Rc<Node>,
-) -> Result<(), String> {
-    if !prepared_effect_input_is_bound(acquisition_node) {
-        return Err(
-            "the carried input named by this row is not installed; acquire it first".to_string(),
-        );
-    }
-    CROSS_CLAIM_IMPLICIT_CARRY.with(|m| {
-        m.borrow_mut().insert(
-            Rc::as_ptr(producer_node) as usize,
-            Rc::as_ptr(acquisition_node) as usize,
-        );
-    });
-    keep_cross_claim_fn(producer_node);
-    keep_cross_claim_fn(acquisition_node);
-    Ok(())
-}
-
-/// Whether an acquisition node currently has a carried value bound. The tier's lifetime is one
-/// prepared subject, and this is how a caller (or a control) asks whether that is still true —
-/// the binding must be gone once the tier is cleared, or a later differently-prepared evaluation
-/// could be served a value acquired from another commit.
-pub fn prepared_effect_input_is_bound(acquisition_node: &Rc<Node>) -> bool {
-    prepared_input_for(acquisition_node).is_some()
-}
-
-fn prepared_input_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>> {
-    if !CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.get()) {
-        return None;
-    }
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).cloned())
-}
-
-/// The CURRENT carried value a producer's key depends on, read through its acquisition's binding
-/// rather than from a snapshot taken at install.
-fn implicit_carry_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>> {
-    let acquisition = CROSS_CLAIM_IMPLICIT_CARRY
-        .with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).copied())?;
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&acquisition).cloned())
-}
-
-/// The KEY ARGUMENT ROW for a call: the caller's own arguments, except that a nullary call of a
-/// producer declared to depend on a carried input is keyed on that input's CONTENT. The value
-/// passed to the call is untouched — the producer is nullary and stays nullary; only the key
-/// learns what the call read.
-fn cross_claim_key_args(
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-) -> Option<Vec<(Option<String>, Value)>> {
-    if !args.is_empty() {
-        return None;
-    }
-    implicit_carry_for(fn_node)
-        .map(|carry| vec![(Some(carry.identity.clone()), carry.value.clone())])
-}
-
-/// Evaluate one carried-input warm row at preparation and seed the tier under its content key.
-///
-/// THE EFFECT WALL, and it is the check that separates "its only input is this carrier" from
-/// "we hope its only input is this carrier": with the carry installed, an `ImplicitAcquisition`
-/// producer's warm must dispatch NO effect. One that still reaches the world has a second input
-/// the key does not represent, so a stored value would be servable under a key that cannot see
-/// what it depended on — the stale serve this row kind exists to make unwritable. The floor
-/// refuses the row rather than storing it.
-pub fn warm_cross_claim_carried_input_producer(
-    ctx: &InterpContext,
-    qualified_fn: &str,
-    acquisition_fn: &str,
-    parameter: Option<&str>,
-) -> Result<CrossClaimStoreOutcome, String> {
-    with_active_ctx(ctx, || {
-        let fn_node = ctx
-            .lookup_fn(qualified_fn)
-            .ok_or_else(|| format!("no declaration named '{qualified_fn}' in this frame"))?
-            .clone();
-        let bare = qualified_fn.rsplit('.').next().unwrap_or(qualified_fn);
-        if !cross_claim_pure_admitted(&fn_node, bare) {
-            return Err(format!(
-                "'{qualified_fn}' did not resolve to an installed cross-claim roster identity"
-            ));
-        }
-        let acquisition_node = ctx
-            .lookup_fn(acquisition_fn)
-            .ok_or_else(|| format!("no declaration named '{acquisition_fn}' in this frame"))?
-            .clone();
-        let carry = prepared_input_for(&acquisition_node).ok_or_else(|| {
-            format!(
-                "'{acquisition_fn}' has no acquired value installed; a carried-input warm row \
-                 must be bound to its prepared input before it is warmed"
-            )
-        })?;
-        // THE TWO SHAPES DIFFER ONLY IN WHERE THE CONTENT ENTERS THE KEY, which is exactly the
-        // distinction the roster's `CarriedInputDependence` names. `BoundParameter` passes the
-        // carried value as the producer's own argument, so the ordinary key already represents
-        // it and a claim making the same call keys identically. `ImplicitAcquisition` calls the
-        // producer nullary and lets `cross_claim_key_args` fold the carried content into the key
-        // on the warm and on every serve — one substitution, made in one place, so a warm and a
-        // serve cannot disagree about what the key represents.
-        let call_args: Vec<(Option<String>, Value)> = match parameter {
-            Some(param) => vec![(Some(param.to_string()), carry.value.clone())],
-            None => {
-                if implicit_carry_for(&fn_node).is_none() {
-                    return Err(format!(
-                        "'{qualified_fn}' has no installed carried input; an \
-                         ImplicitAcquisition row must be bound to its prepared input before it \
-                         is warmed"
-                    ));
-                }
-                Vec::new()
-            }
-        };
-        let guard = CrossClaimFillGuard::enter(bare);
-        let env = Env::empty();
-        let effects_before = ctx.effect_observation_count.get();
-        let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &call_args, &env))
-            .map_err(|e| format!("{qualified_fn}: {e}"))?;
-        let dispatched = ctx
-            .effect_observation_count
-            .get()
-            .saturating_sub(effects_before);
-        if dispatched != 0 {
-            return Err(format!(
-                "PreparedEffectInputProducerStillDispatchesEffect producer={qualified_fn} \
-                 effects={dispatched} — with its carried input installed this producer still \
-                 reached the world, so it has an input the stored key does not represent; the \
-                 row is refused rather than stored under a key that cannot see what it read"
-            ));
-        }
-        Ok(store_cross_claim_pure_memo(
-            ctx,
-            &fn_node,
-            bare,
-            &call_args,
-            &value,
-            Some(&guard),
-        ))
-    })
-}
-
 #[cfg(test)]
 mod cross_claim_demand_census_tests {
     //! THE CENSUS'S OWN EVIDENCE. The discriminating fact is not that a fold aggregates — it is
@@ -4589,26 +4532,15 @@ mod cross_claim_demand_census_tests {
     //! than a decoration.
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
+    use im::vector as im_vec;
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_node, ExprData, SourceSpan};
 
     use super::{
         absorb_claim_recompute_demand, clear_cross_claim_demand_census, cross_claim_demand_rows,
         eval_recompute_key, eval_recompute_partial_key, eval_recompute_record,
-        eval_recompute_record_unkeyed, trace_totals, Env, ExecutionMode, InterpContext, Value,
+        eval_recompute_record_unkeyed, fresh_ctx, trace_totals, Env, Value,
     };
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     fn node_at(file: &str, start: i64) -> Rc<crate::v1_std_core::Node> {
         make_expr_node(
@@ -4933,22 +4865,30 @@ mod cross_claim_memo_tests {
 
     use im::{vector as im_vec, HashMap};
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_node, no_span, ExprData};
 
     use super::{
-        list_value, service_op_is_credential_bearing, store_cross_claim_pure_memo,
+        fresh_ctx, list_value, service_op_is_credential_bearing, store_cross_claim_pure_memo,
         try_cross_claim_pure_memo, ExecutionMode, InterpContext, InterpError, Value,
     };
 
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
+    fn ctx_admitting(declaration: &Rc<crate::v1_std_core::Node>) -> InterpContext {
+        let graph = crate::v1_compiler_infer_items::ResolvedGraph {
             modules: Rc::new(im_vec![]),
             item_registry: Rc::new(HashMap::new()),
             item_leaf_owner_modules: Rc::new(HashMap::new()),
             diagnostics: Rc::new(im_vec![]),
         };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
+        let mut indexes = InterpContext::build_scope_indexes(&graph, Rc::new(HashMap::new()));
+        {
+            let ix = Rc::get_mut(&mut indexes).expect("sole owner: fresh indexes");
+            ix.fn_nodes.insert(
+                super::cross_claim_prepared_grammar_key(),
+                declaration.clone(),
+            );
+            ix.prepare_grammar_declaration = Some(declaration.clone());
+        }
+        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
     }
 
     // Discriminating RED for the required-floor failure in
@@ -4983,7 +4923,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name, false).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         let bare = eval("bare");
         let qualified = eval("qualified");
@@ -5011,7 +4951,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name, false).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("literal_true"), Value::Bool(true));
         assert_eq!(eval("literal_false"), Value::Bool(false));
@@ -5044,7 +4984,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name, false).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("left_none"), eval("right_none"));
     }
@@ -5078,7 +5018,7 @@ mod cross_claim_memo_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e) => {
                 let msg = format!("{e}");
                 assert!(
@@ -5111,7 +5051,7 @@ mod cross_claim_memo_tests {
         ]));
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(
                     operation.contains("ReadKey"),
@@ -5226,9 +5166,634 @@ mod cross_claim_memo_tests {
         })]))
     }
 
+    #[test]
+    fn cast_parameters_are_distinct_from_types_and_kernel_carriers() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+type Boxed { raw: String }
+type Ticket nominal_opaque = String
+type Secret { code: Int }
+type A<Secret> = Secret
+type B<T> = T
+fn same<T>(x: T) -> T { x as T }
+fn number<Int>(x: Float) -> Int { x as Int }
+fn reject<T>(x: String, example: T) -> T { x as T }
+fn text() -> String { same(x: "abc") }
+fn boxed() -> String { same(x: Boxed { raw: "abc" }).raw }
+fn nominal() -> String { same(x: "abc" as Ticket) as String }
+fn integer() -> Int { number(x: 7.25) }
+fn unrelated() -> String { reject(x: "abc", example: "other") }
+fn shadowed() -> A<String> { "abc" as A<String> }
+fn plain() -> B<String> { "abc" as B<String> }
+"#
+            .into(),
+        );
+        assert!(!result
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
+        let mut failures = Vec::new();
+        for f in ["text", "boxed", "nominal"] {
+            let answer = run(f);
+            if !matches!(&answer, Ok(Value::Str(v)) if v.as_str() == "abc") {
+                failures.push(format!("{f}: {answer:?}"));
+            }
+        }
+        assert!(matches!(run("integer"), Ok(Value::Int(7))));
+        for (f, ty) in [("unrelated", "T"), ("shadowed", "A"), ("plain", "B")] {
+            let answer = run(f);
+            let expected = format!("cannot cast String to {ty}");
+            if !matches!(&answer, Err(InterpError::TypeError { msg }) if msg == &expected) {
+                failures.push(format!("{f}: {answer:?}"));
+            }
+        }
+        let a = ctx.lookup_fn_node("pc.m.A").unwrap();
+        let Some(InferredNode::Resolved { node }) = a.inferred.as_deref() else {
+            panic!()
+        };
+        let number = ctx.lookup_fn_node("pc.m.number").unwrap();
+        let mut jobs = vec![number.body.clone().unwrap()];
+        let target = loop {
+            let n = jobs.pop().unwrap();
+            if matches!(&*n.expr_data, ExprData::ExprCast) {
+                break n.type_annotation.clone().unwrap();
+            }
+            jobs.extend(n.children.iter().cloned());
+        };
+        for (n, owner, parameter) in [(node, "A", "Secret"), (&target, "number", "Int")] {
+            let binder = crate::std_decl_ref::decl_type_parameter_ref(
+                "pc.m".into(),
+                owner.into(),
+                parameter.into(),
+            );
+            if runtime_type_identity(n)
+                != (RuntimeTypeIdentity::TypeVariable {
+                    id: parameter.into(),
+                    owner: Some(binder),
+                })
+            {
+                failures.push(format!("{owner}: {:?}", n.declaration));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn cast_binders_survive_a_second_cast_a_let_and_parameter_defaults() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+fn twice<T>(x: T) -> T { (x as T) as T }
+fn via_let<T>(x: T) -> T {
+  let y = x as T
+  y as T
+}
+fn annotated<T>(x: T) -> T {
+  let y: T = x as T
+  y as T
+}
+fn number<Int>(example: Int, x: Int = 7.25 as Int) -> Int { x }
+fn displayed<Int>(example: Int, text: String = to_string(7.25 as Int)) -> String { text }
+fn default_let<T>(seed: T, n: Int = if true {
+  let y: T = 7
+  let z = y as T
+  z as Int
+} else { 0 }) -> Int { n }
+fn default_lambda<T>(seed: T, g: fn(T) -> T = v => v as T) -> T { g(seed) }
+fn binder_from_let() -> Int { default_let(seed: 7) }
+fn elements<T>(xs: List<T>) -> List<T> { map(xs, x => x as T) }
+fn from_map() -> String { join(elements(xs: ["a", "b", "c"]), "") }
+fn default_list<T>(seed: T, n: Int = if true {
+  let ys: List<T> = [7]
+  for y in ys { y as T }
+  7
+} else { 0 }) -> Int { n }
+fn from_list() -> Int { default_list(seed: 7) }
+fn binder_from_lambda() -> String { default_lambda(seed: "abc") }
+fn plain(x: Int = 7.25 as Int) -> Int { x }
+fn keep<T>(x: T, y: String = "abc" as String) -> String { y }
+fn nested() -> String { twice(x: "abc") }
+fn bound() -> String { via_let(x: "def") }
+fn annotated_text() -> String { annotated(x: "ghi") }
+fn omitted() -> Int { number(example: 1) }
+fn display() -> String { displayed(example: 1) }
+fn explicit() -> Int { number(example: 1, x: 8) }
+fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
+"#
+            .into(),
+        );
+        assert!(
+            !result.diagnostics.iter().any(|d| {
+                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+            }),
+            "{:?}",
+            result.diagnostics
+        );
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let mut failures = Vec::new();
+        for (f, expected) in [
+            ("nested", "abc"),
+            ("bound", "def"),
+            ("annotated_text", "ghi"),
+            ("omitted", "7"),
+            ("display", "7"),
+            ("binder_from_let", "7"),
+            ("from_list", "7"),
+            ("from_map", "abc"),
+            ("explicit", "8"),
+            ("ordinary", "7abc"),
+        ] {
+            let answer = run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
+            if !matches!(&answer, Ok(v) if v.to_string() == expected) {
+                failures.push(format!("{f}: {answer:?}"));
+            }
+        }
+        let answer = run_in_context_with_args(&ctx, "pc.m.binder_from_lambda", &[]);
+        if !matches!(&answer, Err(InterpError::TypeError {msg}) if msg=="cannot cast String to T") {
+            failures.push(format!("default lambda: {answer:?}"));
+        }
+        for (f, parameter) in [
+            ("number", "Int"),
+            ("displayed", "Int"),
+            ("twice", "T"),
+            ("via_let", "T"),
+            ("annotated", "T"),
+        ] {
+            let item = ctx.lookup_fn_node(&format!("pc.m.{f}")).unwrap();
+            let binder = crate::std_decl_ref::decl_type_parameter_ref(
+                "pc.m".into(),
+                f.into(),
+                parameter.into(),
+            );
+            let mut work = vec![item];
+            let mut casts = 0;
+            while let Some(n) = work.pop() {
+                work.extend(
+                    n.children
+                        .iter()
+                        .chain(n.params.iter())
+                        .chain(n.body.iter())
+                        .cloned(),
+                );
+                if !matches!(&*n.expr_data, ExprData::ExprCast) {
+                    continue;
+                }
+                casts += 1;
+                let resolved = cast_target(n.clone());
+                let target = checked_cast_target(&n, &resolved);
+                let owner = if parameter == "Int" {
+                    None
+                } else {
+                    Some(binder.clone())
+                };
+                let expected = RuntimeTypeIdentity::TypeVariable {
+                    id: parameter.into(),
+                    owner,
+                };
+                let actual = target.as_ref().map(runtime_type_identity);
+                if actual != Some(expected) {
+                    failures.push(format!("{f} target: {actual:?}"));
+                }
+                if let Some(InferredNode::Resolved { node }) = n.inferred.as_deref() {
+                    let answer = runtime_type_identity(node);
+                    if !matches!(&answer, RuntimeTypeIdentity::TypeVariable { id, .. } if id == parameter)
+                    {
+                        failures.push(format!("{f} result: {answer:?}"));
+                    }
+                }
+            }
+            assert_eq!(casts, if parameter == "Int" { 1 } else { 2 });
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_placeholder_and_a_boolean_keep_the_checked_variable_cast_answer() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+fn collision<lambda_param>(seed: lambda_param) -> lambda_param {
+  let k = fn(x) { x as lambda_param }
+  k("abc")
+}
+fn flag<Bool>(seed: Bool) -> Bool { true as Bool }
+fn untyped() -> Int { collision(seed: 7) }
+fn boolean() -> Bool { flag(seed: false) }
+"#
+            .into(),
+        );
+        assert!(!result.diagnostics.iter().any(|d| {
+            crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+        }));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let untyped = run_in_context_with_args(&ctx, "pc.m.untyped", &[]);
+        let boolean = run_in_context_with_args(&ctx, "pc.m.boolean", &[]);
+        assert!(
+            matches!(&untyped, Err(InterpError::TypeError { msg }) if msg == "cannot cast String to lambda_param")
+                && matches!(&boolean, Ok(Value::Bool(true))),
+            "untyped: {untyped:?}, boolean: {boolean:?}"
+        );
+    }
+
+    #[test]
+    fn a_cast_rejects_another_declarations_type_parameter_with_the_same_id() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            "module pc.m\nfn same<T>(x: T) -> T { x as T }\nfn other<T>(x: T) -> T { x }\n".into(),
+        );
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let mut work = vec![ctx
+            .lookup_fn_node("pc.m.same")
+            .unwrap()
+            .body
+            .clone()
+            .unwrap()];
+        let cast = loop {
+            let n = work.pop().unwrap();
+            if matches!(&*n.expr_data, ExprData::ExprCast) {
+                break n;
+            }
+            work.extend(n.children.iter().cloned());
+        };
+        let operand = cast_expr(cast.clone());
+        let Some(InferredNode::Resolved { node }) = operand.inferred.as_deref() else {
+            panic!()
+        };
+        let run = |owner: Option<&str>| {
+            let ty = Rc::new(Node {
+                declaration: owner.map(|name| {
+                    crate::std_decl_ref::decl_type_parameter_ref(
+                        "pc.m".into(),
+                        name.into(),
+                        "T".into(),
+                    )
+                }),
+                ..(**node).clone()
+            });
+            let value = Rc::new(Node {
+                inferred: Some(Rc::new(InferredNode::Resolved { node: ty })),
+                ..(*operand).clone()
+            });
+            let expr = Rc::new(Node {
+                children: Rc::new(im_vec![value, cast_target(cast.clone())]),
+                ..(*cast).clone()
+            });
+            let env = Env::with_binding(&Env::empty(), ctx.sym("x"), Value::Int(7));
+            with_active_ctx(&ctx, || eval_cast(&expr, &env, &ctx))
+        };
+        assert!(matches!(run(Some("same")), Ok(Value::Int(7))));
+        assert!(matches!(run(None), Ok(Value::Int(7))));
+        assert!(
+            matches!(run(Some("other")), Err(InterpError::TypeError { msg }) if msg == "cannot cast T (runtime carrier Int) to T")
+        );
+    }
+
+    #[test]
+    fn main_mistypes_a_generic_literal_with_and_without_a_cast() {
+        use super::*;
+        for parameter in ["T", "U"] {
+            let result = compile_fixture(
+                "pc/m.dag",
+                format!(
+                    r#"module pc.m
+type Boxed<{parameter}> {{ item: {parameter} }}
+fn projected<T>(seed: T) -> T {{
+  let box = Boxed {{ item: "abc" }}
+  box.item as T
+}}
+fn direct<T>(seed: T) -> T {{
+  let box = Boxed {{ item: "abc" }}
+  box.item
+}}
+fn annotated<T>(seed: T) -> T {{
+  let box: Boxed<String> = Boxed {{ item: "abc" }}
+  box.item as T
+}}
+fn with_cast() -> Int {{ projected(seed: 7) }}
+fn without_cast() -> Int {{ direct(seed: 7) }}
+fn typed() -> Int {{ annotated(seed: 7) }}
+"#
+                ),
+            );
+            assert!(!result.diagnostics.iter().any(|d| {
+                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+            }));
+            let ctx = InterpContext::new(
+                result.graph.as_ref().unwrap(),
+                result.source_indices.clone(),
+                ExecutionMode::Hermetic,
+            );
+            let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
+            assert!(matches!(run("without_cast"), Ok(Value::Str(ref s)) if s.as_str() == "abc"));
+            assert!(
+                matches!(run("typed"), Err(InterpError::TypeError { msg }) if msg == "cannot cast String to T")
+            );
+            if parameter == "T" {
+                assert!(matches!(run("with_cast"), Ok(Value::Str(ref s)) if s.as_str() == "abc"));
+            } else {
+                assert!(
+                    matches!(run("with_cast"), Err(InterpError::TypeError { msg }) if msg == "cannot cast U (runtime carrier String) to T")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_default_does_not_inherit_the_functions_constructor_permission() {
+        use crate::v1_std_core::{diagnostic_to_message, is_interpreter_blocking_diagnostic};
+        let header = r#"module pc.m
+type Hidden sole_constructor { raw: String }
+fn mint() -> Hidden
+  admit_callers: [decl_ref(module_path: "pc.m", decl_name: "consume")]
+  = Hidden { raw: "abc" }
+"#;
+        let errors = |body: &str| {
+            let result = compile_fixture("pc/m.dag", format!("{header}{body}\n"));
+            result
+                .diagnostics
+                .iter()
+                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+                .map(|d| diagnostic_to_message(d.diagnostic.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert!(errors("fn consume() -> String { mint().raw }").is_empty());
+        assert_eq!(errors("fn consume(value: Hidden = mint()) -> String { value.raw }"),
+            ["constructor call admission refused: 'pc.m.mint' refuses call from 'pc.m.<unknown>' — permitted callers: [pc.m.consume]"]);
+    }
+
+    #[test]
+    fn a_foreign_alias_and_a_service_cannot_replace_a_checked_type() {
+        use super::*;
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        let mut failures = Vec::new();
+        let service = r#"module pc
+service x.Ticket {
+  operation Ping {
+    input { tag: String }
+    output { line: String from "stdout" }
+    readonly
+    transport shell { argv: ["echo", "{tag}"] }
+    exit { 0 => Unit }
+  }
+}
+fn touch() -> Int { 1 }
+"#;
+        for first in [true, false] {
+            let mut inputs = [
+                ("pc.dag", service),
+                (
+                    "pc/x.dag",
+                    "module pc.x\ntype Ticket nominal_opaque = String\n",
+                ),
+                ("pc/a.dag", "module pc.a\ntype String { code: Int }\n"),
+                (
+                    "pc/b.dag",
+                    "module pc.b\nimport pc.a { String }\ntype S = String\n",
+                ),
+                (
+                    "pc/m.dag",
+                    r#"module pc.m
+fn text() -> pc.b.S { "abc" as pc.b.S }
+fn ticket() -> pc.x.Ticket { "abc" as pc.x.Ticket }
+"#,
+                ),
+            ];
+            if !first {
+                inputs.swap(0, 1);
+            }
+            let files = inputs
+                .into_iter()
+                .map(|(path, content)| {
+                    Rc::new(SourceFile {
+                        path: path.into(),
+                        content: content.into(),
+                    })
+                })
+                .collect();
+            let result = compile_to_resolved(Rc::new(files));
+            assert!(
+                !result.diagnostics.iter().any(|d| {
+                    crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+                }),
+                "{:?}",
+                result.diagnostics
+            );
+            let graph = result.graph.as_ref().unwrap();
+            let mut order: Vec<_> = graph
+                .modules
+                .iter()
+                .map(|m| m.func_env.name.clone())
+                .collect();
+            order.sort();
+            if !first {
+                order.reverse();
+            }
+            let indexes = InterpContext::build_scope_indexes_with_module_order(
+                graph,
+                result.source_indices.clone(),
+                Some(&order),
+            );
+            let ctx = InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None);
+            for (f, expected) in [
+                ("text", RuntimeTypeIdentity::Kernel("String".into())),
+                (
+                    "ticket",
+                    RuntimeTypeIdentity::Declared(crate::std_decl_ref::decl_ref(
+                        "pc.x".into(),
+                        "Ticket".into(),
+                    )),
+                ),
+            ] {
+                let key = format!("pc.m.{f}");
+                let mut work = vec![ctx.lookup_fn_node(&key).unwrap().body.clone().unwrap()];
+                let target = loop {
+                    let n = work.pop().unwrap();
+                    if matches!(&*n.expr_data, ExprData::ExprCast) {
+                        break n.type_annotation.clone().unwrap();
+                    }
+                    work.extend(n.children.iter().cloned());
+                };
+                let id = runtime_type_identity(&target);
+                if id != expected {
+                    failures.push(format!("{f}: {id:?}"));
+                }
+                let answer = run_in_context_with_args(&ctx, &key, &[]);
+                if !matches!(&answer,Ok(Value::Str(v)) if v.as_str()=="abc") {
+                    failures.push(format!("{f}: {answer:?}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_qualified_numeric_alias_converts_by_the_checked_kernel() {
+        use super::*;
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        let files = [
+            (
+                "pc/b.dag",
+                "module pc.b\ntype N = Int\ntype S = String\ntype B = N\n",
+            ),
+            (
+                "pc/m.dag",
+                r#"module pc.m
+fn number() -> pc.b.N { 7.25 as pc.b.N }
+fn text() -> pc.b.S { "abc" as pc.b.S }
+fn twice() -> pc.b.B { 7.25 as pc.b.B }
+"#,
+            ),
+            (
+                "pc/named.dag",
+                "module pc.named\nimport pc.b { N }\nfn number() -> N { 7.25 as N }\n",
+            ),
+            (
+                "pc/all.dag",
+                "module pc.all\nimport pc.b\nfn number() -> N { 7.25 as N }\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(path, content)| {
+            Rc::new(SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        })
+        .collect();
+        let result = compile_to_resolved(Rc::new(files));
+        assert!(!result
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        for (f, expected) in [
+            ("pc.m.number", "Int"),
+            ("pc.named.number", "Int"),
+            ("pc.all.number", "Int"),
+            ("pc.m.text", "String"),
+        ] {
+            let answer = run_in_context_with_args(&ctx, f, &[]);
+            assert!(
+                match &answer {
+                    Ok(Value::Int(7)) => expected == "Int",
+                    Ok(Value::Str(s)) => expected == "String" && s.as_str() == "abc",
+                    _ => false,
+                },
+                "{f}: {answer:?}"
+            );
+            let mut jobs = vec![ctx.lookup_fn_node(f).unwrap().body.clone().unwrap()];
+            let target = loop {
+                let n = jobs.pop().unwrap();
+                if matches!(&*n.expr_data, ExprData::ExprCast) {
+                    break n.type_annotation.clone().unwrap();
+                }
+                jobs.extend(n.children.iter().cloned());
+            };
+            assert_eq!(
+                runtime_type_identity(&target),
+                RuntimeTypeIdentity::Kernel(expected.into())
+            );
+        }
+        let twice = run_in_context_with_args(&ctx, "pc.m.twice", &[]);
+        assert!(
+            matches!(&twice, Err(InterpError::TypeError { msg }) if msg == "cannot cast Float to B"),
+            "{twice:?}"
+        );
+    }
+
+    #[test]
+    fn an_endpoint_cast_with_a_missing_owner_escapes_service_configuration() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+service pc.Probe {
+  config { endpoint: ("abc" as Secret) as String }
+  operation Read {
+    requires Network
+    input { name: String }
+    output { data: String from "data" }
+    readonly
+    transport rest { method: GET, path: "/{name}" }
+  }
+}
+"#
+            .into(),
+        );
+        assert!(!result
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Wet,
+        );
+        let service = result.graph.as_ref().unwrap().modules[0].items[0].clone();
+        let operation = service.children[0].clone();
+        let answer = dispatch_rest(
+            &service,
+            &operation,
+            operation.transport.as_ref().unwrap(),
+            &Env::empty(),
+            &ctx,
+        );
+        assert!(
+            matches!(&answer, Err(InterpError::CastTypeUnresolved { name, .. }) if name.contains("Secret")),
+            "{answer:?}"
+        );
+    }
+
+    // A dispatching REST fixture reads its transport method and auth scheme by the declaration
+    // each denotes (`extdeps.ietf.http_semantics` `HttpMethod`, `std.types` `AuthScheme`), so its
+    // graph must carry those declarations. It is resolved the way `gunbc run` resolves an entry:
+    // the fixture seeds an import closure over the repository's own source roots, so the owners
+    // loaded are the real ones, not stand-ins authored for the test.
+    fn compile_fixture_in_corpus(
+        path: &str,
+        content: String,
+    ) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
+        let ws = std::fs::canonicalize(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")))
+            .expect("the repository root anchors");
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let sources = crate::cli_run::resolve_virtual_entry_compile_closure(path, &content, &roots)
+            .expect("the fixture's import closure builds");
+        crate::v1_compiler_compile::compile_to_resolved(Rc::new(sources.into_iter().collect()))
+    }
+
     fn credential_rest_fixture(endpoint: &str, path: &str, query: &str) -> String {
         format!(
-            "module fixture.rest_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
+            "module fixture.rest_credential\n\nimport extdeps.transports.rest {{ RestResult }}\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
         )
     }
 
@@ -5237,13 +5802,13 @@ mod cross_claim_memo_tests {
     #[test]
     fn record_refusal_dispatches_nothing_to_a_live_stub() {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&stub.endpoint(), "/v1/key/{name}", ""),
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RecordRefusedCredentialOperation { .. }) => {
                 assert!(!format!("{e}").contains("FAKE-SECRET-MARKER"), "{e}");
             }
@@ -5275,7 +5840,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(operation.contains("PrintToken"), "{operation}")
             }
@@ -5291,13 +5856,13 @@ mod cross_claim_memo_tests {
         want: &str,
     ) {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint_for(&stub.endpoint()), path, query),
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RestUrlRefusedCredentialPosition { .. }) => {
                 let shown = format!("{e}");
                 assert!(shown.contains(want), "position {want:?} not named: {shown}");
@@ -5349,13 +5914,13 @@ mod cross_claim_memo_tests {
         let stub = RestStub::bind();
         let endpoint = stub.endpoint();
         let server = stub.answer_once();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint, "/v1/key/{name}", ", query: { q: name }"),
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        let outcome = super::run_in_context(&ctx, "witness", false);
+        let outcome = super::run_in_context_with_args(&ctx, "witness", &[]);
         let request = server
             .join()
             .expect("stub thread")
@@ -5466,7 +6031,6 @@ mod cross_claim_memo_tests {
     fn the_same_args_under_a_different_fn_identity_miss() {
         use super::{store_cross_claim_pure_memo, try_cross_claim_pure_memo};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let mk = || {
             make_expr_node(
                 Rc::new(
@@ -5481,14 +6045,15 @@ mod cross_claim_memo_tests {
         let fn_a = mk();
         let fn_b = mk();
         let args = [(None, list_value(vec![Value::Int(7)]))];
-        store_cross_claim_pure_memo(&ctx, &fn_a, "prepare_grammar", &args, &Value::Int(1), None);
+        let ctx = ctx_admitting(&fn_a);
+        store_cross_claim_pure_memo(&ctx, &fn_a, &args, &Value::Int(1), None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &fn_a, "prepare_grammar", &args).is_some(),
+            try_cross_claim_pure_memo(&ctx, &fn_a, &args).is_some(),
             "control: the storing identity serves"
         );
-        let ctx_fresh = fresh_ctx();
+        let ctx_fresh = ctx_admitting(&fn_b);
         assert!(
-            try_cross_claim_pure_memo(&ctx_fresh, &fn_b, "prepare_grammar", &args).is_none(),
+            try_cross_claim_pure_memo(&ctx_fresh, &fn_b, &args).is_none(),
             "a different fn identity must miss"
         );
         super::clear_cross_claim_pure_memos();
@@ -5561,7 +6126,7 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([carried.clone()]);
         let mut sites = std::collections::HashSet::new();
         sites.insert(("workspace/src/g.dag".to_string(), 10, 20));
-        install_cross_claim_derived_share([carried.clone()], sites);
+        install_cross_claim_derived_share([carried.clone()], sites, &fresh_ctx());
         assert!(
             cross_claim_site_admitted(&carried, &node_at(50, 60)),
             "an already-admitted producer keeps a site the derivation did not list"
@@ -5587,13 +6152,16 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
-        install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+        install_cross_claim_derived_share(
+            [derived.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
         let guard = CrossClaimFillGuard::enter("tm_debt");
         publish_cross_claim_fill(
             &ctx,
             &derived,
             &derived,
-            "tm_debt",
             &[],
             &Value::Int(1),
             Some(&guard),
@@ -5614,7 +6182,6 @@ mod cross_claim_memo_tests {
             &ctx,
             &derived,
             &derived,
-            "tm_debt",
             &[],
             &Value::Int(1),
             Some(&guard),
@@ -5646,30 +6213,20 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
-        install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+        install_cross_claim_derived_share(
+            [derived.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
         install_cross_claim_cost_floor_steps(u64::MAX);
         let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let below = store_cross_claim_pure_memo(
-            &ctx,
-            &derived,
-            "tm_cheap",
-            &[],
-            &Value::Int(1),
-            Some(&guard),
-        );
+        let below = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
         drop(guard);
         assert_eq!(below, CrossClaimStoreOutcome::RefusedBelowCostFloor);
         assert_eq!(super::cross_claim_below_cost_floor_count(), 1);
         install_cross_claim_cost_floor_steps(0);
         let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let stored = store_cross_claim_pure_memo(
-            &ctx,
-            &derived,
-            "tm_cheap",
-            &[],
-            &Value::Int(1),
-            Some(&guard),
-        );
+        let stored = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
         drop(guard);
         assert_eq!(stored, CrossClaimStoreOutcome::Stored);
         super::clear_cross_claim_pure_memos();
@@ -5703,30 +6260,23 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([a.clone(), b.clone()]);
         let built = || list_value(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
         assert_eq!(
-            store_cross_claim_pure_memo(&ctx, &a, "tm_a", &[], &built(), None),
+            store_cross_claim_pure_memo(&ctx, &a, &[], &built(), None),
             CrossClaimStoreOutcome::Stored
         );
-        let served = try_cross_claim_pure_memo(&ctx, &a, "tm_a", &[]).expect("A is served");
+        let served = try_cross_claim_pure_memo(&ctx, &a, &[]).expect("A is served");
         let over = |v: Value| vec![(Some("x".to_string()), v)];
         assert_eq!(
-            store_cross_claim_pure_memo(
-                &ctx,
-                &b,
-                "tm_b",
-                &over(served.clone()),
-                &Value::Int(7),
-                None
-            ),
+            store_cross_claim_pure_memo(&ctx, &b, &over(served.clone()), &Value::Int(7), None),
             CrossClaimStoreOutcome::Stored
         );
         let before = cross_claim_lookup_arg_reify_count();
-        assert!(try_cross_claim_pure_memo(&ctx, &b, "tm_b", &over(served.clone())).is_some());
+        assert!(try_cross_claim_pure_memo(&ctx, &b, &over(served.clone())).is_some());
         assert_eq!(
             cross_claim_lookup_arg_reify_count(),
             before,
             "a served instance is named by its instance: no reify"
         );
-        assert!(try_cross_claim_pure_memo(&ctx, &b, "tm_b", &over(built())).is_some());
+        assert!(try_cross_claim_pure_memo(&ctx, &b, &over(built())).is_some());
         assert_eq!(
             cross_claim_lookup_arg_reify_count(),
             before + 1,
@@ -5734,7 +6284,7 @@ mod cross_claim_memo_tests {
         );
         let other = list_value(vec![Value::Int(1), Value::Int(2), Value::Int(4)]);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &b, "tm_b", &over(other)).is_none(),
+            try_cross_claim_pure_memo(&ctx, &b, &over(other)).is_none(),
             "a different argument is not served another call's value"
         );
         super::clear_cross_claim_pure_memos();
@@ -5776,7 +6326,7 @@ mod cross_claim_memo_tests {
         };
         let publisher = fresh_ctx();
         assert_eq!(
-            store_cross_claim_pure_memo(&publisher, &a, "tm_a", &[], &built(), None),
+            store_cross_claim_pure_memo(&publisher, &a, &[], &built(), None),
             CrossClaimStoreOutcome::Stored
         );
         assert_eq!(
@@ -5785,7 +6335,7 @@ mod cross_claim_memo_tests {
             "the root and both inner lists"
         );
         let claim = fresh_ctx();
-        let served = try_cross_claim_pure_memo(&claim, &a, "tm_a", &[]).expect("A is served");
+        let served = try_cross_claim_pure_memo(&claim, &a, &[]).expect("A is served");
         let Value::List(items) = &served else {
             panic!("A serves a list")
         };
@@ -5913,19 +6463,17 @@ mod cross_claim_memo_tests {
                 None,
                 no_span(),
             );
-            install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+            install_cross_claim_derived_share(
+                [derived.clone()],
+                std::collections::HashSet::new(),
+                &ctx,
+            );
             install_cross_claim_cost_floor_steps(1_000);
             install_cross_claim_cost_floor_cpu_ms(cpu_floor_ms);
             let guard = CrossClaimFillGuard::enter("tm_native");
             burn_two_milliseconds_of_cpu();
-            let outcome = store_cross_claim_pure_memo(
-                &ctx,
-                &derived,
-                "tm_native",
-                &[],
-                &Value::Int(1),
-                Some(&guard),
-            );
+            let outcome =
+                store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
             drop(guard);
             assert_eq!(outcome, expected, "cpu floor {cpu_floor_ms} ms");
         }
@@ -5983,8 +6531,7 @@ mod cross_claim_memo_tests {
     // THE SITE GATE OF THE DERIVED SHARE. A derived producer is admitted at the call sites the
     // derivation judged closed and nowhere else: the same producer called from another site has an
     // argument row nobody judged, so it must stay outside the tier. The discriminating pair varies
-    // only the call site; the control is a producer admitted without a gate (a carried-input
-    // producer), which is unaffected by any site set.
+    // only the call site. A producer admitted by roster is unaffected by the site set.
     #[test]
     fn a_derived_producer_is_admitted_only_at_its_admitted_sites() {
         use super::{
@@ -6012,7 +6559,7 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([ungated.clone()]);
         let mut sites = std::collections::HashSet::new();
         sites.insert(("workspace/src/n7.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], sites);
+        install_cross_claim_derived_share([derived.clone()], sites, &fresh_ctx());
         assert!(
             cross_claim_site_admitted(&derived, &node_at(100, 140)),
             "the admitted site uses the tier"
@@ -6032,7 +6579,7 @@ mod cross_claim_memo_tests {
         two.insert(("workspace/src/n7.dag".to_string(), 100, 140));
         two.insert(("workspace/src/n7.dag".to_string(), 300, 340));
         two.insert(("workspace/src/other.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], two);
+        install_cross_claim_derived_share([derived.clone()], two, &fresh_ctx());
         super::retire_cross_claim_site_below_cost_floor(&derived, &node_at(100, 140));
         assert!(!cross_claim_site_admitted(&derived, &node_at(100, 140)));
         assert!(cross_claim_site_admitted(&derived, &node_at(300, 340)));
@@ -6084,28 +6631,14 @@ mod cross_claim_memo_tests {
         let homonym = mk(); // same bare name, different declaration — a different module's fn
         install_cross_claim_pure_share_roster([rostered.clone()]);
         let args = [(None, list_value(vec![Value::Int(3)]))];
-        store_cross_claim_pure_memo(
-            &ctx,
-            &homonym,
-            "tm_shared_name",
-            &args,
-            &Value::Int(9),
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx, &homonym, &args, &Value::Int(9), None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &homonym, "tm_shared_name", &args).is_none(),
+            try_cross_claim_pure_memo(&ctx, &homonym, &args).is_none(),
             "a homonym outside the rostered identity must never be cached"
         );
-        store_cross_claim_pure_memo(
-            &ctx,
-            &rostered,
-            "tm_shared_name",
-            &args,
-            &Value::Int(9),
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx, &rostered, &args, &Value::Int(9), None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &rostered, "tm_shared_name", &args).is_some(),
+            try_cross_claim_pure_memo(&ctx, &rostered, &args).is_some(),
             "control: the resolved roster identity stores and serves"
         );
         super::clear_cross_claim_pure_memos();
@@ -6125,7 +6658,6 @@ mod cross_claim_memo_tests {
             store_cross_claim_pure_memo, try_cross_claim_pure_memo, CrossClaimStoreOutcome,
         };
         super::clear_cross_claim_pure_memos();
-        let filling = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6139,17 +6671,18 @@ mod cross_claim_memo_tests {
             Value::Str(RcStr::from("alpha")),
             list_value(vec![Value::Int(1), Value::Int(2)]),
         ]);
+        let filling = ctx_admitting(&fn_node);
         assert_eq!(
-            store_cross_claim_pure_memo(&filling, &fn_node, "prepare_grammar", &args, &value, None),
+            store_cross_claim_pure_memo(&filling, &fn_node, &args, &value, None),
             CrossClaimStoreOutcome::Stored
         );
 
-        let consumer_a = fresh_ctx();
-        let consumer_b = fresh_ctx();
-        let served_a = try_cross_claim_pure_memo(&consumer_a, &fn_node, "prepare_grammar", &args)
-            .expect("frame A is served");
-        let served_b = try_cross_claim_pure_memo(&consumer_b, &fn_node, "prepare_grammar", &args)
-            .expect("frame B is served");
+        let consumer_a = ctx_admitting(&fn_node);
+        let consumer_b = ctx_admitting(&fn_node);
+        let served_a =
+            try_cross_claim_pure_memo(&consumer_a, &fn_node, &args).expect("frame A is served");
+        let served_b =
+            try_cross_claim_pure_memo(&consumer_b, &fn_node, &args).expect("frame B is served");
 
         let (Value::List(a), Value::List(b)) = (&served_a, &served_b) else {
             panic!("expected two served lists, got {served_a:?} and {served_b:?}");
@@ -6179,7 +6712,6 @@ mod cross_claim_memo_tests {
     fn an_already_present_entry_is_servable_while_a_declined_one_is_not() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6190,14 +6722,13 @@ mod cross_claim_memo_tests {
         let args = [(None, list_value(vec![Value::Int(7)]))];
         let value = Value::Str(RcStr::from("shared"));
 
-        let first =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &value, None);
+        let ctx = ctx_admitting(&fn_node);
+        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, None);
         assert_eq!(first, CrossClaimStoreOutcome::Stored);
         assert!(first.is_servable());
 
         // The SECOND publication of the same key with a structurally equal argument row.
-        let second =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &value, None);
+        let second = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, None);
         assert_eq!(
             second,
             CrossClaimStoreOutcome::AlreadyPresent,
@@ -6214,8 +6745,7 @@ mod cross_claim_memo_tests {
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
         let big_args = [(None, list_value(vec![Value::Int(8)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
-        let refused =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args, &big, None);
+        let refused = store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert_eq!(refused, CrossClaimStoreOutcome::RefusedByteBudget);
         assert!(
             !refused.is_servable(),
@@ -6233,18 +6763,11 @@ mod cross_claim_memo_tests {
 
     // RED (review 57554): A CAUSE MUST NEVER CARRY ANOTHER CAUSE'S EVIDENCE. The located
     // path/kind lives on the RefusedValueNotPortable arm, so a later byte-budget or entry-cap
-    // refusal has nothing to borrow. `CROSS_CLAIM_LAST_UNPORTABLE` is written ONLY by the
-    // unportable arm and cleared by nothing, so a runner reading it for every non-servable
-    // outcome printed a stale `path=.produced_decl_support.render kind=OriginBoundNode` beside
-    // a ByteBudgetExceeded cause.
-    //
-    // ORDER is the discriminator: the unportable refusal happens FIRST and populates the slot;
-    // the budget refusal must still report no detail.
+    // refusal has nothing to borrow from the earlier failure.
     #[test]
     fn a_budget_refusal_after_an_unportable_one_carries_no_borrowed_detail() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6252,6 +6775,7 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx = ctx_admitting(&fn_node);
 
         // A fn-carrying record refuses reification and populates the retained slot.
         let unportable = Value::Record {
@@ -6264,14 +6788,8 @@ mod cross_claim_memo_tests {
             )]),
         };
         let first_args = [(None, list_value(vec![Value::Int(1)]))];
-        let first = store_cross_claim_pure_memo(
-            &ctx,
-            &fn_node,
-            "prepare_grammar",
-            &first_args,
-            &unportable,
-            None,
-        );
+        let ctx = ctx_admitting(&fn_node);
+        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &first_args, &unportable, None);
         assert_eq!(first.cause(), "ServeCacheValueNotPortable");
         let carried = first
             .not_portable_detail()
@@ -6283,8 +6801,7 @@ mod cross_claim_memo_tests {
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
         let big_args = [(None, list_value(vec![Value::Int(2)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
-        let second =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args, &big, None);
+        let second = store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert_eq!(second, CrossClaimStoreOutcome::RefusedByteBudget);
         assert_eq!(second.cause(), "ByteBudgetExceeded");
         assert!(
@@ -6302,7 +6819,6 @@ mod cross_claim_memo_tests {
     fn an_already_present_publication_bills_no_second_fill() {
         use super::{store_cross_claim_pure_memo, CrossClaimFillGuard, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6313,28 +6829,16 @@ mod cross_claim_memo_tests {
         let args = [(None, list_value(vec![Value::Int(9)]))];
         let value = Value::Str(RcStr::from("once"));
 
+        let ctx = ctx_admitting(&fn_node);
         let first_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let first = store_cross_claim_pure_memo(
-            &ctx,
-            &fn_node,
-            "prepare_grammar",
-            &args,
-            &value,
-            Some(&first_guard),
-        );
+        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&first_guard));
         assert_eq!(first, CrossClaimStoreOutcome::Stored);
         assert!(first_guard.stored.get(), "the fresh store bills its fill");
         drop(first_guard);
 
         let second_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let second = store_cross_claim_pure_memo(
-            &ctx,
-            &fn_node,
-            "prepare_grammar",
-            &args,
-            &value,
-            Some(&second_guard),
-        );
+        let second =
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&second_guard));
         assert_eq!(second, CrossClaimStoreOutcome::AlreadyPresent);
         assert!(
             !second_guard.stored.get(),
@@ -6354,7 +6858,6 @@ mod cross_claim_memo_tests {
         };
         super::clear_cross_claim_pure_memos();
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
-        let ctx = fresh_ctx();
         let mk = || {
             make_expr_node(
                 Rc::new(
@@ -6369,18 +6872,19 @@ mod cross_claim_memo_tests {
         let fn_node = mk();
         let big_args = [(None, list_value(vec![Value::Int(1)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
-        store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args, &big, None);
+        let ctx = ctx_admitting(&fn_node);
+        store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args).is_none(),
+            try_cross_claim_pure_memo(&ctx, &fn_node, &big_args).is_none(),
             "an over-budget value must refuse to store"
         );
         let (_, overflow) = cross_claim_pure_memo_counts();
         assert_eq!(overflow, 1, "the refusal is counted, never silent");
         let small_args = [(None, list_value(vec![Value::Int(2)]))];
         let small = Value::Str(RcStr::from("ok"));
-        store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &small_args, &small, None);
+        store_cross_claim_pure_memo(&ctx, &fn_node, &small_args, &small, None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &small_args).is_some(),
+            try_cross_claim_pure_memo(&ctx, &fn_node, &small_args).is_some(),
             "control: a within-budget value still stores"
         );
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(None));
@@ -6396,20 +6900,6 @@ mod cross_claim_memo_tests {
     // rather than happening to work.
     #[test]
     fn cross_claim_memo_survives_a_fresh_consuming_context() {
-        let ctx_a = fresh_ctx();
-        // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
-        // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
-        let _ = ctx_a.sym("alpha_decoy_a");
-        let _ = ctx_a.sym("beta_decoy_a");
-
-        let ctx_b = fresh_ctx();
-        // A DIFFERENT decoy vocabulary, interned in a different order, so any symbol
-        // index that leaked unresolved from ctx_a would resolve to a different (or
-        // out-of-bounds) name under ctx_b rather than accidentally lining up.
-        let _ = ctx_b.sym("zzz_decoy_b_one");
-        let _ = ctx_b.sym("zzz_decoy_b_two");
-        let _ = ctx_b.sym("zzz_decoy_b_three");
-
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6417,6 +6907,19 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx_a = ctx_admitting(&fn_node);
+        // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
+        // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
+        let _ = ctx_a.sym("alpha_decoy_a");
+        let _ = ctx_a.sym("beta_decoy_a");
+
+        let ctx_b = ctx_admitting(&fn_node);
+        // A DIFFERENT decoy vocabulary, interned in a different order, so any symbol
+        // index that leaked unresolved from ctx_a would resolve to a different (or
+        // out-of-bounds) name under ctx_b rather than accidentally lining up.
+        let _ = ctx_b.sym("zzz_decoy_b_one");
+        let _ = ctx_b.sym("zzz_decoy_b_two");
+        let _ = ctx_b.sym("zzz_decoy_b_three");
 
         // A non-empty List argument routes through `EvalRecomputeArgKey::ContentHash`
         // (a bare `Value::Str` would take the `StrHash` arm instead and never reach the
@@ -6430,9 +6933,9 @@ mod cross_claim_memo_tests {
             fields: Rc::new(vec![(ctx_a.sym("stage"), Value::Str(RcStr::from("first")))]),
         };
 
-        store_cross_claim_pure_memo(&ctx_a, &fn_node, "prepare_grammar", &args, &result, None);
+        store_cross_claim_pure_memo(&ctx_a, &fn_node, &args, &result, None);
 
-        let loaded = try_cross_claim_pure_memo(&ctx_b, &fn_node, "prepare_grammar", &args)
+        let loaded = try_cross_claim_pure_memo(&ctx_b, &fn_node, &args)
             .expect("cross-claim memo hit for the same fn identity + content hash");
 
         match loaded {
@@ -6467,14 +6970,6 @@ mod cross_claim_memo_tests {
     // `UnitVariant(u32, u32)` key was identical for two types.
     #[test]
     fn cross_claim_memo_key_is_content_addressed_not_ordinal_addressed() {
-        let ctx_a = fresh_ctx();
-        let type_a = ctx_a.sym("TypeFoo"); // ctx_a's first non-well-known symbol
-        let variant_a = ctx_a.sym("VariantX"); // ctx_a's second non-well-known symbol
-
-        let ctx_c = fresh_ctx();
-        let type_c = ctx_c.sym("TypeBar"); // same ordinal as type_a -- collides
-        let variant_c = ctx_c.sym("VariantY"); // same ordinal as variant_a -- collides
-
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6482,6 +6977,13 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx_c = ctx_admitting(&fn_node);
+        let ctx_a = ctx_admitting(&fn_node);
+        let type_a = ctx_a.sym("TypeFoo"); // ctx_a's first non-well-known symbol
+        let variant_a = ctx_a.sym("VariantX"); // ctx_a's second non-well-known symbol
+
+        let type_c = ctx_c.sym("TypeBar"); // same ordinal as type_a -- collides
+        let variant_c = ctx_c.sym("VariantY"); // same ordinal as variant_a -- collides
 
         let args_a = [(
             None,
@@ -6492,14 +6994,7 @@ mod cross_claim_memo_tests {
             },
         )];
         let result_a = Value::Str(RcStr::from("result-for-TypeFoo"));
-        store_cross_claim_pure_memo(
-            &ctx_a,
-            &fn_node,
-            "prepare_grammar",
-            &args_a,
-            &result_a,
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx_a, &fn_node, &args_a, &result_a, None);
 
         let args_c = [(
             None,
@@ -6512,7 +7007,7 @@ mod cross_claim_memo_tests {
         // A genuinely different argument (TypeBar/VariantY, not TypeFoo/VariantX)
         // must NOT hit the entry stored for ctx_a's argument, even though both
         // interners assigned the identical ordinal pattern (0, 1) to their symbols.
-        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, "prepare_grammar", &args_c);
+        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, &args_c);
         assert!(
             loaded.is_none(),
             "ordinal-collision aliased TypeBar/VariantY onto TypeFoo/VariantX's memo entry"
@@ -6524,14 +7019,6 @@ mod cross_claim_memo_tests {
     // collision must not alias two records of one type with different field identity.
     #[test]
     fn cross_claim_memo_key_distinguishes_field_names_across_ordinal_collisions() {
-        let ctx_a = fresh_ctx();
-        let type_a = ctx_a.sym("Wrapper"); // ctx_a's first non-well-known symbol
-        let field_a = ctx_a.sym("alpha"); // ctx_a's second non-well-known symbol
-
-        let ctx_c = fresh_ctx();
-        let type_c = ctx_c.sym("Wrapper"); // same ordinal as type_a, same string
-        let field_c = ctx_c.sym("beta"); // same ordinal as field_a, DIFFERENT string
-
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6539,6 +7026,13 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx_c = ctx_admitting(&fn_node);
+        let ctx_a = ctx_admitting(&fn_node);
+        let type_a = ctx_a.sym("Wrapper"); // ctx_a's first non-well-known symbol
+        let field_a = ctx_a.sym("alpha"); // ctx_a's second non-well-known symbol
+
+        let type_c = ctx_c.sym("Wrapper"); // same ordinal as type_a, same string
+        let field_c = ctx_c.sym("beta"); // same ordinal as field_a, DIFFERENT string
 
         let args_a = [(
             None,
@@ -6548,14 +7042,7 @@ mod cross_claim_memo_tests {
             },
         )];
         let result_a = Value::Str(RcStr::from("result-for-alpha"));
-        store_cross_claim_pure_memo(
-            &ctx_a,
-            &fn_node,
-            "prepare_grammar",
-            &args_a,
-            &result_a,
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx_a, &fn_node, &args_a, &result_a, None);
 
         let args_c = [(
             None,
@@ -6564,7 +7051,7 @@ mod cross_claim_memo_tests {
                 fields: Rc::new(vec![(field_c, Value::Int(1))]),
             },
         )];
-        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, "prepare_grammar", &args_c);
+        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, &args_c);
         assert!(
             loaded.is_none(),
             "field-name ordinal collision (alpha vs beta at the same ordinal) aliased across contexts"
@@ -6581,7 +7068,6 @@ mod cross_claim_memo_tests {
     // evaluation always is).
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_string_keys_without_panicking() {
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6589,6 +7075,7 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx = ctx_admitting(&fn_node);
         let result = Value::Str(RcStr::from("ok"));
 
         super::with_active_context(&ctx, || {
@@ -6598,8 +7085,8 @@ mod cross_claim_memo_tests {
             entries.insert(key, Value::Int(1));
             let args = [(None, super::map_value(entries))];
 
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &result, None);
-            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args)
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
+            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
                 .expect("cross-claim memo hit for the same fn identity + content hash");
             match loaded {
                 Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
@@ -6619,7 +7106,6 @@ mod cross_claim_memo_tests {
     // if Cons/head/tail resolved.
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_a_free_monoid_list_key_under_held_borrow() {
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6627,6 +7113,7 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx = ctx_admitting(&fn_node);
         let result = Value::Str(RcStr::from("ok"));
 
         super::with_active_context(&ctx, || {
@@ -6658,8 +7145,8 @@ mod cross_claim_memo_tests {
             entries.insert(key, Value::Int(1));
             let args = [(None, super::map_value(entries))];
 
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &result, None);
-            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args)
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
+            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
                 .expect("cross-claim memo hit for the same fn identity + content hash");
             match loaded {
                 Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
@@ -6706,6 +7193,246 @@ mod cross_claim_memo_tests {
             assert_eq!(items, vec![Value::Int(7)]);
         });
     }
+
+    fn share_fixture_sources() -> Rc<im::Vector<Rc<crate::v1_compiler_compile::SourceFile>>> {
+        use crate::v1_compiler_compile::SourceFile;
+        Rc::new(im_vec![
+            Rc::new(SourceFile {
+                path: "fixture/parse_share.dag".to_string(),
+                content: "module v2.compiler.parse\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn bare_share(depth: Int) -> Int { prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_caller.dag".to_string(),
+                content: "module fixture.caller\nfn call_share(depth: Int) -> Int { v2.compiler.parse.prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_homonym.dag".to_string(),
+                content: "module other.mod\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn call_homonym(depth: Int) -> Int { other.mod.prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_claims.dag".to_string(),
+                content: "module fixture.claims\nfn claim_first() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\nfn claim_second() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\n"
+                    .to_string(),
+            }),
+        ])
+    }
+
+    fn share_fixture_ctx() -> (
+        Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
+        InterpContext,
+    ) {
+        let result = crate::v1_compiler_compile::compile_to_resolved(share_fixture_sources());
+        let graph = result.graph.as_ref().expect("share fixture graph").clone();
+        let ctx = InterpContext::new(
+            &graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        (graph, ctx)
+    }
+
+    #[test]
+    fn the_qualified_call_serves_from_the_tier_the_bare_call_of_the_same_declaration_is_admitted_and_a_homonym_is_not(
+    ) {
+        use super::evaluate_entry;
+        super::clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let depth = [(None, Value::Int(7))];
+        let (stores0, _) = super::cross_claim_pure_memo_counts();
+        let serves0 = super::cross_claim_pure_memo_serves();
+        let v = evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified call");
+        assert!(matches!(v, Value::Int(8)), "qualified call answered {v:?}");
+        let (stores1, _) = super::cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores1,
+            stores0 + 1,
+            "the qualified call's fill is retained"
+        );
+        let v =
+            evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified repeat");
+        assert!(matches!(v, Value::Int(8)));
+        let (stores2, _) = super::cross_claim_pure_memo_counts();
+        let serves1 = super::cross_claim_pure_memo_serves();
+        assert_eq!(stores2, stores1, "the repeat stored nothing");
+        assert_eq!(serves1, serves0 + 1, "the repeat was served by the tier");
+        let bare = [(None, Value::Int(9))];
+        let v = evaluate_entry(&ctx, "v2.compiler.parse.bare_share", &bare).expect("bare call");
+        assert!(matches!(v, Value::Int(10)), "bare call answered {v:?}");
+        let (stores3, _) = super::cross_claim_pure_memo_counts();
+        let serves2 = super::cross_claim_pure_memo_serves();
+        assert_eq!(
+            stores3,
+            stores2 + 1,
+            "the bare call filled: same declaration, admitted"
+        );
+        assert_eq!(serves2, serves1);
+        let hom = [(None, Value::Int(5))];
+        let v = evaluate_entry(&ctx, "other.mod.call_homonym", &hom).expect("homonym call");
+        assert!(matches!(v, Value::Int(6)), "homonym call answered {v:?}");
+        let (stores4, _) = super::cross_claim_pure_memo_counts();
+        let serves3 = super::cross_claim_pure_memo_serves();
+        assert_eq!(
+            stores4, stores3,
+            "a same-named fn in another module is never retained"
+        );
+        assert_eq!(serves3, serves2);
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn two_claims_on_one_loaded_context_share_the_fill_and_neither_receipt_carries_it() {
+        use super::{
+            cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
+            shared_artifact_fill_eval_steps,
+        };
+        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        super::clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let (stores0, _) = cross_claim_pure_memo_counts();
+        let serves0 = cross_claim_pure_memo_serves();
+        let steps0 = evaluator_steps();
+        let fill0 = shared_artifact_fill_eval_steps();
+        let (outcome_first, receipt_first) = run_claim_measured(&ctx, "fixture.claims.claim_first");
+        let steps1 = evaluator_steps();
+        let fill1 = shared_artifact_fill_eval_steps();
+        let (stores1, _) = cross_claim_pure_memo_counts();
+        let serves1 = cross_claim_pure_memo_serves();
+        assert!(
+            matches!(outcome_first, ClaimOutcome::Pass),
+            "{outcome_first:?}"
+        );
+        assert_eq!(stores1, stores0 + 1, "the first claim filled the tier");
+        assert_eq!(serves1, serves0);
+        assert!(fill1 > fill0, "the fill performed steps");
+        assert!(
+            receipt_first.eval_steps < (steps1 - steps0),
+            "the filling claim's receipt is net of the fill: receipt {} measured {}",
+            receipt_first.eval_steps,
+            steps1 - steps0
+        );
+        let (outcome_second, receipt_second) =
+            run_claim_measured(&ctx, "fixture.claims.claim_second");
+        let steps2 = evaluator_steps();
+        let fill2 = shared_artifact_fill_eval_steps();
+        let (stores2, _) = cross_claim_pure_memo_counts();
+        let serves2 = cross_claim_pure_memo_serves();
+        assert!(
+            matches!(outcome_second, ClaimOutcome::Pass),
+            "{outcome_second:?}"
+        );
+        assert_eq!(stores2, stores1, "the second claim stored nothing");
+        assert_eq!(serves2, serves1 + 1, "the tier served the second claim");
+        assert_eq!(
+            fill2, fill1,
+            "the second claim's steps carry no preparation"
+        );
+        assert_eq!(
+            receipt_second.eval_steps,
+            steps2 - steps1,
+            "with no fill the receipt equals the claim's own steps"
+        );
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn a_second_graph_admits_its_own_grammar_declaration_and_nets_its_fill_there() {
+        use super::{
+            cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
+            shared_artifact_fill_eval_steps,
+        };
+        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        super::clear_cross_claim_pure_memos();
+        let (_graph_a, ctx_a) = share_fixture_ctx();
+        let (_graph_b, ctx_b) = share_fixture_ctx();
+        let (stores_a, _) = cross_claim_pure_memo_counts();
+        let (outcome_a, _) = run_claim_measured(&ctx_a, "fixture.claims.claim_first");
+        assert!(matches!(outcome_a, ClaimOutcome::Pass), "{outcome_a:?}");
+        let (stores_b, _) = cross_claim_pure_memo_counts();
+        assert_eq!(stores_b, stores_a + 1);
+        let steps0 = evaluator_steps();
+        let fill0 = shared_artifact_fill_eval_steps();
+        let serves0 = cross_claim_pure_memo_serves();
+        let (outcome_b, receipt_b) = run_claim_measured(&ctx_b, "fixture.claims.claim_first");
+        let steps1 = evaluator_steps();
+        let fill1 = shared_artifact_fill_eval_steps();
+        let (stores_c, _) = cross_claim_pure_memo_counts();
+        let serves1 = cross_claim_pure_memo_serves();
+        assert!(matches!(outcome_b, ClaimOutcome::Pass), "{outcome_b:?}");
+        assert_eq!(
+            stores_c,
+            stores_b + 1,
+            "the second index's own declaration filled its own entry"
+        );
+        assert_eq!(
+            serves1, serves0,
+            "and nothing crossed over from the first graph"
+        );
+        assert!(fill1 > fill0, "its fill was paid");
+        assert!(
+            receipt_b.eval_steps < (steps1 - steps0),
+            "and netted from its paying claim: receipt {} measured {}",
+            receipt_b.eval_steps,
+            steps1 - steps0
+        );
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn an_installed_derivation_spares_the_resolved_producer_and_gates_the_homonym() {
+        use super::{
+            clear_cross_claim_pure_memos, cross_claim_pure_memo_counts, cross_claim_site_admitted,
+            evaluate_entry, install_cross_claim_derived_share,
+        };
+        clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let producer = ctx
+            .indexes
+            .fn_nodes
+            .get("v2.compiler.parse.prepare_grammar")
+            .cloned()
+            .expect("the resolved producer is in the index");
+        let homonym = ctx
+            .indexes
+            .fn_nodes
+            .get("other.mod.prepare_grammar")
+            .cloned()
+            .expect("the homonym is in the index");
+        install_cross_claim_derived_share(
+            [producer.clone(), homonym.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
+        let (stores0, _) = cross_claim_pure_memo_counts();
+        let depth = [(None, Value::Int(7))];
+        let v = evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified call");
+        assert!(matches!(v, Value::Int(8)), "qualified call answered {v:?}");
+        let (stores1, _) = cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores1,
+            stores0 + 1,
+            "the resolved producer stays ungated: its fill is stored"
+        );
+        assert!(
+            cross_claim_site_admitted(&producer, &homonym),
+            "the resolved producer keeps every call site"
+        );
+        assert!(
+            !cross_claim_site_admitted(&homonym, &homonym),
+            "the installed homonym is gated at an unlisted site"
+        );
+        let hom = [(None, Value::Int(5))];
+        let v = evaluate_entry(&ctx, "other.mod.call_homonym", &hom).expect("homonym call");
+        assert!(matches!(v, Value::Int(6)), "homonym call answered {v:?}");
+        let (stores2, _) = cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores2, stores1,
+            "the installed homonym is gated at an unlisted site: no store"
+        );
+        clear_cross_claim_pure_memos();
+    }
 }
 
 // Recompute-trace ledger (diagnostic READ mode: reports, never gates — gunbc.design_argument::fail_closed stopped-line
@@ -6738,7 +7465,8 @@ struct EvalRecomputeTrace {
     // travels beside the name, so two declarations sharing a spelling are now two rows.
     unkeyed_by_fn: std::collections::HashMap<EvalRecomputePartialKey, (u64, u128, Rc<str>, String)>,
     // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (same discipline as AllocationKeyedMemo.keepalive_fns).
+    // (this ledger keeps its own keys by pinning; the allocation-keyed call memo validates
+    // its keys by liveness witnesses instead -- see AllocationKeyedMemoEntry).
     keepalive_fns: Vec<Rc<Node>>,
     // fn_ptr -> interned display name, so millions of ledger entries share
     // one allocation per function instead of a String clone per key.
@@ -6790,6 +7518,7 @@ enum EvalRecomputeArgKey {
     Unkeyable,
 }
 
+#[derive(Clone)]
 enum CompositeWeak {
     List(std::rc::Weak<RrbVector<Value>>),
     Fields(std::rc::Weak<Vec<(Symbol, Value)>>),
@@ -6808,8 +7537,69 @@ impl CompositeWeak {
     }
 }
 
-type EvalRecomputeHashMemo =
-    std::collections::HashMap<usize, (CompositeWeak, EvalCompositeEvidence)>;
+/// Content-hash evidence per composite allocation, keyed by its address and witnessed by a weak
+/// reference: `eval_recompute_memo_get` serves an entry only while that allocation is alive. The
+/// keys are fresh allocations -- every accumulator step, every per-request value an argument key
+/// walks -- so the memo expires each entry when the composite it describes dies, on the shared
+/// `DeadEntrySweep` schedule (whose doc states what it bounds). `insert` is the only way an entry
+/// enters, so no insert escapes the sweep; the table is shrunk once after a burst dies.
+#[derive(Default)]
+struct EvalRecomputeHashMemo {
+    map: std::collections::HashMap<usize, (CompositeWeak, EvalCompositeEvidence)>,
+    sweep: DeadEntrySweep,
+    /// The table's FULL capacity: what its bucket array holds, and so what a sweep's `retain`
+    /// visits. `HashMap::capacity` is documented only as a lower bound, and it is one in
+    /// practice: a removed entry can leave a tombstone that does not give its slot back, so
+    /// after a population dies `capacity()` can read near the live count while the bucket array
+    /// is still the burst's. The buckets only grow at a resize, which an insert triggers and
+    /// after which `capacity()` is exact, so the largest value read after an insert since the
+    /// last shrink IS the full capacity.
+    full_capacity: usize,
+}
+
+impl EvalRecomputeHashMemo {
+    fn get(&self, ptr: &usize) -> Option<&(CompositeWeak, EvalCompositeEvidence)> {
+        self.map.get(ptr)
+    }
+
+    fn insert(&mut self, ptr: usize, entry: (CompositeWeak, EvalCompositeEvidence)) {
+        self.map.insert(ptr, entry);
+        self.full_capacity = self.full_capacity.max(self.map.capacity());
+        if self.sweep.note_attempt() {
+            let scanned = self.full_capacity;
+            self.map.retain(|_, (witness, _)| witness.alive());
+            if let Some(target) = DeadEntrySweep::shrink_target(self.full_capacity, self.map.len())
+            {
+                self.map.shrink_to(target);
+                self.full_capacity = self.map.capacity();
+            }
+            self.sweep.swept(self.map.len(), scanned);
+        }
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// Entries whose composite is still alive: the population a sweep would keep.
+    #[cfg(test)]
+    fn live_len(&self) -> usize {
+        self.map
+            .values()
+            .filter(|(witness, _)| witness.alive())
+            .count()
+    }
+}
 
 struct EvalRecomputeEntry {
     fn_name: Rc<str>,
@@ -6849,6 +7639,7 @@ pub fn eval_recompute_trace_enabled() -> bool {
     }
 }
 
+#[cfg(test)]
 /// Test harness only: re-read `GUNBC_RECOMPUTE_TRACE` into the process-wide cache, which
 /// production initializes once per process; claim_executor's parallel tests set the env var
 /// after siblings may have latched tracing off (review 45756).
@@ -6897,33 +7688,13 @@ impl Default for EvalCallMemo {
 
 const EVAL_CALL_MEMO_ENTRY_CAP: usize = 1_000_000;
 
-// THE EVAL-FRAME MEMO'S PROCESS-WIDE HITS AND MISSES, for the required floor's receipt. The
-// per-context counters (eval_call_memo_counters) die with each context, and the floor runs many;
-// a process total is what a whole-floor before/after comparison reads. Maintained at the same two
-// points as the per-context counters, so the two cannot disagree about what a hit is.
-static EVAL_CALL_MEMO_PROCESS: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-);
-
-/// Process-wide eval-frame memo (hits, misses) since start.
-pub fn eval_call_memo_process_counts() -> (u64, u64) {
-    (
-        EVAL_CALL_MEMO_PROCESS
-            .0
-            .load(std::sync::atomic::Ordering::Relaxed),
-        EVAL_CALL_MEMO_PROCESS
-            .1
-            .load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
 fn eval_call_memo_env_default() -> bool {
     std::env::var("GUNBC_EVAL_MEMO")
         .map(|v| v != "0")
         .unwrap_or(true)
 }
 
+#[cfg(test)]
 /// Realization switch, per ctx: an inner provider's by-execution receipt suite (e.g. the
 /// parse-table MemoTier's amortization tests) pins the eval-frame provider off so pass-2
 /// demands re-execute and the inner door's hit counters keep discriminating. Values are
@@ -7016,6 +7787,8 @@ pub(crate) struct DemandShare {
     reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     // The primitives with evidence of purity, built on first use.
     pure_operations: Option<Rc<std::collections::HashSet<String>>>,
+    // The reach verdicts that follow data references, for data values kept in data_cache.
+    data_reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     // Per root.
     root_open: bool,
     values: HashMap<Rc<str>, Value>,
@@ -7040,6 +7813,7 @@ struct DemandShareReach<'a> {
     pure_operations: &'a std::collections::HashSet<String>,
     memo: &'a std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     visited: std::collections::HashSet<Rc<str>>,
+    follow_data: bool,
 }
 
 impl DemandShareReach<'_> {
@@ -7129,9 +7903,11 @@ impl DemandShareReach<'_> {
                 _ => return Some("a method with no algebra semantics".into()),
             },
             ExprData::ExprVar { binding_kind } => match binding_kind.as_deref() {
-                Some(VarBindingKind::FunctionValueBinding) => {
-                    return Some("a function referenced as a value".into());
-                }
+                Some(VarBindingKind::FunctionValueBinding) => match self.data_reference(node) {
+                    Some(None) => {}
+                    Some(Some(reason)) => return Some(reason),
+                    None => return Some("a function referenced as a value".into()),
+                },
                 Some(VarBindingKind::ServiceValueBinding) => {
                     return Some("a service referenced as a value".into());
                 }
@@ -7155,6 +7931,31 @@ impl DemandShareReach<'_> {
         }
         None
     }
+
+    fn data_reference(&mut self, node: &Node) -> Option<Option<Rc<str>>> {
+        if !self.follow_data {
+            return None;
+        }
+        let name = expr_var_name_at(Rc::new(node.clone()), self.ctx.si());
+        let declaration = self
+            .ctx
+            .lookup_fn_from(&name, node.span.file.as_str())?
+            .clone();
+        if !matches!(item_kind(declaration.clone()), ItemKind::DataItem) {
+            return None;
+        }
+        let identity: Rc<str> = format!("data@{}", Rc::as_ptr(&declaration) as usize).into();
+        if let Some(known) = self.memo.get(&identity) {
+            return Some(known.clone());
+        }
+        if !self.visited.insert(identity) {
+            return Some(None);
+        }
+        Some(match declaration.body.as_ref() {
+            Some(body) => self.node(body),
+            None => Some("a data declaration with no body".into()),
+        })
+    }
 }
 
 /// Whether every operation `identity` reaches is known pure (`None`), or the first that is not. A
@@ -7170,6 +7971,7 @@ fn demand_share_reach(
         pure_operations,
         memo,
         visited: std::collections::HashSet::new(),
+        follow_data: false,
     };
     let verdict = walk.declaration(identity);
     let visited = std::mem::take(&mut walk.visited);
@@ -7184,6 +7986,43 @@ fn demand_share_reach(
         }
     }
     verdict
+}
+
+/// Whether a data declaration's value may outlive the entry evaluation that produced it: every
+/// operation its body reaches, through the data it reads, is known pure.
+fn data_value_reach_is_pure(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -> bool {
+    let identity: Rc<str> = format!("data@{}", Rc::as_ptr(data) as usize).into();
+    let mut share = ctx.demand_share.borrow_mut();
+    if let Some(known) = share.data_reach.get(&identity) {
+        return known.is_none();
+    }
+    let pure_operations = share
+        .pure_operations
+        .get_or_insert_with(|| Rc::new(demand_share_pure_operations()))
+        .clone();
+    let mut memo = std::mem::take(&mut share.data_reach);
+    drop(share);
+    let mut walk = DemandShareReach {
+        ctx,
+        pure_operations: &pure_operations,
+        memo: &memo,
+        visited: std::collections::HashSet::from([identity.clone()]),
+        follow_data: true,
+    };
+    let verdict = walk.node(body);
+    let visited = std::mem::take(&mut walk.visited);
+    match &verdict {
+        None => {
+            for entered in visited {
+                memo.insert(entered, None);
+            }
+        }
+        Some(_) => {
+            memo.insert(identity, verdict.clone());
+        }
+    }
+    ctx.demand_share.borrow_mut().data_reach = memo;
+    verdict.is_none()
 }
 
 fn demand_share_trace() -> Option<String> {
@@ -7367,6 +8206,7 @@ impl Drop for DemandShareRoot<'_> {
     }
 }
 
+#[cfg(test)]
 /// The current root's counts for one producer (a source declaration's `owner.decl`, or a runtime
 /// primitive's name). They stay readable after the root closes, until the next root opens.
 pub fn demand_share_producer_counts(
@@ -7381,6 +8221,7 @@ pub fn demand_share_producer_counts(
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 /// How many effect dispatches and world observations this context has performed.
 pub fn effect_observations(ctx: &InterpContext) -> u64 {
     ctx.effect_observation_count.get()
@@ -7394,267 +8235,206 @@ fn note_effect_observation(ctx: &InterpContext) {
 #[derive(Default, Clone)]
 pub struct MutationCounters {
     pub map_insert_calls: u64,
-    pub map_merge_calls: u64,
-    pub list_push_calls: u64,
-    pub list_push_items_copied: u64,
-    pub list_concat_calls: u64,
-    pub list_concat_items_copied: u64,
-    pub set_insert_calls: u64,
-    pub set_insert_items_copied: u64,
-    pub set_union_calls: u64,
-    pub set_union_items_copied: u64,
 }
 
-impl fmt::Display for MutationCounters {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The map rows report calls only: no entries-copied quantity is incremented, and a
-        // literal 0 would read as a measurement. The quantity is well defined (rc_map_merge
-        // clones every overlay entry, so it is the overlay's size) but never computed.
-        writeln!(
-            f,
-            "  {:<12} {:>12} calls",
-            "map_insert", self.map_insert_calls
-        )?;
-        writeln!(
-            f,
-            "  {:<12} {:>12} calls",
-            "map_merge", self.map_merge_calls
-        )?;
-        let rows: [(&str, u64, u64); 4] = [
-            (
-                "list_push",
-                self.list_push_calls,
-                self.list_push_items_copied,
-            ),
-            (
-                "list_concat",
-                self.list_concat_calls,
-                self.list_concat_items_copied,
-            ),
-            (
-                "set_insert",
-                self.set_insert_calls,
-                self.set_insert_items_copied,
-            ),
-            (
-                "set_union",
-                self.set_union_calls,
-                self.set_union_items_copied,
-            ),
-        ];
-        for (name, calls, copied) in rows {
-            writeln!(
-                f,
-                "  {:<12} {:>12} calls  {:>16} entries copied  (avg {:.1}/call)",
-                name,
-                calls,
-                copied,
-                if calls == 0 {
-                    0.0
-                } else {
-                    copied as f64 / calls as f64
-                }
-            )?;
+/// Which declaration a written type name denotes ([`wire_type_declaration`]).
+pub(crate) enum WireTypeDeclaration {
+    Found { module: String, item: Rc<Node> },
+    Ambiguous { leaf: String, modules: Vec<String> },
+    NotFound { written: String },
+}
+
+fn wire_type_index(
+    ctx: &InterpContext,
+) -> Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>> {
+    if let Some(index) = ctx.wire_type_index.borrow().as_ref() {
+        return index.clone();
+    }
+    let mut index = std::collections::BTreeMap::new();
+    for module in ctx.indexes.modules.iter() {
+        let module_path =
+            crate::v1_std_core::authored_name_at(ctx.source_indices.clone(), module.module.clone());
+        for item in module.items.iter() {
+            let name =
+                crate::v1_std_core::authored_name_at(ctx.source_indices.clone(), item.clone());
+            if name.is_empty()
+                || crate::v1_compiler_infer_items::item_kind(item.clone())
+                    != crate::v1_compiler_infer_items::ItemKind::TypeItem
+            {
+                continue;
+            }
+            let leaf = name.rsplit('.').next().unwrap_or(&name).to_string();
+            index
+                .entry(leaf)
+                .or_insert_with(Vec::new)
+                .push((module_path.clone(), item.clone()));
         }
-        Ok(())
     }
+    let index = Rc::new(index);
+    *ctx.wire_type_index.borrow_mut() = Some(index.clone());
+    index
 }
 
-#[derive(Default, Clone)]
-pub struct VariantAccounting {
-    pub occurrences: u64,
-    pub unique_allocations: u64,
-    pub shared_references: u64,
-    pub heap_bytes: u64,
-}
-
-#[derive(Default)]
-pub struct MemoryAccounting {
-    pub per_variant: std::collections::BTreeMap<&'static str, VariantAccounting>,
-    pub total_heap_bytes: u64,
-    pub total_unique_allocations: u64,
-    pub total_shared_references: u64,
-}
-
-impl fmt::Display for MemoryAccounting {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (label, v) in &self.per_variant {
-            writeln!(
-                f,
-                "  {:<10} {:>12} occurrences  {:>10} unique  {:>10} shared  {:>14} bytes",
-                label, v.occurrences, v.unique_allocations, v.shared_references, v.heap_bytes
-            )?;
+/// The declaration a written type name denotes. A record value carries only the spelling its
+/// literal used: with a module path it denotes a declaration in that module, without one it
+/// denotes a declaration only if exactly one loaded module declares the name.
+pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireTypeDeclaration {
+    let index = wire_type_index(ctx);
+    let (module, leaf) = match written.rsplit_once('.') {
+        Some((path, leaf)) if !path.is_empty() && !leaf.is_empty() => {
+            (Some(path.to_string()), leaf.to_string())
         }
-        writeln!(
-            f,
-            "  total: {} bytes across {} unique allocations ({} shared references)",
-            self.total_heap_bytes, self.total_unique_allocations, self.total_shared_references
-        )
+        _ => (None, written.to_string()),
+    };
+    let candidates = index.get(&leaf).cloned().unwrap_or_default();
+    let matched: Vec<(String, Rc<Node>)> = candidates
+        .into_iter()
+        .filter(|(declaring_module, _)| match &module {
+            Some(wanted) => declaring_module == wanted,
+            None => true,
+        })
+        .collect();
+    match matched.as_slice() {
+        [] => WireTypeDeclaration::NotFound {
+            written: written.to_string(),
+        },
+        [(declaring_module, item)] => WireTypeDeclaration::Found {
+            module: declaring_module.clone(),
+            item: item.clone(),
+        },
+        many => WireTypeDeclaration::Ambiguous {
+            leaf: leaf.clone(),
+            modules: many
+                .iter()
+                .map(|(declaring_module, _)| declaring_module.clone())
+                .collect(),
+        },
     }
 }
 
-impl MemoryAccounting {
-    fn variant(&mut self, label: &'static str) -> &mut VariantAccounting {
-        self.per_variant.entry(label).or_default()
+/// The arm of `owner_module` `owner_type` that a reserved transport property denotes, with the
+/// field initializers written beside it. The property is READ AS A DECLARATION, never evaluated:
+/// no parameter, local or data value can change it. A reference inference bound to an arm carries
+/// the arm's owner; a dotted name states it; a bare unit arm inference left unbound (`method: GET`
+/// in a module that names no `extdeps.ietf.http_semantics`) is resolved by the property's declared
+/// type. A bare name that is also one of the operation's `inputs`, or that a loaded module declares
+/// as something else, refuses. Anything else refuses.
+pub(crate) fn declared_property_arm(
+    node: &Rc<Node>,
+    inputs: &im::Vector<Rc<Node>>,
+    property_type: Rc<crate::std_decl_ref::DeclarationRef>,
+    ctx: &InterpContext,
+) -> Result<(String, im::Vector<Rc<Node>>), String> {
+    use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+    let owner_module = property_type.module_path.as_str();
+    let owner_type = property_type.decl_name.as_str();
+    let owner = format!("{owner_module}.{owner_type}");
+    let written = authored_name_at(ctx.si(), node.clone());
+    let (path, arm) = match written.rsplit_once('.') {
+        Some((path, arm)) => (Some(path), arm),
+        None => (None, written.as_str()),
+    };
+    let refuse = |why: &str| {
+        Err(format!(
+            "expected a variant of {owner}, found '{written}'{why}"
+        ))
+    };
+    let declaration = match wire_type_declaration(ctx, &owner) {
+        WireTypeDeclaration::Found { item, .. } => item,
+        _ => return refuse(", and no loaded module declares that type"),
+    };
+    let declared = declaration
+        .children
+        .iter()
+        .find(|child| authored_name_at(ctx.si(), (*child).clone()) == arm);
+    let Some(declared) = declared else {
+        return refuse(", which it does not declare");
+    };
+    if path.is_none()
+        && (loaded_module_declares(ctx, arm)
+            || inputs
+                .iter()
+                .any(|input| param_node_name_at(input.clone(), ctx.si()) == arm))
+    {
+        return refuse(", which names something else");
     }
-
-    fn add_unique(&mut self, label: &'static str, bytes: u64) {
-        let v = self.variant(label);
-        v.unique_allocations += 1;
-        v.heap_bytes += bytes;
-        self.total_unique_allocations += 1;
-        self.total_heap_bytes += bytes;
-    }
-
-    fn add_shared(&mut self, label: &'static str) {
-        self.variant(label).shared_references += 1;
-        self.total_shared_references += 1;
-    }
-}
-
-fn accounting_first_visit(
-    ptr: usize,
-    label: &'static str,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) -> bool {
-    if visited.insert(ptr) {
-        true
-    } else {
-        acc.add_shared(label);
-        false
-    }
-}
-
-fn account_env(
-    env: &Rc<Env>,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(Rc::as_ptr(env) as usize, "(env)", visited, acc) {
-        return;
-    }
-    let mut bytes = (env.bindings.len() * std::mem::size_of::<(Symbol, Value)>()) as u64;
-    acc.add_unique("(env)", bytes);
-    for value in env.bindings.values() {
-        account_value(value, visited, acc);
-    }
-    if let Some(parent) = &env.parent {
-        account_env(parent, visited, acc);
-    }
-}
-
-fn account_named_fields(
-    label: &'static str,
-    fields: &Rc<Vec<(Symbol, Value)>>,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(Rc::as_ptr(fields) as usize, label, visited, acc) {
-        return;
-    }
-    let bytes = (fields.len() * std::mem::size_of::<(Symbol, Value)>()) as u64;
-    acc.add_unique(label, bytes);
-    for (_, value) in fields.iter() {
-        account_value(value, visited, acc);
-    }
-}
-
-fn account_interner(
-    ctx_ptr: usize,
-    interner: &SymbolInterner,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(ctx_ptr, "(interner)", visited, acc) {
-        return;
-    }
-    acc.add_unique("(interner)", interner.heap_bytes());
-}
-
-fn account_value(
-    value: &Value,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    value_depth_guarded(|| {
-        let label = value.type_label();
-        acc.variant(label).occurrences += 1;
-        match value {
-            Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Unit => {}
-            Value::Str(s) => acc.add_unique(label, s.len() as u64),
-            Value::List(items) => {
-                if !accounting_first_visit(Rc::as_ptr(items) as usize, label, visited, acc) {
-                    return;
-                }
-                acc.add_unique(label, (items.len() * std::mem::size_of::<Value>()) as u64);
-                for item in items.iter() {
-                    account_value(item, visited, acc);
-                }
+    match &*node.expr_data {
+        ExprData::ExprVar { binding_kind } => {
+            if !declared.children.is_empty() {
+                return refuse(" without its fields");
             }
-            Value::Map(entries) => {
-                if !accounting_first_visit(Rc::as_ptr(entries) as usize, label, visited, acc) {
-                    return;
-                }
-                acc.add_unique(
-                    label,
-                    (entries.len()
-                        * (std::mem::size_of::<CanonKey>() + std::mem::size_of::<Value>()))
-                        as u64,
-                );
-                for (k, v) in entries.iter() {
-                    account_value(&k.key, visited, acc);
-                    account_value(v, visited, acc);
-                }
+            let owned = match binding_kind.as_deref() {
+                Some(VarBindingKind::VariantValueBinding {
+                    parent_identity, ..
+                }) => match &**parent_identity {
+                    VariantParentIdentity::VariantParentIdentified { key } => match &**key {
+                        VariantParentKey::VariantParentDeclaration { declaration } => {
+                            declaration.module_path == owner_module
+                                && declaration.decl_name == owner_type
+                        }
+                        VariantParentKey::VariantParentKernelType { .. } => false,
+                    },
+                    _ => path == Some(owner_module),
+                },
+                Some(_) => false,
+                None => path.is_none_or(|path| path == owner_module),
+            };
+            if owned {
+                Ok((arm.to_string(), im::Vector::new()))
+            } else {
+                refuse(", which names something else")
             }
-            Value::Set(members) => {
-                if !accounting_first_visit(Rc::as_ptr(members) as usize, label, visited, acc) {
-                    return;
-                }
-                let mut bytes = (members.len() * std::mem::size_of::<String>()) as u64;
-                for m in members.iter() {
-                    bytes += m.len() as u64;
-                }
-                acc.add_unique(label, bytes);
-            }
-            Value::Record { fields, .. } => {
-                account_named_fields(label, fields, visited, acc);
-            }
-            Value::Variant { fields, .. } => {
-                account_named_fields(label, fields, visited, acc);
-            }
-            Value::Closure {
-                params,
-                env,
-                body: _,
-            } => {
-                let bytes = (params.len() * std::mem::size_of::<Symbol>()) as u64;
-                acc.add_unique(label, bytes);
-                account_env(env, visited, acc);
-            }
-            Value::Fn { .. } => {}
         }
-    })
+        ExprData::ExprRecordLit { parent_enum } => {
+            let owned = match (path, parent_enum) {
+                (Some(path), _) => path == owner_module,
+                (None, Some(parent)) => {
+                    parent.rsplit('.').next() == Some(owner_type)
+                        && matches!(
+                            wire_type_declaration(ctx, parent),
+                            WireTypeDeclaration::Found { module, .. } if module == owner_module
+                        )
+                }
+                (None, None) => false,
+            };
+            if owned {
+                Ok((arm.to_string(), node.children.iter().cloned().collect()))
+            } else {
+                refuse("; write it with its module")
+            }
+        }
+        _ => refuse("; write the variant itself, a call or a computed value is not read here"),
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum ExecutionMode {
-    Hermetic,
-    Wet,
-    Record,
+/// Whether any loaded module declares `name` as a value or a type. How the writing module would
+/// reach it, by its own declaration or by any form of import, is not asked: a short arm is only
+/// short while nothing else has its name.
+fn loaded_module_declares(ctx: &InterpContext, name: &str) -> bool {
+    ctx.indexes.type_items.contains_key(name)
 }
 
-impl ExecutionMode {
-    pub fn is_hermetic(self) -> bool {
-        matches!(self, ExecutionMode::Hermetic)
+/// The header a declared auth scheme puts its token in. `Bearer` and a `Header` that happens to be
+/// called Authorization are two schemes: only the first prefixes the token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthHeader {
+    Bearer,
+    Named(String),
+}
+
+impl AuthHeader {
+    fn line(&self, token: &str) -> (String, String) {
+        match self {
+            AuthHeader::Bearer => ("Authorization".to_string(), format!("Bearer {token}")),
+            AuthHeader::Named(name) => (name.clone(), token.to_string()),
+        }
     }
 
-    pub fn is_record(self) -> bool {
-        matches!(self, ExecutionMode::Record)
-    }
-
-    pub fn is_wet_dispatch(self) -> bool {
-        matches!(self, ExecutionMode::Wet | ExecutionMode::Record)
+    fn replay_scheme(&self) -> String {
+        match self {
+            AuthHeader::Bearer => "BearerToken".to_string(),
+            AuthHeader::Named(name) => format!("HeaderToken:{name}"),
+        }
     }
 }
 
@@ -7669,175 +8449,6 @@ impl ExecutionMode {
 /// distinct scopes can differ in — the entry-major cost shape reproduced one layer below the
 /// compiler after the compiler's own copy was removed. Fresh state per claim is correct; fresh
 /// INDEXES per claim is the same defect wearing the word "fresh".
-/// ONE MODULE'S CONTRIBUTION TO A SCOPE'S INDEXES, derived from that module alone.
-///
-/// WHY THIS EXISTS. `build_scope_indexes_with_module_order` used to re-read every item of
-/// every module of every scope: on the required floor that is 660 scopes over a mean of 427
-/// modules each, and the derivation per item — `authored_name_at`, `item_kind`, the import
-/// list, a `format!` per qualified name — was repaid once per scope the module appeared in.
-/// The measured cost was 44.5s of a 75.3s scope-construction total (`[floor-scope-split]`).
-///
-/// The derivation reads nothing but the module, so its result is the same in every scope that
-/// contains it. What is NOT module-local is which module WINS a colliding bare name, and that
-/// is exactly what stayed in the per-scope fold: the fragment carries the module's entries in
-/// the module's own order, and the fold applies the scope's precedence to them.
-///
-/// ORDER IS PRESERVED ACROSS THE TWO KINDS, not grouped by kind: the original walk emitted a
-/// bare slot and then its qualified slot per item, and grouping would change which write lands
-/// last if a bare name ever spells a qualified one.
-pub struct ModuleScopeFragment {
-    fn_entries: Vec<FragmentFnEntry>,
-    file_module_paths: Vec<(String, String)>,
-    file_import_bindings: Vec<((String, String), String)>,
-    service_ops: Vec<(String, ServiceOp)>,
-    /// (declaring module path, coproduct name, arm name) for every VARIANT ARM this module's
-    /// top-level coproducts declare.
-    ///
-    /// `fn_entries` is built by walking `module.items`, so it holds top-level declarations and
-    /// nothing else. An arm of `type TestClass = Unit | Hermetic | Integration` is not a
-    /// top-level item, so it is reachable from neither `fn_nodes` slot -- which made a bare read
-    /// of an arm indistinguishable from a read that falls through to the shared name slot, even
-    /// when the arm's coproduct is declared in the reading module itself. That is the third
-    /// resolution tier's input; see `site_resolved_variant_arm_module`.
-    variant_arm_entries: Vec<(String, String, String)>,
-}
-
-/// A `fn_nodes` write, tagged with which slot it targets. The bare slot is subject to the
-/// scope's precedence rule (first-write-wins under an order); the qualified slot names exactly
-/// one declaration and is written unconditionally, as the original walk did.
-enum FragmentFnEntry {
-    Bare { name: String, item: Rc<Node> },
-    Qualified { name: String, item: Rc<Node> },
-}
-
-/// Per-prepared-subject memo for [`ModuleScopeFragment`], keyed by the module's authored name.
-///
-/// Optional at every call site: passing `None` derives each fragment on the spot, which is what
-/// the entry-major (`build_scope_indexes`) path does. A cache is a caller's fact about how many
-/// scopes it is about to build over ONE subject, not a property of the fold.
-pub type ScopeFragmentCache = std::cell::RefCell<HashMap<String, Rc<ModuleScopeFragment>>>;
-
-fn module_scope_fragment(
-    module: &Rc<TypedModule>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    cache: Option<&ScopeFragmentCache>,
-) -> Rc<ModuleScopeFragment> {
-    if let Some(cache) = cache {
-        if let Some(hit) = cache.borrow().get(module.func_env.name.as_str()) {
-            return hit.clone();
-        }
-    }
-    let built = Rc::new(derive_module_scope_fragment(module, source_indices));
-    if let Some(cache) = cache {
-        cache
-            .borrow_mut()
-            .insert(module.func_env.name.clone(), built.clone());
-    }
-    built
-}
-
-/// The module-local derivation, lifted VERBATIM out of the per-scope walk it used to sit in.
-fn derive_module_scope_fragment(
-    module: &Rc<TypedModule>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> ModuleScopeFragment {
-    let module_path = authored_name_at(source_indices.clone(), module.module.clone());
-    let mut fn_entries: Vec<FragmentFnEntry> = Vec::new();
-    let mut file_module_paths: Vec<(String, String)> = Vec::new();
-    let mut file_import_bindings: Vec<((String, String), String)> = Vec::new();
-    let mut variant_arm_entries: Vec<(String, String, String)> = Vec::new();
-    let mut service_ops: Vec<(String, ServiceOp)> = Vec::new();
-    // WHAT THE AUTHOR WROTE ABOUT WHERE EACH NAME COMES FROM, read once per module from
-    // the parser's import list. FIRST WRITE WINS within a file: two imports of one
-    // spelling from different modules is a double bind the grammar does not yet refuse,
-    // and picking the later would make this tier depend on statement order exactly as it
-    // exists to stop depending on walk order. The or_insert that enforces it stays in the
-    // fold, so the rule still spans every module in the scope and not just this one.
-    for imp in crate::v1_std_core::module_imports(module.module.clone()).iter() {
-        if import_is_all(imp.clone()) {
-            continue;
-        }
-        let source_module = authored_name_at(source_indices.clone(), imp.clone());
-        if source_module.is_empty() {
-            continue;
-        }
-        for imported in import_specific_names_at(imp.clone(), source_indices.clone()).iter() {
-            if imported.is_empty() || module.module.span.file.is_empty() {
-                continue;
-            }
-            file_import_bindings.push((
-                (module.module.span.file.to_string(), imported.clone()),
-                source_module.clone(),
-            ));
-        }
-    }
-    for item in module.items.iter() {
-        let name = authored_name_at(source_indices.clone(), item.clone());
-        if !module_path.is_empty() && !item.span.file.is_empty() {
-            file_module_paths.push((item.span.file.to_string(), module_path.clone()));
-        }
-        if !name.is_empty() {
-            fn_entries.push(FragmentFnEntry::Bare {
-                name: name.clone(),
-                item: item.clone(),
-            });
-            if !module_path.is_empty() {
-                fn_entries.push(FragmentFnEntry::Qualified {
-                    name: format!("{}.{}", module_path, name),
-                    item: item.clone(),
-                });
-            }
-        }
-        // VARIANT ARMS, recorded so a bare read of one is not mistaken for a shared-slot read.
-        // Node-local for the same reason the service branch below is: the coproduct is either
-        // this item or the node its inference resolved to, and both are on the item in hand. An
-        // alias whose right-hand side names a coproduct in ANOTHER module is deliberately not
-        // followed -- resolving it needs the whole scope, which does not exist yet at fragment
-        // derivation, and a missed arm leaves the read in the ambiguous population (the
-        // conservative direction) rather than silently excusing it.
-        if let Some(disj) = fragment_coproduct_disj_node(item) {
-            for arm in disj.children.iter() {
-                let arm_name = authored_name_at(source_indices.clone(), arm.clone());
-                if arm_name.is_empty() || module_path.is_empty() {
-                    continue;
-                }
-                variant_arm_entries.push((module_path.clone(), name.clone(), arm_name));
-            }
-        }
-        // Service-item detection is node-local: the node carries the `transport` that
-        // *defines* it as a service, so its own `item_kind` is the single authority.
-        // Do NOT gate on a name-keyed `item_registry` lookup — two top-level items can
-        // share a name (`std.resources` `resource Filesystem` is an OtherItem;
-        // `extdeps.filesystem` `service Filesystem` is a ServiceItem), and in one import
-        // closure the non-service entry can win the registry merge and silently drop the
-        // service's operations (-> "unknown service operation" at runtime).
-        if item_kind(item.clone()) == ItemKind::ServiceItem {
-            for op in item.children.iter() {
-                let op_name = authored_name_at(source_indices.clone(), op.clone());
-                if op_name.is_empty() {
-                    continue;
-                }
-                if !name.is_empty() {
-                    service_ops.push((format!("{}.{}", name, op_name), (item.clone(), op.clone())));
-                }
-                if !item.name.is_empty() && item.name != name {
-                    service_ops.push((
-                        format!("{}.{}", item.name, op_name),
-                        (item.clone(), op.clone()),
-                    ));
-                }
-            }
-        }
-    }
-    ModuleScopeFragment {
-        fn_entries,
-        file_module_paths,
-        file_import_bindings,
-        service_ops,
-        variant_arm_entries,
-    }
-}
-
 pub struct PreparedScopeIndexes {
     pub modules: Rc<im::Vector<Rc<TypedModule>>>,
     pub item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -7848,13 +8459,15 @@ pub struct PreparedScopeIndexes {
     pub declaration_item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fn_nodes: HashMap<String, Rc<Node>>,
+    pub prepare_grammar_declaration: Option<Rc<Node>>,
     // Target selection belongs to scope preparation, once per declaration, not to each call.
     // Alias slots share the node and therefore share this decision; no per-call roster rebuild.
     fn_call_targets: HashMap<usize, Rc<crate::v1_std_core::CallTargetIdentity>>,
     // Alias lookup uses the first authored declaration in graph order, independently of
-    // function precedence. Derived from the same module fragments and shared with the scope;
+    // function precedence. Derived from the same declarations and shared with the scope;
     // a fresh evaluation frame must not re-read the corpus to resolve its first cast.
     type_items: HashMap<String, Rc<Node>>,
+    type_declarations: HashMap<String, HashMap<String, Rc<Node>>>,
     ambiguous_bare_function_names: std::collections::HashSet<String>,
     /// ARM NAME -> the (declaring module, COPRODUCT) pairs that declare an arm of that name.
     ///
@@ -7932,7 +8545,7 @@ impl PreparedScopeIndexes {
 
     /// THE CHECKER'S PAIR, READ OUT OF THE QUALIFIED SLOT.
     ///
-    /// `module_scope_fragment` writes every authored top-level declaration into `fn_entries` twice
+    /// The index builder writes each named declaration into `fn_nodes` twice
     /// — once bare, once under its `module.name` — so a recorded (declaring module, authored name)
     /// selects a body here without a spelling picking a winner between two modules. This is the
     /// read `eval_call`'s recorded tier uses; the bare slot below it is what load order chooses,
@@ -7953,7 +8566,7 @@ impl PreparedScopeIndexes {
     /// THE THIRD TIER: is this bare read a VARIANT ARM the site can already see?
     ///
     /// The two `fn_nodes` tiers above answer only about TOP-LEVEL declarations, because
-    /// `fn_entries` is built by walking `module.items`. An arm of `type TestClass = Unit |
+    /// `fn_nodes` is built by walking `module.items`. An arm of `type TestClass = Unit |
     /// Hermetic | Integration` is not a top-level item, so a site reading that arm matched
     /// neither tier and was reported as falling through to the shared slot -- even when the
     /// coproduct is declared in the reading module itself, and even when the arm is explicitly
@@ -8008,6 +8621,7 @@ impl PreparedScopeIndexes {
         }
     }
 
+    #[cfg(any(test, feature = "interp_test_witness"))]
     /// DOES A BARE VALUE REFERENCE AT THIS SITE FALL THROUGH TO THE SHARED SLOT? The census's
     /// question and the wall's, answered by the resolution the interpreter performs rather than
     /// by a restatement of it.
@@ -8018,6 +8632,7 @@ impl PreparedScopeIndexes {
                 .is_none()
     }
 
+    #[cfg(any(test, feature = "interp_test_witness"))]
     /// AND WHICH MODULE ANSWERED, when one did. The census's negative — a pair that has left the
     /// ambiguous-read list — proves only that the list moved; this says what the reference now
     /// resolves TO, which is what a qualification is actually for. Derived from the resolved
@@ -8043,6 +8658,14 @@ impl PreparedScopeIndexes {
         let mut lines: Vec<String> = Vec::new();
         for (name, item) in self.fn_nodes.iter() {
             lines.push(format!("fn\t{}\t{:p}", name, Rc::as_ptr(item)));
+        }
+        for (owner, types) in &self.type_declarations {
+            for (name, item) in types {
+                lines.push(format!(
+                    "type_declaration\t{owner}\t{name}\t{:p}",
+                    Rc::as_ptr(item)
+                ));
+            }
         }
         for (name, item) in self.type_items.iter() {
             lines.push(format!("type_item\t{}\t{:p}", name, Rc::as_ptr(item)));
@@ -8083,22 +8706,26 @@ impl PreparedScopeIndexes {
     }
 }
 
-thread_local! {
-    /// How many times the immutable index set has been constructed. The acceptance bar is
-    /// `full interpreter index constructions <= distinct prepared scope identities`; this
-    /// counter makes the per-claim rebuild observable rather than inferred from a profile.
-    static SCOPE_INDEX_CONSTRUCTIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
+/// Negative evidence only. These headers can explain a failed consultation,
+/// never supply a binding, a body, or a verdict. Keep the two namespaces separate.
+pub(crate) type OmittedNames = std::collections::BTreeMap<
+    String,
+    std::collections::BTreeMap<String, Rc<crate::std_types::SourceSpan>>,
+>;
 
-pub fn scope_index_construction_count() -> u64 {
-    SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.get())
-}
-
-pub fn reset_scope_index_construction_count() {
-    SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.set(0));
+#[derive(Default, Clone)]
+pub(crate) struct OmittedDeclarations {
+    pub(crate) wire:
+        std::collections::BTreeMap<(String, Option<String>), Rc<crate::std_types::SourceSpan>>,
+    pub(crate) operations: OmittedNames,
+    /// None for contexts constructed without an acquisition. In a named
+    /// program only an observed negative layout answer can prove absence
+    /// outside the files in source_indices.
+    pub(crate) absent_operation_files: Option<std::collections::BTreeSet<String>>,
 }
 
 pub struct InterpContext {
+    pub(crate) omitted: OmittedDeclarations,
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
     /// handle because BUILDING them is not.
@@ -8124,20 +8751,28 @@ pub struct InterpContext {
     // reintroducing the scan fails an assertion instead of surfacing as a slow witness nobody
     // attributes to it.
     typed_module_by_path_fills: std::cell::Cell<u64>,
-    // The same repair one layer down, for the two type-declaration lookups `decl_facts` reaches
-    // per DataItem row. See `data_initializer_identity::TypeDeclIndex` for what they cost before.
+    // Resolve a type declaration to its owning module without rescanning the closure.
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
-    // Every `CoproductWireContract` row in the loaded closure, keyed by the declaration identity
-    // its `coproduct` field names. Built once per ctx on the first REST response that reaches a
-    // coproduct-typed field; see `decode_json_by_declared_type`.
-    coproduct_wire_contract_index: std::cell::RefCell<Option<Rc<CoproductWireContractIndex>>>,
+    // The loaded record types that rename a field, each with its fields and whether it renames them.
+    wire_renaming_types:
+        std::cell::RefCell<Option<Rc<Vec<(String, std::collections::BTreeMap<String, bool>)>>>>,
+    // The closure's typed module nodes and every wire contract row they declare, read once per ctx.
+    wire_contract_rows: std::cell::RefCell<Option<WireContractRows>>,
+    // The wire policy of a coproduct declaration, once per type, keyed by
+    // "declaring.module::Coproduct". `None`: the declaration names no wire spelling at all.
+    wire_policy_index: std::cell::RefCell<
+        std::collections::HashMap<
+            String,
+            Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>>,
+        >,
+    >,
     // Parameter-name derivation is invariant per fn_node but was re-sliced from source spans
     // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
     // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
     // freed address can be reused and collide. keepalive_fns retains the `Rc<Node>` behind each
-    // key for the ctx's lifetime (as AllocationKeyedMemo.keepalive_fns / EvalRecomputeTrace.keepalive_fns
-    // / EvalCallMemo.keepalive_fns), and the cache dies with the ctx (as data_cache).
+    // key for the ctx's lifetime (as EvalRecomputeTrace.keepalive_fns / EvalCallMemo.keepalive_fns),
+    // and the cache dies with the ctx (as data_cache).
     // Value = every per-parameter fact call_function reads (FnParamFacts): the declaration fixes
     // all of them, so none is re-derived per call.
     param_name_cache: std::cell::RefCell<HashMap<usize, Rc<FnParamFacts>>>,
@@ -8162,6 +8797,10 @@ pub struct InterpContext {
     /// `InterpError::VariantRealizationRefused` -- so an undecidable native arm stops the match
     /// instead of falling through to the next arm.
     variant_realization_refusal: std::cell::RefCell<Option<String>>,
+    /// The coproduct name a pattern read asked for that no declaration in the prepared scope
+    /// carries, raised inside `match_pattern` by `resolve_coproduct_type_node` and taken by the
+    /// match that owns it as `InterpError::CoproductTypeUnresolved`.
+    coproduct_type_refusal: std::cell::RefCell<Option<String>>,
     // Same chokepoint, ExprCall callee name: eval_call re-sliced the callee name from its source
     // span (expr_call_func_at -> authored_name_at) on every call. Memoize the decoded name per
     // call node — keyed by node pointer, kept alive via call_func_name_cache_keepalive as above.
@@ -8191,8 +8830,11 @@ pub struct InterpContext {
     mutation_counters: std::cell::RefCell<MutationCounters>,
     symbols: RefCell<SymbolInterner>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
-    whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
+    // Last segment of a type name -> the (module, declaration) pairs that declare it, built once
+    // per context, on first use.
+    wire_type_index:
+        RefCell<Option<Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>>>>,
     // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
     // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
     // gates on `v2.workflow.required_floor` `claim_eval_step_budget_for_identity` instead, so the
@@ -8237,6 +8879,7 @@ pub struct SelectedFunctionIdentity {
     pub bare_name_ambiguous: bool,
 }
 
+#[cfg(test)]
 /// The module path a source file authors, or `None` when the index cannot name exactly one.
 /// Public for the FLOOR2 qualified-witness lookup: under one shared prepared subject a witness
 /// is invoked by `module.function`, and re-deriving the mapping in the caller would fork this.
@@ -8272,6 +8915,27 @@ pub fn selected_module_path(
     (suffix.len() == 1).then(|| suffix.into_iter().next().expect("one suffix"))
 }
 
+impl OmittedDeclarations {
+    /// The only evidence of an omitted dependency is an exact identity in
+    /// the parsed headers. Neither leaf equality nor file order is evidence.
+    fn check_consultation(
+        index: &OmittedNames,
+        owner: &str,
+        name: &str,
+        site: &Rc<Node>,
+        si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ) -> Result<(), String> {
+        if let Some(span) = index.get(owner).and_then(|members| members.get(name)) {
+            let declared = crate::v1_std_core::render_span_location(span.clone(), si.clone());
+            let used = crate::v1_std_core::render_span_location(site.span.clone(), si.clone());
+            return Err(format!(
+                "{owner}::{name} (excluded declaration at {declared}, consulted at {used})"
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl InterpContext {
     /// The authored-path -> `TypedModule` index behind [`InterpContext::typed_module_by_path`].
     /// First declarer wins, which is the answer the linear `find` this replaced returned.
@@ -8300,6 +8964,7 @@ impl InterpContext {
         index.get(module_path).cloned()
     }
 
+    #[cfg(test)]
     /// Corpus walks performed by [`InterpContext::typed_module_for_authored_path`] on this ctx.
     /// Reading it is how a test tells an index apart from a scan.
     pub fn typed_module_by_path_fill_count(&self) -> u64 {
@@ -8317,19 +8982,6 @@ impl InterpContext {
                     &self.source_indices,
                 ));
                 *self.type_decl_index.borrow_mut() = Some(Rc::clone(&built));
-                built
-            }
-        }
-    }
-
-    /// The coproduct wire-contract index, built once per ctx on first ask.
-    fn coproduct_wire_contract_index(&self) -> Rc<CoproductWireContractIndex> {
-        let cached = self.coproduct_wire_contract_index.borrow().clone();
-        match cached {
-            Some(index) => index,
-            None => {
-                let built = Rc::new(build_coproduct_wire_contract_index(self));
-                *self.coproduct_wire_contract_index.borrow_mut() = Some(Rc::clone(&built));
                 built
             }
         }
@@ -8355,37 +9007,46 @@ impl InterpContext {
         with_active_ctx(self, || format!("{}", val))
     }
 
+    #[cfg(test)]
+    /// The allocation-keyed memo's ledger: entries, served hits, misses, STALE refusals (an
+    /// entry whose key address is no longer the stored allocation), stores, and the counted
+    /// refusals at the entry cap and the byte budget. Counted and disclosed, never silent.
+    pub fn allocation_keyed_memo_counts(
+        &self,
+    ) -> (usize, u64, u64, u64, u64, u64, u64, u64, usize) {
+        let m = self.allocation_keyed_memo.borrow();
+        (
+            m.map.len(),
+            m.hits,
+            m.misses,
+            m.stale_refusals,
+            m.stores,
+            m.refused_entry_cap,
+            m.refused_byte_budget,
+            m.non_portable_stores,
+            m.bytes,
+        )
+    }
+
+    #[cfg(any(test, feature = "test_hooks"))]
     pub fn mutation_counters_snapshot(&self) -> MutationCounters {
         self.mutation_counters.borrow().clone()
     }
 
-    pub fn interner_stats_snapshot(&self) -> InternStats {
-        self.symbols.borrow().stats()
+    #[cfg(test)]
+    pub fn allocation_keyed_memo_tree_counts(
+        &self,
+    ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
+        let m = self.allocation_keyed_memo.borrow();
+        (m.refused_tree_payload, m.stores_by_qn.clone())
     }
 
-    pub fn account_retained_memory(&self, extra_roots: &[&Value]) -> MemoryAccounting {
-        let mut visited = std::collections::HashSet::new();
-        let mut acc = MemoryAccounting::default();
-        account_interner(
-            self as *const Self as usize,
-            &self.symbols.borrow(),
-            &mut visited,
-            &mut acc,
-        );
-        for value in self.data_cache.borrow().values() {
-            account_value(value, &mut visited, &mut acc);
-        }
-        let memo = self.allocation_keyed_memo.borrow();
-        for value in memo.map.values() {
-            account_value(value, &mut visited, &mut acc);
-        }
-        for value in memo.keepalive.iter() {
-            account_value(value, &mut visited, &mut acc);
-        }
-        for value in extra_roots {
-            account_value(value, &mut visited, &mut acc);
-        }
-        acc
+    #[cfg(test)]
+    /// (entries purged, bytes released): what the dead-witness purge reclaimed. An entry
+    /// whose witnesses died can never serve, so every purged byte was pure dead weight.
+    pub fn allocation_keyed_memo_purge_counts(&self) -> (u64, usize) {
+        let m = self.allocation_keyed_memo.borrow();
+        (m.purged_entries, m.purged_bytes)
     }
 
     pub fn new(
@@ -8393,7 +9054,7 @@ impl InterpContext {
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: ExecutionMode,
     ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, None, None)
+        Self::with_fixture_store(graph, source_indices, execution_mode, None)
     }
 
     pub fn with_fixture_store(
@@ -8402,21 +9063,10 @@ impl InterpContext {
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, fixture_store, None)
-    }
-
-    pub fn with_runtime_options(
-        graph: &ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-        execution_mode: ExecutionMode,
-        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
-    ) -> Self {
         Self::over_scope_indexes(
             Self::build_scope_indexes(graph, source_indices),
             execution_mode,
             fixture_store,
-            whole_tree_published_keys,
         )
     }
 
@@ -8427,7 +9077,7 @@ impl InterpContext {
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     ) -> Rc<PreparedScopeIndexes> {
-        Self::build_scope_indexes_with_module_order(graph, source_indices, None, None)
+        Self::build_scope_indexes_with_module_order(graph, source_indices, None)
     }
 
     /// Same walk as [`build_scope_indexes`], but with `module_order` present modules are visited
@@ -8454,86 +9104,119 @@ impl InterpContext {
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         module_order: Option<&[String]>,
-        fragments: Option<&ScopeFragmentCache>,
     ) -> Rc<PreparedScopeIndexes> {
-        SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.set(c.get() + 1));
         let first_write_wins = module_order.is_some();
         // Derive each module's authored entries once. Alias precedence is graph order even
         // when the caller supplies a different function order (or a subset of modules).
         let mut type_items = HashMap::new();
-        let module_fragments: Vec<_> = graph
-            .modules
-            .iter()
-            .map(|module| {
-                let fragment = module_scope_fragment(module, &source_indices, fragments);
-                for entry in &fragment.fn_entries {
-                    if let FragmentFnEntry::Bare { name, item } = entry {
-                        type_items
-                            .entry(name.clone())
-                            .or_insert_with(|| item.clone());
+        // Types always use the first declaration in graph order, even when function
+        // precedence visits a subset of modules in a different order.
+        let modules: Vec<_> = match module_order {
+            Some(order) => {
+                let mut by_name = std::collections::HashMap::new();
+                for module in graph.modules.iter() {
+                    by_name.insert(module.func_env.name.as_str(), module);
+                    for item in module.items.iter() {
+                        let name = authored_name_at(source_indices.clone(), item.clone());
+                        if !name.is_empty() {
+                            type_items.entry(name).or_insert_with(|| item.clone());
+                        }
                     }
                 }
-                (module, fragment)
-            })
-            .collect();
-        let fragments_to_walk: Vec<&Rc<ModuleScopeFragment>> = match module_order {
-            Some(order) => {
-                let by_name: HashMap<&str, &Rc<ModuleScopeFragment>> = module_fragments
-                    .iter()
-                    .map(|(module, fragment)| (module.func_env.name.as_str(), fragment))
-                    .collect();
-                // Walk `order`, not the graph. `claim_scope_for` built this graph's
-                // `modules` from the same `order` (`in_scope` is that list), so the
-                // filter_map cannot drop a scoped member.
                 order
                     .iter()
                     .filter_map(|name| by_name.get(name.as_str()).copied())
                     .collect()
             }
-            None => module_fragments
-                .iter()
-                .map(|(_, fragment)| fragment)
-                .collect(),
+            None => graph.modules.iter().collect(),
         };
         let mut fn_nodes = HashMap::new();
+        let mut type_declarations = HashMap::<String, HashMap<String, Rc<Node>>>::new();
         let mut bare_name_counts = HashMap::<String, usize>::new();
         let mut file_module_paths = HashMap::<String, String>::new();
         let mut file_import_bindings = HashMap::<(String, String), String>::new();
         let mut service_ops = HashMap::new();
         let mut variant_arm_owners: HashMap<String, std::collections::BTreeSet<(String, String)>> =
             HashMap::new();
-        for fragment in fragments_to_walk {
-            for ((file, imported), source_module) in fragment.file_import_bindings.iter() {
-                file_import_bindings
-                    .entry((file.clone(), imported.clone()))
-                    .or_insert_with(|| source_module.clone());
-            }
-            for (file, module_path) in fragment.file_module_paths.iter() {
-                file_module_paths.insert(file.clone(), module_path.clone());
-            }
-            for entry in fragment.fn_entries.iter() {
-                match entry {
-                    FragmentFnEntry::Bare { name, item } => {
-                        *bare_name_counts.entry(name.clone()).or_default() += 1;
-                        if first_write_wins {
-                            fn_nodes.entry(name.clone()).or_insert(item.clone());
-                        } else {
-                            fn_nodes.insert(name.clone(), item.clone());
-                        }
+        for module in modules {
+            let module_path = authored_name_at(source_indices.clone(), module.module.clone());
+            let file = &module.module.span.file;
+            if !file.is_empty() {
+                for imp in crate::v1_std_core::module_imports(module.module.clone()).iter() {
+                    if import_is_all(imp.clone()) {
+                        continue;
                     }
-                    FragmentFnEntry::Qualified { name, item } => {
-                        fn_nodes.insert(name.clone(), item.clone());
+                    let source = authored_name_at(source_indices.clone(), imp.clone());
+                    if source.is_empty() {
+                        continue;
+                    }
+                    for imported in
+                        import_specific_names_at(imp.clone(), source_indices.clone()).iter()
+                    {
+                        if !imported.is_empty() {
+                            file_import_bindings
+                                .entry((file.to_string(), imported.clone()))
+                                .or_insert_with(|| source.clone());
+                        }
                     }
                 }
             }
-            for (key, op) in fragment.service_ops.iter() {
-                service_ops.insert(key.clone(), op.clone());
-            }
-            for (module_path, coproduct, arm_name) in fragment.variant_arm_entries.iter() {
-                variant_arm_owners
-                    .entry(arm_name.clone())
-                    .or_default()
-                    .insert((module_path.clone(), coproduct.clone()));
+            for item in module.items.iter() {
+                let name = authored_name_at(source_indices.clone(), item.clone());
+                if !module_path.is_empty() && !item.span.file.is_empty() {
+                    file_module_paths.insert(item.span.file.to_string(), module_path.clone());
+                }
+                if !name.is_empty() {
+                    *bare_name_counts.entry(name.clone()).or_default() += 1;
+                    if first_write_wins {
+                        fn_nodes.entry(name.clone()).or_insert_with(|| item.clone());
+                    } else {
+                        type_items
+                            .entry(name.clone())
+                            .or_insert_with(|| item.clone());
+                        fn_nodes.insert(name.clone(), item.clone());
+                    }
+                    if !module_path.is_empty() {
+                        if item_kind(item.clone()) == ItemKind::TypeItem {
+                            type_declarations
+                                .entry(module_path.clone())
+                                .or_default()
+                                .insert(name.clone(), item.clone());
+                        }
+                        fn_nodes.insert(format!("{module_path}.{name}"), item.clone());
+                    }
+                }
+                if let Some(disj) = fragment_coproduct_disj_node(item) {
+                    for arm in disj.children.iter() {
+                        let arm_name = authored_name_at(source_indices.clone(), arm.clone());
+                        if !arm_name.is_empty() && !module_path.is_empty() {
+                            variant_arm_owners
+                                .entry(arm_name)
+                                .or_default()
+                                .insert((module_path.clone(), name.clone()));
+                        }
+                    }
+                }
+                // An unrelated resource can share the service's name and win the registry.
+                // Classify the declaration itself so its operations remain available.
+                if item_kind(item.clone()) == ItemKind::ServiceItem {
+                    for op in item.children.iter() {
+                        let op_name = authored_name_at(source_indices.clone(), op.clone());
+                        if op_name.is_empty() {
+                            continue;
+                        }
+                        if !name.is_empty() {
+                            service_ops
+                                .insert(format!("{name}.{op_name}"), (item.clone(), op.clone()));
+                        }
+                        if !item.name.is_empty() && item.name != name {
+                            service_ops.insert(
+                                format!("{}.{op_name}", item.name),
+                                (item.clone(), op.clone()),
+                            );
+                        }
+                    }
+                }
             }
         }
         let ambiguous_bare_function_names = bare_name_counts
@@ -8574,9 +9257,11 @@ impl InterpContext {
             item_registry: bare_item_registry,
             declaration_item_registry: graph.item_registry.clone(),
             source_indices,
+            prepare_grammar_declaration: fn_nodes.get(&cross_claim_prepared_grammar_key()).cloned(),
             fn_nodes,
             fn_call_targets,
             type_items,
+            type_declarations,
             ambiguous_bare_function_names,
             variant_arm_owners,
             file_module_paths,
@@ -8595,9 +9280,9 @@ impl InterpContext {
         indexes: Rc<PreparedScopeIndexes>,
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     ) -> Self {
         InterpContext {
+            omitted: Default::default(),
             modules: indexes.modules.clone(),
             item_registry: indexes.item_registry.clone(),
             source_indices: indexes.source_indices.clone(),
@@ -8608,7 +9293,9 @@ impl InterpContext {
             typed_module_by_path: std::cell::RefCell::new(None),
             typed_module_by_path_fills: std::cell::Cell::new(0),
             type_decl_index: std::cell::RefCell::new(None),
-            coproduct_wire_contract_index: std::cell::RefCell::new(None),
+            wire_renaming_types: std::cell::RefCell::new(None),
+            wire_contract_rows: std::cell::RefCell::new(None),
+            wire_policy_index: std::cell::RefCell::new(std::collections::HashMap::new()),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             match_arm_facts: std::cell::RefCell::new(HashMap::new()),
@@ -8618,6 +9305,7 @@ impl InterpContext {
             var_sym_cache: std::cell::RefCell::new(HashMap::new()),
             var_sym_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             variant_realization_refusal: std::cell::RefCell::new(None),
+            coproduct_type_refusal: std::cell::RefCell::new(None),
             call_func_name_cache: std::cell::RefCell::new(HashMap::new()),
             call_func_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             cast_kernel_cache: std::cell::RefCell::new(HashMap::new()),
@@ -8639,8 +9327,8 @@ impl InterpContext {
                 interner
             }),
             published_mock_keys: RefCell::new(None),
-            whole_tree_published_keys,
             governed_services: RefCell::new(None),
+            wire_type_index: RefCell::new(None),
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
             budget_entry: std::cell::RefCell::new(None),
@@ -8733,10 +9421,6 @@ impl InterpContext {
             prior_stride,
             prior_entry,
         }
-    }
-
-    pub fn set_witness_eval_budget(&self, budget_ms: Option<u64>) {
-        self.witness_eval_budget_ms.set(budget_ms);
     }
 
     pub fn witness_eval_budget(&self) -> Option<u64> {
@@ -8839,15 +9523,7 @@ impl InterpContext {
                 return Ok(keys.clone());
             }
         }
-        let keys = if let Some(seed) = self.whole_tree_published_keys.as_ref() {
-            if seed.is_empty() {
-                Rc::new(resolve_published_mock_keys(self)?)
-            } else {
-                seed.clone()
-            }
-        } else {
-            Rc::new(resolve_published_mock_keys(self)?)
-        };
+        let keys = Rc::new(resolve_published_mock_keys(self)?);
         *self.published_mock_keys.borrow_mut() = Some(keys.clone());
         Ok(keys)
     }
@@ -8868,7 +9544,7 @@ impl InterpContext {
         Ok(services)
     }
 
-    fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    pub(crate) fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
         self.source_indices.clone()
     }
 
@@ -8891,10 +9567,6 @@ impl InterpContext {
             .unwrap_or_default()
     }
 
-    /// Is this bare spelling claimed by more than one module in this scope?
-    pub(crate) fn bare_name_is_ambiguous(&self, name: &str) -> bool {
-        self.indexes.ambiguous_bare_function_names.contains(name)
-    }
     /// Which module, if any, ANSWERS a bare arm read at `site_file`. A delegation, not a second rule:
     /// this is the population the ambiguous-read census already resolves (`site_resolved_variant_arm_module`
     /// -- the site's own declarations, then the names its own file imports), reached from the
@@ -8960,18 +9632,8 @@ impl InterpContext {
     pub fn lookup_fn_node(&self, qualified_name: &str) -> Option<Rc<Node>> {
         self.indexes.fn_nodes.get(qualified_name).cloned()
     }
-    pub fn resolved_graph(&self) -> ResolvedGraph {
-        ResolvedGraph {
-            modules: self.modules.clone(),
-            item_registry: self.item_registry.clone(),
-            item_leaf_owner_modules:
-                crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(
-                    self.item_registry.clone(),
-                ),
-            diagnostics: Rc::new(im::Vector::new()),
-        }
-    }
 
+    #[cfg(test)]
     /// Report identity from the exact fn_nodes entry used by lookup_fn. The
     /// module path comes from the existing collision-checked module index; this
     /// accessor does not select, resolve, traverse the graph, or alter lookup.
@@ -8992,53 +9654,77 @@ impl InterpContext {
     }
 }
 
-pub fn run(
-    graph: &ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    entry_fn: &str,
-) -> InterpResult<Value> {
-    run_with_options(graph, source_indices, entry_fn, ExecutionMode::Wet, true)
+#[cfg(feature = "interp_test_witness")]
+mod entry_sequence {
+    use super::{census_answer_identity, InterpContext, Node, Rc};
+    use std::cell::Cell;
+
+    thread_local! {
+        static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    // Only the evaluation of the requested entry, including nested calls. Restore
+    // the previous scope on early returns and when the claim runner catches a panic.
+    pub(super) struct Scope(bool);
+
+    impl Scope {
+        pub(super) fn enter() -> Self {
+            let enabled = std::env::var("GUNBC_EVAL_SEQUENCE").as_deref() == Ok("1");
+            Self(ACTIVE.replace(enabled))
+        }
+    }
+
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            ACTIVE.set(self.0);
+        }
+    }
+
+    pub(super) fn declaration(ctx: &InterpContext, node: &Rc<Node>, event: &str) {
+        if ACTIVE.get() {
+            eprintln!(
+                "[eval-sequence] {event} {}",
+                census_answer_identity(ctx, node)
+            );
+        }
+    }
+
+    pub(super) fn expression(node: &Node) {
+        if ACTIVE.get() {
+            let site = &node.span;
+            eprintln!(
+                "[eval-sequence] visit {}@{}..{}",
+                site.file, site.start, site.end
+            );
+        }
+    }
 }
 
-pub fn run_with_options(
-    graph: &ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    entry_fn: &str,
-    execution_mode: ExecutionMode,
-    eager_data_env: bool,
-) -> InterpResult<Value> {
-    let ctx = InterpContext::new(graph, source_indices, execution_mode);
-    run_in_context(&ctx, entry_fn, eager_data_env)
-}
-
-pub fn run_in_context(
-    ctx: &InterpContext,
-    entry_fn: &str,
-    eager_data_env: bool,
-) -> InterpResult<Value> {
-    with_active_ctx(ctx, || {
-        let item_node = ctx
-            .lookup_fn(entry_fn)
-            .ok_or_else(|| InterpError::NoSuchFunction {
-                name: entry_fn.to_string(),
-            })?
-            .clone();
-
-        let env = if eager_data_env {
-            build_initial_env(ctx)?
-        } else {
-            Env::empty()
-        };
-
-        with_lexical_base_env(&env, || call_function(ctx, &item_node, &[], &env))
-    })
-}
-
-pub fn run_in_context_with_args(
+/// Command evaluation starts here, after argument binding or test discovery.
+/// The discovery authority itself runs through evaluate_entry on a separate graph.
+pub(crate) fn evaluate_selected_entry(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
-    eager_data_env: bool,
+) -> InterpResult<Value> {
+    #[cfg(feature = "interp_test_witness")]
+    let _sequence = entry_sequence::Scope::enter();
+    evaluate_entry(ctx, entry_fn, args)
+}
+
+pub fn evaluate_entry(
+    ctx: &InterpContext,
+    entry_fn: &str,
+    args: &[(Option<String>, Value)],
+) -> InterpResult<Value> {
+    let _root = DemandShareRoot::enter(ctx, entry_fn);
+    run_in_context_with_args(ctx, entry_fn, args)
+}
+
+fn run_in_context_with_args(
+    ctx: &InterpContext,
+    entry_fn: &str,
+    args: &[(Option<String>, Value)],
 ) -> InterpResult<Value> {
     with_active_ctx(ctx, || {
         let item_node = ctx
@@ -9047,11 +9733,7 @@ pub fn run_in_context_with_args(
                 name: entry_fn.to_string(),
             })?
             .clone();
-        let env = if eager_data_env {
-            build_initial_env(ctx)?
-        } else {
-            Env::empty()
-        };
+        let env = Env::empty();
         with_lexical_base_env(&env, || call_function(ctx, &item_node, args, &env))
     })
 }
@@ -9088,68 +9770,6 @@ pub fn declared_parameter_type_exprs(
             })
             .collect(),
     )
-}
-
-/// Peak parent-chain depth observed across `call_function` frames in the last
-/// `run_in_context*` invocation (test witness for lexical-base scoping).
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn call_env_depth_peak_snapshot() -> usize {
-    CALL_ENV_DEPTH_PEAK.with(|peak| peak.get())
-}
-
-/// Pre-evaluate module-level `data` into the base environment.
-///
-/// A NAME CLAIMED BY MORE THAN ONE MODULE IS DELIBERATELY NOT PRE-BOUND — that is what makes
-/// [`InterpContext::lookup_fn_from`] reachable for `data`. This binds by BARE name via the
-/// global `lookup_fn`, and `eval_var` consults the environment BEFORE the item registry, so a
-/// pre-bound ambiguous name shadows per-module resolution everywhere — the `fn_nodes`
-/// single-slot collapse one layer earlier, disguised as a variable lookup succeeding. Measured:
-/// with the tiers in place and this loop unchanged, a `data` reference explicitly imported from
-/// one of two declarers still read the other's value, while the function form resolved
-/// correctly — functions are not pre-bound here.
-///
-/// Skipping them is unobservable: the reference falls through to `eval_var`'s registry path,
-/// resolving per module and memoizing via `data_cache`; a name ONE module declares keeps this
-/// fast path. Locals live in extended scopes and shadow lexically either way.
-fn build_initial_env(ctx: &InterpContext) -> InterpResult<Rc<Env>> {
-    let mut bindings = HashMap::new();
-    for (name, info) in ctx.item_registry.iter() {
-        if ctx.bare_name_is_ambiguous(name) {
-            continue;
-        }
-        if info.kind == ItemKind::DataItem {
-            if let Some(node) = ctx.lookup_fn(name) {
-                if let Some(ref body) = node.body {
-                    let val = eval_expr(body, &Env::empty(), ctx)?;
-                    bindings.insert(ctx.sym(name), val);
-                }
-            }
-        }
-    }
-    Ok(Env::extend(&Env::empty(), bindings))
-}
-
-// Both helpers classify the node they evaluate, not the bare-name registry entry, so the kind can
-// no longer describe a different declaration from the node (see `eval_var`'s slow path). THAT IS
-// ALL THIS REPAIRS HERE, stated because the rung is the minimum across paths: unlike `eval_var`,
-// these helpers are asked by bare name with no referring file, so they still SELECT the node
-// through `lookup_fn`'s shared bare slot, whose owner for a colliding spelling is chosen by walk
-// order, not by declaration. For a data name that collides with a same-spelled item elsewhere they
-// can therefore still evaluate -- or, now consistently, decline -- the wrong declaration. That
-// residue is the shared-slot ambiguity the next layer refuses
-// (gunbc.recurring_failure_mode surface_shorthand_preempts_resolved_identity).
-pub fn eval_data_initializer_values(ctx: &InterpContext) -> InterpResult<Vec<Value>> {
-    let mut out = Vec::new();
-    for name in ctx.item_registry.keys() {
-        if let Some(node) = ctx.lookup_fn(name) {
-            if item_kind(node.clone()) == ItemKind::DataItem {
-                if let Some(ref body) = node.body {
-                    out.push(eval_expr(body, &Env::empty(), ctx)?);
-                }
-            }
-        }
-    }
-    Ok(out)
 }
 
 pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResult<Option<Value>> {
@@ -9248,7 +9868,7 @@ fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u
     }
 }
 
-/// Take the raise path of the error that just escaped `run_in_context`, leaving none behind.
+/// Take the raise path of the error that just escaped `run_in_context_with_args`, leaving none behind.
 /// Call it immediately after the evaluation returns `Err`, on the same thread.
 pub fn take_raise_path() -> RaisePath {
     RAISE_PATH.with(|p| {
@@ -9267,6 +9887,96 @@ pub fn take_raise_path() -> RaisePath {
 /// lives under `stacker::maybe_grow`; 100_000 frames is far past any legitimate corpus chain.
 const CALL_DEPTH_LIMIT: u32 = 100_000;
 
+/// THE TAIL-SELF-CALL FRAME LOOP (node namespace-reference-derived-producer-bounded, leaf
+/// 'the stage0 interpreter reuses the activation frame of a tail self-call', gunbc#17935).
+///
+/// A tail self-call rebinds its arguments and re-enters the body in the SAME activation: no new
+/// Rust recursion, no new stacker segment, no CALL_DEPTH increment per iteration (the activation
+/// counts 1, as the emitted route's loop counts one frame). Only SELF-calls loop, mirroring the
+/// emitter's fail-closed loop lowering and TRMC (05_emit_rust `trmc_tail_ok`,
+/// v1.tests.claim.tco_tail_call_assigns_every_loop_slot_witness): a cross-function tail call
+/// keeps the caller's continuation, which this grain does not model -- named follow-up, not
+/// silence, together with self-tail closures reached through `std.core.the_apply` (no flag path).
+///
+/// FAIL-CLOSED DIVERGENCE BOUND (manager ruling msg_db10cec5 A): before frame reuse, a divergent
+/// tail self-recursion was refused by `CallDepthExceeded` at `CALL_DEPTH_LIMIT` frames. After
+/// reuse it is refused at `TAIL_ITERATION_LIMIT` iterations of one activation -- the SAME number,
+/// so the executable refusal boundary is unchanged. A non-tail recursion still counts every call
+/// against `CALL_DEPTH_LIMIT` and still refuses `CallDepthExceeded`.
+const TAIL_ITERATION_LIMIT: u32 = CALL_DEPTH_LIMIT;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TailIdent {
+    /// A named fn activation, keyed by its declaration node pointer.
+    Fn(usize),
+    /// A closure application, keyed by (body node, closure capture env) pointers.
+    Clos(usize, usize),
+}
+
+enum TailArgs {
+    Named(Vec<(Option<String>, Value)>),
+    Positional(Vec<Value>),
+}
+
+struct TailCapture {
+    ident: TailIdent,
+    taken: std::cell::RefCell<Option<TailArgs>>,
+}
+
+thread_local! {
+    /// Set by an admitted TAIL POSITION (fn body root, if then/else branch, let body, match arm
+    /// body, block final statement) immediately before evaluating its tail subexpression, and
+    /// CONSUMED at the entry of `eval_expr`. Non-tail subexpressions are therefore never armed:
+    /// the flag does not survive a delegation the position table does not admit.
+    static TAIL_ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The flag as consumed by `eval_expr` for the node it is entering. Read at entry by
+    /// `eval_call_unshared` and `apply_closure` -- the two rungs where a call dispatches.
+    static CALL_TAIL_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// One entry per live frame-loop activation; the INNERMOST is the activation whose tail
+    /// self-call would loop. A nested activation (including a nested self-call in NON-tail
+    /// position) pushes its own entry, so its tail self-call records into its own capture.
+    static TAIL_CAPTURES: std::cell::RefCell<Vec<TailCapture>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// Handoff from the CALL RUNG (`eval_call_unshared`'s closure tier) to `apply_closure`:
+    /// THIS APPLICATION is in tail position. Only that rung arms it; every other application
+    /// site (builtin combinators, claim frames, method-field calls) leaves it false, so a
+    /// placeholder value can only ever be consumed by a real frame loop.
+    static APPLY_DISPATCH_TAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct ApplyDispatchTailArm;
+impl ApplyDispatchTailArm {
+    fn new() -> Self {
+        APPLY_DISPATCH_TAIL.with(|c| c.set(true));
+        Self
+    }
+}
+impl Drop for ApplyDispatchTailArm {
+    fn drop(&mut self) {
+        APPLY_DISPATCH_TAIL.with(|c| c.set(false));
+    }
+}
+
+fn tail_capture_matches_last(ident: TailIdent) -> bool {
+    TAIL_CAPTURES.with(|c| c.borrow().last().is_some_and(|cap| cap.ident == ident))
+}
+
+fn tail_capture_record_last(args: TailArgs) {
+    TAIL_CAPTURES.with(|c| {
+        if let Some(cap) = c.borrow().last() {
+            *cap.taken.borrow_mut() = Some(args);
+        }
+    });
+}
+
+/// Evaluate a subexpression admitted as being IN TAIL POSITION (see TAIL_ARMED).
+fn eval_tail_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let prev = TAIL_ARMED.with(|a| a.replace(true));
+    let r = eval_expr(node, env, ctx);
+    TAIL_ARMED.with(|a| a.set(prev));
+    r
+}
+
 fn call_function(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -9278,7 +9988,58 @@ fn call_function(
         d.set(v);
         v
     });
-    let result = call_function_guarded(ctx, fn_node, args, env, depth);
+    // TAIL FRAME REUSE: one activation, N iterations. The capture entry makes this activation the
+    // innermost candidate; a tail self-call dispatch (`eval_call_unshared`) records its arguments
+    // there, and the loop re-enters the body with them -- no new call frame on any axis (Rust
+    // stack, CALL_DEPTH, capture stack). A nested call pushes its own activation and its own
+    // capture, so only a SELF-call of THIS fn can ever record here.
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().push(TailCapture {
+            ident: TailIdent::Fn(Rc::as_ptr(fn_node) as usize),
+            taken: std::cell::RefCell::new(None),
+        })
+    });
+    let mut current_args: Vec<(Option<String>, Value)> = args.to_vec();
+    let mut tail_iterations: u32 = 0;
+    let result = loop {
+        match call_function_guarded(ctx, fn_node, &current_args, env, depth) {
+            Ok(value) => {
+                let next = TAIL_CAPTURES.with(|c| {
+                    c.borrow().last().and_then(|cap| {
+                        if cap.ident == TailIdent::Fn(Rc::as_ptr(fn_node) as usize) {
+                            match cap.taken.borrow_mut().take() {
+                                Some(TailArgs::Named(next)) => Some(next),
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        }
+                    })
+                });
+                match next {
+                    Some(next_args) => {
+                        tail_iterations += 1;
+                        if tail_iterations > TAIL_ITERATION_LIMIT {
+                            // The refusal the pre-reuse route issued as CallDepthExceeded at the
+                            // same count, kept: typed, located, raised from inside the budget of
+                            // the loop's own work (the body's eval_expr steps still poll clocks).
+                            break Err(InterpError::TailDivergenceExceeded {
+                                limit: TAIL_ITERATION_LIMIT,
+                                at: format!(
+                                    "fn '{}' ({}:{})",
+                                    fn_node.name, fn_node.span.file, fn_node.span.start
+                                ),
+                            });
+                        }
+                        current_args = next_args;
+                    }
+                    None => break Ok(value),
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    TAIL_CAPTURES.with(|c| c.borrow_mut().pop());
     CALL_DEPTH.with(|d| d.set(d.get() - 1));
     record_raise_frame(&result, fn_node, depth);
     // A located TypeError carries its raise site but no route back up the call chain, which made
@@ -9312,31 +10073,8 @@ fn call_function_guarded(
     // Grow the host stack in slices so DEEP-but-bounded chains below the limit
     // never abort the process between guard checks.
     stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
-        call_function_dispatch(ctx, fn_node, args, env)
+        call_function_inner(ctx, fn_node, args, env)
     })
-}
-
-fn call_function_dispatch(
-    ctx: &InterpContext,
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-    env: &Rc<Env>,
-) -> InterpResult<Value> {
-    if !residual_hunt_forensics_enabled() {
-        return call_function_inner(ctx, fn_node, args, env);
-    }
-    let started = std::time::Instant::now();
-    DAG_PROF_CHILD_STACK.with(|s| s.borrow_mut().push(0));
-    let result = call_function_inner(ctx, fn_node, args, env);
-    let elapsed = started.elapsed().as_nanos() as u64;
-    let child_nanos = DAG_PROF_CHILD_STACK.with(|s| s.borrow_mut().pop().unwrap_or(0));
-    DAG_PROF_CHILD_STACK.with(|s| {
-        if let Some(parent) = s.borrow_mut().last_mut() {
-            *parent += elapsed;
-        }
-    });
-    record_dag_fn_self_time(&fn_node.name, elapsed.saturating_sub(child_nanos));
-    result
 }
 
 /// THE SCOPE A DEFAULT IS READ IN: the module that WROTE the declaration, never the module that is
@@ -9377,7 +10115,7 @@ fn call_function_dispatch(
 /// a default no longer sees the CALLING frame's locals, only the program's entry environment — which
 /// is the rule the callee's body already lives under, and the reason a default cannot spell a caller's
 /// local. LEFT ALONE, because it was never broken: every other read keeps the answer it has today. A
-/// `data` row answers from the program-wide eager data environment (which is why
+/// `data` row answers through `eval_var`'s registry path, resolved from the file the read is in (which is why
 /// `extdeps.cloud.gcp.sts`'s `scope: NonEmptyStr = cloud_platform_scope`, a default reading a row from
 /// ANOTHER module, was never among the failures while `Jwt` was), and a call resolves through
 /// `lookup_fn`, which is already anchored to the referring file. So this change touches exactly the
@@ -9405,7 +10143,7 @@ fn declaring_scope_env(
     }
     let mut reads = Vec::new();
     collect_bare_read_names(ctx, default_node, &mut reads);
-    let mut bindings: HashMap<Symbol, Value> = HashMap::new();
+    let mut bindings = EnvBindings::new();
     for name in reads {
         // A dotted read already has its own answer (the qualified item and coproduct-arm paths), and
         // an arm a native realization could claim must keep the answer `eval_var` gives it.
@@ -9595,12 +10333,12 @@ fn bind_call_arguments(
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
-) -> InterpResult<(Rc<FnParamFacts>, HashMap<Symbol, Value>)> {
+) -> InterpResult<(Rc<FnParamFacts>, EnvBindings)> {
     let cached_params = cached_param_facts(ctx, fn_node);
     let param_names: &Vec<String> = &cached_params.positional;
     let all_param_names: &Vec<String> = &cached_params.all;
 
-    let mut bindings = HashMap::new();
+    let mut bindings = EnvBindings::new();
     if !args.is_empty() {
         let mut positional_idx = 0;
         for (opt_name, val) in args {
@@ -9736,7 +10474,7 @@ fn bind_call_arguments(
 /// which a consuming arm refuses rather than defaulting).
 fn formal_binding(
     facts: &FnParamFacts,
-    bindings: &HashMap<Symbol, Value>,
+    bindings: &EnvBindings,
     args: &[(Option<String>, Value)],
     formal: &str,
 ) -> Option<Value> {
@@ -9759,6 +10497,8 @@ fn call_function_inner(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "call");
     if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
         return result;
     }
@@ -9773,17 +10513,19 @@ fn call_function_inner(
             msg: format!("'{}' has no body", fn_node.name),
         })?;
 
-    let _dag_fn_guard = DagFnGuard::enter(fn_node.name.as_str());
-
     let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    record_call_env_depth(&call_env);
 
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "enter");
     demand_share_note_body_entry(ctx, fn_node);
-    match eval_expr(body, &call_env, ctx) {
-        Err(InterpError::EarlyReturn { value }) => Ok(value),
+    // The fn body's final expression is a tail position (TAIL FRAME REUSE).
+    let body_result = eval_tail_expr(body, &call_env, ctx);
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "leave");
+    match body_result {
+        Err(InterpError::EarlyReturn { value }) => Ok(value.0),
         other => other,
     }
 }
@@ -9950,17 +10692,20 @@ thread_local! {
     static CROSS_CLAIM_COST_FLOOR_CPU_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
 /// Install the in-flight fill excusal: the outer hard cap and the nanoseconds-per-step ceiling.
 pub fn install_cross_claim_in_flight_wall_bound(cap_ms: u64, ns_per_step_ceiling: u64) {
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(u128::from(cap_ms) * 1_000_000));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(u128::from(ns_per_step_ceiling)));
 }
 
+#[cfg(test)]
 /// Install the derived share's cost floor (see `CROSS_CLAIM_COST_FLOOR_STEPS`).
 pub fn install_cross_claim_cost_floor_steps(steps: u64) {
     CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(steps));
 }
 
+#[cfg(test)]
 /// Install the CPU arm of the cost floor, in milliseconds (see `CROSS_CLAIM_COST_FLOOR_CPU_NANOS`).
 pub fn install_cross_claim_cost_floor_cpu_ms(cpu_ms: u64) {
     CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(u128::from(cpu_ms) * 1_000_000));
@@ -10200,7 +10945,14 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     // THE DETERMINISTIC WORK MEASURE, counted before anything below can return early: a step is
     // an ENTRY to this function, so the count is the same whether the budget poll fires, whether
     // a clock is armed at all, and whether profiling is on.
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::expression(node);
     record_eval_step();
+    // TAIL FRAME REUSE: consume the position arm for THIS node; the dispatch below (notably
+    // `eval_call_unshared` and `apply_closure`) reads the consumed value from CALL_TAIL_HERE.
+    // Any nested evaluation that is not an admitted tail position therefore sees the flag false.
+    let tail_here = TAIL_ARMED.with(|a| a.replace(false));
+    CALL_TAIL_HERE.with(|c| c.set(tail_here));
     // The stride poll runs when EITHER clock is armed. Gating on the CPU deadline alone was a
     // real defect, found by executing a wall-only serve process: with no CPU limit the poll was
     // unreachable, so a wall-only caller — the configuration that bounds a low-CPU stall — had
@@ -10248,30 +11000,9 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             }
         }
     }
-    if !eval_profile_enabled() {
-        return stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
-            eval_expr_inner(node, env, ctx)
-        });
-    }
-
-    let idx = expr_variant_index(&node.expr_data);
-    EVAL_COUNTS.with(|c| c.borrow_mut()[idx] += 1);
-    let saved_children = CHILD_NANOS.replace(0);
-    let start = Instant::now();
-    let result = stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
+    stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
         eval_expr_inner(node, env, ctx)
-    });
-    let gross = start.elapsed().as_nanos();
-    let children = CHILD_NANOS.get();
-    let self_time = gross.saturating_sub(children);
-    if let Some(subject) = ACTIVE_SUBJECT.with(|s| s.borrow().clone()) {
-        SUBJECT_SELF_NANOS.with(|m| {
-            *m.borrow_mut().entry(subject).or_insert(0) += self_time;
-        });
-    }
-    EVAL_SELF_NANOS.with(|c| c.borrow_mut()[idx] += self_time);
-    CHILD_NANOS.set(saved_children + gross);
-    result
+    })
 }
 
 fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -10401,7 +11132,9 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
 
         ExprData::ExprReturn => {
             let val = eval_expr(&return_value(node.clone()), env, ctx)?;
-            Err(InterpError::EarlyReturn { value: val })
+            Err(InterpError::EarlyReturn {
+                value: ReturnedValue(val),
+            })
         }
 
         ExprData::ExprError { message, .. } => Err(InterpError::TypeError {
@@ -10546,20 +11279,7 @@ fn eval_var(
                             return Ok(str_value(name));
                         }
                     }
-                    let key = Rc::as_ptr(fn_node) as usize;
-                    let profile_on = eval_profile_enabled();
-                    if profile_on {
-                        DATA_EVAL_LOOKUPS.with(|c| c.set(c.get() + 1));
-                    }
-                    if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
-                        return Ok(v);
-                    }
-                    if profile_on {
-                        DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
-                    }
-                    let v = eval_expr(body, &Env::empty(), ctx)?;
-                    ctx.data_cache.borrow_mut().insert(key, v.clone());
-                    return Ok(v);
+                    return eval_data_declaration(ctx, fn_node, body);
                 }
             }
             ItemKind::FnItem => {
@@ -10579,20 +11299,7 @@ fn eval_var(
             match item_kind(fn_node.clone()) {
                 ItemKind::DataItem => {
                     if let Some(ref body) = fn_node.body {
-                        let key = Rc::as_ptr(fn_node) as usize;
-                        let profile_on = eval_profile_enabled();
-                        if profile_on {
-                            DATA_EVAL_LOOKUPS.with(|c| c.set(c.get() + 1));
-                        }
-                        if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
-                            return Ok(v);
-                        }
-                        if profile_on {
-                            DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
-                        }
-                        let v = eval_expr(body, &Env::empty(), ctx)?;
-                        ctx.data_cache.borrow_mut().insert(key, v.clone());
-                        return Ok(v);
+                        return eval_data_declaration(ctx, fn_node, body);
                     }
                 }
                 ItemKind::FnItem => {
@@ -10644,11 +11351,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
     }
 
     if matches!(op, BinOp::Add) {
-        let record_push = |copied: usize| {
-            let mut counters = ctx.mutation_counters.borrow_mut();
-            counters.list_push_calls += 1;
-            counters.list_push_items_copied += copied as u64;
-        };
         match (&left, &right) {
             (l, Value::Str(s)) => {
                 // String grounding: a string-like left operand concatenated with
@@ -10661,7 +11363,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     if let Some(detail) = string_realization_straddle_detail(l, &result) {
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
-                    record_push(result.len());
                     result.push(Value::Str(s.clone()));
                     return Ok(list_value((result)));
                 }
@@ -10674,7 +11375,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     if let Some(detail) = string_realization_straddle_detail(r, &result) {
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
-                    record_push(result.len());
                     let mut out = vec![Value::Str(s.clone())];
                     out.extend(result);
                     return Ok(list_value((out)));
@@ -10682,17 +11382,16 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
             }
             _ => {
                 // A persistent RRB append, never an element copy: a `Value::List` operand is
-                // shared as-is and only a free-monoid chain is materialized (and charged).
-                if let (Some((a_items, a_copied)), Some((b_items, b_copied))) =
+                // shared as-is and only a free-monoid chain is materialized.
+                if let (Some(a_items), Some(b_items)) =
                     (value_to_list_carrier(&left), value_to_list_carrier(&right))
                 {
-                    let mut counters = ctx.mutation_counters.borrow_mut();
-                    counters.list_concat_calls += 1;
-                    counters.list_concat_items_copied += a_copied + b_copied;
-                    drop(counters);
                     let mut result = (*a_items).clone();
-                    result.append((*b_items).clone());
-                    return Ok(list_value(result));
+                    v1_rt::append_persistent(&mut result, (*b_items).clone());
+                    let joined = list_value(result);
+                    // PRODUCER 4 OF THE CONTRACT, operator spelling.
+                    eval_recompute_extend_concat_hash(ctx, &a_items, &b_items, &joined);
+                    return Ok(joined);
                 }
             }
         }
@@ -10889,11 +11588,6 @@ fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
     }
 }
 
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn cross_family_content_hash_straddle_for_witness(a: &Value, b: &Value) -> Option<String> {
-    cross_family_content_hash_straddle(a, b)
-}
-
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
     af.iter()
         .filter_map(|(k, av)| fields_get(bf, *k).map(|bv| (av, bv)))
@@ -10903,8 +11597,8 @@ fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Op
 
 fn describe_repr(v: &Value) -> String {
     match v {
-        Value::Int(n) => format!("native Int({})", n),
-        Value::Float(f) => format!("native Float({})", f),
+        Value::Int(_) => "native Int".to_string(),
+        Value::Float(_) => "native Float".to_string(),
         Value::Variant { variant_name, .. } => {
             format!("coproduct Variant `{}`", resolve_sym(*variant_name))
         }
@@ -11035,24 +11729,10 @@ mod argv_representation_ambiguity_tests {
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{
-        list_value, push_shell_argv_tokens, with_active_ctx, ExecutionMode, InterpContext,
-        InterpError, Value,
+        fresh_ctx, list_value, push_shell_argv_tokens, with_active_ctx, InterpContext, InterpError,
+        Value,
     };
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     /// `Cons { head, tail }` over `Empty` — the representation a fold produces.
     fn monoid_of(ctx: &InterpContext, items: &[&str]) -> Value {
@@ -11232,10 +11912,10 @@ mod eval_unaryop_overflow_tests {
 fn eval_if(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     let cond = eval_expr(&if_condition(node.clone()), env, ctx)?;
     if cond.is_truthy() {
-        eval_expr(&if_then_branch(node.clone()), env, ctx)
+        eval_tail_expr(&if_then_branch(node.clone()), env, ctx)
     } else {
         match if_else_branch(node.clone()) {
-            Some(else_branch) => eval_expr(&else_branch, env, ctx),
+            Some(else_branch) => eval_tail_expr(&else_branch, env, ctx),
             None => Ok(Value::Unit),
         }
     }
@@ -11246,7 +11926,7 @@ fn eval_let(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult
     let val = eval_expr(&let_value(node.clone()), env, ctx)?;
     let new_env = Env::with_binding(env, ctx.sym(&name), val);
     match let_body(node.clone()) {
-        Some(body) => eval_expr(&body, &new_env, ctx),
+        Some(body) => eval_tail_expr(&body, &new_env, ctx),
         None => Ok(Value::Unit),
     }
 }
@@ -11256,7 +11936,8 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     let mut current_env = env.clone();
     let mut last_val = Value::Unit;
 
-    for stmt in stmts.iter() {
+    let stmt_count = stmts.len();
+    for (stmt_index, stmt) in stmts.iter().enumerate() {
         match (*stmt.expr_data).clone() {
             ExprData::ExprLet => {
                 let name = let_binding_name_at(stmt.clone(), ctx.si());
@@ -11265,7 +11946,14 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                 last_val = val;
             }
             _ => {
-                last_val = eval_expr(stmt, &current_env, ctx)?;
+                // The block's value is its final statement's value, so that statement -- and
+                // only it -- is a tail position. A trailing `let` keeps today's semantics (its
+                // value is not admitted here; the emitter's walk admits no more either).
+                last_val = if stmt_index + 1 == stmt_count {
+                    eval_tail_expr(stmt, &current_env, ctx)?
+                } else {
+                    eval_expr(stmt, &current_env, ctx)?
+                };
             }
         }
     }
@@ -11399,6 +12087,12 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
         if let Some(detail) = ctx.variant_realization_refusal.borrow_mut().take() {
             return Err(InterpError::VariantRealizationRefused { detail });
         }
+        if let Some(parent) = ctx.coproduct_type_refusal.borrow_mut().take() {
+            return Err(InterpError::CoproductTypeUnresolved {
+                parent,
+                at: format!("{}:{}", node.span.file, node.span.start),
+            });
+        }
         if let Some(bindings) = matched {
             let arm_env = Env::extend(env, bindings);
             // A guard is part of the arm's admission, evaluated in the arm's bindings: a false
@@ -11410,17 +12104,17 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     other => {
                         return Err(InterpError::MatchGuardNotBool {
                             at: format!("{}:{}", guard.span.file, guard.span.start),
-                            found: format!("{} ({})", other, other.type_label()),
+                            found: other.type_and_arm(),
                         });
                     }
                 }
             }
-            return eval_expr(&arm_body(arm.clone()), &arm_env, ctx);
+            return eval_tail_expr(&arm_body(arm.clone()), &arm_env, ctx);
         }
     }
 
     Err(InterpError::PatternMatchFailure {
-        value: format!("{}", scrutinee_val),
+        found: scrutinee_val.type_and_arm(),
     })
 }
 
@@ -11429,6 +12123,20 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
 /// refuses rather than passing through.
 fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
     optional_present_payload(left, ctx)
+}
+
+/// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
+fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+    let Value::Variant {
+        type_name,
+        variant_name,
+        ..
+    } = value
+    else {
+        return Ok(false);
+    };
+    crate::cli_run::is_std_optional(&ctx.resolve(*type_name), &ctx.resolve(*variant_name), ctx)
+        .map_err(|msg| InterpError::TypeError { msg })
 }
 
 fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
@@ -11452,12 +12160,18 @@ fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<
             match fields_get(fields, ctx.sym("value")) {
                 Some(payload) => Ok(Some(payload.clone())),
                 None => Err(InterpError::TypeError {
-                    msg: format!("malformed Optional.Present without a `value` field: {value}"),
+                    msg: format!(
+                        "an Optional.Present carries no `value` field: {}",
+                        value.type_and_arm()
+                    ),
                 }),
             }
         }
         other => Err(InterpError::TypeError {
-            msg: format!("matched an Optional but the value is not an Optional variant: {other}"),
+            msg: format!(
+                "matched an Optional but the value is not an Optional variant: {}",
+                other.type_and_arm()
+            ),
         }),
     }
 }
@@ -11511,7 +12225,7 @@ fn native_map_absent_diagnostic_value(ctx: &InterpContext) -> Value {
 // Lane: ROADMAP `v1-materialization-kernel` (rn_53JPH6BB7G588K7DMZNWM0E3AS,
 // witness-realization-plan (plan doc deleted 2026-08-28)) — the lane
 // `extdeps.realization.emit_on_demand_host` the `emit_on_demand_host_seed_deferral_note` annotation defers
-// to; counted against `v1-honest-frontier`, terminating at `v1-interpreter-quarantine` →
+// to; counted against `v1-honest-frontier`, terminating at
 // `v1-interpreter-delete`.
 //
 // Deletion condition, checkable by execution: witnesses emit to native code and the emitted
@@ -11556,7 +12270,7 @@ impl Drop for WitnessFramePop {
     }
 }
 
-const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
+pub(crate) const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
 
 fn witness_evaluation_diagnostic_value(
     ctx: &InterpContext,
@@ -11755,6 +12469,7 @@ fn variant_value(
 /// never be answered by a model), a realization binding one identity twice, and a binding whose
 /// identity resolves to no declared operation.
 fn admit_modeled_realization(
+    site: &Rc<Node>,
     frame: &Value,
     env: &Rc<Env>,
     ctx: &InterpContext,
@@ -11805,7 +12520,6 @@ fn admit_modeled_realization(
         ctx,
         witness_frame_host_read::MODELED_REALIZATION_ADMITTED_IN,
         &[(Some("mode".to_string()), mode)],
-        false,
     )?;
     if !matches!(admitted, Value::Bool(true)) {
         // A ROUTE GAP, NOT A VERDICT: the run was never given a route that can realize this
@@ -11832,14 +12546,16 @@ fn admit_modeled_realization(
         ctx,
         witness_frame_host_read::OPERATION_REALIZATION_DUPLICATE,
         &[(Some("realization".to_string()), realization.clone())],
-        false,
     )?;
     if let Some((name, fields)) = variant_parts(ctx, &duplicate) {
         if name == "Present" {
             let at = ctx
                 .field(&fields, "value")
                 .and_then(|b| record_field(ctx, b, "at"))
-                .map(|at| format!("{at}"))
+                .and_then(|at| match record_field(ctx, &at, "operation") {
+                    Some(Value::Str(ref operation)) => Some(operation.to_string()),
+                    _ => None,
+                })
                 .unwrap_or_default();
             return Err(modeled_refused(
                 "(frame)",
@@ -11874,6 +12590,27 @@ fn admit_modeled_realization(
             // path, but which the run did not realize, is no observation that the binding is
             // invalid: it leaves the frame as the unloaded-declaration error, never as the
             // `WitnessRefused` value a claim can map to false.
+            OmittedDeclarations::check_consultation(
+                &ctx.omitted.operations,
+                &path,
+                &format!("{service}.{operation}"),
+                site,
+                &ctx.source_indices,
+            )
+            .map_err(|name| InterpError::NoSuchFunction { name })?;
+            if ctx
+                .omitted
+                .absent_operation_files
+                .as_ref()
+                .is_some_and(|absent| {
+                    !ctx.source_indices.contains_key(path.as_str()) && !absent.contains(&path)
+                })
+            {
+                let at = crate::v1_std_core::render_span_location(site.span.clone(), ctx.si());
+                return Err(InterpError::NoSuchFunction {
+                    name: format!("{service}.{operation} (unexamined operation file {path}, consulted at {at})"),
+                });
+            }
             if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
                 return Err(InterpError::NoSuchFunction {
                     name: format!("{service}.{operation} (declared at {path})"),
@@ -11901,7 +12638,6 @@ fn admit_modeled_realization(
         ctx,
         witness_frame_host_read::OPERATION_REALIZATION_INDEX,
         &[(Some("realization".to_string()), realization.clone())],
-        false,
     )?;
     Ok(Some(ModeledRealizationSlot {
         envelope,
@@ -11928,18 +12664,15 @@ fn operation_declared_but_unloaded(
 ) -> bool {
     let si = &ctx.indexes.source_indices;
     ctx.indexes.modules.iter().any(|module| {
-        crate::v1_std_core::module_items(module.module.clone())
-            .iter()
-            .any(|item| {
-                item.span.file.as_ref() as &str == path
-                    && item_kind(item.clone()) == ItemKind::ServiceItem
-                    && (authored_name_at(si.clone(), item.clone()) == service
-                        || item.name == service)
-                    && item
-                        .children
-                        .iter()
-                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
-            })
+        module.items.iter().any(|item| {
+            item.span.file.as_ref() as &str == path
+                && item_kind(item.clone()) == ItemKind::ServiceItem
+                && (authored_name_at(si.clone(), item.clone()) == service || item.name == service)
+                && item
+                    .children
+                    .iter()
+                    .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
+        })
     })
 }
 
@@ -12110,7 +12843,6 @@ fn dispatch_modeled_operation(
                     (Some("invocation".to_string()), invocation.clone()),
                     (Some("readonly".to_string()), Value::Bool(readonly)),
                 ],
-                false,
             )?;
             MODELED_REALIZATION_SLOTS.with(|slots| {
                 if let Some(Some(slot)) = slots.borrow_mut().last_mut() {
@@ -12130,7 +12862,7 @@ fn dispatch_modeled_operation(
             .ok_or_else(|| modeled_refused(&key, "selection omitted its binding"))?,
         "OperationHandlerRefused" => {
             let cause = ctx.field(&fields, "cause").cloned().unwrap_or(Value::Unit);
-            let rendered = format!("{cause}");
+            let rendered = cause.type_and_arm();
             log(
                 variant_value(
                     ctx,
@@ -12229,7 +12961,6 @@ fn dispatch_modeled_operation(
                     (Some("now".to_string()), now.clone()),
                     (Some("elapsed".to_string()), elapsed),
                 ],
-                false,
             )?;
             let advance = record_field(ctx, &realization, "advance").ok_or_else(|| {
                 harness_fault("the realization carries no advance function".to_string())
@@ -12260,6 +12991,7 @@ fn dispatch_modeled_operation(
                         Err(FileProjectionFault::Malformed(reason)) => Err(reason),
                         Err(FileProjectionFault::Unloaded(error)) => return Err(error),
                     },
+                    Err(e) if e.escapes_witness_frame() => return Err(e),
                     Err(e) => Err(format!(
                         "a file operation's transport path did not resolve: {e}"
                     )),
@@ -12368,10 +13100,9 @@ fn file_result_of_observation(
                 ctx,
                 witness_frame_host_read::FILE_OBSERVATION_BYTE_COUNT,
                 &[(Some("bytes".to_string()), bytes)],
-                false,
             ) {
                 Ok(Value::Int(n)) => n,
-                Err(error @ InterpError::NoSuchFunction { .. }) => {
+                Err(error) if error.escapes_witness_frame() => {
                     return Err(FileProjectionFault::Unloaded(error))
                 }
                 _ => return Err("the file observation's byte_count is not a byte size".into()),
@@ -12394,10 +13125,9 @@ fn file_result_of_observation(
                 ctx,
                 witness_frame_host_read::FILESYSTEM_FAILURE_KIND_NAME,
                 &[(Some("kind".to_string()), kind)],
-                false,
             ) {
                 Ok(Value::Str(ref s)) => s.to_string(),
-                Err(error @ InterpError::NoSuchFunction { .. }) => {
+                Err(error) if error.escapes_witness_frame() => {
                     return Err(FileProjectionFault::Unloaded(error))
                 }
                 _ => return Err("the file observation's kind has no name".into()),
@@ -12412,6 +13142,16 @@ fn file_result_of_observation(
             })
         }
         other => Err(format!("unrecognized file observation {other}").into()),
+    }
+}
+
+fn complete_shell_stream(text: &str) -> bounded_shell_host_drain::CapturedStreamEvidence {
+    bounded_shell_host_drain::CapturedStreamEvidence {
+        total_bytes: text.len() as u64,
+        retained_bytes: text.len() as u64,
+        truncated: false,
+        digest_hex: None,
+        retained_text: text.trim_end().to_string(),
     }
 }
 
@@ -12441,17 +13181,10 @@ fn shell_result_of_observation(
                 }
                 _ => return Err("the shell observation carries no exit_code".to_string()),
             };
-            let stream = |t: String| bounded_shell_host_drain::CapturedStreamEvidence {
-                total_bytes: t.len() as u64,
-                retained_bytes: t.len() as u64,
-                truncated: false,
-                digest_hex: None,
-                retained_text: t.trim_end().to_string(),
-            };
             Ok(Ok(ShellResult {
                 exit_code,
-                stdout: stream(text("stdout")?),
-                stderr: stream(text("stderr")?),
+                stdout: complete_shell_stream(&text("stdout")?),
+                stderr: complete_shell_stream(&text("stderr")?),
                 leg_exec: ShellLegExec::Completed,
             }))
         }
@@ -12536,12 +13269,9 @@ fn try_witness_evaluation_dispatch(
             let absent_state = || variant_value(ctx, "Optional", "Absent", vec![]);
             // A route gap, or a declaration the run did not load, is no observation of the subject:
             // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
-            let admitted = match admit_modeled_realization(&frame, env, ctx) {
+            let admitted = match admit_modeled_realization(call_node, &frame, env, ctx) {
                 Ok(slot) => slot,
-                Err(
-                    error @ (InterpError::HostEffectRefused { .. }
-                    | InterpError::NoSuchFunction { .. }),
-                ) => return Some(Err(error)),
+                Err(error) if error.escapes_witness_frame() => return Some(Err(error)),
                 Err(error) => {
                     return Some(Ok(variant_value(
                         ctx,
@@ -12569,12 +13299,11 @@ fn try_witness_evaluation_dispatch(
             };
             // A route gap or an unloaded declaration raised inside the subject is no observation
             // either, so it leaves the frame as the error and never as a `WitnessRefused` value.
-            if let Err(
-                error
-                @ (InterpError::HostEffectRefused { .. } | InterpError::NoSuchFunction { .. }),
-            ) = evaluated
+            if evaluated
+                .as_ref()
+                .is_err_and(|error| error.escapes_witness_frame())
             {
-                return Some(Err(error));
+                return Some(evaluated);
             }
             let (route, state, interrupted, clock) = match slot {
                 Some(slot) => (
@@ -12695,17 +13424,55 @@ fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Rc<FieldBind
     name
 }
 
+#[cfg(test)]
+fn fresh_ctx() -> InterpContext {
+    let graph = ResolvedGraph {
+        modules: Rc::new(im::vector![]),
+        item_registry: Rc::new(im::HashMap::new()),
+        item_leaf_owner_modules: Rc::new(im::HashMap::new()),
+        diagnostics: Rc::new(im::vector![]),
+    };
+    InterpContext::new(&graph, Rc::new(im::HashMap::new()), ExecutionMode::Hermetic)
+}
+
+#[test]
+fn raw_payload_patterns_preserve_explicit_wrappers_and_null() {
+    use crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference;
+    let ctx = fresh_ctx();
+    for (parent, arm, negative) in [
+        ("Optional", "Present", "Absent"),
+        ("Witness", "Holds", "Violates"),
+    ] {
+        let pattern = MatchPattern::VariantPattern {
+            name: format!("module.{arm}"),
+            parent_enum: Some(format!("module.{parent}")),
+            field_bindings: Rc::new(im::vector![]),
+            parent_identity: Rc::new(VariantParentBeforeInference),
+        };
+        let matches = |value| match_pattern(&pattern, &value, &ctx).is_some();
+        let variant = |name| Value::Variant {
+            type_name: ctx.sym(parent),
+            variant_name: ctx.sym(name),
+            fields: Rc::new(vec![]),
+        };
+        assert!(matches(Value::Bool(false)));
+        assert!(matches(variant("Other")));
+        assert!(!matches(Value::Null));
+        assert!(!matches(variant(negative)));
+    }
+}
+
 fn match_pattern(
     pattern: &MatchPattern,
     value: &Value,
     ctx: &InterpContext,
-) -> Option<HashMap<Symbol, Value>> {
+) -> Option<EnvBindings> {
     value_depth_guarded(|| {
         match pattern {
-            MatchPattern::Wildcard => Some(HashMap::new()),
+            MatchPattern::Wildcard => Some(EnvBindings::new()),
 
             MatchPattern::Bind { declaration } => {
-                let mut bindings = HashMap::new();
+                let mut bindings = EnvBindings::new();
                 bindings.insert(ctx.sym(&declaration.name), value.clone());
                 Some(bindings)
             }
@@ -12713,7 +13480,7 @@ fn match_pattern(
             MatchPattern::LitPattern { value: lit } => {
                 let lit_val = eval_literal(lit, ctx).ok()?;
                 if *value == lit_val {
-                    Some(HashMap::new())
+                    Some(EnvBindings::new())
                 } else {
                     None
                 }
@@ -12734,37 +13501,27 @@ fn match_pattern(
                 // `Present`/`Absent` pattern misses and the match falls
                 // through non-exhaustive.
                 let name_last = name.rsplit('.').next().unwrap_or(name);
-                // Kernel-optional / witness raw representation (value-or-Null): the `_ if
-                // Present+Optional` / `_ if Holds+Witness` unwrap arms below the kind-specific arms
-                // were UNREACHABLE for Record/List/Str/Int payloads — Value::Record etc. match
-                // their kind arm first and return None inside it, so `match xs |> first { Present
-                // { value: t } => ... }` failed non-exhaustive on any record element (pre-existing
-                // on main; located via the interpreted-parse suite reds). Hoisted here verbatim;
-                // Variant payloads excluded so the Variant arm's inline raw-value handling stays
-                // authoritative. A host Bool payload is a raw value like any other: these unwraps
-                // run BEFORE the host-bool arm below, which otherwise answered `Present`/`Absent`
-                // against a raw `Bool?` as a native True/False arm and missed, so a REST-decoded
-                // `email_verified: Bool?` failed non-exhaustive on `true` (gunbc.recurring_failure_mode
-                // optional_bool_payload_read_as_a_native_arm).
-                if name_last == "Present"
-                    && parent_enum_is(parent_enum.as_ref(), "Optional")
-                    && !matches!(value, Value::Null)
-                    && !matches!(value, Value::Variant { .. })
-                {
-                    let mut bindings = HashMap::new();
-                    for fb in field_bindings.iter() {
-                        let fb_pat = field_binding_pattern(fb.clone());
-                        let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                        bindings.extend(sub_bindings);
+                // Raw Optional and Witness payloads must unwrap before type-specific dispatch,
+                // including host Bool (optional_bool_payload_read_as_a_native_arm). Explicit
+                // wrapper variants retain their structural field and parent checks below.
+                let wrapper = match name_last {
+                    "Present" if parent_enum_is(parent_enum.as_ref(), "Optional") => {
+                        Some(("Present", "Absent"))
                     }
-                    return Some(bindings);
-                }
-                if name_last == "Holds"
-                    && parent_enum_is(parent_enum.as_ref(), "Witness")
-                    && !matches!(value, Value::Null)
-                    && !matches!(value, Value::Variant { .. })
-                {
-                    let mut bindings = HashMap::new();
+                    "Holds" if parent_enum_is(parent_enum.as_ref(), "Witness") => {
+                        Some(("Holds", "Violates"))
+                    }
+                    _ => None,
+                };
+                let raw_payload = match (wrapper, value) {
+                    (None, _) | (_, Value::Null) => false,
+                    (Some((yes, no)), Value::Variant { variant_name, .. }) => {
+                        *variant_name != ctx.sym(yes) && *variant_name != ctx.sym(no)
+                    }
+                    (Some(_), _) => true,
+                };
+                if raw_payload {
+                    let mut bindings = EnvBindings::new();
                     for fb in field_bindings.iter() {
                         let fb_pat = field_binding_pattern(fb.clone());
                         let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
@@ -12781,7 +13538,7 @@ fn match_pattern(
                     return match native_variant_reading(parent_identity, arm) {
                         NativeVariantReading::HostBool(b) => {
                             if *held == b {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12795,7 +13552,7 @@ fn match_pattern(
                 }
                 if name_last == "Absent" && field_bindings.is_empty() {
                     return match value {
-                        Value::Null => Some(HashMap::new()),
+                        Value::Null => Some(EnvBindings::new()),
                         Value::Variant {
                             type_name,
                             variant_name,
@@ -12804,19 +13561,23 @@ fn match_pattern(
                             if !coproduct_arm_name_matches(variant_name.0, name) {
                                 None
                             } else if let Some(parent) = parent_enum.as_ref() {
-                                if coproduct_parent_spellings_match(ctx, type_name.0, parent)
-                                    || variant_arm_is_declared_in_coproduct(
-                                        ctx,
-                                        *variant_name,
-                                        parent,
-                                    )
-                                {
-                                    Some(HashMap::new())
+                                if coproduct_parent_spellings_match(
+                                    ctx,
+                                    type_name.0,
+                                    parent,
+                                    parent_identity,
+                                ) || variant_arm_is_declared_in_coproduct(
+                                    ctx,
+                                    *variant_name,
+                                    parent,
+                                    parent_identity,
+                                ) {
+                                    Some(EnvBindings::new())
                                 } else {
                                     None
                                 }
                             } else {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             }
                         }
                         _ => None,
@@ -12828,41 +13589,20 @@ fn match_pattern(
                         variant_name,
                         fields,
                     } => {
-                        if name_last == "Holds"
-                            && parent_enum_is(parent_enum.as_ref(), "Witness")
-                            && *variant_name != ctx.sym("Holds")
-                            && *variant_name != ctx.sym("Violates")
-                        {
-                            let mut bindings = HashMap::new();
-                            for fb in field_bindings.iter() {
-                                let fb_pat = field_binding_pattern(fb.clone());
-                                let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                                bindings.extend(sub_bindings);
-                            }
-                            return Some(bindings);
-                        }
-                        if name_last == "Present"
-                            && parent_enum_is(parent_enum.as_ref(), "Optional")
-                            && *variant_name != ctx.sym("Present")
-                            && *variant_name != ctx.sym("Absent")
-                        {
-                            let mut bindings = HashMap::new();
-                            for fb in field_bindings.iter() {
-                                let fb_pat = field_binding_pattern(fb.clone());
-                                let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                                bindings.extend(sub_bindings);
-                            }
-                            return Some(bindings);
-                        }
                         if let Some(parent) = parent_enum.as_ref() {
-                            if !coproduct_parent_spellings_match(ctx, type_name.0, parent) {
+                            if !coproduct_parent_spellings_match(
+                                ctx,
+                                type_name.0,
+                                parent,
+                                parent_identity,
+                            ) {
                                 return None;
                             }
                         }
                         if !coproduct_arm_name_matches(variant_name.0, name) {
                             return None;
                         }
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -12880,10 +13620,11 @@ fn match_pattern(
                             *type_name,
                             name_last,
                             parent_enum.as_ref(),
+                            parent_identity,
                         ) {
                             return None;
                         }
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -12898,7 +13639,7 @@ fn match_pattern(
                     Value::List(items) => match name_last {
                         "Empty" => {
                             if items.is_empty() {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12908,7 +13649,7 @@ fn match_pattern(
                                 None
                             } else {
                                 let head = items[0].clone();
-                                let mut bindings = HashMap::new();
+                                let mut bindings = EnvBindings::new();
                                 for fb in field_bindings.iter() {
                                     let field_name = field_binding_name_cached(ctx, fb);
                                     let fb_pat = field_binding_pattern(fb.clone());
@@ -12925,7 +13666,6 @@ fn match_pattern(
                                     let field_val = match field_name.as_str() {
                                         "head" => head.clone(),
                                         "tail" => {
-                                            record_list_cons_tail_split(items.len());
                                             let mut rest = (**items).clone();
                                             let tail = list_value(rest.split_off(1));
                                             // PRODUCER 2 OF THE CONTRACT — the front-drop a
@@ -12957,7 +13697,7 @@ fn match_pattern(
                     {
                         "Empty" => {
                             if s.is_empty() {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12968,7 +13708,7 @@ fn match_pattern(
                                 None => None,
                                 Some(c) => {
                                     let head = char_value(c);
-                                    let mut bindings = HashMap::new();
+                                    let mut bindings = EnvBindings::new();
                                     for fb in field_bindings.iter() {
                                         let field_name = field_binding_name_cached(ctx, fb);
                                         let fb_pat = field_binding_pattern(fb.clone());
@@ -12999,7 +13739,7 @@ fn match_pattern(
                         if name_last == "Violates"
                             && parent_enum_is(parent_enum.as_ref(), "Witness") =>
                     {
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -13016,42 +13756,14 @@ fn match_pattern(
                         if name_last == "None"
                             && parent_enum_is(parent_enum.as_ref(), "Diagnostics") =>
                     {
-                        Some(HashMap::new())
+                        Some(EnvBindings::new())
                     }
                     Value::Null
                         if name_last == "Absent"
                             && (parent_enum.is_none()
                                 || parent_enum_is(parent_enum.as_ref(), "Optional")) =>
                     {
-                        Some(HashMap::new())
-                    }
-                    _ if name_last == "Present"
-                        && parent_enum_is(parent_enum.as_ref(), "Optional") =>
-                    {
-                        if matches!(value, Value::Null) {
-                            return None;
-                        }
-                        let mut bindings = HashMap::new();
-                        for fb in field_bindings.iter() {
-                            let fb_pat = field_binding_pattern(fb.clone());
-                            let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                            bindings.extend(sub_bindings);
-                        }
-                        Some(bindings)
-                    }
-                    _ if name_last == "Holds"
-                        && parent_enum_is(parent_enum.as_ref(), "Witness") =>
-                    {
-                        if matches!(value, Value::Null) {
-                            return None;
-                        }
-                        let mut bindings = HashMap::new();
-                        for fb in field_bindings.iter() {
-                            let fb_pat = field_binding_pattern(fb.clone());
-                            let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                            bindings.extend(sub_bindings);
-                        }
-                        Some(bindings)
+                        Some(EnvBindings::new())
                     }
                     _ => None,
                 }
@@ -13067,21 +13779,6 @@ macro_rules! v1_bridge_family_arms {
     ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident, $env:ident) => {
         $cb! {
             $fname, $args, $node, $ctx, $env;
-            // ONE FAMILY, TWO ARMS, AND THE MODULE IS v2.std.node_reflection RATHER THAN THE TWO
-            // MODULES THESE ARMS USED TO SIT IN. Both are host type-reflection seams whose body is
-            // a self-call, so emission (membership at MODULE grain) wrote them into the v2
-            // compiler's emitted crate as unrealized-seam refusals only because v2.std.node and
-            // v2.std.node_query carry vocabulary the compile closure needs. One reflection module
-            // drops both out of that closure by identity. `is_v4_bridge_family` matches the item
-            // registry's module name against this literal, so the literal moves the bridge; the
-            // family enum, lookup fn and arm macro are generated from the same
-            // `EvalCallBridgeFamilySite.module` in gunbc.v1.v1_interpreter_primitive_surface, and a
-            // name disagreeing with the roster fails to compile.
-            family STD_NODE_REFLECTION_BRIDGE_FNS "v2.std.node_reflection"
-                lookup_eval_call_bridge_std_node_reflection eval_call_bridge__v2_std_node_reflection_arm {
-                arm "v4_bridge.coproduct_nullary_inhabitants" { "coproduct_nullary_inhabitants" } =>
-                    crate::coproduct_reflection::eval_coproduct_nullary_inhabitants($ctx, $node, &$args),
-            }
             family STD_NODE_BRIDGE_FNS "v2.std.node"
                 lookup_eval_call_bridge_std_node eval_call_bridge__v2_std_node_arm {
                 arm "v4_bridge.symbol_intern_lexeme" { "symbol_intern_lexeme" } =>
@@ -13163,7 +13860,7 @@ fn eval_host_text_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value>
 fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
     let scalars = args
         .first()
-        .and_then(|(_, value)| free_monoid_items(value))
+        .and_then(|(_, value)| value_to_list_carrier(value))
         .ok_or_else(|| InterpError::TypeError {
             msg: "text_of_chars expects Unicode scalars".into(),
         })?;
@@ -13203,7 +13900,7 @@ fn eval_host_text_concat_separated(
 ) -> InterpResult<Value> {
     let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
     let fields = formal_binding(&facts, &bindings, args, "fields")
-        .and_then(|value| free_monoid_items(&value))
+        .and_then(|value| value_to_list_carrier(&value))
         .ok_or_else(|| InterpError::TypeError {
             msg: "concat_separated expects a sequence of host text fields".into(),
         })?;
@@ -13359,10 +14056,6 @@ macro_rules! v1_map_grounding_dispatch {
 }
 
 const V2_STD_COLLECTION_MODULE: &str = "std.algebra";
-
-pub fn std_node_reflection_bridge_fn_names() -> &'static [&'static str] {
-    STD_NODE_REFLECTION_BRIDGE_FNS
-}
 
 fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
     if !STD_COLLECTION_MAP_GROUNDED_FNS.contains(&fn_node.name.as_str()) {
@@ -13798,7 +14491,7 @@ mod recorded_primitive_disposition_tests {
 
 #[cfg(test)]
 mod imported_seam_builtin_record_tests {
-    use super::{run_in_context, run_in_context_with_args, ExecutionMode, Value};
+    use super::{run_in_context_with_args, ExecutionMode, Value};
     use std::rc::Rc;
 
     // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
@@ -13817,6 +14510,7 @@ mod imported_seam_builtin_record_tests {
 
     fn tree_graph_and_context(
         entry_rel: &str,
+        functions: &[&str],
     ) -> (
         Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
         super::InterpContext,
@@ -13827,14 +14521,20 @@ mod imported_seam_builtin_record_tests {
             root.join("src/v2").to_string_lossy().into_owned(),
         ];
         let entry = root.join(entry_rel).to_string_lossy().into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
-            .expect("the imported-seam fixture resolves");
-        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Wet);
+        let (graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            functions,
+            ExecutionMode::Wet,
+            None,
+            None,
+        )
+        .expect("the imported-seam fixture resolves");
         (graph, ctx)
     }
 
-    fn tree_context(entry_rel: &str) -> super::InterpContext {
-        tree_graph_and_context(entry_rel).1
+    fn tree_context(entry_rel: &str, functions: &[&str]) -> super::InterpContext {
+        tree_graph_and_context(entry_rel, functions).1
     }
 
     /// The controls run on a 64 MB stack like the rest of the interpreter's tests, and they
@@ -13865,11 +14565,14 @@ mod imported_seam_builtin_record_tests {
     #[test]
     fn a_data_item_calling_an_imported_seam_builtin_evaluates_through_its_record() {
         in_big_stack(|| {
-            let ctx = tree_context(IMPORTED_SEAM_FIXTURE);
-            let through_data_item = run_in_context(
+            let ctx = tree_context(
+                IMPORTED_SEAM_FIXTURE,
+                &["chars_of_ab_count", "chars_of_cd_count"],
+            );
+            let through_data_item = run_in_context_with_args(
                 &ctx,
                 &format!("{IMPORTED_SEAM_MODULE}.chars_of_ab_count"),
-                false,
+                &[],
             )
             .expect(
                 "the imported seam call must be REALIZED through the declaration the record names",
@@ -13880,10 +14583,10 @@ mod imported_seam_builtin_record_tests {
                 "the data item's `chars(text: \"ab\")` must produce two characters"
             );
 
-            let at_the_call_site = run_in_context(
+            let at_the_call_site = run_in_context_with_args(
                 &ctx,
                 &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"),
-                false,
+                &[],
             )
             .expect("the same head written at the call site takes the same path");
             assert_eq!(
@@ -13937,12 +14640,11 @@ mod imported_seam_builtin_record_tests {
             // ARMED BEFORE THE CONTEXT EXISTS: the row has to be written by the evaluation that
             // answers the call, whenever that evaluation happens.
             super::arm_call_row_capture();
-            let ctx = tree_context(BARE_SEAM_FIXTURE);
+            let ctx = tree_context(BARE_SEAM_FIXTURE, &["bare_sha256_head"]);
             let value = match run_in_context_with_args(
                 &ctx,
                 &format!("{BARE_SEAM_MODULE}.bare_sha256_head"),
                 &[(Some("text".to_string()), Value::Str("ab".into()))],
-                false,
             ) {
                 Ok(value) => value,
                 Err(other) => panic!(
@@ -14004,9 +14706,9 @@ mod imported_seam_builtin_record_tests {
             row.same, "n/a",
             "the record names no declaration for this call, so there is nothing for a tier's answer to match -- a `yes` here would mean the record grew a declaration the site never had in scope"
         );
-        for spelling_row in at_the_fixture
+        if let Some(spelling_row) = at_the_fixture
             .iter()
-            .filter(|row| row.tier == "native_intercept_by_spelling")
+            .find(|row| row.tier == "native_intercept_by_spelling")
         {
             panic!(
                 "a call in the fixture was answered by the by-spelling intercept: {spelling_row:?}"
@@ -14014,12 +14716,34 @@ mod imported_seam_builtin_record_tests {
         }
     }
 }
+fn eval_data_declaration(
+    ctx: &InterpContext,
+    fn_node: &Rc<Node>,
+    body: &Rc<Node>,
+) -> InterpResult<Value> {
+    let key = Rc::as_ptr(fn_node) as usize;
+    if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
+        return Ok(v);
+    }
+    let v = eval_expr(body, &Env::empty(), ctx)?;
+    if data_value_reach_is_pure(ctx, fn_node, body) {
+        ctx.data_cache.borrow_mut().insert(key, v.clone());
+    }
+    Ok(v)
+}
+
+thread_local! {
+    static CALL_TAIL_TRANSFERRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.demand_share.borrow().root_open {
         return eval_call_unshared(node, env, ctx, None);
     }
     let Some(site) = demand_share_site(ctx, node) else {
-        return eval_call_unshared(node, env, ctx, None);
+        let result = eval_call_unshared(node, env, ctx, None);
+        CALL_TAIL_TRANSFERRED.with(|c| c.set(false));
+        return result;
     };
     let shared = ctx.demand_share.borrow().values.get(&site.key).cloned();
     if let Some(value) = shared {
@@ -14032,7 +14756,11 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         return Ok(value);
     }
     let observations_before = ctx.effect_observation_count.get();
+    CALL_TAIL_TRANSFERRED.with(|c| c.set(false));
     let result = eval_call_unshared(node, env, ctx, Some(&site.declaration))?;
+    if CALL_TAIL_TRANSFERRED.with(|c| c.replace(false)) {
+        return Ok(result);
+    }
     let mut share = ctx.demand_share.borrow_mut();
     let observed = ctx.effect_observation_count.get() != observations_before;
     let counts = share.producers.entry(site.producer.clone()).or_default();
@@ -14058,6 +14786,9 @@ fn eval_call_unshared(
             *visits += 1;
         }
     });
+    // TAIL FRAME REUSE: this call site's consumed tail flag, read BEFORE argument evaluation
+    // (arguments are NOT tail positions; their eval_expr entries overwrite the cell).
+    let tail_here = CALL_TAIL_HERE.with(|c| c.get());
     let func_name = {
         let key = Rc::as_ptr(node) as usize;
         let existing = ctx.call_func_name_cache.borrow().get(&key).cloned();
@@ -14159,6 +14890,10 @@ fn eval_call_unshared(
                 Some(closure @ Value::Closure { .. }) => {
                     let closure = closure.clone();
                     let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                    if tail_here {
+                        let _arm = ApplyDispatchTailArm::new();
+                        return apply_closure(&closure, &arg_vals, env, ctx);
+                    }
                     return apply_closure(&closure, &arg_vals, env, ctx);
                 }
                 Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
@@ -14267,38 +15002,31 @@ fn eval_call_unshared(
         }
     };
 
-    // A PREPARED EFFECT INPUT IS SERVED BEFORE EVERY OTHER TIER, and it sits HERE rather than in
-    // `eval_pure_named_call` for a reason that decides correctness: a declaration that reaches the
-    // world may declare `uses`, and a fn with non-empty `uses` never reaches the pure path at all.
-    // Serving it one tier down would leave exactly the acquisitions this mechanism exists for
-    // re-dispatching their read per claim while the receipt said they were carried.
-    //
-    // It is deliberately NOT the pure memo: that tier refuses to store any call that dispatched an
-    // effect, which is correct and stays. This is a different admission — a roster-declared
-    // binding, resolved to a node, installed for one prepared subject — and what it serves is the
-    // value the run already acquired from a committed checkout input, so the claim receives
-    // exactly what its own read would have returned.
-    if args.is_empty() {
-        if let Some(carry) = prepared_input_for(&fn_node) {
-            // NAMED APART IN THE LEDGER, because it is a different mechanism from a share hit and
-            // a reader counting `cross_claim_pure_share` rows must not read a carried-input serve
-            // as a rostered producer's hit. The row is still RECORDED — a carry invisible to the
-            // receipt would be a mechanism nobody could measure.
-            cross_claim_observe_hit(&format!("prepared-effect-input/{func_name}"));
-            return Ok(carry.value.clone());
-        }
-    }
-
     if let Some(result) = try_witness_evaluation_dispatch(ctx, node, &fn_node, &args, env) {
         return result;
     }
 
-    if let Some(key) = allocation_keyed_memo_key(&fn_node, &func_name, &args) {
-        if let Some(v) = allocation_keyed_memo_get(ctx, &key) {
+    // TAIL FRAME REUSE: a tail call whose resolved declaration IS the innermost frame-loop
+    // activation records its arguments there and returns a placeholder; the activation's loop
+    // re-enters the body. This check sits ABOVE the memo and pure tiers on purpose: a tail self
+    // call of a looping activation must reach the loop no matter which tier would otherwise have
+    // served it -- the tiers answer a CALL, the loop continues an ACTIVATION. (A tail call that is
+    // not a self-call of the innermost activation -- other fn, non-tail, no capture -- dispatches
+    // exactly as before, through every tier unchanged.)
+    if tail_here {
+        let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
+        if tail_capture_matches_last(ident) {
+            tail_capture_record_last(TailArgs::Named(args));
+            CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
+            return Ok(Value::Unit);
+        }
+    }
+    if let Some(memo_key) = allocation_keyed_memo_key(ctx, &fn_node, &args) {
+        if let Some(v) = allocation_keyed_memo_get(ctx, &memo_key) {
             return Ok(v);
         }
         let result = call_function(ctx, &fn_node, &args, env)?;
-        allocation_keyed_memo_put(ctx, &fn_node, key, &args, result.clone());
+        allocation_keyed_memo_put(ctx, &memo_key, result.clone());
         return Ok(result);
     }
     if fn_node.uses.is_empty() {
@@ -14327,14 +15055,14 @@ fn eval_pure_named_call(
     let share_site = cross_claim_site_admitted(fn_node, call_node);
     let net_only = share_site && cross_claim_site_is_net_only(call_node);
     if share_site && !net_only {
-        if let Some(v) = try_cross_claim_pure_memo(ctx, fn_node, func_name, args) {
+        if let Some(v) = try_cross_claim_pure_memo(ctx, fn_node, args) {
             return Ok(v);
         }
     }
     // Guard runs only for admitted calls: a store that lands must carry what it cost, so the
     // paying claim's receipt can net it and the shared-fill ledger can attribute it. Its
     // `Drop` closes the fill on every path out of this function.
-    let fill_guard = if share_site && cross_claim_pure_admitted(fn_node, func_name) {
+    let fill_guard = if share_site && cross_claim_pure_admitted(ctx, fn_node) {
         Some(CrossClaimFillGuard::enter(func_name))
     } else {
         None
@@ -14353,7 +15081,6 @@ fn eval_pure_named_call(
                     ctx,
                     call_node,
                     fn_node,
-                    func_name,
                     args,
                     v,
                     fill_guard.as_ref(),
@@ -14388,7 +15115,6 @@ fn eval_pure_named_call(
                             ctx,
                             call_node,
                             fn_node,
-                            func_name,
                             args,
                             v,
                             fill_guard.as_ref(),
@@ -14430,7 +15156,6 @@ fn eval_pure_named_call(
                 ctx,
                 call_node,
                 fn_node,
-                func_name,
                 args,
                 v,
                 fill_guard.as_ref(),
@@ -14482,10 +15207,6 @@ fn eval_fold_list_native(
     let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
         msg: format!("fold_list expects a list, got {}", xs.type_label()),
     })?;
-    if items.len() > 1000 {
-        record_big_fold_dag_site(cons, items.len());
-    }
-    record_fold_caller(items.len(), items.first(), "left");
     let mut acc = (*empty).clone();
     for item in items {
         acc = apply_closure(*cons, &[acc, item], env, ctx)?;
@@ -14510,32 +15231,11 @@ fn eval_fold_list_right_native(
     let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
         msg: format!("fold_list_right expects a list, got {}", xs.type_label()),
     })?;
-    record_fold_caller(items.len(), items.first(), "right");
     let mut acc = (*empty).clone();
     for item in items.into_iter().rev() {
         acc = apply_closure(*snoc, &[acc, item], env, ctx)?;
     }
     Ok(acc)
-}
-
-fn witness_violates(diagnostic: Value, ctx: &InterpContext) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("Witness"),
-        variant_name: ctx.sym("Violates"),
-        fields: Rc::new(vec![(ctx.sym("diagnostic"), diagnostic)]),
-    }
-}
-
-fn allocation_keyed_memo_admits_spelling(name: &str) -> bool {
-    matches!(
-        name,
-        "content_hash"
-            | "well_formed"
-            | "locally_well_formed"
-            | "fold_node"
-            | "fold_node_content_hash"
-            | "node_subtree_count"
-    )
 }
 
 fn eval_recompute_str_hash(s: &str) -> u64 {
@@ -14852,12 +15552,14 @@ fn record_list_evidence_mixes(n: u64) {
     record_list_evidence_work(|w| w.evidence_mixes += n);
 }
 
+#[cfg(test)]
 /// Zero the odometer. The harness calls it between sizes, each of which also runs in a
 /// fresh `InterpContext`, so a figure belongs to one traversal of one size.
 pub fn reset_list_key_evidence_work() {
     record_list_evidence_work(|w| *w = ListKeyEvidenceWork::ZERO);
 }
 
+#[cfg(test)]
 /// Read the odometer: what this thread has produced and consumed since the last reset.
 pub fn list_key_evidence_work() -> ListKeyEvidenceWork {
     LIST_KEY_EVIDENCE_WORK.with(|c| c.get())
@@ -15077,6 +15779,7 @@ fn carry_cross_claim_served_hash(ctx: &InterpContext, served: &Value) {
     });
 }
 
+#[cfg(test)]
 /// Composite hashes carried for tier-served instances (the served-instance memo's population).
 pub fn cross_claim_served_hash_count() -> usize {
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow().len())
@@ -15404,8 +16107,10 @@ fn eval_recompute_extend_range_hash(
 /// PRODUCER 4 OF THE CONTRACT — CONCAT. `summary(a ++ b) = summary(a)·B^|b| + summary(b)` is the
 /// polynomial identity the representation was chosen for: appending and front-removal share one
 /// algebra, so `list_concat` costs O(1) in already-paid evidence and needs no walk of either
-/// side. Demand-gated on BOTH parents — if either side is a list no key ever paid for, the child
-/// is left unmemoized and the key path derives it the ordinary way.
+/// side. Demand-gated on at least ONE parent: when both are paid for the join is O(1); when only
+/// one is, the other side is folded only if it is no longer than the paid side (the arm comment
+/// says why). If neither is paid for, or the unpaid side is the longer, the child is left
+/// unmemoized and the key path derives it the ordinary way.
 fn eval_recompute_extend_concat_hash(
     ctx: &InterpContext,
     left: &Rc<RrbVector<Value>>,
@@ -15418,18 +16123,67 @@ fn eval_recompute_extend_concat_hash(
     let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
         return;
     };
-    let Some(left_ev) = eval_list_evidence_of(&memo, left) else {
-        return;
+    let (left_ev, right_ev) = match (
+        eval_list_evidence_of(&memo, left),
+        eval_list_evidence_of(&memo, right),
+    ) {
+        (Some(l), Some(r)) => {
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 2;
+            });
+            (l, r)
+        }
+        // ONE SIDE PAID FOR, THE OTHER NO LONGER THAN IT: the unpaid side is folded from `EMPTY`
+        // by the same rule push uses, member by member, so `acc ++ [x]` is exactly `push(acc, x)`
+        // and `[x] ++ acc` its mirror. Without this the accumulator a key already paid for lost
+        // its evidence at every step (the literal `[x]` is never keyed), and the next key re-walked
+        // the whole accumulator: O(n) per step, O(n^2) per fold. The fold costs at most one walk of
+        // the paid side, which is what keying the child would cost anyway, and the unpaid side is
+        // not entered: only the child, as push enters only its child.
+        (Some(l), None) if right.len() <= left.len() => {
+            let interner = ctx.symbols.borrow();
+            let Some(r) = eval_list_evidence_fold(&mut memo, &interner, right) else {
+                return;
+            };
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 1;
+            });
+            (l, r)
+        }
+        (None, Some(r)) if left.len() <= right.len() => {
+            let interner = ctx.symbols.borrow();
+            let Some(l) = eval_list_evidence_fold(&mut memo, &interner, left) else {
+                return;
+            };
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 1;
+            });
+            (l, r)
+        }
+        _ => return,
     };
-    let Some(right_ev) = eval_list_evidence_of(&memo, right) else {
-        return;
-    };
-    record_list_evidence_work(|w| {
-        w.constructor_derivations += 1;
-        w.evidence_reads += 2;
-    });
     let ev = left_ev.concatenated(&right_ev);
     eval_list_evidence_put(&mut memo, child_rc, ev);
+}
+
+/// The summary of `items` folded from `EMPTY` by the elementary push step, each member hashed
+/// through the memo the key uses. `None` when a member has no key identity (a Closure), so the
+/// caller leaves the child to the ordinary derivation, which refuses it.
+fn eval_list_evidence_fold(
+    memo: &mut EvalRecomputeHashMemo,
+    interner: &SymbolInterner,
+    items: &RrbVector<Value>,
+) -> Option<EvalListEvidence> {
+    let mut ev = EvalListEvidence::EMPTY;
+    for member in items.iter() {
+        let h = eval_recompute_value_hash(memo, interner, member)?;
+        record_list_evidence_work(|w| w.constructor_element_reads += 1);
+        ev = ev.pushed(h);
+    }
+    Some(ev)
 }
 
 /// The contract's demand gate: the evidence a list allocation already carries, if a key
@@ -15573,22 +16327,9 @@ fn eval_recompute_key(
 mod eval_recompute_key_closure_first_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
 
-    use super::{eval_recompute_key, list_value, Env, ExecutionMode, InterpContext, Value};
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
+    use super::{eval_recompute_key, fresh_ctx, list_value, Env, Value};
 
     fn node() -> Rc<crate::v1_std_core::Node> {
         make_expr_error_node(
@@ -15777,81 +16518,7 @@ fn eval_recompute_decl_site(fn_node: &Rc<Node>) -> String {
     format!("{}:{}", fn_node.span.file, fn_node.span.start)
 }
 
-/// Print the recompute-trace ledger to stderr. No-op unless GUNBC_RECOMPUTE_TRACE=1.
-/// Report-only: ranked re-evaluated pure calls (count >= 2), the unkeyed-coverage disclosure,
-/// and totals; never alters the run's outcome.
-pub fn print_eval_recompute_trace(ctx: &InterpContext) {
-    if !eval_recompute_trace_enabled() {
-        return;
-    }
-    let t = ctx.eval_recompute_trace.borrow();
-    let totals = trace_totals(&t);
-    let mut duplicated: Vec<(&EvalRecomputeEntry, u128)> = t
-        .map
-        .values()
-        .filter(|e| e.count >= 2)
-        .map(|e| (e, entry_wasted_ns(e)))
-        .collect();
-    duplicated.sort_by(|a, b| b.1.cmp(&a.1));
-    eprintln!(
-        "[recompute-trace] keyed_calls={} unkeyed_calls={} overflow_calls={} distinct_keys={} duplicated_keys={} wasted_ms={} (durations inclusive of callees)",
-        totals.keyed_calls,
-        totals.unkeyed_calls,
-        totals.overflow_calls,
-        totals.distinct_keys,
-        totals.duplicated_keys,
-        totals.wasted_ns_total / 1_000_000
-    );
-    eprintln!(
-        "[recompute-trace] gap: single_site_keys={} wasted_ms={} (same call expression re-hit — value-coincident/loop-borne, memoize/Share territory) | multi_site_keys={} wasted_ms={} (cross-site duplicate demand — static rewire candidates)",
-        totals.single_site_keys,
-        totals.wasted_ns_single_site / 1_000_000,
-        totals.multi_site_keys,
-        totals.wasted_ns_multi_site / 1_000_000
-    );
-    for (e, wasted_ns) in duplicated.iter().take(20) {
-        let site_labels: Vec<&str> = e
-            .sites
-            .iter()
-            .take(2)
-            .map(|(_, label)| label.as_str())
-            .collect();
-        eprintln!(
-            "[recompute-trace] dup fn={} count={} total_ms={} wasted_ms={} sites={}{} @{}",
-            e.fn_name,
-            e.count,
-            e.total_ns / 1_000_000,
-            wasted_ns / 1_000_000,
-            e.sites.len(),
-            if e.sites.len() >= EVAL_RECOMPUTE_SITE_CAP {
-                "+"
-            } else {
-                ""
-            },
-            site_labels.join(" @")
-        );
-    }
-    let mut unkeyed: Vec<(&EvalRecomputePartialKey, &(u64, u128, Rc<str>, String))> =
-        t.unkeyed_by_fn.iter().collect();
-    unkeyed.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
-    for (key, (count, ns, name, site)) in unkeyed.iter().take(10) {
-        eprintln!(
-            "[recompute-trace] partial fn={} calls={} total_ms={} unkeyable_positions={}/{} @{} (upper bound: rows agreeing on every KEYED position may still be distinct work)",
-            name,
-            count,
-            ns / 1_000_000,
-            key.unkeyable_positions,
-            key.args.len(),
-            site
-        );
-    }
-    let (hits, misses, overflow) = eval_call_memo_counters(ctx);
-    eprintln!(
-        "[recompute-trace] eval-memo: hits={} misses={} overflow={} (verified-hit serve; a hit still counts as a demand above)",
-        hits, misses, overflow
-    );
-}
-
+#[cfg(test)]
 // Everything a re-evaluated key cost beyond one evaluation's amortized share.
 fn entry_wasted_ns(e: &EvalRecomputeEntry) -> u128 {
     e.total_ns - e.total_ns / u128::from(e.count)
@@ -16016,6 +16683,7 @@ pub struct CrossClaimDemandRow {
 }
 
 impl CrossClaimDemandRow {
+    #[cfg(test)]
     /// What a provider whose scope reached the RUN would have saved: everything beyond one
     /// evaluation's amortized share across the claims that demanded it. Zero for a producer
     /// demanded by exactly one claim, which is the point — a single-claim cost is a claim's own
@@ -16105,6 +16773,7 @@ thread_local! {
         RefCell::new(CrossClaimDemandCensus::default());
 }
 
+#[cfg(test)]
 fn cross_claim_demand_absorb_one(
     census: &mut CrossClaimDemandCensus,
     key: CrossClaimDemandKey,
@@ -16157,6 +16826,7 @@ fn cross_claim_demand_absorb_one(
     cell.total_ns += total_ns;
 }
 
+#[cfg(test)]
 /// Fold ONE finished claim's recompute ledger into the cross-claim census, before the claim's
 /// frame is dropped. Call it after the claim has run and before the next frame is built; a
 /// no-op unless `GUNBC_RECOMPUTE_TRACE=1`, which the floor sets for itself.
@@ -16236,6 +16906,7 @@ pub fn absorb_claim_recompute_demand(ctx: &InterpContext, claim: &str, module_pa
     });
 }
 
+#[cfg(test)]
 /// The census in deterministic identity order. EVERY retained row is returned,
 /// single-claim rows included — they rank at zero and they are the control population that makes
 /// `claims > 1` mean something, so filtering them here would leave an artifact in which every
@@ -16299,6 +16970,7 @@ pub struct CrossClaimDemandDisclosure {
     pub absorb_ns_max: u128,
 }
 
+#[cfg(test)]
 /// The census's own statement of what it did not retain and what it cost. Every consumer of the
 /// rows above must report this beside them.
 pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
@@ -16315,6 +16987,7 @@ pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
     })
 }
 
+#[cfg(test)]
 /// Reset — for tests, and for any caller that runs two independent floors in one process.
 pub fn clear_cross_claim_demand_census() {
     CROSS_CLAIM_DEMAND.with(|c| *c.borrow_mut() = CrossClaimDemandCensus::default());
@@ -16340,24 +17013,7 @@ pub struct EvalRecomputeTotals {
     pub memo_overflow: u64,
 }
 
-impl EvalRecomputeTotals {
-    pub fn absorb(&mut self, o: &EvalRecomputeTotals) {
-        self.keyed_calls += o.keyed_calls;
-        self.unkeyed_calls += o.unkeyed_calls;
-        self.overflow_calls += o.overflow_calls;
-        self.distinct_keys += o.distinct_keys;
-        self.duplicated_keys += o.duplicated_keys;
-        self.single_site_keys += o.single_site_keys;
-        self.multi_site_keys += o.multi_site_keys;
-        self.wasted_ns_total += o.wasted_ns_total;
-        self.wasted_ns_single_site += o.wasted_ns_single_site;
-        self.wasted_ns_multi_site += o.wasted_ns_multi_site;
-        self.memo_hits += o.memo_hits;
-        self.memo_misses += o.memo_misses;
-        self.memo_overflow += o.memo_overflow;
-    }
-}
-
+#[cfg(test)]
 fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
     let mut out = EvalRecomputeTotals {
         keyed_calls: t.keyed_calls,
@@ -16381,15 +17037,6 @@ fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
             out.wasted_ns_multi_site += w;
         }
     }
-    out
-}
-
-pub fn eval_recompute_totals(ctx: &InterpContext) -> EvalRecomputeTotals {
-    let mut out = trace_totals(&ctx.eval_recompute_trace.borrow());
-    let m = ctx.eval_call_memo.borrow();
-    out.memo_hits = m.hits;
-    out.memo_misses = m.misses;
-    out.memo_overflow = m.overflow;
     out
 }
 
@@ -16490,9 +17137,6 @@ fn eval_call_memo_get(
         for (stored_args, value) in bucket {
             if eval_call_memo_args_match(stored_args, args) {
                 mm.hits += 1;
-                EVAL_CALL_MEMO_PROCESS
-                    .0
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Some(value.clone());
             }
         }
@@ -16512,9 +17156,6 @@ fn eval_call_memo_put(
     // store is still a miss — overflow ⊆ misses, and hits + misses == keyed Ok-resulting calls
     // through the memo path, including under overflow. `misses` is NOT "entries stored".
     m.misses += 1;
-    EVAL_CALL_MEMO_PROCESS
-        .1
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if m.map.len() >= EVAL_CALL_MEMO_ENTRY_CAP && !m.map.contains_key(&key) {
         m.overflow += 1;
         return;
@@ -16524,43 +17165,328 @@ fn eval_call_memo_put(
     m.map.entry(key).or_default().push((stored_args, value));
 }
 
+#[cfg(test)]
 /// Per-ctx memo counters (hits, misses, overflow) — for witnesses and
 /// diagnostics; the process receipt aggregates these via ctx Drop.
 pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
     let m = ctx.eval_call_memo.borrow();
     (m.hits, m.misses, m.overflow)
 }
+/// The key and its liveness witnesses come from ONE derivation: the address that keys a
+/// position and the Weak that validates it are taken from the same carrier in the same arm,
+/// so no entry can ever be keyed on an address its witnesses do not cover.
+struct AllocationKeyedMemoKey {
+    key: (usize, Vec<usize>),
+    arg_weaks: Vec<CompositeWeak>,
+    fn_weak: std::rc::Weak<Node>,
+}
+
+fn value_rc_identity_and_weak(v: &Value) -> Option<(usize, CompositeWeak)> {
+    match v {
+        Value::Record { fields, .. } | Value::Variant { fields, .. } => Some((
+            Rc::as_ptr(fields) as usize,
+            CompositeWeak::Fields(Rc::downgrade(fields)),
+        )),
+        Value::List(xs) => Some((
+            Rc::as_ptr(xs) as usize,
+            CompositeWeak::List(Rc::downgrade(xs)),
+        )),
+        Value::Map(m) => Some((Rc::as_ptr(m) as usize, CompositeWeak::Map(Rc::downgrade(m)))),
+        Value::Set(s) => Some((Rc::as_ptr(s) as usize, CompositeWeak::Set(Rc::downgrade(s)))),
+        _ => None,
+    }
+}
+
+/// Admission: the call's RESOLVED fn node is one of the rostered declarations. The roster is
+/// built once per context by resolving each qualified spelling through `lookup_fn` -- the
+/// registry's own qualified lookup, the same route an authored qualified call takes -- so this
+/// adds no new by-spelling binder: it asks the existing one six questions and remembers the
+/// declarations it answered with.
+fn allocation_keyed_memo_admits(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
+    let ptr = Rc::as_ptr(fn_node) as usize;
+    {
+        let memo = ctx.allocation_keyed_memo.borrow();
+        if let Some(ptrs) = &memo.roster_ptrs {
+            return ptrs.contains(&ptr);
+        }
+    }
+    let mut nodes = Vec::new();
+    let mut unresolved = 0u64;
+    let mut qn_by_ptr = std::collections::HashMap::new();
+    for spelling in ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS {
+        match ctx.lookup_fn(spelling) {
+            Some(node) => {
+                qn_by_ptr.insert(Rc::as_ptr(&node) as usize, (*spelling).to_string());
+                nodes.push(node.clone())
+            }
+            None => unresolved += 1,
+        }
+    }
+    let ptrs: std::collections::HashSet<usize> =
+        nodes.iter().map(|n| Rc::as_ptr(n) as usize).collect();
+    let admitted = ptrs.contains(&ptr);
+    let mut memo = ctx.allocation_keyed_memo.borrow_mut();
+    memo.roster_ptrs = Some(ptrs);
+    memo.roster_qn_by_ptr = qn_by_ptr;
+    memo.roster_keepalive = nodes;
+    memo.roster_unresolved += unresolved;
+    admitted
+}
+
 fn allocation_keyed_memo_key(
+    ctx: &InterpContext,
     fn_node: &Rc<Node>,
-    func_name: &str,
     args: &[(Option<String>, Value)],
-) -> Option<(usize, Vec<usize>)> {
-    if !allocation_keyed_memo_admits_spelling(func_name) {
+) -> Option<AllocationKeyedMemoKey> {
+    if !allocation_keyed_memo_admits(ctx, fn_node) {
         return None;
     }
     let fid = Rc::as_ptr(fn_node) as usize;
     let mut ids = Vec::with_capacity(args.len());
+    let mut arg_weaks = Vec::with_capacity(args.len());
     for (_, v) in args {
-        ids.push(value_rc_identity(v)?);
+        let (ptr, weak) = value_rc_identity_and_weak(v)?;
+        ids.push(ptr);
+        arg_weaks.push(weak);
     }
-    Some((fid, ids))
+    Some(AllocationKeyedMemoKey {
+        key: (fid, ids),
+        arg_weaks,
+        fn_weak: Rc::downgrade(fn_node),
+    })
 }
-fn allocation_keyed_memo_get(ctx: &InterpContext, key: &(usize, Vec<usize>)) -> Option<Value> {
-    ctx.allocation_keyed_memo.borrow().map.get(key).cloned()
-}
-fn allocation_keyed_memo_put(
-    ctx: &InterpContext,
-    fn_node: &Rc<Node>,
-    key: (usize, Vec<usize>),
-    args: &[(Option<String>, Value)],
-    result: Value,
-) {
-    let mut st = ctx.allocation_keyed_memo.borrow_mut();
-    st.keepalive_fns.push(fn_node.clone());
-    for (_, v) in args {
-        st.keepalive.push(v.clone());
+
+// The store rule, two-tier. Scalars always store. A composite result (record,
+// list, map, set) stores when its walk finds NO tree-holding reference anywhere
+// in it -- no Fn, no Closure: the only Value shapes that hold an Rc<Node>. A
+// tree-free composite cannot retain a tree through structural sharing, so the
+// strong store is leak-free by construction, and the portable byte budget sees
+// its whole footprint. Results that DO contain trees (normalize_with's
+// fold_node/fold_node_content_hash instantiate the generic fold result R with
+// tree-carrying accumulators) are refused: an entry must never be able to be
+// the last strong holder of a tree the caller has dropped. Past the walk depth
+// the result is conservatively refused.
+fn value_holds_tree(v: &Value, depth: u32) -> bool {
+    if depth > TREE_PAYLOAD_DEPTH {
+        return true;
     }
-    st.map.insert(key, result);
+    match v {
+        Value::Null
+        | Value::Unit
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Set(_) => false,
+        Value::Fn { .. } | Value::Closure { .. } => true,
+        Value::List(xs) => xs
+            .iter()
+            .any(|x| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
+        Value::Map(m) => m
+            .iter()
+            .any(|(_k, x)| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
+        Value::Record { fields, .. } | Value::Variant { fields, .. } => fields
+            .iter()
+            .any(|(_k, x)| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
+    }
+}
+
+fn value_is_storable_result(v: &Value) -> bool {
+    !value_holds_tree(v, 0)
+}
+
+const TREE_PAYLOAD_DEPTH: u32 = 24;
+
+fn alloc_memo_stats_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("GUNBC_ALLOC_MEMO_STATS").as_deref() == Ok("1"))
+}
+
+fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) -> Option<Value> {
+    let served = {
+        let memo = ctx.allocation_keyed_memo.borrow();
+        // A dead witness means the address may have been recycled: the entry is refused, never
+        // trusted, and the recomputation overwrites it under the same key.
+        memo.map.get(&k.key).and_then(|entry| {
+            (entry.fn_weak.strong_count() > 0 && entry.arg_weaks.iter().all(|w| w.alive()))
+                .then(|| entry.result.clone())
+        })
+    };
+    let mut memo = ctx.allocation_keyed_memo.borrow_mut();
+    match &served {
+        Some(_) => {
+            memo.hits += 1;
+            served
+        }
+        None => {
+            if memo.map.contains_key(&k.key) {
+                memo.stale_refusals += 1;
+                // The refusal above means the witnesses died: the entry can never serve
+                // again, so it is PURGED -- its bytes return to the budget immediately
+                // instead of waiting for the sweep.
+                if let Some(e) = memo.map.remove(&k.key) {
+                    memo.bytes = memo.bytes.saturating_sub(e.accounted);
+                    memo.purged_entries += 1;
+                    memo.purged_bytes += e.accounted;
+                }
+            }
+            memo.misses += 1;
+            None
+        }
+    }
+}
+
+/// The dead-witness purge `DeadEntrySweep` schedules: entries that get would refuse are dropped
+/// and their accounted bytes released. The map is a persistent HAMT, so the walk visits entries
+/// rather than empty slots, and removal frees its nodes.
+fn allocation_keyed_memo_sweep(memo: &mut AllocationKeyedMemo) {
+    let before_len = memo.map.len();
+    let before_bytes = memo.bytes;
+    let mut kept_bytes = 0usize;
+    memo.map.retain(|_, e| {
+        let live = e.fn_weak.strong_count() > 0 && e.arg_weaks.iter().all(|w| w.alive());
+        if live {
+            kept_bytes = kept_bytes.saturating_add(e.accounted);
+        }
+        live
+    });
+    let kept_entries = memo.map.len();
+    memo.sweep.swept(kept_entries, before_len);
+    let purged = before_len.saturating_sub(kept_entries);
+    memo.purged_entries += purged as u64;
+    memo.purged_bytes += before_bytes.saturating_sub(kept_bytes);
+    memo.bytes = kept_bytes;
+    if alloc_memo_stats_on() && purged > 0 {
+        eprintln!(
+            "[amr-memo] sweep purged={} entries={} bytes={} purged_total={}",
+            purged, kept_entries, memo.bytes, memo.purged_entries,
+        );
+    }
+}
+
+fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, result: Value) {
+    let mut memo = ctx.allocation_keyed_memo.borrow_mut();
+    let qn = memo
+        .roster_qn_by_ptr
+        .get(&(k.fn_weak.as_ptr() as usize))
+        .cloned();
+    if !value_is_storable_result(&result) {
+        memo.refused_tree_payload += 1;
+        if alloc_memo_stats_on() {
+            eprintln!(
+                "[amr-memo] tree_refusal qn={:?} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} refused_cap={} tree_refusals={}",
+                qn,
+                memo.map.len(),
+                memo.stores,
+                memo.bytes,
+                memo.hits,
+                memo.misses,
+                memo.stale_refusals,
+                memo.refused_byte_budget,
+                memo.refused_entry_cap,
+                memo.refused_tree_payload,
+            );
+        }
+        return;
+    }
+    let sized = portable_value_from_ctx(ctx, &result).map(|pv| portable_value_size_bytes(&pv));
+    // Every stored byte is counted, portable payload plus the fixed per-entry overhead, so
+    // the byte budget caps the WHOLE retention and the count cap can stand down to insurance
+    // (manager msg_9c32a26a: the budget, not the count, binds).
+    let accounted = match sized {
+        Some(add) => add.saturating_add(ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES),
+        // A result that cannot be measured at all is refused: the budget
+        // cannot bound what it cannot size. (Unreachable for scalars and tree-free
+        // composites; retained as the stated backstop.)
+        None => {
+            memo.non_portable_stores += 1;
+            return;
+        }
+    };
+    // EVERY STORE ATTEMPT ADVANCES THE SWEEP (`DeadEntrySweep`), the ones admission is about to
+    // refuse included: a budget held by dead entries is reclaimed when the sweep falls due, and
+    // this attempt's admission is then decided against the swept table. A table full of LIVE
+    // entries still refuses, and pays one sweep per `max(floor, live)` refused attempts.
+    if memo.sweep.note_attempt() {
+        allocation_keyed_memo_sweep(&mut memo);
+    }
+    // A re-store under an EXISTING key consumes no new slot: it never pays the count cap,
+    // and its accounting nets the old entry out instead of double-charging the budget.
+    let mut replaced = true;
+    let existing_freed = memo.map.get(&k.key).map(|e| e.accounted);
+    if let Some(freed) = existing_freed {
+        if memo.bytes.saturating_sub(freed).saturating_add(accounted)
+            > ALLOCATION_KEYED_MEMO_BYTE_BUDGET
+        {
+            // The fresh answer does not fit even with the old one freed: keep the old entry
+            // (still in budget, still witness-validated) and count the refusal.
+            memo.refused_byte_budget += 1;
+            return;
+        }
+        memo.bytes = memo.bytes.saturating_sub(freed).saturating_add(accounted);
+        let entry = AllocationKeyedMemoEntry {
+            result,
+            arg_weaks: k.arg_weaks.clone(),
+            fn_weak: k.fn_weak.clone(),
+            accounted,
+        };
+        if let Some(existing) = memo.map.get_mut(&k.key) {
+            *existing = entry;
+        }
+    } else {
+        replaced = false;
+        if memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
+            memo.refused_entry_cap += 1;
+            return;
+        }
+        if memo.bytes.saturating_add(accounted) > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
+            memo.refused_byte_budget += 1;
+            if alloc_memo_stats_on() {
+                eprintln!(
+                    "[amr-memo] budget_refusal qn={:?} entries={} stores={} bytes={} refused_budget={} tree_refusals={}",
+                    qn,
+                    memo.map.len(),
+                    memo.stores,
+                    memo.bytes,
+                    memo.refused_byte_budget,
+                    memo.refused_tree_payload,
+                );
+            }
+            return;
+        }
+        memo.bytes = memo.bytes.saturating_add(accounted);
+        memo.map.insert(
+            k.key.clone(),
+            AllocationKeyedMemoEntry {
+                result,
+                arg_weaks: k.arg_weaks.clone(),
+                fn_weak: k.fn_weak.clone(),
+                accounted,
+            },
+        );
+    }
+    memo.stores += 1;
+    if let Some(ref q) = qn {
+        let e = memo.stores_by_qn.entry(q.clone()).or_insert((0, 0));
+        e.0 += 1;
+        e.1 += accounted;
+    }
+    if alloc_memo_stats_on() {
+        eprintln!(
+            "[amr-memo] store qn={:?} new={} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} tree_refusals={} by_qn={:?}",
+            qn,
+            !replaced,
+            memo.map.len(),
+            memo.stores,
+            memo.bytes,
+            memo.hits,
+            memo.misses,
+            memo.stale_refusals,
+            memo.refused_byte_budget,
+            memo.refused_tree_payload,
+            memo.stores_by_qn,
+        );
+    }
 }
 
 fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -16779,7 +17705,7 @@ fn extract_field(
 /// `Value` representation. Removing this without grounding that representation reopens the
 /// fork — infer saying map, eval building a record.
 ///
-/// Lane: ROADMAP `v1-interpreter-quarantine` → `v1-interpreter-delete`, counted against
+/// Lane: ROADMAP `v1-interpreter-delete`, counted against
 /// `v1-honest-frontier`; the class is DESIGN's model↔realization fork thread (every primitive
 /// modeled as a coproduct, realized as a native `Value`, reconciled by per-site bridges), of
 /// which this is one bridge repaired, not added.
@@ -16877,6 +17803,14 @@ fn eval_record_lit(
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
+    // NO LABEL IS INVENTED HERE. The label a record literal carries is the name the program wrote
+    // (empty for a context-typed brace literal), exactly as on main: a value's printed form, its
+    // portable digest and `__type` in recorded fixtures are main's. What the WIRE form of a value
+    // is stays the business of the DECLARED TYPE at the place it is encoded, which the encoder
+    // threads down from the operation's declared parameter or response type
+    // (cli_run::value_to_wire_json_at); the root piece
+    // "a-value-carries-the-declaration-it-was-built-from" (#18761) is what would give the VALUE its
+    // declaration, and that is not this piece's call to make.
     if let Some(pe) = parent_enum {
         Ok(Value::Variant {
             type_name: ctx.sym(pe),
@@ -16910,24 +17844,414 @@ fn eval_string_interp(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> In
     Ok(str_value(result))
 }
 
-/// The wire key a record field is encoded under: its declared `from` key when the record's type
-/// declares one for that field, else the authored name. The encode-side twin of the lookup
-/// `decode_json_by_declared_type` performs, so one declaration governs both directions.
-pub(crate) fn record_field_wire_key(ctx: &InterpContext, type_name: &str, field: &str) -> String {
-    lookup_type_item_across_modules(ctx, type_name)
-        .and_then(|ty| {
-            ty.children
-                .iter()
-                .find(|f| authored_name_at(ctx.si(), (*f).clone()) == field)
-                .and_then(|f| extract_from_key(f, ctx))
+/// The wire key of a record field at a place that declares no type: the value's label may decide.
+/// A label naming one declaration gives that declaration's key. A label several modules declare
+/// decides only when all of them that have the field agree; otherwise it refuses, naming them. No
+/// label, or a label naming no loaded type (an answer carries its operation's name), keeps the
+/// authored name unless a loaded type could own this record and renames the field.
+pub(crate) fn record_field_wire_key(
+    ctx: &InterpContext,
+    type_name: &str,
+    field: &str,
+    fields: &[String],
+) -> Result<String, String> {
+    let si = ctx.si();
+    let candidates = wire_type_candidates(ctx, type_name);
+    if candidates.is_empty() {
+        return unowned_field_wire_key(ctx, field, fields);
+    }
+    let mut keys: Vec<(String, String)> = Vec::new();
+    for (module, item) in candidates {
+        if let Some(f) = item
+            .children
+            .iter()
+            .find(|f| authored_name_at(si.clone(), Rc::clone(f)) == field)
+        {
+            keys.push((
+                module,
+                extract_from_key(f, ctx).unwrap_or_else(|| field.to_string()),
+            ));
+        }
+    }
+    match keys.split_first() {
+        None => Ok(field.to_string()),
+        Some(((_, key), rest)) if rest.iter().all(|(_, other)| other == key) => Ok(key.clone()),
+        Some(_) => Err(format!(
+            "the record type `{type_name}` is declared by more than one module in this closure ({}), and they give field `{field}` different wire keys",
+            keys.iter()
+                .map(|(module, key)| format!("{module}: {key}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// The key of a field whose record has no known type. If a loaded type has all these fields and
+/// renames this one, the authored name may be the wrong key, so it refuses instead of sending it.
+pub(crate) fn unowned_field_wire_key(
+    ctx: &InterpContext,
+    field: &str,
+    fields: &[String],
+) -> Result<String, String> {
+    let cached = ctx.wire_renaming_types.borrow().clone();
+    let renaming = match cached {
+        Some(renaming) => renaming,
+        None => {
+            let si = ctx.si();
+            let mut built = Vec::new();
+            for (leaf, entries) in wire_type_index(ctx).iter() {
+                for (module, item) in entries {
+                    if item.connective == Connective::Disj {
+                        continue;
+                    }
+                    let members: std::collections::BTreeMap<String, bool> = item
+                        .children
+                        .iter()
+                        .map(|f| {
+                            let name = authored_name_at(si.clone(), f.clone());
+                            let renamed = extract_from_key(f, ctx).is_some_and(|key| key != name);
+                            (name, renamed)
+                        })
+                        .collect();
+                    if members.values().any(|renamed| *renamed) {
+                        built.push((format!("{module}.{leaf}"), members));
+                    }
+                }
+            }
+            built.sort();
+            let built = Rc::new(built);
+            *ctx.wire_renaming_types.borrow_mut() = Some(Rc::clone(&built));
+            built
+        }
+    };
+    let owners: Vec<&str> = renaming
+        .iter()
+        .filter(|(_, members)| {
+            members.get(field) == Some(&true) && fields.iter().all(|f| members.contains_key(f))
         })
-        .unwrap_or_else(|| field.to_string())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if owners.is_empty() {
+        return Ok(field.to_string());
+    }
+    Err(format!(
+        "nothing at this place declares the type of this record, and {} would send field `{field}` under another key; give the place a type",
+        owners.join(", ")
+    ))
+}
+
+/// The declared type at the place a value is encoded. It decides each field's key and each
+/// coproduct's encoding; the value's own label is consulted only where the place declares nothing.
+/// Values gain no label for this, so their printed form and portable digest do not change.
+#[derive(Clone)]
+pub enum WirePlace {
+    /// `shape` writes the fields, arms or type arguments; `reference` is the type as written there.
+    Declared {
+        shape: Rc<Node>,
+        reference: Rc<Node>,
+    },
+    Undeclared,
+}
+
+fn wire_type_leaf(ty: &Rc<Node>, ctx: &InterpContext) -> String {
+    authored_name_at(ctx.si(), ty.clone())
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+/// The std container a type node applies, whose children are its arguments. A loaded type of the
+/// same name from another module is no container.
+fn wire_container(ty: &Rc<Node>, ctx: &InterpContext) -> Option<&'static str> {
+    let (container, home) = match wire_type_leaf(ty, ctx).as_str() {
+        "List" => ("List", "std.types"),
+        "Set" => ("Set", "std.types"),
+        "Map" => ("Map", "std.types"),
+        "Optional" => ("Optional", "std.optional"),
+        _ => return None,
+    };
+    wire_type_is_from(ty, container, home, ctx).then_some(container)
+}
+
+/// Whether a type node named `leaf` is `home`'s, not a loaded type of that name from elsewhere.
+fn wire_type_is_from(ty: &Rc<Node>, leaf: &str, home: &str, ctx: &InterpContext) -> bool {
+    crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 3)
+        .map(|d| d.module_path.to_string())
+        .or_else(|| {
+            crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
+        })
+        .is_none_or(|module| {
+            module == home || wire_type_candidates(ctx, &format!("{module}.{leaf}")).is_empty()
+        })
+}
+
+fn wire_is_exact_decimal(ty: &Rc<Node>, ctx: &InterpContext) -> bool {
+    wire_type_leaf(ty, ctx) == "ExactDecimal"
+        && wire_type_is_from(ty, "ExactDecimal", "std.decimal", ctx)
+}
+
+/// The node that writes a type's fields, arms or arguments: a reference is followed to the type it
+/// resolved to. An applied generic carries its arguments as children and its substituted fields
+/// there; a container that has its arguments is the shape already.
+fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    let mut shape = ty.clone();
+    for _ in 0..4 {
+        if !shape.children.is_empty() && wire_container(&shape, ctx).is_some() {
+            break;
+        }
+        let next = match shape.inferred.as_deref() {
+            Some(InferredNode::Resolved { node }) if !Rc::ptr_eq(node, &shape) => node.clone(),
+            _ => break,
+        };
+        shape = next;
+    }
+    shape
+}
+
+/// The node a value is read or sent against. A type written by its full path is a reference without
+/// fields or arms, so they are its declaration's, through any names it has.
+fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    wire_declared_reading(ty, ctx).node
+}
+
+/// That node, with what the way to it says: `optional`, the type or one it is another name for is
+/// written `T?` or `Optional<T>`; `generic`, a generic declaration is on the way. Its arguments are
+/// not followed: the node is then the one the type resolved to.
+struct WireReading {
+    node: Rc<Node>,
+    generic: bool,
+    optional: bool,
+}
+
+fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
+    let marked = |n: &Rc<Node>| n.return_cardinality == Cardinality::CardOptional;
+    let mut optional = marked(ty);
+    let mut generic = false;
+    let mut place = WirePlace::as_written(ty, ctx);
+    let mut followed: Vec<Rc<Node>> = Vec::new();
+    while let Some(owner) = place.owner(ctx) {
+        let container = wire_container(&owner, ctx);
+        generic = place
+            .named(ctx)
+            .or_else(|| place.declaration(ctx))
+            .is_some_and(|(_, _, item)| !item.params.is_empty());
+        if generic || followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
+            break;
+        }
+        if owner.connective != Connective::NoConnective || container.is_some() {
+            return WireReading {
+                node: owner,
+                generic,
+                optional: optional || container == Some("Optional"),
+            };
+        }
+        let Some(named) = type_declaration_rhs(&owner) else {
+            break;
+        };
+        optional = optional || marked(&named);
+        place = WirePlace::as_written(&named, ctx);
+        followed.push(owner);
+    }
+    WireReading {
+        node: wire_type_shape(ty, ctx),
+        generic,
+        optional,
+    }
+}
+
+impl WirePlace {
+    pub(crate) fn at_declaration(item: &Rc<Node>) -> Self {
+        WirePlace::Declared {
+            shape: item.clone(),
+            reference: item.clone(),
+        }
+    }
+
+    /// The place an expression occupies: the type checking gave it.
+    pub(crate) fn at_expr(node: &Rc<Node>, ctx: &InterpContext) -> Self {
+        match node.inferred.as_deref() {
+            Some(InferredNode::Resolved { node: ty }) => WirePlace::at_type(ty, ctx),
+            _ => WirePlace::Undeclared,
+        }
+    }
+
+    fn at_type(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
+        WirePlace::Declared {
+            shape: wire_declared_shape(ty, ctx),
+            reference: ty.clone(),
+        }
+    }
+
+    fn as_written(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
+        WirePlace::Declared {
+            shape: wire_type_shape(ty, ctx),
+            reference: ty.clone(),
+        }
+    }
+
+    fn container(&self, ctx: &InterpContext) -> Option<&'static str> {
+        match self {
+            WirePlace::Declared { shape, .. } => wire_container(shape, ctx),
+            WirePlace::Undeclared => None,
+        }
+    }
+
+    fn argument(&self, last: bool, ctx: &InterpContext) -> WirePlace {
+        match self {
+            WirePlace::Declared { shape, .. } => {
+                let child = if last {
+                    shape.children.last()
+                } else {
+                    shape.children.front()
+                };
+                child.map_or(WirePlace::Undeclared, |ty| WirePlace::at_type(ty, ctx))
+            }
+            WirePlace::Undeclared => WirePlace::Undeclared,
+        }
+    }
+
+    /// The payload's place when this place declares `T?`.
+    pub(crate) fn optional_payload(&self, ctx: &InterpContext) -> Option<WirePlace> {
+        (self.container(ctx) == Some("Optional")).then(|| self.argument(false, ctx))
+    }
+
+    /// The place of each element of a declared `List<T>` or `Set<T>`.
+    pub(crate) fn element(&self, ctx: &InterpContext) -> WirePlace {
+        match self.container(ctx) {
+            Some("List" | "Set") => self.argument(false, ctx),
+            _ => WirePlace::Undeclared,
+        }
+    }
+
+    /// The place of each value of a declared `Map<K, V>`, whose keys are data, not field names.
+    pub(crate) fn map_value(&self, ctx: &InterpContext) -> Option<WirePlace> {
+        (self.container(ctx) == Some("Map")).then(|| self.argument(true, ctx))
+    }
+
+    /// The declaration this place denotes, by module and name.
+    pub(crate) fn declaration(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
+        let WirePlace::Declared {
+            shape, reference, ..
+        } = self
+        else {
+            return None;
+        };
+        [shape, reference].into_iter().find_map(|ty| {
+            if wire_type_leaf(ty, ctx).is_empty() || wire_container(ty, ctx).is_some() {
+                return None;
+            }
+            let carried = crate::v1_compiler_infer_types::declaration_carried_through_resolution(
+                ty.clone(),
+                3,
+            );
+            let written = match carried {
+                Some(d) => format!("{}.{}", d.module_path, d.decl_name),
+                None => declared_type_wire_name(ctx, ty),
+            };
+            match wire_type_candidates(ctx, &written).as_slice() {
+                [(module, item)] => Some((
+                    module.clone(),
+                    authored_name_at(ctx.si(), item.clone()),
+                    item.clone(),
+                )),
+                _ => None,
+            }
+        })
+    }
+
+    /// The declaration of the name written here, where what it resolved to is already another one's:
+    /// a name for a list resolves to `List`.
+    fn named(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
+        let WirePlace::Declared { reference, .. } = self else {
+            return None;
+        };
+        WirePlace::at_declaration(&Rc::new(Node {
+            inferred: None,
+            ..(**reference).clone()
+        }))
+        .declaration(ctx)
+    }
+
+    /// The node whose children are this place's fields or arms: its own, when it writes them (an
+    /// `output { }` block is named after its operation, and a type of that name must not supply
+    /// the keys), else its declaration's.
+    fn owner(&self, ctx: &InterpContext) -> Option<Rc<Node>> {
+        match self {
+            WirePlace::Declared { shape, .. } if !shape.children.is_empty() => Some(shape.clone()),
+            _ => self.declaration(ctx).map(|(_, _, item)| item),
+        }
+    }
+
+    fn member(
+        children: &im::Vector<Rc<Node>>,
+        field: &str,
+        ctx: &InterpContext,
+    ) -> Option<(WirePlace, String)> {
+        let f = children
+            .iter()
+            .find(|f| authored_name_at(ctx.si(), (*f).clone()) == field)?;
+        Some((
+            WirePlace::at_expr(f, ctx),
+            extract_from_key(f, ctx).unwrap_or_else(|| field.to_string()),
+        ))
+    }
+
+    /// The place and wire key of a field this place declares. A coproduct declares arms, not
+    /// fields.
+    pub(crate) fn field(&self, field: &str, ctx: &InterpContext) -> Option<(WirePlace, String)> {
+        if self.map_value(ctx).is_some() || self.optional_payload(ctx).is_some() {
+            return None;
+        }
+        let owner = self.owner(ctx)?;
+        if owner.connective == Connective::Disj {
+            return None;
+        }
+        Self::member(&owner.children, field, ctx)
+    }
+
+    /// The place and wire key of a payload field of `arm`; the authored name where the place
+    /// declares no such arm.
+    pub(crate) fn arm_field(
+        &self,
+        arm: &str,
+        field: &str,
+        ctx: &InterpContext,
+    ) -> (WirePlace, String) {
+        self.owner(ctx)
+            .filter(|owner| owner.connective == Connective::Disj)
+            .and_then(|owner| {
+                owner
+                    .children
+                    .iter()
+                    .find(|a| authored_name_at(ctx.si(), (*a).clone()) == arm)
+                    .and_then(|a| Self::member(&a.children, field, ctx))
+            })
+            .unwrap_or_else(|| (WirePlace::Undeclared, field.to_string()))
+    }
+
+    /// How many fields the declaration of this place's coproduct gives an arm.
+    pub(crate) fn arm_arity(&self, arm: &str, ctx: &InterpContext) -> Option<usize> {
+        self.owner(ctx)
+            .filter(|owner| owner.connective == Connective::Disj)?
+            .children
+            .iter()
+            .find(|a| authored_name_at(ctx.si(), (*a).clone()) == arm)
+            .map(|a| a.children.len())
+    }
+}
+
+/// The module-qualified authored name of a type declaration, when its module is known.
+pub(crate) fn declared_type_wire_name(ctx: &InterpContext, ty: &Rc<Node>) -> String {
+    let si = ctx.si();
+    let leaf = authored_name_at(si.clone(), ty.clone());
+    match crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &si) {
+        Some(module) => format!("{module}.{leaf}"),
+        std::option::Option::None => leaf,
+    }
 }
 
 fn lookup_type_item_across_modules(ctx: &InterpContext, type_name: &str) -> Option<Rc<Node>> {
-    if eval_profile_enabled() {
-        TYPE_LOOKUP_CALLS.with(|c| c.set(c.get() + 1));
-    }
     ctx.indexes.type_items.get(type_name).cloned()
 }
 
@@ -16974,12 +18298,44 @@ mod cast_scope_index_tests {
     // Offline differential oracle for the removed scan, never reachable in production.
     // This explicitly resolves the lane's real scope; ordinary unit runs stay fixture-bounded.
     #[test]
+    fn explicit_function_precedence_preserves_graph_order_for_type_lookup() {
+        let (graph, indices) = fixture();
+        let declarations: Vec<_> = graph
+            .modules
+            .iter()
+            .filter_map(|module| {
+                let item = module
+                    .items
+                    .iter()
+                    .find(|item| authored_name_at(indices.clone(), (*item).clone()) == "Shared")?;
+                Some((module.func_env.name.clone(), item))
+            })
+            .collect();
+        assert_eq!(declarations.len(), 2);
+        let [(first, a), (second, b)] = declarations.as_slice() else {
+            unreachable!()
+        };
+        let default = InterpContext::build_scope_indexes(&graph, indices.clone());
+        assert!(Rc::ptr_eq(default.type_items.get("Shared").unwrap(), a));
+        assert!(Rc::ptr_eq(default.fn_nodes.get("Shared").unwrap(), b));
+        for (order, winner) in [
+            ([first.clone(), second.clone()], a),
+            ([second.clone(), first.clone()], b),
+        ] {
+            let indexes = InterpContext::build_scope_indexes_with_module_order(
+                &graph,
+                indices.clone(),
+                Some(&order),
+            );
+            assert!(Rc::ptr_eq(indexes.type_items.get("Shared").unwrap(), a));
+            assert!(Rc::ptr_eq(indexes.fn_nodes.get("Shared").unwrap(), winner));
+            assert!(indexes.ambiguous_bare_function_names.contains("Shared"));
+        }
+    }
+
+    #[test]
     #[ignore = "real repository scope; run explicitly on a remote worker"]
     fn real_scope_cast_index_matches_the_retired_scan() {
-        use crate::cli_run::{
-            claim_scope_for, evaluation_frame, prepare_repository_closure,
-            process_shared_index_or_refuse, witness_exclusion_substrings,
-        };
         // Locate the runtime checkout: remote builds can remap CARGO_MANIFEST_DIR to a
         // relative compilation path, which is not a usable execution-time source root.
         let cwd = std::env::current_dir().expect("test working directory");
@@ -16998,16 +18354,19 @@ mod cast_scope_index_tests {
         let _restore = RestoreDirectory(cwd.clone());
         std::env::set_current_dir(root).expect("enter repository root");
         let roots = ["dag", "src/v2"].map(|path| root.join(path).to_string_lossy().into_owned());
-        let entry = "test.claim.compiler_frontend_program_status_witness".to_string();
-        let index = process_shared_index_or_refuse(&roots);
-        let (prepared, _) = prepare_repository_closure(
-            &roots,
-            &witness_exclusion_substrings(),
-            Some((&index, std::slice::from_ref(&entry), &[])),
+        let entry = root
+            .join("dag/test/claim/compiler_frontend_program_status_witness.dag")
+            .to_string_lossy()
+            .into_owned();
+        let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &["w_compiler_frontend_program_status_witness"],
+            ExecutionMode::Hermetic,
+            None,
+            None,
         )
         .expect("real scope prepares strictly");
-        let scope = claim_scope_for(&prepared, &entry).expect("real scope exists");
-        let ctx = evaluation_frame(&scope, ExecutionMode::Hermetic, None, None);
         let mut legacy = HashMap::new();
         let mut visited = 0;
         let started = thread_cpu_nanos();
@@ -17061,56 +18420,35 @@ fn alias_rhs_next_name(ctx: &InterpContext, rhs: Rc<Node>) -> Option<String> {
     }
 }
 
-fn type_item_alias_rhs_name(ctx: &InterpContext, item: &Rc<Node>) -> Option<String> {
-    let rhs = match item.inferred.as_deref()? {
-        InferredNode::Resolved { node } => node.clone(),
-        _ => return None,
-    };
-    alias_rhs_next_name(ctx, rhs)
-}
-
-/// Both authored names a cast needs for its target, resolved once per target node.
 struct CastTargetNames {
     seed: String,
-    kernel: String,
+    identity: RuntimeTypeIdentity,
+    kernel: Option<String>,
+    head: std::cell::OnceCell<Result<RuntimeTypeHead, String>>,
 }
 
-/// Resolve-and-memoize the cast target's authored names. Sound because both are functions of
-/// the target node and `ctx.modules` / `ctx.source_indices`, all fixed for the ctx's lifetime.
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
     let key = Rc::as_ptr(&target) as usize;
     let existing = ctx.cast_kernel_cache.borrow().get(&key).cloned();
     if let Some(hit) = existing {
-        // A pointer-keyed memo's one silent-wrongness class is address reuse: a freed cached
-        // node replaced at the same address would answer a cast with ANOTHER type's name — no
-        // crash, wrong type. Unreachable on the normal path (cast_target returns an AST-owned
-        // child alive for the ctx's lifetime), but expr_child_at SYNTHESIZES a temporary error
-        // node when a child is missing. Rather than imitate the keepalive discipline,
-        // GUNBC_MEMO_VERIFY=1 recomputes on every hit and REFUSES on divergence, so the class is
-        // checked by execution over the real corpus.
         if memo_verify_enabled() {
-            let recomputed_seed = cast_target_seed_name_uncached(ctx, target.clone());
-            if recomputed_seed != hit.seed {
-                panic!(
-                    "cast memo divergence at key {key:#x}: cached seed {:?} != recomputed {:?} \
-                     — pointer-keyed cache collision (keepalive failed to retain the node)",
-                    hit.seed, recomputed_seed
-                );
-            }
+            assert_eq!(
+                hit.seed,
+                cast_target_seed_name_uncached(ctx, target.clone())
+            );
+            assert_eq!(hit.identity, runtime_type_identity(&target));
         }
         return hit;
     }
     let seed = cast_target_seed_name_uncached(ctx, target.clone());
-    let kernel = cast_target_underlying_kernel_uncached(ctx, seed.clone());
-    let fresh = Rc::new(CastTargetNames { seed, kernel });
-    // DEGENERATE RESOLUTIONS ARE NEVER CACHED, and the bound is load-bearing. expr_child_at
-    // falls back to make_expr_error_node for a malformed cast, Rc::new-ing a FRESH node per
-    // call (name "", ident_span None, inferred CompilerError). That resolves to an empty seed,
-    // eval_cast's identity arm returns the Value::Str unchanged, the run continues, and a
-    // malformed cast in a loop allocates a new address per iteration: permanent miss, unbounded
-    // keepalive growth. Skipping the insert bounds the cache by the AST's real cast nodes, at
-    // the cost of recomputing a path that short-circuits before any module scan; an empty seed
-    // is exactly the signature of a target with no resolvable authored name.
+    let identity = runtime_type_identity(&target);
+    let kernel = kernel_of_identity(&identity).map(str::to_owned);
+    let fresh = Rc::new(CastTargetNames {
+        seed,
+        identity,
+        kernel,
+        head: std::cell::OnceCell::new(),
+    });
     if fresh.seed.is_empty() {
         return fresh;
     }
@@ -17125,10 +18463,6 @@ fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetName
 
 fn cast_target_seed_name(ctx: &InterpContext, target: Rc<Node>) -> String {
     cast_target_names(ctx, target).seed.clone()
-}
-
-fn cast_target_underlying_kernel(ctx: &InterpContext, target: Rc<Node>) -> String {
-    cast_target_names(ctx, target).kernel.clone()
 }
 
 fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> String {
@@ -17155,41 +18489,6 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
         }
     }
     String::new()
-}
-
-fn cast_target_underlying_kernel_uncached(ctx: &InterpContext, seed: String) -> String {
-    if eval_profile_enabled() {
-        CAST_KERNEL_CALLS.with(|c| c.set(c.get() + 1));
-    }
-    let mut current = seed;
-    let mut seen = BTreeSet::new();
-
-    for _ in 0..32 {
-        if current.is_empty() {
-            return String::new();
-        }
-        if !seen.insert(current.clone()) {
-            return current;
-        }
-        if current == "String" {
-            return "String".to_string();
-        }
-
-        let Some(item) = lookup_type_item_across_modules(ctx, &current) else {
-            return current;
-        };
-
-        let Some(rhs_name) = type_item_alias_rhs_name(ctx, &item) else {
-            return current;
-        };
-
-        if rhs_name == current {
-            return current;
-        }
-        current = rhs_name;
-    }
-
-    current
 }
 
 /// The cast's SOURCE type name. Same defect and repair as the target side: a pure function of
@@ -17236,71 +18535,48 @@ fn cast_expr_inferred_type_name_uncached(ctx: &InterpContext, expr: Rc<Node>) ->
     }
 }
 
-/// Runtime identity casts mirror `validate_cast`'s `source_name == target_name` arm,
-/// plus String-valued casts to types whose alias chain grounds on `String`.
-///
-/// node://adhoc-897a90b6-a9c item 1: this also used to treat an EMPTY resolved kernel as
-/// identity -- answering "the target's alias chain could not be resolved" with a value instead
-/// of falling through to `eval_cast`'s typed `TypeError` arm (gunbc.design_argument::fail_closed, ⊥-as-ignorance as an
-/// answer). Measured by execution (an unconditional counter, a positive/negative-control unit
-/// test proving the counter wired, then 1507 requested witnesses across every
-/// `*cast*`/`*refinement*`-named file in `dag/test/claim` plus a sixth-sample of the rest):
-/// zero hits, `kernel_calls=19` real resolutions. The arm is reachable only when the target AST
-/// node is itself a `CompilerError` node (malformed, missing-child target) -- a resolve-time
-/// defect elsewhere, and resolve already refuses before such a node reaches eval on any real
-/// program. Clean deletion; the fallthrough below answers instead.
 fn cast_identity_result(
     val: &Value,
     ctx: &InterpContext,
-    source_name: &str,
-    target_node: Rc<Node>,
-    target_name: &str,
-) -> Option<Value> {
-    if !source_name.is_empty() && source_name == target_name {
-        return Some(val.clone());
+    source: &RuntimeTypeIdentity,
+    target: &CastTargetNames,
+) -> Result<Option<Value>, String> {
+    if target.identity == RuntimeTypeIdentity::Deferred {
+        return Err(target.seed.clone());
     }
-    if let Value::Str(s) = val {
-        let kernel = cast_target_underlying_kernel(ctx, target_node);
-        if kernel == "String" {
-            return Some(Value::Str(s.clone()));
+    if source == &target.identity
+        || target
+            .kernel
+            .as_deref()
+            .is_some_and(|name| kernel_of_identity(source) == Some(name))
+    {
+        return Ok(Some(val.clone()));
+    }
+    if matches!(val, Value::Str(_)) {
+        let head = target
+            .head
+            .get_or_init(|| runtime_type_head(ctx, target.identity.clone(), &target.seed));
+        match head {
+            Ok(RuntimeTypeHead::Kernel(name)) if name == "String" => return Ok(Some(val.clone())),
+            Err(name) => return Err(name.clone()),
+            _ => {}
         }
     }
-    None
+    Ok(None)
 }
 
 #[cfg(test)]
 mod cast_identity_empty_kernel_tests {
-    //! Regression control for node://adhoc-897a90b6-a9c item 1: a cast target with an
-    //! unresolvable alias chain (empty kernel) must NOT get silent Str identity. A malformed
-    //! target node -- the shape `expr_child_at`'s fallback produces for a cast missing its
-    //! target child -- makes `cast_identity_result` return `None`, so `eval_cast` falls through
-    //! to its typed `TypeError` arm.
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
 
-    use super::{cast_identity_result, ExecutionMode, InterpContext, Value};
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
+    use super::{cast_identity_result, cast_target_names, fresh_ctx, RuntimeTypeIdentity, Value};
 
     #[test]
     fn malformed_cast_target_no_longer_returns_silent_identity() {
         let ctx = fresh_ctx();
-        // Exactly the node `expr_child_at`/`make_expr_error_node` produce for a cast whose
-        // target child is missing: name "", inferred CompilerError (not Resolved) — the only
-        // shape `cast_target_seed_name_uncached` returns "" for, i.e. an empty kernel.
         let malformed_target = make_expr_error_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             ExprErrorKind::InternalExprError,
@@ -17308,48 +18584,58 @@ mod cast_identity_empty_kernel_tests {
             no_span(),
         );
         let val = Value::Str(RcStr::from("payload"));
-        let result = cast_identity_result(&val, &ctx, "", malformed_target, "");
-        assert_eq!(
-            result, None,
-            "an unresolvable cast target must fall through to eval_cast's typed TypeError arm, \
-             not return silent Str identity"
-        );
+        let target = cast_target_names(&ctx, malformed_target);
+        assert!(cast_identity_result(&val, &ctx, &RuntimeTypeIdentity::Deferred, &target).is_err());
     }
 
     #[test]
     fn well_formed_string_kernel_cast_still_returns_identity() {
         let ctx = fresh_ctx();
-        // A target node named "String" resolves the seed directly (no alias walk), so the
-        // kernel is non-empty and lands on the `kernel == "String"` arm. Negative control: the
-        // deletion above did not remove the legitimate String-kernel identity case.
-        let string_target = make_expr_error_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            ExprErrorKind::InternalExprError,
-            "unused".to_string(),
-            no_span(),
-        );
-        let string_target = Rc::new(crate::v1_std_core::Node {
-            name: "String".to_string(),
-            ..(*string_target).clone()
+        let minted = crate::v1_std_core::string_type();
+        let unstamped = Rc::new(crate::v1_std_core::Node {
+            ident_span: None,
+            ..(*minted).clone()
         });
         let val = Value::Str(RcStr::from("payload"));
-        let result = cast_identity_result(&val, &ctx, "", string_target, "");
-        assert_eq!(result, Some(Value::Str(RcStr::from("payload"))));
+        let target = cast_target_names(&ctx, unstamped);
+        assert!(cast_identity_result(&val, &ctx, &RuntimeTypeIdentity::Deferred, &target).is_err());
+        let target = cast_target_names(&ctx, minted);
+        assert_eq!(
+            cast_identity_result(&val, &ctx, &RuntimeTypeIdentity::Deferred, &target).unwrap(),
+            Some(val)
+        );
     }
+}
+
+fn checked_cast_target(expr: &Rc<Node>, resolved: &Rc<Node>) -> Option<Rc<Node>> {
+    let written = expr.type_annotation.as_ref()?;
+    if written.declaration.is_none()
+        && matches!(
+            resolved.inferred.as_deref(),
+            Some(InferredNode::TypeVariable { .. })
+        )
+    {
+        return Some(resolved.clone());
+    }
+    Some(written.clone())
 }
 
 fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     let inner = cast_expr(node.clone());
     let source_name = cast_expr_inferred_type_name(ctx, inner.clone());
     let val = eval_expr(&inner, env, ctx)?;
-    let target_node = cast_target(node.clone());
-    let target_name = cast_target_seed_name(ctx, target_node.clone());
-
-    if let Some(v) =
-        cast_identity_result(&val, ctx, &source_name, target_node.clone(), &target_name)
-    {
-        return Ok(v);
-    }
+    let unresolved = |name| InterpError::CastTypeUnresolved {
+        name,
+        at: format!("{}:{}", node.span.file, node.span.start),
+    };
+    let resolved = cast_target(node.clone());
+    let checked = checked_cast_target(node, &resolved)
+        .ok_or_else(|| unresolved(authored_name_at(ctx.si(), resolved.clone())))?;
+    let target = cast_target_names(ctx, checked);
+    let source = match inner.inferred.as_deref() {
+        Some(InferredNode::Resolved { node }) => runtime_type_identity(node),
+        _ => RuntimeTypeIdentity::Deferred,
+    };
 
     // A refused cast names the DECLARED source type the typechecker admitted, beside the runtime
     // carrier the interpreter actually holds. Printing only the carrier made `Nat as Int` read as
@@ -17358,6 +18644,34 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         msg: cast_refusal_message(&source_name, v.type_label(), target),
     };
 
+    let target_name = if let RuntimeTypeIdentity::TypeVariable { owner, .. } = &target.identity {
+        let name = cast_target_seed_name(ctx, resolved.clone());
+        if let (
+            Some(to),
+            RuntimeTypeIdentity::TypeVariable {
+                owner: Some(from), ..
+            },
+        ) = (owner, &source)
+        {
+            if from.module_path != to.module_path || from.decl_name != to.decl_name {
+                return Err(refused(&val, &name));
+            }
+        }
+        if !source_name.is_empty() && source_name == name {
+            if owner.is_some() && matches!(source, RuntimeTypeIdentity::Declared(_)) {
+                return Err(refused(&val, &name));
+            }
+            return Ok(val);
+        }
+        name
+    } else {
+        if let Some(value) =
+            cast_identity_result(&val, ctx, &source, &target).map_err(unresolved)?
+        {
+            return Ok(value);
+        }
+        authored_name_at(ctx.si(), resolved.clone())
+    };
     // The "Int"/"Float" arms convert between runtime CARRIERS, so a value already on the target's
     // carrier is an identity cast whatever its declared type: Nat (grounded onto Int by the numeric
     // tower, std.coercion grounded_primitive_coproduct_identities), Milliseconds, Octet, Int8, ...
@@ -17382,25 +18696,38 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             ),
         });
     }
-    match target_name.as_str() {
-        "Float" => match val {
+    let conversion = runtime_type_identity(&resolved);
+    let carrier = match &target.identity {
+        RuntimeTypeIdentity::TypeVariable { .. } => Some(target_name.as_str()),
+        _ => target
+            .kernel
+            .as_deref()
+            .or_else(|| kernel_of_identity(&conversion)),
+    };
+    match carrier {
+        Some("Float") => match val {
             Value::Float(n) => Ok(Value::Float(n)),
             Value::Int(n) => Ok(Value::Float(n as f64)),
             v => Err(refused(&v, "Float")),
         },
-        "Int" => match val {
+        Some("Int") => match val {
             Value::Int(n) => Ok(Value::Int(n)),
             Value::Float(n) => Ok(Value::Int(n as i64)),
             v => Err(refused(&v, "Int")),
         },
-        "String" => match val {
+        Some("String") => match val {
             Value::Int(n) => Ok(str_value(n.to_string())),
             Value::Float(n) => Ok(str_value(n.to_string())),
             Value::Bool(b) => Ok(str_value(b.to_string())),
             Value::Str(ref s) => Ok(Value::Str(s.clone())),
             v => Err(refused(&v, "String")),
         },
-        t => Err(refused(&val, t)),
+        _ if source == RuntimeTypeIdentity::Deferred
+            && !matches!(target.identity, RuntimeTypeIdentity::TypeVariable { .. }) =>
+        {
+            Err(unresolved(source_name))
+        }
+        _ => Err(refused(&val, &target_name)),
     }
 }
 
@@ -17516,13 +18843,7 @@ fn eval_algebra_method(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    if !residual_hunt_forensics_enabled() {
-        return eval_algebra_method_inner(method, receiver, args, env, ctx);
-    }
-    let started = std::time::Instant::now();
-    let result = eval_algebra_method_inner(method, receiver, args, env, ctx);
-    record_builtin_time_inclusive(method, true, started.elapsed().as_nanos() as u64);
-    result
+    eval_algebra_method_inner(method, receiver, args, env, ctx)
 }
 
 /// Handler bodies for algebra method dispatch. Roster authority is
@@ -17645,11 +18966,7 @@ macro_rules! v1_algebra_method_arms {
                 }
                 let item = $args.first().cloned().unwrap_or(Value::Null);
                 match value_to_list_carrier(&$receiver) {
-                    Some((items, copied)) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_push_calls += 1;
-                        counters.list_push_items_copied += copied;
-                        drop(counters);
+                    Some(items) => {
                         let mut result = (*items).clone();
                         result.push_back(item.clone());
                         let pushed = list_value(result);
@@ -17701,14 +19018,11 @@ macro_rules! v1_algebra_method_arms {
                         }
                     }
                     let mut result = (*items).clone();
-                    let mut merged_items = 0usize;
-                    let mut copied_items = 0usize;
                     // The one shape the concat producer can carry in O(1): a receiver joined to
                     // exactly one list argument, which is `list_concat` under the method spelling.
                     let mut concat_right: Option<Rc<RrbVector<Value>>> = None;
                     // THIS arm also spells PUSH: `.push(x)` dispatches here, and one non-list
-                    // argument is a member append (the counters below already call that case
-                    // `list_push_calls`). Push is the contract's first producer, so the spelling
+                    // argument is a member append. Push is the contract's first producer, so the spelling
                     // advances the parent's evidence through the SAME elementary `pushed` step the
                     // free call and the interpreter's own constructor use - one derivation rule,
                     // not a second push leaf.
@@ -17721,13 +19035,11 @@ macro_rules! v1_algebra_method_arms {
                             }
                         } else {
                             match value_to_list_carrier(arg) {
-                                Some((other, copied)) => {
-                                    merged_items += other.len();
-                                    copied_items += copied as usize;
+                                Some(other) => {
                                     if $args.len() == 1 {
                                         concat_right = Some(Rc::clone(&other));
                                     }
-                                    result.append((*other).clone());
+                                    v1_rt::append_persistent(&mut result, (*other).clone());
                                 }
                                 None => {
                                     result.push_back(arg.clone());
@@ -17739,14 +19051,6 @@ macro_rules! v1_algebra_method_arms {
                             }
                         }
                     }
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    if merged_items > 0 {
-                        counters.list_concat_calls += 1;
-                        counters.list_concat_items_copied += copied_items as u64;
-                    } else {
-                        counters.list_push_calls += 1;
-                    }
-                    drop(counters);
                     let joined = list_value(result);
                     if let Some(right) = concat_right {
                         // PRODUCER 4 OF THE CONTRACT, method spelling.
@@ -17984,9 +19288,6 @@ macro_rules! v1_algebra_method_arms {
             arm "method_call.merge" { "merge" } => {
                 let base = expect_map(&$receiver, "merge")?;
                 let overlay = expect_map($args.first().unwrap_or(&Value::Null), "merge")?;
-                let mut counters = $ctx.mutation_counters.borrow_mut();
-                counters.map_merge_calls += 1;
-                drop(counters);
                 Ok(map_value((*overlay).clone().union((*base).clone())))
             },
 
@@ -18246,7 +19547,7 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
             Ok(Value::Str(ref s)) if !s.is_empty() => Some(s.to_string()),
             _ => None,
         }
-    } else if ctx.execution_mode.is_hermetic() {
+    } else if execution_mode_is_hermetic(ctx.execution_mode) {
         None
     } else {
         wet_env_var(var_name)
@@ -18420,7 +19721,7 @@ fn eval_service_call(
     // A credential-bearing operation is never recorded: the refusal comes BEFORE the inputs are
     // hashed or serialized and before any request is built, so neither the token sent nor a
     // credential returned can reach the fixture store.
-    if ctx.execution_mode.is_record()
+    if execution_mode_is_record(ctx.execution_mode)
         && service_op_is_credential_bearing(service_node, op_node, ctx)
     {
         return Err(InterpError::RecordRefusedCredentialOperation { operation: key });
@@ -18431,7 +19732,7 @@ fn eval_service_call(
         crate::recorded_fixture::service_inputs_fixture_json(op_node, &param_env, ctx)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
 
-    if ctx.execution_mode.is_hermetic() {
+    if execution_mode_is_hermetic(ctx.execution_mode) {
         // Checkout-input carve-out: the commit IS the run's injected input, so a readonly
         // Filesystem.Read or Filesystem.List of a path proven under the checkout root stays a
         // REAL read in hermetic mode — input access, not a host effect. Everything else is
@@ -18521,7 +19822,7 @@ fn eval_service_call(
         //
         // HAND-RUST GATE — seed-retained, lane `v1-materialization-kernel`
         // (rn_53JPH6BB7G588K7DMZNWM0E3AS, witness-realization-plan (plan doc deleted 2026-08-28)),
-        // terminating at `v1-interpreter-quarantine` → `v1-interpreter-delete`; the lane the
+        // terminating at `v1-interpreter-delete`; the lane the
         // `WITNESS_EVALUATION_FRAMES` deferral above names. Deletion condition, checkable by
         // execution: when witnesses emit to native code and the emitted runtime realizes the
         // evaluation frame, this arm deletes with that stack while
@@ -18575,7 +19876,7 @@ fn eval_service_call(
         expected,
     )?;
 
-    if ctx.execution_mode.is_record() {
+    if execution_mode_is_record(ctx.execution_mode) {
         let store = ctx
             .fixture_store
             .as_ref()
@@ -18698,7 +19999,10 @@ fn dispatch_env_get_native(
         Some(Value::Str(s)) => s.to_string(),
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("shell.Env.Get name must be String, got {other}"),
+                msg: format!(
+                    "shell.Env.Get name must be String, got {}",
+                    other.type_and_arm()
+                ),
             });
         }
         None => {
@@ -18723,7 +20027,7 @@ fn build_service_param_env(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Rc<Env>> {
-    let mut bindings = HashMap::new();
+    let mut bindings = EnvBindings::new();
     // Build the declared parameter name list (mirrors the fn-call path's cached_params).
     // `all_param_names` includes underscored variants.
     let all_param_names: Vec<String> = op_node
@@ -18871,7 +20175,8 @@ fn push_process_argv_expansion(
         other => {
             return Err(InterpError::TypeError {
                 msg: format!(
-                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{other}`"
+                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{}`",
+                    other.type_and_arm()
                 ),
             })
         }
@@ -18886,7 +20191,10 @@ fn push_process_argv_expansion(
         }
         other => {
             return Err(InterpError::TypeError {
-                msg: format!("CliSurface.arguments must be a list, found `{other}`"),
+                msg: format!(
+                    "CliSurface.arguments must be a list, found `{}`",
+                    other.type_and_arm()
+                ),
             })
         }
     };
@@ -18912,7 +20220,8 @@ fn push_process_argv_expansion(
             other => {
                 return Err(InterpError::TypeError {
                     msg: format!(
-                        "CliSurface.arguments member must be a CliArgument, found `{other}`"
+                        "CliSurface.arguments member must be a CliArgument, found `{}`",
+                        other.type_and_arm()
                     ),
                 })
             }
@@ -19454,7 +20763,6 @@ fn reference_derived_closure_admission_value(
             T::P2aStructuralCandidateProducer7515 => "P2aStructuralCandidateProducer7515",
             T::P2aReferenceDependencyProjection7515 => "P2aReferenceDependencyProjection7515",
             T::P2aPoolIndependentDependencyProjection7515 => "P2aPoolIndependentDependencyProjection7515",
-            T::NoDagReachableNativeOccurrenceTransportProducer => "NoDagReachableNativeOccurrenceTransportProducer",
         };
         nullary("ReferenceDerivedClosureTrigger", name.to_string())
     };
@@ -19759,505 +21067,6 @@ fn namespace_structural_observation_admissions_value(
     )
 }
 
-/// ONE PROJECTION OF `CompileDiagnosticCensusRow`, CALLED BY EVERY PRODUCER OF IT.
-///
-/// Three independent hand-copies of this four-field build existed -- in
-/// `compile_diagnostic_census_value`, in `claim_scope_fixture_value`, and in
-/// `multi_module_compile_fixture_value` forty lines apart in this file -- which is gunbc.design_argument::minimize_redundancy's duplicated
-/// work and fails its own test: "net concepts must not grow by re-invention". The cost is not
-/// style. The day the `.dag` row gains a field, two of the three keep emitting the old shape and
-/// the new field arrives NULL at its first reader -- which is precisely the defect this instrument
-/// already paid for once, when a declared `diagnostics` field that no projection set killed a
-/// control with `type error: filter expects a list, got Null`.
-fn compile_diagnostic_census_row_value(
-    ctx: &InterpContext,
-    diagnostic_class: String,
-    subject_name: String,
-    blocking: bool,
-    count: i64,
-    rendered_pair: Option<crate::cli_run::RenderedPair>,
-) -> Value {
-    // The model's Optional<RenderedPair>: `None` here is the optional's OWN absence (a class the
-    // extractor's total match says carries no pair) projected to the model's Absent — never a
-    // stand-in for "the pair was equal", which is Uniform { expected, got } with expected == got.
-    let rendered_pair_value = match rendered_pair {
-        None => optional_absent(ctx),
-        Some(crate::cli_run::RenderedPair::Uniform { expected, got }) => optional_present(
-            Value::Variant {
-                type_name: ctx.sym("RenderedPair"),
-                variant_name: ctx.sym("Uniform"),
-                fields: Rc::new(sorted_fields(vec![
-                    (ctx.sym("expected"), str_value(expected)),
-                    (ctx.sym("got"), str_value(got)),
-                ])),
-            },
-            ctx,
-        ),
-        Some(crate::cli_run::RenderedPair::Varied {
-            distinct_pair_count,
-        }) => optional_present(
-            Value::Variant {
-                type_name: ctx.sym("RenderedPair"),
-                variant_name: ctx.sym("Varied"),
-                fields: Rc::new(sorted_fields(vec![(
-                    ctx.sym("distinct_pair_count"),
-                    Value::Int(distinct_pair_count),
-                )])),
-            },
-            ctx,
-        ),
-    };
-    Value::Record {
-        type_name: ctx.sym("CompileDiagnosticCensusRow"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("diagnostic_class"), str_value(diagnostic_class)),
-            (ctx.sym("subject_name"), str_value(subject_name)),
-            (ctx.sym("blocking"), Value::Bool(blocking)),
-            (ctx.sym("count"), Value::Int(count)),
-            (ctx.sym("rendered_pair"), rendered_pair_value),
-        ])),
-    }
-}
-fn reference_derived_candidate_disposition_value(
-    disposition: &crate::v1_compiler_emit_rust::ReferenceDerivedCandidateDisposition,
-    ctx: &InterpContext,
-) -> Value {
-    use crate::v1_compiler_emit_rust::ReferenceDerivedCandidateDisposition as D;
-    let variant = |name: &str, fields: Vec<(Symbol, Value)>| Value::Variant {
-        type_name: ctx.sym("ReferenceDerivedCandidateDisposition"),
-        variant_name: ctx.sym(name),
-        fields: Rc::new(sorted_fields(fields)),
-    };
-    match disposition {
-        D::CandidateSurvived { provider_module } => variant(
-            "CandidateSurvived",
-            vec![(
-                ctx.sym("provider_module"),
-                str_value(provider_module.clone()),
-            )],
-        ),
-        D::CandidateOwnModule => variant("CandidateOwnModule", vec![]),
-        D::CandidateVariantDelegatedToParent { parent_enum } => variant(
-            "CandidateVariantDelegatedToParent",
-            vec![(ctx.sym("parent_enum"), str_value(parent_enum.clone()))],
-        ),
-        D::CandidateVariantParentUnresolved => variant("CandidateVariantParentUnresolved", vec![]),
-        D::CandidateRegistryAbsent => variant("CandidateRegistryAbsent", vec![]),
-        D::CandidateLeafAmbiguous => variant("CandidateLeafAmbiguous", vec![]),
-        D::CandidateExportProofFailed { provider_module } => variant(
-            "CandidateExportProofFailed",
-            vec![(
-                ctx.sym("provider_module"),
-                str_value(provider_module.clone()),
-            )],
-        ),
-    }
-}
-
-fn reference_derived_candidate_rows_value(
-    rows: &im::Vector<Rc<crate::v1_compiler_emit_rust::ReferenceDerivedCandidateRow>>,
-    ctx: &InterpContext,
-) -> Value {
-    list_value(
-        rows.iter()
-            .map(|row| Value::Record {
-                type_name: ctx.sym("ReferenceDerivedCandidateRow"),
-                fields: Rc::new(sorted_fields(vec![
-                    (ctx.sym("module_name"), str_value(row.module_name.clone())),
-                    (ctx.sym("name"), str_value(row.name.clone())),
-                    (
-                        ctx.sym("disposition"),
-                        reference_derived_candidate_disposition_value(
-                            row.disposition.as_ref(),
-                            ctx,
-                        ),
-                    ),
-                ])),
-            })
-            .collect::<Vec<_>>(),
-    )
-}
-
-fn compile_diagnostic_census_value(
-    census: crate::cli_run::CompileDiagnosticCensus,
-    ctx: &InterpContext,
-) -> Value {
-    match census {
-        crate::cli_run::CompileDiagnosticCensus::Observed(rows) => Value::Variant {
-            type_name: ctx.sym("CompileDiagnosticCensus"),
-            variant_name: ctx.sym("CensusObserved"),
-            fields: Rc::new(sorted_fields(vec![(
-                ctx.sym("rows"),
-                list_value(
-                    rows.into_iter()
-                        .map(|r| {
-                            compile_diagnostic_census_row_value(
-                                ctx,
-                                r.diagnostic_class,
-                                r.subject_name,
-                                r.blocking,
-                                r.count,
-                                r.rendered_pair,
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )])),
-        },
-        crate::cli_run::CompileDiagnosticCensus::NotRunnable(cause) => Value::Variant {
-            type_name: ctx.sym("CompileDiagnosticCensus"),
-            variant_name: ctx.sym("CensusNotRunnable"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("cause"), str_value(cause))])),
-        },
-    }
-}
-
-/// Projects a host CLAIM SCOPE fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
-/// coproduct. Four arms, kept distinct for the reason the compile projection keeps three: a
-/// refusal about the HOST PROCESS (`ClaimScopeInstrumentRefused`) and one about the SUBJECT
-/// (`ClaimScopeRefused`) must not wear each other's verdict, and a manifest that never reached
-/// scope construction must arrive as `ClaimScopeCompileRefused` carrying its diagnostics rather
-/// than as a bare non-acceptance (gunbc.design_argument::fail_closed — could-not-measure conflated with a verdict).
-fn claim_scope_fixture_value(
-    outcome: crate::cli_run::ClaimScopeFixtureOutcome,
-    ctx: &InterpContext,
-) -> Value {
-    let variant = |name: &str, fields: Vec<(Symbol, Value)>| Value::Variant {
-        type_name: ctx.sym("ClaimScopeFixtureOutcome"),
-        variant_name: ctx.sym(name),
-        fields: Rc::new(sorted_fields(fields)),
-    };
-    match outcome {
-        crate::cli_run::ClaimScopeFixtureOutcome::InstrumentRefused { cause } => variant(
-            "ClaimScopeInstrumentRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
-        ),
-        crate::cli_run::ClaimScopeFixtureOutcome::CompileRefused { diagnostics } => {
-            // THE ROWS, NOT JUST THE COUNT, AND THE .dag TYPE IS WHY THIS IS NOT OPTIONAL.
-            // `ClaimScopeCompileRefused` declares `diagnostics: List<CompileDiagnosticCensusRow>`,
-            // so a projection that sets only `blocking_count` leaves that field NULL and any
-            // reader folding over it fails at runtime -- measured on this branch as
-            // `type error: filter expects a list, got Null` from
-            // `claim_scope_compile_refusal_has_class`. A field a type declares and a projection
-            // never sets is not a smaller answer; it is an unwritable one.
-            //
-            // Carrying the rows is also what makes the instrument able to say WHY a manifest
-            // failed to compile, rather than only THAT it did: diagnosing one otherwise means
-            // reproducing the compile by hand outside the instrument, and a guessed cause is what
-            // gunbc.design_argument::epistemic_humility calls asserting as deduced what is only inferred.
-            let rows = list_value(
-                diagnostics
-                    .iter()
-                    .map(|row| {
-                        compile_diagnostic_census_row_value(
-                            ctx,
-                            row.diagnostic_class.clone(),
-                            row.subject_name.clone(),
-                            row.blocking,
-                            row.count,
-                            row.rendered_pair.clone(),
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-            );
-            variant(
-                "ClaimScopeCompileRefused",
-                vec![
-                    (
-                        ctx.sym("blocking_count"),
-                        Value::Int(diagnostics.iter().filter(|row| row.blocking).count() as i64),
-                    ),
-                    (ctx.sym("diagnostics"), rows),
-                ],
-            )
-        }
-        crate::cli_run::ClaimScopeFixtureOutcome::ScopeRefused { cause } => variant(
-            "ClaimScopeRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
-        ),
-        crate::cli_run::ClaimScopeFixtureOutcome::ScopeAccepted { module_count } => variant(
-            "ClaimScopeAccepted",
-            vec![(ctx.sym("module_count"), Value::Int(module_count))],
-        ),
-    }
-}
-
-/// Projects a host multi-module fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
-/// coproduct. The three arms stay distinct to the substrate: a broken harness must never wear
-/// the compiler's verdict, and a compile that never ran must never arrive as
-/// `FixtureCompileCompleted` with an empty diagnostic list (gunbc.design_argument::fail_closed — could-not-measure
-/// conflated with passing).
-fn multi_module_compile_fixture_value(
-    outcome: crate::cli_run::MultiModuleCompileFixtureOutcome,
-    ctx: &InterpContext,
-) -> Value {
-    let rows = |rows: Vec<crate::cli_run::CompileDiagnosticCensusRow>| {
-        list_value(
-            rows.into_iter()
-                .map(|r| {
-                    compile_diagnostic_census_row_value(
-                        ctx,
-                        r.diagnostic_class,
-                        r.subject_name,
-                        r.blocking,
-                        r.count,
-                        r.rendered_pair,
-                    )
-                })
-                .collect::<Vec<_>>(),
-        )
-    };
-    let variant = |name: &str, fields: Vec<(Symbol, Value)>| Value::Variant {
-        type_name: ctx.sym("MultiModuleCompileFixtureOutcome"),
-        variant_name: ctx.sym(name),
-        fields: Rc::new(sorted_fields(fields)),
-    };
-    match outcome {
-        crate::cli_run::MultiModuleCompileFixtureOutcome::InstrumentRefused { cause } => variant(
-            "FixtureInstrumentRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
-        ),
-        crate::cli_run::MultiModuleCompileFixtureOutcome::CompileRefused {
-            module_count,
-            diagnostics,
-            source_digest,
-            compiler_digest,
-        } => variant(
-            "FixtureCompileRefused",
-            vec![
-                (ctx.sym("module_count"), Value::Int(module_count)),
-                (ctx.sym("diagnostics"), rows(diagnostics)),
-                (ctx.sym("source_digest"), str_value(source_digest)),
-                (ctx.sym("compiler_digest"), str_value(compiler_digest)),
-            ],
-        ),
-        crate::cli_run::MultiModuleCompileFixtureOutcome::CompileCompleted {
-            module_count,
-            emitted_files,
-            resolved_rust_functions,
-            diagnostics,
-            source_digest,
-            compiler_digest,
-        } => variant(
-            "FixtureCompileCompleted",
-            vec![
-                (ctx.sym("module_count"), Value::Int(module_count)),
-                (
-                    ctx.sym("emitted_files"),
-                    list_value(emitted_files.into_iter().map(str_value).collect::<Vec<_>>()),
-                ),
-                (
-                    ctx.sym("resolved_rust_functions"),
-                    list_value(
-                        resolved_rust_functions
-                            .into_iter()
-                            .map(|sig| Value::Record {
-                                type_name: ctx.sym("ResolvedRustFnSignature"),
-                                fields: Rc::new(sorted_fields(vec![
-                                    (ctx.sym("owner_module"), str_value(sig.owner_module)),
-                                    (ctx.sym("declaration_name"), str_value(sig.declaration_name)),
-                                    (
-                                        ctx.sym("ordered_parameter_names"),
-                                        list_value(
-                                            sig.ordered_parameter_names
-                                                .into_iter()
-                                                .map(str_value)
-                                                .collect::<Vec<_>>(),
-                                        ),
-                                    ),
-                                ])),
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-                (ctx.sym("diagnostics"), rows(diagnostics)),
-                (ctx.sym("source_digest"), str_value(source_digest)),
-                (ctx.sym("compiler_digest"), str_value(compiler_digest)),
-            ],
-        ),
-    }
-}
-
-fn occurrence_id_value(
-    id: crate::std_occurrence_identity::OccurrenceId,
-    ctx: &InterpContext,
-) -> Value {
-    Value::Record {
-        type_name: ctx.sym("OccurrenceId"),
-        fields: Rc::new(sorted_fields(vec![(
-            ctx.sym("value"),
-            Value::Int(id.value),
-        )])),
-    }
-}
-
-fn authored_source_span_value(span: &crate::std_types::SourceSpan, ctx: &InterpContext) -> Value {
-    Value::Record {
-        type_name: ctx.sym("SourceSpan"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("file"), str_value(span.file.clone())),
-            (ctx.sym("start"), Value::Int(span.start)),
-            (ctx.sym("end"), Value::Int(span.end)),
-        ])),
-    }
-}
-
-fn occurrence_containment_path_value(
-    path: &crate::std_occurrence_identity::OccurrenceContainmentPath,
-    ctx: &InterpContext,
-) -> Value {
-    Value::Record {
-        type_name: ctx.sym("OccurrenceContainmentPath"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("ancestors"),
-                list_value(
-                    path.ancestors
-                        .iter()
-                        .copied()
-                        .map(|id| occurrence_id_value(id, ctx))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (ctx.sym("terminal"), occurrence_id_value(path.terminal, ctx)),
-        ])),
-    }
-}
-
-fn occurrence_transport_value(
-    transport: &crate::std_occurrence_identity::OccurrenceTransport,
-    ctx: &InterpContext,
-) -> Value {
-    let projection = |p: &crate::std_occurrence_identity::OccurrenceProjection| Value::Record {
-        type_name: ctx.sym("OccurrenceProjection"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(p.occurrence, ctx),
-            ),
-            (ctx.sym("authored_name"), str_value(p.authored_name.clone())),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(p.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let index_entry = |e: &crate::std_occurrence_identity::OccurrenceIndexEntry| Value::Record {
-        type_name: ctx.sym("OccurrenceIndexEntry"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("projection"), projection(e.projection.as_ref())),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(e.containment.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let declaration = |d: &crate::std_occurrence_identity::DeclarationOccurrence| Value::Record {
-        type_name: ctx.sym("DeclarationOccurrence"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(d.occurrence, ctx),
-            ),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(d.containment.as_ref(), ctx),
-            ),
-            (
-                ctx.sym("category"),
-                occurrence_category_value(&d.category, ctx),
-            ),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(d.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let reference = |r: &crate::std_occurrence_identity::ReferenceOccurrence| Value::Record {
-        type_name: ctx.sym("ReferenceOccurrence"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(r.occurrence, ctx),
-            ),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(r.containment.as_ref(), ctx),
-            ),
-            (
-                ctx.sym("category"),
-                occurrence_category_value(&r.category, ctx),
-            ),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(r.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    Value::Record {
-        type_name: ctx.sym("OccurrenceTransport"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("index"),
-                Value::Record {
-                    type_name: ctx.sym("OccurrenceIndex"),
-                    fields: Rc::new(sorted_fields(vec![(
-                        ctx.sym("entries"),
-                        list_value(
-                            transport
-                                .index
-                                .entries
-                                .iter()
-                                .map(|e| index_entry(e.as_ref()))
-                                .collect::<Vec<_>>(),
-                        ),
-                    )])),
-                },
-            ),
-            (
-                ctx.sym("declarations"),
-                list_value(
-                    transport
-                        .declarations
-                        .iter()
-                        .map(|d| declaration(d.as_ref()))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (
-                ctx.sym("references"),
-                list_value(
-                    transport
-                        .references
-                        .iter()
-                        .map(|r| reference(r.as_ref()))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-        ])),
-    }
-}
-
-fn occurrence_category_value(
-    category: &crate::std_occurrence_identity::OccurrenceCategory,
-    ctx: &InterpContext,
-) -> Value {
-    use crate::std_occurrence_identity::OccurrenceCategory;
-    Value::Variant {
-        type_name: ctx.sym("OccurrenceCategory"),
-        variant_name: ctx.sym(match category {
-            OccurrenceCategory::LexicalValueOccurrence => "LexicalValueOccurrence",
-            OccurrenceCategory::TypeOccurrence => "TypeOccurrence",
-            OccurrenceCategory::CallableOccurrence => "CallableOccurrence",
-            OccurrenceCategory::ConstructorOccurrence => "ConstructorOccurrence",
-            OccurrenceCategory::NamespaceSegmentOccurrence => "NamespaceSegmentOccurrence",
-            OccurrenceCategory::FieldOccurrence => "FieldOccurrence",
-            OccurrenceCategory::MethodOccurrence => "MethodOccurrence",
-        }),
-        fields: Rc::new(vec![]),
-    }
-}
-
 fn argv_materialization_value(
     result: Result<Vec<String>, ArgvRefusalCause>,
     path: &str,
@@ -20333,59 +21142,33 @@ pub fn paint(text: &str, sgr_params: &str) -> String {
     }
 }
 
-/// CLI output verbosity. Seed realization of `gunbc.output_policy.Verbosity`
-/// (`dag/gunbc/output_policy.dag`); precedence mirrors `resolve_verbosity` (verbose wins over
-/// quiet, default Normal). Dissolves into consuming the .dag policy when the interpreter
-/// self-hosts.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Verbosity {
-    Quiet,
-    Normal,
-    Verbose,
-}
-
-/// Read the CLI verbosity once. The env-var names are the dispatch grounded by
-/// `gunbc.output_policy.env_var_for` (verbose=`GUNBC_VERBOSE`,
-/// quiet=`GUNBC_QUIET`); the precedence mirrors `resolve_verbosity`.
-pub fn cli_verbosity() -> Verbosity {
-    thread_local! {
-        static POLICY: Cell<Option<Verbosity>> = const { Cell::new(None) };
-    }
-    POLICY.with(|c| match c.get() {
-        Some(p) => p,
-        None => {
-            let p = if std::env::var("GUNBC_VERBOSE")
-                .map(|v| v == "1")
-                .unwrap_or(false)
-            {
-                Verbosity::Verbose
-            } else if std::env::var("GUNBC_QUIET")
-                .map(|v| v == "1")
-                .unwrap_or(false)
-            {
-                Verbosity::Quiet
-            } else {
-                Verbosity::Normal
-            };
-            c.set(Some(p));
-            p
-        }
-    })
-}
-
 /// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
 /// trace sites can name their channel. The *decision* per channel is NOT computed here — the
-/// entry binary evaluates it from the .dag authority (`channel_decision` via
-/// `resolve_channel_policy`) and installs it with `set_output_policy`. Order matches the
-/// policy array index below.
+/// process's launcher derives it in .dag (`channel_decision_for_reader`), carries it in
+/// `GUNBC_OUTPUT_POLICY`, and gunbc's `main` installs it with `set_output_policy` through
+/// `cli_run::install_output_policy_from_environment`. Order matches the policy array index
+/// below.
 #[derive(Clone, Copy, PartialEq)]
 pub enum OutputChannel {
     Diagnostic = 0,
-    ClaimResult = 1,
-    Progress = 2,
-    ShellTrace = 3,
-    Instrumentation = 4,
+    AdvisoryDiagnostic = 1,
+    ClaimResult = 2,
+    Progress = 3,
+    ShellTrace = 4,
+    Instrumentation = 5,
 }
+
+/// The channels in `gunbc.output_policy` `output_channels` order, each with the word
+/// `output_channel_word` renders for it. An installed policy names every one of these exactly
+/// once; the decode in `cli_run::install_output_policy_from_environment` refuses anything else.
+pub const OUTPUT_CHANNEL_WORDS: [(OutputChannel, &str); 6] = [
+    (OutputChannel::Diagnostic, "diagnostic"),
+    (OutputChannel::AdvisoryDiagnostic, "advisory_diagnostic"),
+    (OutputChannel::ClaimResult, "claim_result"),
+    (OutputChannel::Progress, "progress"),
+    (OutputChannel::ShellTrace, "shell_trace"),
+    (OutputChannel::Instrumentation, "instrumentation"),
+];
 
 /// Carrier for `gunbc.output_policy.OutputDecision`. The mapping from a channel +
 /// verbosity to one of these lives entirely in the .dag authority; this enum only
@@ -20397,13 +21180,19 @@ pub enum OutputDecision {
     Full,
 }
 
-static OUTPUT_POLICY: std::sync::OnceLock<[OutputDecision; 5]> = std::sync::OnceLock::new();
+static OUTPUT_POLICY: std::sync::OnceLock<[OutputDecision; 6]> = std::sync::OnceLock::new();
 
 /// Install the per-channel decisions the entry binary evaluated from
 /// `gunbc.output_policy.resolve_channel_policy`. Set once at startup (before discovery threads
 /// spawn), read process-wide. Idempotent: the first install wins.
-pub fn set_output_policy(decisions: [OutputDecision; 5]) {
+pub fn set_output_policy(decisions: [OutputDecision; 6]) {
     let _ = OUTPUT_POLICY.set(decisions);
+}
+
+/// Whether a policy was installed in this process. Absent, every channel answers its `Full`
+/// fallback, so a launcher that relies on a policy asks this rather than trusting its variable.
+pub fn output_policy_installed() -> bool {
+    OUTPUT_POLICY.get().is_some()
 }
 
 /// The installed decision for a channel. Falls back to `Full` (emit everything —
@@ -20651,13 +21440,6 @@ fn stream_policy_index(expected: ExpectedOutcome, observed_success: bool) -> usi
     }
 }
 
-/// Install the effect-stream policy the entry binary evaluated from
-/// `gunbc.output_policy.resolve_shell_trace_stream_policy`. Same lifecycle as
-/// `set_output_policy`: set once at startup, first install wins.
-pub fn set_effect_stream_policy(policy: InstalledEffectStreamPolicy) {
-    let _ = EFFECT_STREAM_POLICY.set(policy);
-}
-
 /// The installed disposition for an effect whose caller declared `expected` and
 /// whose observed exit is `exit_code`.
 pub fn effect_stream_disposition(expected: ExpectedOutcome, exit_code: i32) -> StreamDisposition {
@@ -20683,65 +21465,6 @@ fn subject_line_guard() -> String {
 fn neutralize_workflow_commands(text: &str) -> String {
     let guard = subject_line_guard();
     format!("{guard}{}", text.replace('\n', &format!("\n{guard}")))
-}
-
-/// Carrier for `extdeps.render.surface.GroupSyntax` — the per-target group-marker strings the
-/// entry binary evaluated from `resolve_group_syntax(github_actions)`. `close_line` is `None`
-/// on a plain terminal (implicit close) and `Some("::endgroup::")` under GitHub Actions. The
-/// seed only TRANSPORTS these literals; syntax choice per target stays the .dag authority's.
-#[derive(Clone)]
-pub struct InstalledGroupSyntax {
-    pub open_prefix: String,
-    pub open_suffix: String,
-    pub close_line: Option<String>,
-}
-
-static GROUP_SYNTAX: std::sync::OnceLock<InstalledGroupSyntax> = std::sync::OnceLock::new();
-
-/// Install the group-marker syntax evaluated from the .dag authority. Set once at
-/// startup, before the parallel walk spawns. Without it, `group_begin`/`group_end`
-/// are no-ops (bins that don't opt in emit ungrouped, as before).
-pub fn set_group_syntax(syntax: InstalledGroupSyntax) {
-    let _ = GROUP_SYNTAX.set(syntax);
-}
-
-/// Whether grouping should bracket host-effect output: a syntax is installed AND at least one
-/// trace-bearing channel is visible. With every host-effect channel Suppressed (e.g. Quiet)
-/// there is nothing to group, so callers skip the brackets and leave no empty groups.
-pub fn host_trace_grouping_active() -> bool {
-    GROUP_SYNTAX.get().is_some()
-        && (output_decision(OutputChannel::ShellTrace) != OutputDecision::Suppressed
-            || output_decision(OutputChannel::Instrumentation) != OutputDecision::Suppressed)
-}
-
-/// Tracks an open host-effect group so `group_end` is idempotent — law 4 closes the
-/// group before an Anomaly shell failure, and the batch-end `group_end` must not emit
-/// a second `::endgroup::`.
-static GROUP_OPEN: AtomicBool = AtomicBool::new(false);
-
-/// Open a titled group on stderr — the host-effect trace stream, so the runner folds those
-/// lines under the marker. No-op without an installed syntax. Pair with `group_end`; keep the
-/// bracket tight (open → run+join the effectful work → close) and defer non-trace output
-/// (PASS/FAIL) until after `group_end` so it stays outside the collapsed section.
-pub fn group_begin(title: &str) {
-    if let Some(s) = GROUP_SYNTAX.get() {
-        eprintln!("{}{}{}", s.open_prefix, title, s.open_suffix);
-        GROUP_OPEN.store(true, Ordering::SeqCst);
-    }
-}
-
-/// Close the current group. Emits the close line only when the target defines one
-/// (GitHub Actions) and a group is actually open. Idempotent: a second call is a
-/// no-op (law 4 may have already closed for an Anomaly).
-pub fn group_end() {
-    if !GROUP_OPEN.swap(false, Ordering::SeqCst) {
-        return;
-    }
-    if let Some(s) = GROUP_SYNTAX.get() {
-        if let Some(close) = &s.close_line {
-            eprintln!("{close}");
-        }
-    }
 }
 
 /// Emit a host-effect trace line under its channel's installed decision:
@@ -20785,13 +21508,15 @@ pub fn render_file_effect_begin_line_mirror(
     clause: &str,
     emoji: bool,
 ) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
     let detail = if clause.is_empty() {
         String::new()
     } else {
         format!(" ({clause})")
     };
-    format!("{glyph} started {intent} {path}{detail}")
+    format!(
+        "{} {path}{detail}",
+        render_shell_effect_begin_line_mirror(intent, emoji)
+    )
 }
 
 /// The payload clause a write carries: bytes, plus the mode's octal spelling when one is declared.
@@ -20850,8 +21575,7 @@ fn shell_obs_human_duration(ms: u64) -> String {
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_begin_line`.
 pub fn render_shell_effect_begin_line_mirror(intent: &str, emoji: bool) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
-    format!("{glyph} started {intent}")
+    v1_rt::render_phase_begin_line_mirror(intent, emoji)
 }
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_done_line`.
@@ -20889,8 +21613,7 @@ fn render_shell_trace(intent: &str) {
 }
 
 /// Post-wait completion: Ambient Done via ShellTrace, or Anomaly Failed via
-/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed). Law 4:
-/// `group_end` before an Anomaly so it lands OutsideGroup.
+/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed).
 ///
 /// Subject is the typed service.op intent. Failed.error carries `$ <argv> (exit=N)`; empty
 /// stderr still surfaces via the Failed line alone.
@@ -20909,7 +21632,6 @@ fn render_shell_completion_trace(
     let collapsed = shell_argv_collapsed(argv);
 
     if disposition == StreamDisposition::SurfaceContent {
-        group_end();
         let code = if exit_code < 0 {
             exit_code.unsigned_abs() as u64
         } else {
@@ -20931,6 +21653,7 @@ fn render_shell_completion_trace(
     trace_emit(OutputChannel::ShellTrace, &line);
 }
 
+#[cfg(test)]
 /// Whether a SurfaceContent failure should emit a Failed observation line. Pure: disposition
 /// alone, never the ShellTrace channel. Empty stderr still returns true (the Failed line is
 /// the sole signal). RED control for the installed-policy path: pair with
@@ -20972,7 +21695,10 @@ fn shell_stdin_payload(val: &Value) -> InterpResult<Vec<u8>> {
     match val {
         Value::Str(s) => Ok(s.as_bytes().to_vec()),
         _ => Err(InterpError::TypeError {
-            msg: format!("shell transport stdin must be String, got {val}"),
+            msg: format!(
+                "shell transport stdin must be String, got {}",
+                val.type_and_arm()
+            ),
         }),
     }
 }
@@ -21060,7 +21786,8 @@ fn declared_shell_leg_ceiling(
         }
         other => Err(InterpError::TypeError {
             msg: format!(
-                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{other}`"
+                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{}`",
+                other.type_and_arm()
             ),
         }),
     }
@@ -21336,24 +22063,32 @@ fn dispatch_shell(
     }
 
     let stdout_policy = bounded_shell_host_drain::default_shell_stdout_capture_policy();
-    let stderr_complete_limit = match param_env.lookup(ctx.sym("stderr_capture")) {
+    let (stderr_policy, stderr_complete_limit) = match param_env.lookup(ctx.sym("stderr_capture")) {
         Some(Value::Variant {
             variant_name,
             fields: _,
             ..
         }) if ctx.resolve(*variant_name).as_str() == "Complete" => {
             let (budget, source) = crate::memory_governor::read_host_budget_bytes();
-            Some(budget.ok_or_else(|| InterpError::TypeError {
+            let max_bytes = budget.ok_or_else(|| InterpError::TypeError {
                 msg: format!(
                     "WitnessStderrCaptureCompleteBudgetUnreadable: Complete stderr capture requires the active host budget authority ({source})"
                 ),
-            })? as usize)
+            })? as usize;
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes },
+                Some(max_bytes),
+            )
         }
         Some(Value::Variant {
-            variant_name,
+            variant_name: name,
             fields,
             ..
-        }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
+        })
+        | Some(Value::Record {
+            type_name: name,
+            fields,
+        }) if ctx.resolve(*name).as_str() == "BoundedTail" => {
             let bytes = fields
                 .iter()
                 .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
@@ -21378,225 +22113,96 @@ fn dispatch_shell(
                         .to_string(),
                 });
             }
-            None
-        }
-        Some(Value::Record { type_name, fields })
-            if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-        {
-            let bytes = fields
-                .iter()
-                .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                .and_then(|(_, value)| match value {
-                    Value::Record { fields: mfields, .. } => {
-                        mfields.iter().find(|(mname, _)| ctx.resolve(*mname).as_str() == "count").and_then(
-                            |(_, mv)| match mv {
-                                Value::Int(n) => Some(*n),
-                                _ => None,
-                            },
-                        )
-                    }
-                    _ => None,
-                })
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with an integer count)"
-                        .to_string(),
-                })?;
-            if bytes < 0 {
-                return Err(InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail bytes must be non-negative"
-                        .to_string(),
-                });
-            }
-            None
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
+                    max_tail_bytes: bytes as usize,
+                },
+                None,
+            )
         }
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("unknown WitnessStderrCapturePolicy value: {other}"),
+                msg: format!(
+                    "unknown WitnessStderrCapturePolicy value: {}",
+                    other.type_and_arm()
+                ),
             })
         }
-        None => None,
-    };
-    let stderr_policy = match stderr_complete_limit {
-        Some(max_bytes) => {
-            bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes }
-        }
-        None => match param_env.lookup(ctx.sym("stderr_capture")) {
-            Some(Value::Variant {
-                variant_name,
-                fields,
-                ..
-            }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            Some(Value::Record { type_name, fields })
-                if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-            {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            _ => bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-        },
+        None => (
+            bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            None,
+        ),
     };
 
-    // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
-    // block -- extdeps.ssh.session and extdeps.ssh.password_session declare it, naming the call's
-    // Optional<Second> -- and it is read through v1.std.core's `transport_wall_deadline`, exactly the
-    // way the declared `stdin:` field is read a few lines below. It used to be looked up in the
-    // caller's parameter environment BY NAME, which installed a second, unmodeled authority in the
-    // seed's symbol table: any operation whose input happened to be spelled `wall_deadline` became
-    // killable whether or not its transport meant to carry a ceiling, and a transport that wanted one
-    // under any other input name silently had none. The transport declaration is now the only
-    // authority: no declared field means the dispatch is byte-identical to before the field existed
-    // (no group, no kill, no overrun arm); Absent is unbounded under the outer whole-receipt budget;
-    // Present(N) arms a per-leg ceiling; a non-positive count is refused, never folded to "none"
-    // (0-means-none is forbidden by the design). Review 96999.
-    // THE CEILING IS DECLARED BY THE TRANSPORT -- see `declared_shell_leg_ceiling`, whose comment
-    // carries the authority story (review 96999). A transport without the declared field keeps
-    // main's behaviour byte for byte.
     let (leg_deadline, leg_deadline_value) =
         declared_shell_leg_ceiling(ctx, &intent, &transport, param_env)?;
 
-    let (capture_opt, overran) =
-        if let Some(stdin_node) = transport_stdin(transport.clone(), ctx.si()) {
-            use std::io::Write;
-            use std::process::Stdio;
+    use std::io::Write;
+    use std::process::Stdio;
 
-            let stdin_val = eval_expr(&stdin_node, param_env, ctx)?;
-            let stdin_bytes = shell_stdin_payload(&stdin_val)?;
-
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            cmd.args(&argv[1..])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-
-            let (stdin_done_tx, stdin_done_rx) = std::sync::mpsc::channel();
-            let stdin_writer = child.stdin.take().map(|mut stdin| {
-                std::thread::spawn(move || {
-                    let wrote = stdin.write_all(&stdin_bytes);
-                    // The completion signal is sent whether or not the write succeeded: the
-                    // settlement below asks only whether the writer is still parked.
-                    let _ = stdin_done_tx.send(());
-                    wrote
-                })
+    // Inline payloads are evaluated before timing the shell leg. Opening a declared
+    // file remains part of that leg, and only a pipe needs a concurrent writer.
+    let payload = transport_stdin(transport.clone(), ctx.si())
+        .map(|node| shell_stdin_payload(&eval_expr(&node, param_env, ctx)?))
+        .transpose()?;
+    let wall_start = std::time::Instant::now();
+    let mut cmd = std::process::Command::new(&argv[0]);
+    let input = if payload.is_some() {
+        Stdio::piped()
+    } else if let Some(node) = crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
+    {
+        let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
+            return Err(InterpError::TypeError {
+                msg: "stdin_file requires a file path".into(),
             });
-
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-
-            if let Some(writer) = stdin_writer {
-                // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
-                // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
-                // child's exit_code/stdout/stderr in `output` is authoritative and already flows
-                // to the `exit { .. }` clause of the .dag transport declaration. The settle is
-                // BOUNDED, so an escaped pipe holder cannot strand the outcome the wait returned.
-                settle_shell_stdin_writer(writer, stdin_done_rx, &argv[0])?;
-            }
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
-        } else {
-            use std::process::Stdio;
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            let input = if let Some(node) =
-                crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
-            {
-                let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
-                    return Err(InterpError::TypeError {
-                        msg: "stdin_file requires a file path".into(),
-                    });
-                };
-                let path = std::path::Path::new(path.as_str());
-                let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
-                    .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
-                Stdio::from(file)
-            } else {
-                Stdio::null()
-            };
-            cmd.args(&argv[1..])
-                .stdin(input)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
         };
+        let path = std::path::Path::new(path.as_str());
+        let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
+            .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
+        Stdio::from(file)
+    } else {
+        Stdio::null()
+    };
 
+    cmd.args(&argv[1..])
+        .stdin(input)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
+    let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
+    let writer = child.stdin.take().zip(payload).map(|(mut stdin, bytes)| {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let wrote = stdin.write_all(&bytes);
+            let _ = done_tx.send(());
+            wrote
+        });
+        (handle, done_rx)
+    });
+    let (capture_opt, overran) = wait_child_honoring_wall_deadline(
+        child,
+        ctx,
+        &argv[0],
+        stdout_policy,
+        stderr_policy,
+        leg_deadline,
+    )?;
+    if let Some((handle, done_rx)) = writer {
+        // Broken pipes leave the child's exit status authoritative. Bound the wait
+        // so an escaped pipe holder cannot strand the outcome.
+        settle_shell_stdin_writer(handle, done_rx, &argv[0])?;
+    }
+    if let Some(ref capture) = capture_opt {
+        render_shell_completion_trace(
+            expected,
+            capture.exit_status.code().unwrap_or(-1),
+            capture.stdout.retained_bytes(),
+            &capture.stderr.retained,
+            wall_start.elapsed(),
+            &argv,
+            intent,
+        );
+    }
     let mut result = match capture_opt {
         Some(capture) => {
             if let Some(limit_bytes) = stderr_complete_limit {
@@ -21617,20 +22223,8 @@ fn dispatch_shell(
             // sees overran=true with the deadline, and stdout/stderr empty by construction.
             ShellResult {
                 exit_code: -1,
-                stdout: bounded_shell_host_drain::CapturedStreamEvidence {
-                    total_bytes: 0,
-                    retained_bytes: 0,
-                    truncated: false,
-                    digest_hex: None,
-                    retained_text: String::new(),
-                },
-                stderr: bounded_shell_host_drain::CapturedStreamEvidence {
-                    total_bytes: 0,
-                    retained_bytes: 0,
-                    truncated: false,
-                    digest_hex: None,
-                    retained_text: String::new(),
-                },
+                stdout: complete_shell_stream(""),
+                stderr: complete_shell_stream(""),
                 leg_exec: ShellLegExec::Completed, // overwritten below
             }
         }
@@ -21794,14 +22388,16 @@ fn dispatch_start_detached_native(
                     Value::Str(s) => Ok(s.to_string()),
                     other => Err(InterpError::TypeError {
                         msg: format!(
-                            "posix.Process.StartDetached `{name}` must carry String words, found `{other}`"
+                            "posix.Process.StartDetached `{name}` must carry String words, found `{}`",
+                            other.type_and_arm()
                         ),
                     }),
                 })
                 .collect(),
             Some(other) => Err(InterpError::TypeError {
                 msg: format!(
-                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{other}`"
+                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{}`",
+                    other.type_and_arm()
                 ),
             }),
             None => Err(InterpError::TypeError {
@@ -21811,12 +22407,19 @@ fn dispatch_start_detached_native(
     };
     let program = match param_env.lookup(ctx.sym("program")) {
         Some(Value::Str(s)) if !s.is_empty() => s.to_string(),
+        Some(Value::Str(_)) => {
+            return Err(InterpError::TypeError {
+                msg: "posix.Process.StartDetached `program` must be a non-empty String, found an empty String"
+                    .to_string(),
+            })
+        }
         Some(other) => {
+            let found = other.type_and_arm();
             return Err(InterpError::TypeError {
                 msg: format!(
-                "posix.Process.StartDetached `program` must be a non-empty String, found `{other}`"
+                "posix.Process.StartDetached `program` must be a non-empty String, found `{found}`"
             ),
-            })
+            });
         }
         None => {
             return Err(InterpError::TypeError {
@@ -21896,7 +22499,8 @@ fn stdio_path_input(param_env: &Rc<Env>, ctx: &InterpContext, name: &str) -> Int
         }),
         Some(other) => Err(InterpError::TypeError {
             msg: format!(
-                "posix.Process.StartDetached `{name}` must be a String path, found `{other}`"
+                "posix.Process.StartDetached `{name}` must be a String path, found `{}`",
+                other.type_and_arm()
             ),
         }),
         None => Err(InterpError::TypeError {
@@ -21981,8 +22585,12 @@ fn dispatch_process_reap_native(
                 )),
             }
         }
+        Value::Int(n) => ReapObservation::Refused(format!(
+            "pid `{n}` is not a positive Int (waitpid: no such child)"
+        )),
         other => ReapObservation::Refused(format!(
-            "pid `{other}` is not a positive Int (waitpid: no such child)"
+            "the pid is not a positive Int, found `{}` (waitpid: no such child)",
+            other.type_and_arm()
         )),
     };
     let outcome = match observation {
@@ -22944,6 +23552,41 @@ struct FileResult {
     content: String,
 }
 
+impl FileResult {
+    // Only successful writes report bytes. Keep the host error kind for callers
+    // distinguishing an existing path from a permission or cross-device error.
+    fn mutation(path: String, bytes: i64, result: std::io::Result<()>) -> Self {
+        let (success, byte_count, error, error_kind) = match result {
+            Ok(()) => (true, bytes, String::new(), String::new()),
+            Err(e) => (false, 0, e.to_string(), io_error_kind_name(&e)),
+        };
+        Self {
+            success,
+            byte_count,
+            path,
+            error,
+            error_kind,
+            content: String::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn file_mutation_reports_only_committed_bytes_and_preserves_failure_kind() {
+    let written = FileResult::mutation("p".into(), 12, Ok(()));
+    assert!(written.success && written.error_kind.is_empty() && written.error.is_empty());
+    assert_eq!(written.byte_count, 12);
+    let exists = std::io::Error::new(std::io::ErrorKind::AlreadyExists, "taken");
+    let failed = FileResult::mutation("p".into(), 12, Err(exists));
+    assert!(!failed.success);
+    assert_eq!(failed.byte_count, 0);
+    assert_eq!(
+        (failed.error_kind.as_str(), failed.error.as_str()),
+        ("already_exists", "taken")
+    );
+}
+
 /// The one projection from a host `std::io::Error` onto the `error_kind` channel's closed roster
 /// (extdeps.filesystem.filesystem_io admit_filesystem_failure_kind). Every kind outside the three
 /// named ones is "other" -- the host still distinguished it, but no consumer has asked for it yet.
@@ -22974,10 +23617,7 @@ fn file_transport_path(
         "base_path".to_string(),
         ctx.si(),
     ) {
-        Some(path_node) => {
-            let path_val = eval_expr(&path_node, param_env, ctx)?;
-            substitute_template(&format!("{}", path_val), param_env, ctx)
-        }
+        Some(path_node) => transport_path_text(&path_node, param_env, ctx)?,
         None => {
             return Err(InterpError::TypeError {
                 msg: "file transport has no path".to_string(),
@@ -23052,24 +23692,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match std::fs::remove_file(&path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = std::fs::remove_file(&path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "list" => {
                 trace_emit(
@@ -23136,24 +23760,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_owner_only(&path, content.as_bytes()) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_owner_only(&path, content.as_bytes());
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             "link_create_new" => {
                 let source = match param_env.lookup(ctx.sym("source")) {
@@ -23180,24 +23788,8 @@ fn dispatch_file(
                 // (extdeps.filesystem.rust_realization gunbc_file_link_create_new): an existing
                 // target answers already_exists and a source on another filesystem answers
                 // cross_device, both by the host's io::ErrorKind; nothing falls back to a copy.
-                return match link_file_create_new(&source, &path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = link_file_create_new(&source, &path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "write_create_new" => {
                 let content = match param_env.lookup(ctx.sym("content")) {
@@ -23221,28 +23813,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), None) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    // The refusal carries the host's message verbatim in `error` and the host
-                    // error's KIND in `error_kind`, so "already existed" is classified by the host's
-                    // own io::ErrorKind -- never by matching the error TEXT, which would be a
-                    // heuristic standing in for an observation.
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), None);
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             // THE DECLARED-MODE ARM. Same canonical realization as write_create_new; the only
             // difference is that the staged inode is given the caller's declared permission bits
@@ -23268,7 +23840,10 @@ fn dispatch_file(
                             msg: format!(
                                 "file write_create_new_with_mode for {} needs an Int `mode` within 0..=0o7777, got {:?}",
                                 path,
-                                other.map(|v| format!("{}", v))
+                                other.map(|v| match v {
+                                    Value::Int(n) => n.to_string(),
+                                    v => v.type_and_arm(),
+                                })
                             ),
                         })
                     }
@@ -23283,30 +23858,12 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), Some(mode)) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), Some(mode));
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
-            other => {
+            _ => {
                 return Err(InterpError::TypeError {
-                    msg: format!(
-                        "file transport verb '{other}' is not a known action (delete, list, write_owner_only, write_create_new, write_create_new_with_mode)"
-                    ),
+                    msg: "the file transport verb is not a known action (delete, list, write_owner_only, write_create_new, write_create_new_with_mode)".to_string(),
                 })
             }
         }
@@ -23339,24 +23896,8 @@ fn dispatch_file(
                 shell_obs_emoji(),
             ),
         );
-        match std::fs::write(&path, content.as_bytes()) {
-            Ok(()) => Ok(FileResult {
-                success: true,
-                byte_count,
-                path,
-                error: String::new(),
-                error_kind: String::new(),
-                content: String::new(),
-            }),
-            Err(e) => Ok(FileResult {
-                success: false,
-                byte_count: 0,
-                path,
-                error: format!("{}", e),
-                error_kind: io_error_kind_name(&e),
-                content: String::new(),
-            }),
-        }
+        let result = std::fs::write(&path, content.as_bytes());
+        Ok(FileResult::mutation(path, byte_count, result))
     } else {
         trace_emit(
             OutputChannel::Instrumentation,
@@ -23515,7 +24056,7 @@ fn param_name_matches_declared(name: &str, declared: &[String]) -> bool {
 /// back into `.dag`. Seed-side is only the projection onto the operation's declared output
 /// record, which needs the interpreter's `Value`/`Node` representation.
 ///
-/// Lane: ROADMAP `v1-interpreter-quarantine` → `v1-interpreter-delete`, counted against
+/// Lane: ROADMAP `v1-interpreter-delete`, counted against
 /// `v1-honest-frontier`.
 ///
 /// The shell opt-in seam declared by `extdeps.transports.shell` `ShellOutcome`.
@@ -23656,14 +24197,9 @@ fn rest_auth_identity_value(
     let secret_identity = match basic_header {
         Some(header) => Some(("BasicCredentials".to_string(), header.to_string())),
         None => match auth {
-            AuthResolution::Resolved { header, token } => Some((
-                if header == "Authorization" {
-                    "BearerToken".to_string()
-                } else {
-                    format!("HeaderToken:{}", header)
-                },
-                token.clone(),
-            )),
+            AuthResolution::Resolved { header, token } => {
+                Some((header.replay_scheme(), token.clone()))
+            }
             AuthResolution::NoAuthDeclared | AuthResolution::DeclaredButUnwired { .. } => None,
         },
     };
@@ -23707,20 +24243,45 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
     }
 }
 
-/// Witness export: lets the tests crate pin `rest_auth_identity_value`'s authenticated arm
-/// `==`-equal to a dag-authored `RestAuthenticated { scheme, digest: content_hash_atom(…) }`,
-/// so drift on either side (mint shape, hash family, preimage layout) goes red instead of
-/// silently failing every authenticated fixture match.
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn rest_authenticated_identity_for_witness(token: &str, ctx: &InterpContext) -> Value {
-    rest_auth_identity_value(
-        &AuthResolution::Resolved {
-            header: "Authorization".to_string(),
-            token: token.to_string(),
-        },
-        None,
-        ctx,
-    )
+/// The `scheme://host[:port]` of a plain HTTP(S) URL; any other text is named by a fixed phrase.
+fn rest_url_origin(url: &str) -> String {
+    plain_http_origin(url).unwrap_or_else(|| "<not a plain HTTP(S) URL>".to_string())
+}
+
+fn plain_http_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = ["https", "http"].iter().find_map(|scheme| {
+        let rest = url.strip_prefix(scheme)?.strip_prefix("://")?;
+        Some((*scheme, rest))
+    })?;
+    if rest.contains('@') {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let (host, after_host) = match authority.strip_prefix('[') {
+        Some(bracketed) => {
+            let (address, after_host) = bracketed.split_once(']')?;
+            let address: std::net::Ipv6Addr = address.parse().ok()?;
+            (format!("[{address}]"), after_host)
+        }
+        None => {
+            let end = authority.find(':').unwrap_or(authority.len());
+            let (name, after_host) = authority.split_at(end);
+            let is_name = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+            (is_name.then(|| name.to_string())?, after_host)
+        }
+    };
+    if after_host.is_empty() {
+        return Some(format!("{scheme}://{host}"));
+    }
+    let port = after_host.strip_prefix(':')?;
+    if !port.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let port: u16 = port.parse().ok()?;
+    Some(format!("{scheme}://{host}:{port}"))
 }
 
 fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
@@ -23730,7 +24291,7 @@ fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
         ("Http", locator)
     } else {
         return Err(InterpError::TypeError {
-            msg: format!("REST target is not an absolute HTTP(S) URI: {}", url),
+            msg: "REST target is not an absolute HTTP(S) URI".to_string(),
         });
     };
     Ok(Value::Record {
@@ -23841,16 +24402,16 @@ fn rest_observation_from_value(
 /// Renders a `Uri` record back to its canonical `scheme://locator` string, for a refusal
 /// message that must name the bound target. `rest_uri_value` split the scheme into the
 /// `UriScheme` variant and stripped it from the locator, so the two halves are recombined here
-/// rather than read off either alone. A `Uri` that is not the expected record falls back to the
-/// ordinary value rendering rather than dropping the evidence entirely.
+/// rather than read off either alone. A `Uri` that is not the expected record falls back to its
+/// type's name.
 fn rest_uri_render(ctx: &InterpContext, uri: &Value) -> String {
     let scheme = match record_field(ctx, uri, "scheme") {
         Some(Value::Variant { variant_name, .. }) => ctx.resolve(variant_name).to_lowercase(),
-        _ => return format!("{uri}"),
+        _ => return uri.type_and_arm(),
     };
     match record_field(ctx, uri, "locator") {
         Some(Value::Str(ref locator)) => format!("{scheme}://{locator}"),
-        _ => format!("{uri}"),
+        _ => uri.type_and_arm(),
     }
 }
 
@@ -23886,7 +24447,6 @@ fn rest_exchange_selection(
             (Some("fixtures".to_string()), fixtures),
             (Some("invocation".to_string()), invocation),
         ],
-        false,
     )?;
     let Value::Variant {
         variant_name,
@@ -23923,9 +24483,18 @@ fn rest_exchange_selection(
                 .and_then(|invocation| record_field(ctx, invocation, "target"))
                 .map(|target| rest_uri_render(ctx, &target))
                 .unwrap_or_else(|| "<unbound target>".to_string());
+            let scheme = ctx
+                .field(&fields, "invocation")
+                .and_then(|invocation| record_field(ctx, invocation, "auth_identity"))
+                .and_then(|identity| match &identity {
+                    Value::Variant { fields, .. } => ctx.field(fields, "scheme").cloned(),
+                    _ => None,
+                })
+                .map(|scheme| format!(" as {scheme}"))
+                .unwrap_or_default();
             Err(InterpError::TypeError {
                 msg: format!(
-                    "missing exact REST replay fixture for bound invocation {bound_target}; real transport refused"
+                    "missing exact REST replay fixture for bound invocation {bound_target}{scheme}; real transport refused"
                 ),
             })
         }
@@ -23954,6 +24523,16 @@ fn rest_exchange_selection(
         other => Err(InterpError::TypeError {
             msg: format!("unrecognized REST exchange resolution: {}", other),
         }),
+    }
+}
+
+fn rest_transport_cause(error: &ureq::Transport) -> String {
+    let io_kind = std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .map(std::io::Error::kind);
+    match io_kind {
+        Some(kind) => format!("{}: {kind}", error.kind()),
+        None => error.kind().to_string(),
     }
 }
 
@@ -23988,7 +24567,9 @@ fn observe_rest_exchange(
             );
             RestExchangeObservationHost::Response { status, body }
         }
-        Err(error) => RestExchangeObservationHost::ExchangeRefused(error.to_string()),
+        Err(ureq::Error::Transport(error)) => {
+            RestExchangeObservationHost::ExchangeRefused(rest_transport_cause(&error))
+        }
     }
 }
 
@@ -24027,7 +24608,7 @@ fn decide_rest_exchange(
         let json = match serde_json::from_str::<serde_json::Value>(&body) {
             Ok(json) => json,
             Err(error) => {
-                let cause = rest_body_not_json_cause(&error.to_string(), body.as_bytes().len());
+                let cause = rest_body_not_json_cause(&error.to_string(), body.len());
                 return refused(rest_body_undecodable_value(ctx, status, cause));
             }
         };
@@ -24108,36 +24689,11 @@ fn dispatch_rest(
     // the same `RelativeUrlWithoutBase` as a garbage one, so `unwrap_or_default()` was a
     // second unlocated route for one defect. An ABSENT key is its own refusal: "declared
     // nothing" and "declared something unreadable" are different mistakes with different fixes.
-    let base_url =
-        match find_service_config_string(service_node, "svc_endpoint", &si, param_env, ctx) {
-            Some(Ok(url)) => url,
-            Some(Err(spelled)) => {
-                return Err(InterpError::ServiceConfigUnresolved {
-                    key: "endpoint".to_string(),
-                    spelled,
-                })
-            }
-            None => {
-                return Err(InterpError::ServiceConfigMissing {
-                    key: "endpoint".to_string(),
-                    service: service_node.name.clone(),
-                })
-            }
-        };
+    let base_url = find_service_config_string(service_node, "endpoint", &si, param_env, ctx)?;
 
     let path = match find_property(transport.properties.clone(), "path".to_string(), si.clone()) {
-        Some(path_node) => {
-            let path_val = eval_expr(&path_node, param_env, ctx)?;
-            let path_str = format!("{}", path_val);
-            substitute_template(&path_str, param_env, ctx)
-        }
+        Some(path_node) => transport_path_text(&path_node, param_env, ctx)?,
         None => String::new(),
-    };
-
-    let url = if path.is_empty() {
-        base_url
-    } else {
-        format!("{}{}", base_url, path)
     };
 
     let method = match find_property(
@@ -24146,15 +24702,16 @@ fn dispatch_rest(
         si.clone(),
     ) {
         Some(m_node) => {
-            if let ExprData::ExprLiteral { ref value } = *m_node.expr_data {
-                if let LiteralValue::LitStr { value: s } = value.as_ref() {
-                    s.clone().to_uppercase()
-                } else {
-                    authored_name_at(si.clone(), m_node).to_uppercase()
-                }
-            } else {
-                authored_name_at(si.clone(), m_node).to_uppercase()
-            }
+            declared_property_arm(
+                &m_node,
+                &op_node.params,
+                crate::v1_compiler_infer_service::rest_http_method_declaration(),
+                ctx,
+            )
+            .map_err(|reason| InterpError::TypeError {
+                msg: format!("transport rest method on {}: {}", op_node.name, reason),
+            })?
+            .0
         }
         None => "GET".to_string(),
     };
@@ -24162,20 +24719,16 @@ fn dispatch_rest(
     let auth = resolve_auth(service_node, transport, param_env, &si, ctx);
     if let AuthResolution::DeclaredButUnwired { ref reason } = auth {
         return Err(InterpError::AuthDeclaredButUnwired {
-            service: match find_service_config_string(
-                service_node,
-                "svc_endpoint",
-                &si,
-                param_env,
-                ctx,
-            ) {
-                Some(Ok(url)) => url,
-                Some(Err(spelled)) => format!("<unresolved: {}>", spelled),
-                None => "<unknown>".to_string(),
-            },
+            service: rest_url_origin(&base_url),
             reason: reason.clone(),
         });
     }
+
+    let url = if path.is_empty() {
+        base_url
+    } else {
+        format!("{}{}", base_url, path)
+    };
 
     let reserved_props = [
         "base_url",
@@ -24208,9 +24761,16 @@ fn dispatch_rest(
         for child in query_record.children.iter() {
             let qname = field_init_node_name_at(child.clone(), si.clone());
             let qval = eval_expr(&field_init_node_value(child.clone()), param_env, ctx)?;
-            match &qval {
-                Value::Null => {}
-                _ => query_params.push((qname, format!("{}", qval))),
+            // As in a body, an optional is its payload on the wire and an absent one is left out.
+            let sent = match &qval {
+                Value::Null => None,
+                optional if value_is_std_optional(optional, ctx)? => {
+                    optional_present_payload(optional, ctx)?
+                }
+                _ => Some(qval),
+            };
+            if let Some(sent) = sent {
+                query_params.push((qname, format!("{}", sent)));
             }
         }
     }
@@ -24220,17 +24780,17 @@ fn dispatch_rest(
             Some(body_node) => {
                 let body_val = eval_expr(&body_node, param_env, ctx)?;
                 Some(
-                    value_to_wire_json(&body_val, ctx)
+                    value_to_wire_json_at(&body_val, ctx, WirePlace::at_expr(&body_node, ctx))
                         .map_err(|msg| InterpError::TypeError { msg })?,
                 )
             }
             None => None,
         };
 
-    // THE RESPONSE FORMAT IS THE AUTHORED std.serialization WireFormat VARIANT, READ THE WAY THE
-    // EMITTER READS IT (v1.compiler.emit_rust emit_plain_response_body: transport_response_format,
-    // then authored_name_at), so the interpreter and emitted code cannot disagree on one
-    // declaration. This site used to read only a string literal and default every other spelling
+    // THE RESPONSE FORMAT IS THE std.serialization WireFormat ARM THE PROPERTY DENOTES, read by
+    // its declaration (declared_property_arm), so `Text` and `std.serialization.Text` are one arm. It
+    // was read by its spelling until the names cut qualified the corpus, after which the
+    // qualified spelling refused here. This site used to read only a string literal and default every other spelling
     // to Json, so `response_format: Text` -- the typed spelling github.Pulls.Diff writes -- was
     // silently JSON-decoded here while emitted code read it as text
     // (gunbc.recurring_failure_mode response_format_variant_silently_read_as_json). Absent is
@@ -24241,20 +24801,22 @@ fn dispatch_rest(
         si.clone(),
     ) {
         None => "Json".to_string(),
-        Some(node) => {
-            let authored = crate::v1_std_core::authored_name_at(si.clone(), node.clone());
-            if authored == "Text" || authored == "Json" {
-                authored
-            } else {
+        Some(node) => match declared_property_arm(
+            &node,
+            &op_node.params,
+            crate::v1_compiler_infer_service::rest_wire_format_declaration(),
+            ctx,
+        ) {
+            Ok((arm, _)) => arm,
+            Err(reason) => {
                 return Err(InterpError::TypeError {
-                    msg: format!(
-                        "transport rest response_format must be a std.serialization WireFormat variant (Json or Text); \
-                         found {:?} on {}",
-                        authored, op_node.name
-                    ),
-                });
+                        msg: format!(
+                            "transport rest response_format must be a std.serialization WireFormat variant (Json or Text) on {}: {}",
+                            op_node.name, reason
+                        ),
+                    });
             }
-        }
+        },
     };
 
     // TLS posture (extdeps.transports.rest TlsPosture). Absent = VerifyPeer, the fail-closed
@@ -24268,7 +24830,15 @@ fn dispatch_rest(
     if let Some(tls_node) =
         find_property(transport.properties.clone(), "tls".to_string(), si.clone())
     {
-        let posture = authored_name_at(si.clone(), tls_node);
+        let (posture, _) = declared_property_arm(
+            &tls_node,
+            &op_node.params,
+            crate::v1_compiler_infer_service::rest_tls_posture_declaration(),
+            ctx,
+        )
+        .map_err(|reason| InterpError::TypeError {
+            msg: format!("rest transport tls on {}: {}", op_node.name, reason),
+        })?;
         if let Err(msg) = rest_tls_posture_interp_disposition(&posture) {
             return Err(InterpError::TypeError { msg });
         }
@@ -24294,12 +24864,17 @@ fn dispatch_rest(
         &format!("[rest] {} {}", method, url),
     );
 
+    // The client drops Authorization when a redirect leaves the host, but forwards any other header.
+    // A credential in a header of its own name therefore follows no redirect: a 3xx is the answer.
+    let agent = match &auth {
+        AuthResolution::Resolved {
+            header: AuthHeader::Named(_),
+            ..
+        } => ureq::AgentBuilder::new().redirects(0).build(),
+        _ => ureq::agent(),
+    };
     let mut request = match method.as_str() {
-        "GET" => ureq::get(&url),
-        "POST" => ureq::post(&url),
-        "PUT" => ureq::put(&url),
-        "DELETE" => ureq::delete(&url),
-        "PATCH" => ureq::patch(&url),
+        "GET" | "POST" | "PUT" | "DELETE" | "PATCH" => agent.request(&method, &url),
         _ => {
             return Err(InterpError::TypeError {
                 msg: format!("unsupported HTTP method: {}", method),
@@ -24313,12 +24888,8 @@ fn dispatch_rest(
     } = auth
     {
         if !token.is_empty() {
-            let header_val = if header == "Authorization" {
-                format!("Bearer {}", token)
-            } else {
-                token.clone()
-            };
-            request = request.set(header, &header_val);
+            let (name, value) = header.line(token);
+            request = request.set(&name, &value);
         }
     }
 
@@ -24353,7 +24924,8 @@ fn dispatch_rest(
                     return Err(InterpError::TypeError {
                         msg: format!(
                             "auth_basic.{} must resolve to a String credential, got {}",
-                            fname, fval
+                            fname,
+                            fval.type_and_arm()
                         ),
                     });
                 }
@@ -24508,7 +25080,7 @@ pub fn resolve_auth(
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     ctx: &InterpContext,
 ) -> AuthResolution {
-    let mut header_name = "Authorization".to_string();
+    let mut header = AuthHeader::Bearer;
     let mut env_var_name: Option<String> = None;
     // `auth_input: <field>` (gunbc.design_argument::single_authority): the token is an operation INPUT the caller supplies,
     // not ambient env. Resolve it from the per-call param env. A config never declares it beside
@@ -24523,20 +25095,48 @@ pub fn resolve_auth(
         match name.as_str() {
             "svc_auth" => {
                 auth_declared = true;
-                let scheme = authored_name_at(si.clone(), val_node.clone());
-                if scheme == "Bearer" {
-                    header_name = "Authorization".to_string();
-                } else if scheme == "Header" || val_node.name == "Header" {
-                    for child in val_node.children.iter() {
-                        if let Some(s) = extract_string_value(child) {
-                            header_name = s;
-                        } else {
-                            for grandchild in child.children.iter() {
-                                if let Some(s) = extract_string_value(grandchild) {
-                                    header_name = s;
-                                }
+                // The scheme is the std.types AuthScheme arm the config value denotes, read by
+                // its declaration: a qualified `std.types.Bearer` and a bare `Bearer` are one arm.
+                // An arm this transport does not realize refuses rather than sending a Bearer
+                // header the declaration did not ask for.
+                match declared_property_arm(
+                    &val_node,
+                    &im::Vector::new(),
+                    crate::v1_compiler_infer_service::rest_auth_scheme_declaration(),
+                    ctx,
+                ) {
+                    Ok((arm, _)) if arm == "Bearer" => header = AuthHeader::Bearer,
+                    Ok((arm, fields)) if arm == "Header" => {
+                        // The name is part of the config: read without the operation's parameters.
+                        let name = fields
+                            .iter()
+                            .find(|f| field_init_node_name_at((*f).clone(), si.clone()) == "name")
+                            .map(|f| {
+                                eval_expr(&field_init_node_value(f.clone()), &Env::empty(), ctx)
+                            });
+                        match &name {
+                            Some(Ok(Value::Str(name))) if !name.is_empty() => {
+                                header = AuthHeader::Named(name.to_string());
+                            }
+                            _ => {
+                                return AuthResolution::DeclaredButUnwired {
+                                    reason: "auth scheme Header carries no readable header name"
+                                        .to_string(),
+                                };
                             }
                         }
+                    }
+                    Ok((arm, _)) => {
+                        return AuthResolution::DeclaredButUnwired {
+                            reason: format!(
+                                "auth scheme {arm} is not realized by the rest transport"
+                            ),
+                        };
+                    }
+                    Err(reason) => {
+                        return AuthResolution::DeclaredButUnwired {
+                            reason: format!("config auth: {reason}"),
+                        };
                     }
                 }
             }
@@ -24580,10 +25180,11 @@ pub fn resolve_auth(
     // reads it explicitly (extdeps.github.auth github_token). The String payload is extracted
     // explicitly: a non-Str Value must NOT produce a stringified-debug Bearer header.
     if let Some(ref field) = input_field_name {
-        if let Some(Value::Str(tok)) = param_env.lookup(ctx.sym(field)) {
+        // The operation's own input, never a local of the caller that happens to share its name.
+        if let Some(Value::Str(tok)) = param_env.bindings.get(&ctx.sym(field)) {
             if !tok.is_empty() {
                 return AuthResolution::Resolved {
-                    header: header_name,
+                    header,
                     token: tok.to_string(),
                 };
             }
@@ -24596,10 +25197,7 @@ pub fn resolve_auth(
     }
 
     match env_var_name.and_then(|var| resolve_env_var_token(ctx, &var)) {
-        Some(tok) if !tok.is_empty() => AuthResolution::Resolved {
-            header: header_name,
-            token: tok,
-        },
+        Some(tok) if !tok.is_empty() => AuthResolution::Resolved { header, token: tok },
         _ => AuthResolution::DeclaredButUnwired {
             reason: "auth declared but no token resolved (auth_source env var absent or empty)"
                 .to_string(),
@@ -24633,48 +25231,83 @@ fn find_service_config_string(
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     param_env: &Rc<Env>,
     ctx: &InterpContext,
-) -> Option<Result<String, String>> {
+) -> InterpResult<String> {
+    let property = format!("svc_{key}");
     for prop in service_node.properties.iter() {
         let name = field_init_node_name_at(prop.clone(), si.clone());
-        if name == key {
+        if name == property {
             let val_node = field_init_node_value(prop.clone());
             let spelled = authored_name_at(si.clone(), val_node.clone());
             // Narrowed to Str as the deleted branch narrowed to LitStr: Display renders every
             // Value, so `format!` would turn Null into "null" and Int into digits, and the
             // non-empty check would pass both as a base URL — the original defect one layer down.
-            return Some(match eval_expr(&val_node, param_env, ctx) {
+            return match eval_expr(&val_node, param_env, ctx) {
                 Ok(Value::Str(ref s)) if !s.is_empty() => Ok(s.to_string()),
-                Ok(_) => Err(spelled),
-                Err(_) => Err(spelled),
-            });
+                Err(error) if error.escapes_witness_frame() => Err(error),
+                _ => Err(InterpError::ServiceConfigUnresolved {
+                    key: key.to_owned(),
+                    spelled,
+                }),
+            };
         }
     }
-    None
+    Err(InterpError::ServiceConfigMissing {
+        key: key.to_owned(),
+        service: service_node.name.clone(),
+    })
 }
-fn substitute_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> String {
-    let mut result = String::new();
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            let mut var_name = String::new();
-            for c2 in chars.by_ref() {
-                if c2 == '}' {
-                    break;
+fn transport_path_text(
+    path_node: &Rc<Node>,
+    param_env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<String> {
+    match path_node.expr_data.as_ref() {
+        ExprData::ExprStringInterp => {
+            let mut path = String::new();
+            for part in extract_string_interp_parts(path_node.clone()).iter() {
+                match part.as_ref() {
+                    StringPart::Text { value } => {
+                        path.push_str(&fill_path_template(value.as_str(), param_env, ctx)?)
+                    }
+                    StringPart::Interpolation { expr } => {
+                        let value = eval_expr(expr, param_env, ctx)?;
+                        path.push_str(&value_to_host_string(&value));
+                    }
                 }
-                var_name.push(c2);
             }
-            if let Some(val) = env.lookup(ctx.sym(&var_name)) {
-                result.push_str(&value_to_host_string(&val));
-            } else {
-                result.push('{');
-                result.push_str(&var_name);
-                result.push('}');
-            }
-        } else {
-            result.push(c);
+            Ok(path)
         }
+        _ => match extract_string_value(path_node) {
+            Some(template) => fill_path_template(&template, param_env, ctx),
+            None => Err(InterpError::TypeError {
+                msg: "the transport path is neither a string literal nor an interpolation"
+                    .to_string(),
+            }),
+        },
     }
-    result
+}
+
+fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<String> {
+    let mut filled = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        filled.push_str(&rest[..open]);
+        let Some(close) = rest[open..].find('}') else {
+            return Err(InterpError::TypeError {
+                msg: "the transport path opens a placeholder and does not close it".to_string(),
+            });
+        };
+        let name = &rest[open + 1..open + close];
+        let Some(value) = env.lookup(ctx.sym(name)) else {
+            return Err(InterpError::NoSuchVariable {
+                name: name.to_string(),
+            });
+        };
+        filled.push_str(&value_to_host_string(&value));
+        rest = &rest[open + close + 1..];
+    }
+    filled.push_str(rest);
+    Ok(filled)
 }
 
 fn map_response_to_value(text: &str, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {
@@ -24703,7 +25336,7 @@ fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
     else {
         return false;
     };
-    authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("List")
+    wire_container(node, ctx) == Some("List")
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {
@@ -24722,7 +25355,7 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
             return_type
                 .children
                 .iter()
-                .filter(|child| rest_output_child_is_optional(child))
+                .filter(|child| rest_declared_member_is_nullable(child, ctx))
                 .map(|child| authored_name_at(ctx.si(), child.clone()))
                 .collect()
         })
@@ -24800,13 +25433,13 @@ fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> 
 }
 
 /// Whether the declaration lets this member be absent or null: by cardinality (`field?`) or by the
-/// `Optional` spelling the decoder itself dispatches on.
+/// `Optional` spelling the decoder itself dispatches on, also through another name for it.
 fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bool {
     rest_output_child_is_optional(field)
         || matches!(
             field.inferred.as_deref(),
             Some(InferredNode::Resolved { node })
-                if authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("Optional")
+                if wire_declared_reading(node, ctx).optional
         )
 }
 
@@ -24821,7 +25454,21 @@ fn rest_declared_field_uninhabited_members(
 ) {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            rest_declared_type_uninhabited_members(node, value, path, ctx, out)
+            // A field declared `T?` holds its value wrapped once decoded; the T is what is judged.
+            let presented = match value {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if rest_output_child_is_optional(field)
+                    && ctx.sym_eq(*type_name, "Optional")
+                    && ctx.sym_eq(*variant_name, "Present") =>
+                {
+                    fields.first().map_or(value, |(_, inner)| inner)
+                }
+                _ => value,
+            };
+            rest_declared_type_uninhabited_members(node, presented, path, ctx, out)
         }
         // Unresolved: the decoder itself decodes it body-shaped, so nothing is declared about its
         // members and this authority has nothing to hold the body to.
@@ -24836,90 +25483,119 @@ fn rest_declared_type_uninhabited_members(
     ctx: &InterpContext,
     out: &mut Vec<RestMemberPath>,
 ) {
-    // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
-    // shape that decoder actually read.
-    let name = authored_name_at(ctx.si(), ty.clone());
-    let last = name.rsplit('.').next().unwrap_or(name.as_str());
-    if last == "ExactDecimal" || ty.connective == Connective::Disj {
-        // a number carried on the wire, or a spelling: neither is a member shape this authority reads
-        // (the coproduct leg is the wire contract's own authority, settled separately).
-        return;
-    }
-    if last == "Optional" {
-        // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
-        // to inhabit the T declared under the optional layer.
-        let presented = match value {
-            Value::Null => None,
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Absent" =>
-            {
-                None
-            }
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Present" =>
-            {
-                fields.first().map(|(_, inner)| inner)
-            }
-            other => Some(other),
-        };
-        if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
-            rest_declared_field_uninhabited_members(inner, presented, path, ctx, out);
+    value_depth_guarded(|| {
+        // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
+        // shape that decoder actually read.
+        let reading = wire_declared_reading(ty, ctx);
+        if reading.generic {
+            // An applied generic's fields keep the cardinality they were declared with, whatever the
+            // argument says, so none is judged missing here.
+            return;
         }
-        return;
-    }
-    if last == "List" {
-        if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
-            for (index, item) in items.iter().enumerate() {
-                rest_declared_field_uninhabited_members(
-                    element,
-                    item,
-                    &format!("{path}[{index}]"),
+        let ty = &reading.node;
+        if wire_is_exact_decimal(ty, ctx) || ty.connective == Connective::Disj {
+            // a number carried on the wire, or a spelling: neither is a member shape this authority reads
+            // (the coproduct leg is the wire contract's own authority, settled separately).
+            return;
+        }
+        let container = wire_container(ty, ctx);
+        if container == Some("Optional") {
+            // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
+            // to inhabit the T declared under the optional layer.
+            let presented = match value {
+                Value::Null => None,
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Absent" =>
+                {
+                    None
+                }
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Present" =>
+                {
+                    fields.first().map(|(_, inner)| inner)
+                }
+                other => Some(other),
+            };
+            if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
+                rest_declared_type_uninhabited_members(inner, presented, path, ctx, out);
+            }
+            return;
+        }
+        if container == Some("List") {
+            if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
+                for (index, item) in items.iter().enumerate() {
+                    rest_declared_type_uninhabited_members(
+                        element,
+                        item,
+                        &format!("{path}[{index}]"),
+                        ctx,
+                        out,
+                    );
+                }
+            }
+            return;
+        }
+        if container == Some("Map") {
+            // The key is the reply's own text, so the path does not carry it.
+            if let (Value::Map(entries), Some(entry)) = (value, ty.children.last()) {
+                let at = format!("{path}[*]");
+                let mut found = Vec::new();
+                for (_, item) in entries.iter() {
+                    rest_declared_type_uninhabited_members(entry, item, &at, ctx, &mut found);
+                }
+                // The entries come in no fixed order; the refusal names their members in one.
+                found.sort_by(|a, b| a.name().cmp(b.name()));
+                out.append(&mut found);
+            }
+            return;
+        }
+        if container.is_some() || ty.connective != Connective::Conj || ty.children.is_empty() {
+            // Set, scalar, opaque type: no members are declared, so none can be missing.
+            return;
+        }
+        if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
+            // The body presented something that is not a record where one is declared. That is the wrong
+            // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
+            // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
+            // alias over a string reaches here too, its declaration carrying children the wire never
+            // presents as members. Guessing a member out of a string would refuse a shape the walk was
+            // not given, so the walk stops at the shape it can actually read.
+            return;
+        }
+        for member in ty.children.iter() {
+            let member_name = authored_name_at(ctx.si(), member.clone());
+            let member_path = if path.is_empty() {
+                member_name.clone()
+            } else {
+                format!("{path}.{member_name}")
+            };
+            let presented = mapped_member(value, &member_name, ctx).filter(|presented| {
+                !matches!(presented, Value::Null)
+                    && !matches!(presented, Value::Variant { variant_name, .. }
+                        if ctx.sym_eq(*variant_name, "Absent")
+                            && value_is_std_optional(presented, ctx).unwrap_or(true))
+            });
+            match presented {
+                None if rest_declared_member_is_nullable(member, ctx) => {}
+                None => out.push(RestMemberPath::Declared(member_path)),
+                Some(presented) => rest_declared_field_uninhabited_members(
+                    member,
+                    presented,
+                    &member_path,
                     ctx,
                     out,
-                );
+                ),
             }
         }
-        return;
-    }
-    if ty.connective != Connective::Conj || ty.children.is_empty() {
-        // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
-        return;
-    }
-    if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
-        // The body presented something that is not a record where one is declared. That is the wrong
-        // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
-        // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
-        // alias over a string reaches here too, its declaration carrying children the wire never
-        // presents as members. Guessing a member out of a string would refuse a shape the walk was
-        // not given, so the walk stops at the shape it can actually read.
-        return;
-    }
-    for member in ty.children.iter() {
-        let member_name = authored_name_at(ctx.si(), member.clone());
-        let member_path = if path.is_empty() {
-            member_name.clone()
-        } else {
-            format!("{path}.{member_name}")
-        };
-        let nullable = rest_declared_member_is_nullable(member, ctx);
-        match mapped_member(value, &member_name, ctx) {
-            None if nullable => {}
-            None => out.push(RestMemberPath::Declared(member_path)),
-            Some(Value::Null) if nullable => {}
-            Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
-            Some(presented) => {
-                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
-            }
-        }
-    }
+    })
 }
 
 /// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
@@ -24939,7 +25615,7 @@ fn rest_declared_type_uninhabited_members(
 /// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
 /// authored name -- which is what lets the refusal publish it on a credential path. Where the
 /// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Map`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
+/// `Set`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
 /// refuse a shape it has not been told about.
 fn rest_declared_uninhabited_member_paths(
     mapped: &Value,
@@ -25091,10 +25767,11 @@ fn map_response_to_value_json(
                 None => Value::Null,
             },
         };
-        fields.push((
-            ctx.sym(&field_name),
-            declared_optional_field(child, val, ctx),
-        ));
+        let val = match val {
+            Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
+            val => declared_optional_field(child, val, ctx),
+        };
+        fields.push((ctx.sym(&field_name), val));
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
@@ -25145,6 +25822,11 @@ pub enum RestResponseDecodeCause {
     /// The contract's encoding is not `StringVariant`, the only encoding a nullary JSON string
     /// can inhabit.
     UnsupportedEncoding { encoding: String },
+    /// A contract row was found for this coproduct but cannot be applied — it declares an encoding
+    /// this build gives no behaviour to, it names an arm shape the encoding cannot carry, or more
+    /// than one row names the coproduct. Refused AT THE CONTRACT: the default form is never
+    /// substituted for a declaration that says otherwise (gunbc.design_argument::fail_closed).
+    ContractUnusable { message: String },
     /// The contract's naming policy has no realization here.
     UnsupportedNaming { naming: String },
     /// The JSON value is not a string.
@@ -25280,6 +25962,9 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         RestResponseDecodeCause::ModuleWireContractUnresolved { .. } => "the declaring module's wire_contract does not resolve to an encoding".to_string(),
         RestResponseDecodeCause::AmbiguousWireContract { count } => format!("{} CoproductWireContract rows name this coproduct", count),
         RestResponseDecodeCause::UnsupportedEncoding { encoding } => format!("the contract's encoding {} is not a nullary JSON string encoding", encoding),
+        // DECLARED, not presented: the message is minted from the contract row and the coproduct's
+        // own arms, never from the body.
+        RestResponseDecodeCause::ContractUnusable { message } => message.clone(),
         RestResponseDecodeCause::UnsupportedNaming { naming } => format!("the contract's naming policy {} has no realization here", naming),
         RestResponseDecodeCause::NotAString { json_kind } => format!("the member is a {} where a string was declared", json_kind),
         RestResponseDecodeCause::UnknownSpelling { .. } => "the presented string names no arm of the declared coproduct".to_string(),
@@ -25308,211 +25993,100 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
 
 impl fmt::Display for RestResponseDecodeRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "at {} ({}): ", self.field_path, self.coproduct)?;
-        match &self.cause {
-            RestResponseDecodeCause::DeclarationUnresolved => {
-                write!(f, "the coproduct's declaration identity is unresolved")
-            }
-            RestResponseDecodeCause::NoWireContract => write!(
-                f,
-                "no CoproductWireContract row names this coproduct and its module declares no wire_contract, so its wire spelling is undeclared"
-            ),
-            RestResponseDecodeCause::ModuleWireContractUnresolved { cause } => {
-                write!(f, "the declaring module's wire_contract does not resolve: {}", cause)
-            }
-            RestResponseDecodeCause::AmbiguousWireContract { count } => {
-                write!(f, "{} CoproductWireContract rows name this coproduct", count)
-            }
-            RestResponseDecodeCause::UnsupportedEncoding { encoding } => write!(
-                f,
-                "encoding {} cannot carry a nullary coproduct as a JSON string",
-                encoding
-            ),
-            RestResponseDecodeCause::UnsupportedNaming { naming } => {
-                write!(f, "naming policy {} has no interpreter realization", naming)
-            }
-            RestResponseDecodeCause::NotAString { json_kind } => {
-                write!(f, "expected a JSON string, found {}", json_kind)
-            }
-            // Delegates rather than re-wording: one owner per sentence, shared with the published
-            // declared-side cause. Two renderers wording the same cause differently is what let the
-            // published line and the claims in dag/test/claim/dedicated_federation_provision_witness.dag fall out
-            // of step without any model changing.
-            RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
-                write!(f, "{}", rest_authored_name_sentence(authored, wire))
-            }
-            RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => {
-                write!(f, "{}", rest_ambiguous_spelling_sentence(authored, wire))
-            }
-            RestResponseDecodeCause::UnknownSpelling { spelling } => {
-                write!(f, "\"{}\" names no arm under the declared wire contract", spelling)
-            }
-            RestResponseDecodeCause::NotAnExactDecimal { json_text } => write!(
-                f,
-                "declared ExactDecimal, answered `{}`, which is not a finite decimal whose digits fit Int units",
-                json_text
-            ),
-        }
+        f.write_str(&rest_response_declared_cause(self))
     }
 }
 
-/// The two declared forms of a coproduct's wire encoding, in the precedence the Rust emitter
-/// applies them: a `CoproductWireContract` row naming the declaration, else the declaring
-/// module's `wire_contract: VariantEncoding` (declared there or imported, alias chains followed).
-/// (declaring module path, coproduct name) -> every contract row's encoding node naming it.
-pub(crate) struct CoproductWireContractIndex {
-    pub(crate) encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>>,
-    pub(crate) module_defaults: std::collections::HashMap<String, Result<Rc<Node>, String>>,
+/// The declarations a written type name can denote: `mod.path.Type` only the one in that module, a
+/// bare name every module's that declares it.
+pub(crate) fn wire_type_candidates(ctx: &InterpContext, written: &str) -> Vec<(String, Rc<Node>)> {
+    let spelled = written.replace("::", ".");
+    let (owner, leaf) = spelled.rsplit_once('.').unwrap_or(("", spelled.as_str()));
+    wire_type_index(ctx)
+        .get(leaf)
+        .into_iter()
+        .flatten()
+        .filter(|(module, _)| owner.is_empty() || module == owner)
+        .cloned()
+        .collect()
 }
 
-const MODULE_WIRE_CONTRACT_NAME: &str = "wire_contract";
-
-/// The `VariantEncoding` node a module's data item `name` denotes: declared in the module, or
-/// imported by name, following `data x: VariantEncoding = other` aliases. `None` when the module
-/// neither declares nor imports the name; `Err` on a chain that does not end in an encoding.
-fn resolve_module_encoding(
-    modules: &std::collections::HashMap<String, Rc<TypedModule>>,
-    module_path: &str,
-    name: &str,
-    fuel: usize,
+/// The wire policy a coproduct declaration is SENT and READ under: the emitter's own resolution
+/// of that declaration's `CoproductWireContract` row, else its declaring module's
+/// `wire_contract` — one contract row decides the emitted crate's serde attributes and the
+/// interpreter's bytes in both directions.
+pub(crate) fn wire_coproduct_policy(
     ctx: &InterpContext,
-) -> Option<Result<Rc<Node>, String>> {
-    if fuel == 0 {
-        return Some(Err(format!(
-            "alias chain through {}.{} exceeds its bound",
-            module_path, name
-        )));
+    declaring_module: &str,
+    coproduct_name: &str,
+    coproduct: &Rc<Node>,
+) -> Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde> {
+    match wire_declared_coproduct_policy(ctx, declaring_module, coproduct_name, coproduct) {
+        Some(policy) => policy,
+        std::option::Option::None => crate::v1_compiler_emit_rust::rust_tagged_object_policy(),
     }
-    let tm = modules.get(module_path)?;
-    let si = ctx.si();
-    for item in tm.items.iter() {
-        if item_kind(Rc::clone(item)) != ItemKind::DataItem
-            || authored_name_at(si.clone(), Rc::clone(item)) != name
-        {
-            continue;
-        }
-        let Some(body) = item.body.clone() else {
-            return Some(Err(format!("{}.{} has no initializer", module_path, name)));
-        };
-        if let ExprData::ExprVar { .. } = &*body.expr_data {
-            let alias = crate::v1_std_core::expr_var_name_at(body.clone(), si.clone());
-            return Some(
-                resolve_module_encoding(modules, module_path, &alias, fuel - 1, ctx)
-                    .unwrap_or_else(|| {
-                        Err(format!(
-                            "{}.{} aliases {}, which resolves nowhere",
-                            module_path, name, alias
-                        ))
-                    }),
-            );
-        }
-        return Some(Ok(body));
-    }
-    for imp in crate::v1_std_core::module_imports(tm.module.clone()).iter() {
-        if import_is_all(imp.clone()) {
-            continue;
-        }
-        if import_specific_names_at(imp.clone(), si.clone())
-            .iter()
-            .any(|imported| imported == name)
-        {
-            let source = authored_name_at(si.clone(), imp.clone());
-            return Some(
-                resolve_module_encoding(modules, &source, name, fuel - 1, ctx).unwrap_or_else(
-                    || {
-                        Err(format!(
-                            "{} imports {} from {}, which does not declare it",
-                            module_path, name, source
-                        ))
-                    },
-                ),
-            );
-        }
-    }
-    None
 }
 
-pub(crate) fn build_coproduct_wire_contract_index(
+type WireContractRows = (
+    Rc<im::Vector<Rc<Node>>>,
+    Rc<im::Vector<Rc<crate::v1_compiler_infer_types::DeclaredWireContractRow>>>,
+);
+
+/// The policy ONLY when a contract declares one — the row naming this coproduct, or its declaring
+/// module's `wire_contract`. `None` means the coproduct declares no wire spelling at all, which the
+/// reader refuses rather than guessing: no service answers with the default `{"_variant": ...}`
+/// object, so accepting it would hide a missing row (the rule `rest_exchange_replay` pins).
+pub(crate) fn wire_declared_coproduct_policy(
     ctx: &InterpContext,
-) -> CoproductWireContractIndex {
-    // Row admission and target reading are the emitter's predicates, not a second copy:
-    // `is_coproduct_wire_contract_row` (typed CoproductWireContract imported from
-    // std.serialization, not a local homonym, both fields present) and
-    // `coproduct_decl_ref_decl_name`. The DeclarationRef's module_path is the one field the
-    // emitter has no reader for, because it only ever matches rows in the declaring module.
+    declaring_module: &str,
+    coproduct_name: &str,
+    coproduct: &Rc<Node>,
+) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
     use crate::v1_compiler_emit_rust::{
-        coproduct_decl_ref_decl_name, coproduct_wire_contract_encoding, field_value_by_name,
-        is_coproduct_wire_contract_row, record_string_field,
+        closure_wire_contract_rows, declared_coproduct_wire_policy, typed_module_nodes,
+        wire_context_for_module,
     };
-    let si = ctx.si();
-    let mut encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>> =
-        std::collections::HashMap::new();
-    for tm in ctx.modules.iter() {
-        let imports = crate::v1_std_core::module_imports(tm.module.clone());
-        for item in tm.items.iter() {
-            if !is_coproduct_wire_contract_row(
-                Rc::clone(item),
-                tm.items.clone(),
-                imports.clone(),
-                si.clone(),
-            ) {
-                continue;
-            }
-            let Some(body) = item.body.clone() else {
-                continue;
-            };
-            let Some(decl_name) = coproduct_decl_ref_decl_name(body.clone(), si.clone()) else {
-                continue;
-            };
-            let Some(module_path) = field_value_by_name(body, "coproduct".to_string(), si.clone())
-                .and_then(|r| record_string_field(r, "module_path".to_string(), si.clone()))
-            else {
-                continue;
-            };
-            let Some(encoding) = coproduct_wire_contract_encoding(Rc::clone(item), si.clone())
-            else {
-                continue;
-            };
-            encodings
-                .entry((module_path, decl_name))
-                .or_default()
-                .push(encoding);
+    let key = format!("{declaring_module}::{coproduct_name}");
+    if let Some(found) = ctx.wire_policy_index.borrow().get(&key) {
+        return found.clone();
+    }
+    // A potential row excluded from checking is not evidence that the
+    // default encoding applies. Never use the raw row to choose an encoding.
+    for name in [Some(coproduct_name.to_owned()), None] {
+        if let Some(span) = ctx.omitted.wire.get(&(declaring_module.to_owned(), name)) {
+            let at = crate::v1_std_core::render_span_location(span.clone(), ctx.si());
+            let used = crate::v1_std_core::render_span_location(coproduct.span.clone(), ctx.si());
+            return Some(crate::v1_compiler_emit_rust::rust_serde_policy_error(
+                format!("{key} needs an excluded wire candidate at {at}, consulted at {used}"),
+            ));
         }
     }
-    let modules: std::collections::HashMap<String, Rc<TypedModule>> = ctx
-        .modules
-        .iter()
-        .map(|tm| {
-            (
-                authored_name_at(si.clone(), tm.module.clone()),
-                Rc::clone(tm),
-            )
-        })
-        .collect();
-    let module_defaults = modules
-        .keys()
-        .filter_map(|path| {
-            resolve_module_encoding(&modules, path, MODULE_WIRE_CONTRACT_NAME, 32, ctx)
-                .map(|resolved| (path.clone(), resolved))
-        })
-        .collect();
-    CoproductWireContractIndex {
-        encodings,
-        module_defaults,
-    }
-}
-
-/// The wire spelling of `arm` under a `VariantNaming`, through the emitter's own spelling
-/// authority (`v1.compiler.emit_core_support` `to_snake` / `to_screaming_snake`), so the
-/// interpreter and the emitted crate read one contract row to one spelling.
-fn variant_wire_spelling(naming: &str, arm: &str) -> Option<String> {
-    use crate::v1_compiler_emit_core_support::{to_screaming_snake, to_snake};
-    match naming {
-        "AsAuthored" => Some(arm.to_string()),
-        "SnakeCase" => Some(to_snake(arm.to_string())),
-        "ScreamingSnakeCase" => Some(to_screaming_snake(arm.to_string())),
-        _ => None,
-    }
+    let si = ctx.si();
+    let cached = ctx.wire_contract_rows.borrow().clone();
+    let (module_nodes, rows) = match cached {
+        Some(read) => read,
+        None => {
+            let nodes = typed_module_nodes(ctx.modules.clone());
+            let rows = closure_wire_contract_rows(ctx.modules.clone(), nodes.clone(), si.clone());
+            let read = (nodes, rows);
+            *ctx.wire_contract_rows.borrow_mut() = Some(read.clone());
+            read
+        }
+    };
+    let wire = wire_context_for_module(
+        declaring_module.to_string(),
+        ctx.typed_module_for_authored_path(declaring_module),
+        ctx.typed_module_for_authored_path(&format!("{declaring_module}_contracts")),
+        rows,
+        module_nodes,
+        si.clone(),
+    );
+    let policy =
+        declared_coproduct_wire_policy(coproduct_name.to_string(), Rc::clone(coproduct), wire, si);
+    ctx.wire_policy_index
+        .borrow_mut()
+        .insert(key, policy.clone());
+    policy
 }
 
 fn json_kind(json: &serde_json::Value) -> &'static str {
@@ -25531,6 +26105,15 @@ fn decode_json_by_declared_field(
     field: &Rc<Node>,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
+    if json.is_null()
+        && matches!(
+            field.inferred.as_deref(),
+            Some(InferredNode::Resolved { .. })
+        )
+    {
+        // `map_response_to_value_json` decides by the declaration whether this is absence.
+        return Ok(Value::Null);
+    }
     let path = authored_name_at(ctx.si(), field.clone());
     decode_json_by_declared_field_at(json, field, &path, ctx)
 }
@@ -25543,9 +26126,30 @@ fn decode_json_by_declared_field_at(
 ) -> Result<Value, RestResponseDecodeRefusal> {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            decode_json_by_declared_type(json, node, path, ctx)
+            let value = decode_json_by_declared_type(json, node, path, ctx)?;
+            Ok(present_arm(value, ctx, || {
+                rest_output_child_is_optional(field)
+            }))
         }
         _ => Ok(json_to_value(json, ctx)),
+    }
+}
+
+/// A present optional is carried bare here, and its `match` goes by the arm's name: an arm of the
+/// payload's own type called `Absent` or `Present` would answer for it, so that one is wrapped.
+fn present_arm(value: Value, ctx: &InterpContext, optional: impl Fn() -> bool) -> Value {
+    match &value {
+        Value::Variant {
+            type_name,
+            variant_name,
+            ..
+        } if matches!(ctx.resolve(*variant_name).as_str(), "Absent" | "Present")
+            && !ctx.sym_eq(*type_name, "Optional")
+            && optional() =>
+        {
+            optional_present(value, ctx)
+        }
+        _ => value,
     }
 }
 
@@ -25556,18 +26160,37 @@ fn decode_json_by_declared_type(
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
     if json.is_null() {
-        return Ok(Value::Null);
+        return Ok(json_to_value(json, ctx));
     }
+    let written = ty;
+    let ty = &wire_declared_shape(ty, ctx);
+    let container = wire_container(ty, ctx);
     let name = authored_name_at(ctx.si(), ty.clone());
-    if name.rsplit('.').next() == Some("List") {
+    if container == Some("List") {
         return match (json, ty.children.first()) {
             (serde_json::Value::Array(items), Some(element)) => {
                 let mut out = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let at = format!("{}[{}]", path, i);
-                    out.push(decode_json_by_declared_field_at(item, element, &at, ctx)?);
+                    out.push(decode_json_by_declared_type(item, element, &at, ctx)?);
                 }
                 Ok(list_value(out))
+            }
+            _ => Ok(json_to_value(json, ctx)),
+        };
+    }
+    if container == Some("Map") {
+        return match (json, ty.children.last()) {
+            (serde_json::Value::Object(members), Some(value_type)) if ty.children.len() == 2 => {
+                let mut entries: HamtMap<CanonKey, Value> = HamtMap::new();
+                for (key, member) in members {
+                    let at = format!("{path}[*]");
+                    let decoded = decode_json_by_declared_type(member, value_type, &at, ctx)?;
+                    if let Some(key) = CanonKey::new(str_value(key)) {
+                        entries.insert(key, decoded);
+                    }
+                }
+                Ok(map_value(entries))
             }
             _ => Ok(json_to_value(json, ctx)),
         };
@@ -25581,12 +26204,13 @@ fn decode_json_by_declared_type(
     // `T?` on the wire is T or null; null returned above, so a present value decodes as the declared T
     // (a present value is carried raw, as `json_to_value` carries it). Without this the declared type
     // under the optional layer was never consulted.
-    if name.rsplit('.').next() == Some("Optional") {
+    if container == Some("Optional") {
         if let Some(inner) = ty.children.first() {
-            return decode_json_by_declared_type(json, inner, path, ctx);
+            return decode_json_by_declared_type(json, inner, path, ctx)
+                .map(|value| present_arm(value, ctx, || true));
         }
     }
-    if name.rsplit('.').next() == Some("ExactDecimal") {
+    if wire_is_exact_decimal(ty, ctx) {
         if let serde_json::Value::Number(n) = json {
             let text = n.to_string();
             return match exact_decimal_from_json_number_text(&text) {
@@ -25622,12 +26246,18 @@ fn decode_json_by_declared_type(
             // A payload-carrying coproduct is not a JSON string and is outside this decode.
             return Ok(json_to_value(json, ctx));
         }
-        if json.is_boolean() && name.rsplit('.').next() == Some("Bool") {
+        if json.is_boolean()
+            && name.rsplit('.').next() == Some("Bool")
+            && wire_type_is_from(ty, "Bool", "std.types", ctx)
+        {
             // `Bool = True | False` is carried natively (`Value::Bool`), and a JSON boolean is
             // its wire form; every other nullary coproduct is spelled as a string.
             return Ok(json_to_value(json, ctx));
         }
-        return decode_nullary_coproduct(json, ty, &name, path, ctx);
+        let value = decode_nullary_coproduct(json, ty, &name, path, ctx)?;
+        return Ok(present_arm(value, ctx, || {
+            wire_declared_reading(written, ctx).optional
+        }));
     }
     if let serde_json::Value::Object(obj) = json {
         if ty.connective == Connective::Conj && !ty.children.is_empty() {
@@ -25689,12 +26319,26 @@ fn decode_json_by_declared_type(
                     fields.insert(ck, decoded);
                 }
             }
+            // A nested record of a declared reply stays an anonymous MAP, as on main. The encoder,
+            // not the value, owns the wire form: a program that reads an answer and sends it on gets
+            // its keys from the DECLARED TYPE at the place it sends (cli_run::value_to_wire_json_at),
+            // so `issuer_uri` in the map comes out as `issuerUri` without the value gaining a label
+            // it never had.
             return Ok(map_value(fields));
         }
     }
     Ok(json_to_value(json, ctx))
 }
 
+/// READ a nullary coproduct member under the encoding its DECLARATION declares — the same
+/// `RustEnumWireSerde` the emitter writes into the generated enum's serde attributes, so a declared
+/// `StringVariant` answers as a JSON string spelled by the declared naming. Before this the reader
+/// compared the encoding and naming nodes by their SHORT names, so a row written the way main
+/// authors them (`std.serialization.StringVariant`, which is every row in this repository) matched
+/// nothing and every declared coproduct refused. A coproduct that declares no wire spelling at all
+/// still refuses, whatever the shape of the answer: no service answers with the default
+/// `{"_variant": ...}` object, so accepting it would hide a missing row. A contract that cannot be
+/// applied refuses AT THE CONTRACT (gunbc.design_argument::fail_closed).
 fn decode_nullary_coproduct(
     json: &serde_json::Value,
     ty: &Rc<Node>,
@@ -25702,62 +26346,38 @@ fn decode_nullary_coproduct(
     path: &str,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    use crate::v1_compiler_emit_rust::naming_policy_node;
+    use crate::v1_compiler_emit_rust::{data_path_wire_variant_tag, policy_is_string_variant};
     let refuse = |cause| RestResponseDecodeRefusal {
         field_path: path.to_string(),
         coproduct: name.to_string(),
         cause,
-    };
-    let serde_json::Value::String(spelling) = json else {
-        return Err(refuse(RestResponseDecodeCause::NotAString {
-            json_kind: json_kind(json),
-        }));
     };
     let Some(module_path) =
         crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
     else {
         return Err(refuse(RestResponseDecodeCause::DeclarationUnresolved));
     };
-    let index = ctx.coproduct_wire_contract_index();
-    let encoding = match index
-        .encodings
-        .get(&(module_path.clone(), name.to_string()))
-    {
-        None => match index.module_defaults.get(&module_path) {
-            Some(Ok(encoding)) => Rc::clone(encoding),
-            Some(Err(cause)) => {
-                return Err(refuse(
-                    RestResponseDecodeCause::ModuleWireContractUnresolved {
-                        cause: cause.clone(),
-                    },
-                ))
-            }
-            None => return Err(refuse(RestResponseDecodeCause::NoWireContract)),
-        },
-        Some(rows) if rows.len() == 1 => Rc::clone(&rows[0]),
-        Some(rows) => {
-            return Err(refuse(RestResponseDecodeCause::AmbiguousWireContract {
-                count: rows.len(),
-            }))
-        }
+    let Some(policy) = wire_declared_coproduct_policy(ctx, &module_path, name, ty) else {
+        return Err(refuse(RestResponseDecodeCause::NoWireContract));
     };
-    let encoding_name = authored_name_at(ctx.si(), encoding.clone());
-    if encoding_name != "StringVariant" {
-        return Err(refuse(RestResponseDecodeCause::UnsupportedEncoding {
-            encoding: encoding_name,
+    if let Some(message) = policy.error_message.clone() {
+        return Err(refuse(RestResponseDecodeCause::ContractUnusable {
+            message,
         }));
     }
-    let naming = naming_policy_node(encoding, ctx.si())
-        .map(|n| authored_name_at(ctx.si(), n))
-        .unwrap_or_default();
+    if !policy_is_string_variant(policy.clone()) {
+        return Err(refuse(RestResponseDecodeCause::UnsupportedEncoding {
+            encoding: policy.enum_attr.clone(),
+        }));
+    }
+    let serde_json::Value::String(spelling) = json else {
+        return Err(refuse(RestResponseDecodeCause::NotAString {
+            json_kind: json_kind(json),
+        }));
+    };
     for arm in ty.children.iter() {
         let arm_name = authored_name_at(ctx.si(), arm.clone());
-        let Some(wire) = variant_wire_spelling(&naming, &arm_name) else {
-            return Err(refuse(RestResponseDecodeCause::UnsupportedNaming {
-                naming,
-            }));
-        };
-        if wire == *spelling {
+        if data_path_wire_variant_tag(arm_name.clone(), policy.clone()) == Some(spelling.clone()) {
             return Ok(Value::Variant {
                 type_name: ctx.sym(name),
                 variant_name: ctx.sym(&arm_name),
@@ -26034,7 +26654,7 @@ fn eval_mock_response(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<V
 
 fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.indexes.service_ops.contains_key("Filesystem.Read") {
-        return Err(if ctx.execution_mode.is_hermetic() {
+        return Err(if execution_mode_is_hermetic(ctx.execution_mode) {
             InterpError::TypeError {
                 msg:
                     "hermetic mode: filesystem_read requires Filesystem.Read in the import \
@@ -26135,6 +26755,7 @@ fn toolchain_probe_refused(ctx: &InterpContext, cause: &str, fields: Vec<(&str, 
 }
 
 fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value {
+    note_effect_observation(ctx);
     use std::path::Path;
     use std::process::Command;
     use std::sync::{Arc, Barrier};
@@ -26298,6 +26919,141 @@ fn require_permitted_transport(
     }
 }
 
+fn emit_host_admitted_names(
+    operation: &str,
+    environment_arg: Option<&Value>,
+) -> InterpResult<Vec<String>> {
+    let val = environment_arg.ok_or_else(|| InterpError::TypeError {
+            msg: format!("{operation} requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
+        })?;
+    let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: environment must be a List<String> of admitted variable names"),
+    })?;
+    items
+        .iter()
+        .map(|v| {
+            free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
+                msg: format!("{operation}: environment entries must be Strings"),
+            })
+        })
+        .collect()
+}
+
+struct EmitHostProcess {
+    workspace_files: Vec<(String, String)>,
+    build_argvs: Vec<Vec<String>>,
+    run_argv: Vec<String>,
+}
+
+fn decode_emit_host_process(
+    operation: &str,
+    arguments: &str,
+    files_arg: Option<&Value>,
+    build_arg: Option<&Value>,
+    run_arg: Option<&Value>,
+    ctx: &InterpContext,
+) -> InterpResult<EmitHostProcess> {
+    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation} requires ({arguments}) arguments"),
+    })?;
+    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: files must be a List of {{path, text}} records"),
+    })?;
+    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
+    for f in &files {
+        match f {
+            Value::Record { fields, .. } => {
+                let field = |name: &str| {
+                    ctx.field(fields, name)
+                        .and_then(free_monoid_to_string)
+                        .ok_or_else(|| InterpError::TypeError {
+                            msg: format!("{operation}: workspace file missing String {name}"),
+                        })
+                };
+                workspace_files.push((field("path")?, field("text")?));
+            }
+            other => {
+                return Err(InterpError::TypeError {
+                    msg: format!(
+                        "{operation}: workspace entry must be a record, got {}",
+                        other.type_label()
+                    ),
+                })
+            }
+        }
+    }
+
+    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation} requires ({arguments}) arguments"),
+    })?;
+    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: build must be a List of argv Lists"),
+    })?;
+    let argv = |input: Option<&Value>, kind: &str, label: &str| -> InterpResult<Vec<String>> {
+        let items = input
+            .and_then(free_monoid_to_vec)
+            .ok_or_else(|| InterpError::TypeError {
+                msg: format!("{operation}: {label} must be a List<String>"),
+            })?;
+        if items.is_empty() {
+            return Err(InterpError::TypeError {
+                msg: format!("{operation}: empty {kind} argv"),
+            });
+        }
+        items
+            .iter()
+            .map(|item| {
+                free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
+                    msg: format!(
+                        "{operation}: {kind} argv element must be String, got {}",
+                        item.type_label()
+                    ),
+                })
+            })
+            .collect()
+    };
+    let build_argvs = build_lists
+        .iter()
+        .map(|v| argv(Some(v), "build", "build argv"))
+        .collect::<InterpResult<_>>()?;
+    let run_argv = argv(run_arg, "run", "run")?;
+    Ok(EmitHostProcess {
+        workspace_files,
+        build_argvs,
+        run_argv,
+    })
+}
+
+#[test]
+fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution() {
+    let ctx = witness_carrier::test_ctx();
+    let empty = list_value(Vec::new());
+    let run = list_value(vec![str_value("tool"), str_value("two words")]);
+    let build = list_value(vec![run.clone()]);
+    for op in ["emit_host_run_transport", "emit_host_run_transport_cached"] {
+        let decode = |build, run| {
+            decode_emit_host_process(
+                op,
+                "files, build, run",
+                Some(&empty),
+                Some(build),
+                Some(run),
+                &ctx,
+            )
+        };
+        let spec = decode(&build, &run).unwrap();
+        assert_eq!(spec.run_argv, ["tool", "two words"]);
+        assert_eq!(spec.build_argvs, [spec.run_argv]);
+        let bad_build = list_value(vec![empty.clone()]);
+        assert!(
+            matches!(decode(&bad_build,&run), Err(InterpError::TypeError{msg}) if msg == format!("{op}: empty build argv"))
+        );
+        assert!(
+            matches!(decode(&empty,&empty), Err(InterpError::TypeError{msg}) if msg == format!("{op}: empty run argv"))
+        );
+    }
+}
+
 fn eval_emit_host_run_transport_builtin(
     admission_arg: Option<&Value>,
     files_arg: Option<&Value>,
@@ -26309,112 +27065,17 @@ fn eval_emit_host_run_transport_builtin(
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport")?;
-    let admitted_names: Vec<String> = {
-        let val = environment_arg.ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
-        })?;
-        let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport: environment must be a List<String> of admitted variable names"),
-        })?;
-        items
-            .iter()
-            .map(|v| {
-                free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
-                    msg: format!("emit_host_run_transport: environment entries must be Strings"),
-                })
-            })
-            .collect::<InterpResult<Vec<String>>>()?
-    };
+    let admitted_names = emit_host_admitted_names("emit_host_run_transport", environment_arg)?;
     let build_environment = emit_host_constructed_build_environment(&admitted_names);
 
-    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport requires (files, build, run) arguments".to_string(),
-    })?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport: files must be a List of {path, text} records".to_string(),
-    })?;
-    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
-    for f in &files {
-        match f {
-            Value::Record { fields, .. } => {
-                let path = ctx
-                    .field(fields, "path")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport: workspace file missing String path"
-                            .to_string(),
-                    })?;
-                let text = ctx
-                    .field(fields, "text")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport: workspace file missing String text"
-                            .to_string(),
-                    })?;
-                workspace_files.push((path, text));
-            }
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport: workspace entry must be a record, got {}",
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-
-    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport requires (files, build, run) arguments".to_string(),
-    })?;
-    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport: build must be a List of argv Lists".to_string(),
-    })?;
-    let mut build_argvs: Vec<Vec<String>> = Vec::with_capacity(build_lists.len());
-    for argv_val in &build_lists {
-        let argv_items = free_monoid_to_vec(argv_val).ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_run_transport: build argv must be a List<String>".to_string(),
-        })?;
-        let mut argv: Vec<String> = Vec::with_capacity(argv_items.len());
-        for item in &argv_items {
-            let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport: build argv element must be String, got {}",
-                    item.type_label()
-                ),
-            })?;
-            argv.push(s);
-        }
-        if argv.is_empty() {
-            return Err(InterpError::TypeError {
-                msg: "emit_host_run_transport: empty build argv".to_string(),
-            });
-        }
-        build_argvs.push(argv);
-    }
-
-    let run_arg_items =
-        run_arg
-            .and_then(free_monoid_to_vec)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "emit_host_run_transport: run must be a List<String>".to_string(),
-            })?;
-    let mut run_argv: Vec<String> = Vec::with_capacity(run_arg_items.len());
-    for item in &run_arg_items {
-        let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "emit_host_run_transport: run argv element must be String, got {}",
-                item.type_label()
-            ),
-        })?;
-        run_argv.push(s);
-    }
-    if run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "emit_host_run_transport: empty run argv".to_string(),
-        });
-    }
-
+    let process = decode_emit_host_process(
+        "emit_host_run_transport",
+        "files, build, run",
+        files_arg,
+        build_arg,
+        run_arg,
+        ctx,
+    )?;
     use std::sync::atomic::{AtomicU64, Ordering};
     static EMIT_HOST_WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
     let workspace = std::env::temp_dir().join(format!(
@@ -26428,10 +27089,9 @@ fn eval_emit_host_run_transport_builtin(
 
     let result = emit_host_run_transport_in_workspace(
         &workspace,
-        &workspace_files,
-        &build_argvs,
-        &run_argv,
+        &process,
         &build_environment,
+        EmitHostWorkspace::Temporary,
         ctx,
     );
     if let Err(cleanup) = std::fs::remove_dir_all(&workspace) {
@@ -26471,8 +27131,6 @@ fn eval_emit_host_run_transport_builtin(
 /// component stays the key. Opt-in; only the declared /tmp/gunbc_ scratch prefix
 /// (std.emit_on_demand root authority) is rebased, so an arbitrary caller path never silently
 /// moves. SINGLE authority for every host op on the native-cache namespace: the cached run
-/// transport AND emit_host_native_cache_evict share this mapping, so eviction targets the
-/// workspace the transport warms (a fork here silently un-evicts).
 ///
 /// NO HOST-GLOBAL DEFAULT. With GUNBC_NATIVE_CACHE_ROOT unset the namespace used to land at its
 /// literal /tmp/gunbc_ spelling: one directory shared by every user and every runner instance on
@@ -26486,23 +27144,30 @@ fn eval_emit_host_run_transport_builtin(
 /// ("current package believes it's in a workspace when it's not"), measured. The content-hash
 /// components are untouched, so this moves WHERE and never WHAT. With neither variable set the
 /// namespace refuses rather than falling back to /tmp.
-fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
-    let configured = std::env::var("GUNBC_NATIVE_CACHE_ROOT")
-        .ok()
-        .filter(|root| !root.trim().is_empty());
-    let root = match configured {
-        Some(root) => root,
-        None if native_cache_namespace_rest(&workspace_dir).is_none() => return Ok(workspace_dir),
-        None => native_cache_user_root(
+pub(crate) fn native_cache_base_root() -> Option<String> {
+    configured_native_cache_root().or_else(|| {
+        native_cache_user_root(
             std::env::var("XDG_CACHE_HOME").ok().as_deref(),
             std::env::var("HOME").ok().as_deref(),
         )
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "native cache: neither XDG_CACHE_HOME nor HOME names a user cache directory, and \
+    })
+}
+
+fn configured_native_cache_root() -> Option<String> {
+    std::env::var("GUNBC_NATIVE_CACHE_ROOT")
+        .ok()
+        .filter(|root| !root.trim().is_empty())
+}
+
+fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
+    if native_cache_namespace_rest(&workspace_dir).is_none() {
+        return Ok(workspace_dir);
+    }
+    let root = native_cache_base_root().ok_or_else(|| InterpError::TypeError {
+        msg: "native cache: neither XDG_CACHE_HOME nor HOME names a user cache directory, and \
                   the native cache has no host-global fallback; set GUNBC_NATIVE_CACHE_ROOT"
-                .to_string(),
-        })?,
-    };
+            .to_string(),
+    })?;
     Ok(native_cache_rebased(&workspace_dir, &root))
 }
 
@@ -26586,42 +27251,6 @@ mod native_cache_root_tests {
     }
 }
 
-/// Evict one native-cache workspace (the witness content-change/cold legs' evictor). Beside
-/// the cached transport so both sides of the lifecycle read the SAME rebase mapping; a
-/// shell.Remove on the .dag-composed /tmp path would miss a rebased workspace and leave it
-/// falsely warm. Wet-only like the transport's other host effects; an absent workspace is a
-/// no-op success (idempotent).
-fn eval_emit_host_native_cache_evict_builtin(
-    workspace_dir_arg: Option<&Value>,
-    ctx: &InterpContext,
-) -> InterpResult<Value> {
-    ctx.effect_observation_count
-        .set(ctx.effect_observation_count.get().wrapping_add(1));
-    if ctx.execution_mode.is_hermetic() {
-        return Err(InterpError::HostEffectRefused {
-            operation: "emit_host_native_cache_evict".to_string(),
-            ground: EffectRefusalGround::FilesystemRemoval,
-        });
-    }
-    let workspace_dir =
-        free_monoid_to_string(workspace_dir_arg.ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_native_cache_evict requires a workspace_dir argument".to_string(),
-        })?)
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_native_cache_evict: workspace_dir must be String".to_string(),
-        })?;
-    let workspace_dir = native_cache_rebase_workspace_dir(workspace_dir)?;
-    match std::fs::remove_dir_all(&workspace_dir) {
-        Ok(()) => Ok(Value::Bool(true)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Bool(true)),
-        Err(e) => Err(InterpError::host_io(
-            "emit_host_native_cache_evict: remove",
-            std::path::Path::new(&workspace_dir),
-            &e,
-        )),
-    }
-}
-
 fn eval_emit_host_run_transport_cached_builtin(
     admission_arg: Option<&Value>,
     workspace_dir_arg: Option<&Value>,
@@ -26634,25 +27263,8 @@ fn eval_emit_host_run_transport_cached_builtin(
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport_cached")?;
-    let admitted_names: Vec<String> = {
-        let val = environment_arg.ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport_cached requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
-        })?;
-        let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport_cached: environment must be a List<String> of admitted variable names"),
-        })?;
-        items
-            .iter()
-            .map(|v| {
-                free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport_cached: environment entries must be Strings"
-                    ),
-                })
-            })
-            .collect::<InterpResult<Vec<String>>>()?
-    };
-
+    let admitted_names =
+        emit_host_admitted_names("emit_host_run_transport_cached", environment_arg)?;
     let workspace_dir = free_monoid_to_string(workspace_dir_arg.ok_or_else(|| {
         InterpError::TypeError {
             msg:
@@ -26664,147 +27276,21 @@ fn eval_emit_host_run_transport_cached_builtin(
         msg: "emit_host_run_transport_cached: workspace_dir must be String".to_string(),
     })?;
 
-    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments"
-            .to_string(),
-    })?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached: files must be a List of {path, text} records"
-            .to_string(),
-    })?;
-    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
-    for f in &files {
-        match f {
-            Value::Record { fields, .. } => {
-                let path = ctx
-                    .field(fields, "path")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport_cached: workspace file missing String path"
-                            .to_string(),
-                    })?;
-                let text = ctx
-                    .field(fields, "text")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport_cached: workspace file missing String text"
-                            .to_string(),
-                    })?;
-                workspace_files.push((path, text));
-            }
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport_cached: workspace entry must be a record, got {}",
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-
-    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments"
-            .to_string(),
-    })?;
-    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached: build must be a List of argv Lists".to_string(),
-    })?;
-    let mut build_argvs: Vec<Vec<String>> = Vec::with_capacity(build_lists.len());
-    for argv_val in &build_lists {
-        let argv_items = free_monoid_to_vec(argv_val).ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_run_transport_cached: build argv must be a List<String>".to_string(),
-        })?;
-        let mut argv: Vec<String> = Vec::with_capacity(argv_items.len());
-        for item in &argv_items {
-            let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport_cached: build argv element must be String, got {}",
-                    item.type_label()
-                ),
-            })?;
-            argv.push(s);
-        }
-        if argv.is_empty() {
-            return Err(InterpError::TypeError {
-                msg: "emit_host_run_transport_cached: empty build argv".to_string(),
-            });
-        }
-        build_argvs.push(argv);
-    }
-
-    let run_arg_items =
-        run_arg
-            .and_then(free_monoid_to_vec)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "emit_host_run_transport_cached: run must be a List<String>".to_string(),
-            })?;
-    let mut run_argv: Vec<String> = Vec::with_capacity(run_arg_items.len());
-    for item in &run_arg_items {
-        let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "emit_host_run_transport_cached: run argv element must be String, got {}",
-                item.type_label()
-            ),
-        })?;
-        run_argv.push(s);
-    }
-    if run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "emit_host_run_transport_cached: empty run argv".to_string(),
-        });
-    }
-
-    run_cached_process_spec(
+    let process = decode_emit_host_process(
+        "emit_host_run_transport_cached",
+        "workspace_dir, files, build, run",
+        files_arg,
+        build_arg,
+        run_arg,
         ctx,
-        workspace_dir,
-        &workspace_files,
-        &build_argvs,
-        &run_argv,
-        false,
-        &admitted_names,
-    )
-}
-
-/// Native-bundle execution seam used by the production selector. The `.dag` selector owns
-/// the exact files and argv values; this seed helper only realizes that typed process spec
-/// through the same cache/toolchain identity path as `emit_host_run_transport_cached`.
-pub fn run_native_bundle_process_cached(
-    ctx: &InterpContext,
-    workspace_dir: String,
-    workspace_files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
-    admitted_names: &[String],
-) -> InterpResult<Value> {
-    if !ctx.execution_mode.is_wet_dispatch() {
-        return Err(InterpError::TypeError {
-            msg: "native bundle process refuses outside Wet/Record execution mode".to_string(),
-        });
-    }
-    if build_argvs.iter().any(|argv| argv.is_empty()) || run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "native bundle process refuses an empty build/run argv".to_string(),
-        });
-    }
-    run_cached_process_spec(
-        ctx,
-        workspace_dir,
-        workspace_files,
-        build_argvs,
-        run_argv,
-        true,
-        &admitted_names,
-    )
+    )?;
+    run_cached_process_spec(ctx, workspace_dir, &process, &admitted_names)
 }
 
 fn run_cached_process_spec(
     ctx: &InterpContext,
     workspace_dir: String,
-    workspace_files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
-    require_transition_timing: bool,
+    process: &EmitHostProcess,
     admitted_names: &[String],
 ) -> InterpResult<Value> {
     let workspace_dir = native_cache_rebase_workspace_dir(workspace_dir)?;
@@ -26835,10 +27321,10 @@ fn run_cached_process_spec(
     publish_lock.lock().map_err(|e| InterpError::TypeError {
         msg: format!("emit_host_run_transport_cached: publish lock failed: {e}"),
     })?;
-    emit_host_materialize_workspace_files(&realization_workspace, &workspace_files)?;
+    emit_host_materialize_workspace_files(&realization_workspace, &process.workspace_files)?;
     let build_environment = emit_host_constructed_build_environment(admitted_names);
     let resolved_build_context_identity = emit_host_resolved_build_context_identity(
-        &build_argvs,
+        &process.build_argvs,
         &realization_workspace,
         &build_environment,
     )?;
@@ -26851,15 +27337,7 @@ fn run_cached_process_spec(
         )
     })?;
 
-    emit_host_run_transport_cached_in_workspace(
-        &workspace,
-        &workspace_files,
-        &build_argvs,
-        &run_argv,
-        &build_environment,
-        ctx,
-        require_transition_timing,
-    )
+    emit_host_run_transport_cached_in_workspace(&workspace, process, &build_environment, ctx)
 }
 
 /// Host-tool program resolution for the emit-host transports (fleet incident 2026-07-22: srv2
@@ -27117,9 +27595,8 @@ fn observe_tool_identity(
         return Err(InterpError::TypeError {
             msg: format!(
                 "emit_host_run_transport_cached: version probe for {requested:?} \
-                 exited {}: {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr)
+                 exited {}; its error output is not shown",
+                output.status
             ),
         });
     }
@@ -27222,38 +27699,45 @@ fn emit_host_materialize_workspace_files(
     workspace: &std::path::Path,
     files: &[(String, String)],
 ) -> InterpResult<()> {
+    materialize_emit_host_files(
+        workspace,
+        files,
+        "emit_host_run_transport_cached",
+        "emit_host_run_transport_cached: mkdir",
+        "emit_host_run_transport_cached: write",
+    )
+}
+
+fn materialize_emit_host_files(
+    workspace: &std::path::Path,
+    files: &[(String, String)],
+    operation: &str,
+    mkdir: &'static str,
+    write: &'static str,
+) -> InterpResult<()> {
     use std::path::Component;
 
     for (rel, text) in files {
         let p = std::path::Path::new(rel);
         if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err(InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport_cached: workspace path escapes workspace: {rel}"
-                ),
+                msg: format!("{operation}: workspace path escapes workspace: {rel}"),
             });
         }
         let full = workspace.join(p);
         if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                InterpError::host_io("emit_host_run_transport_cached: mkdir", parent, &e)
-            })?;
+            std::fs::create_dir_all(parent).map_err(|e| InterpError::host_io(mkdir, parent, &e))?;
         }
-        std::fs::write(&full, text).map_err(|e| {
-            InterpError::host_io("emit_host_run_transport_cached: write", &full, &e)
-        })?;
+        std::fs::write(&full, text).map_err(|e| InterpError::host_io(write, &full, &e))?;
     }
     Ok(())
 }
 
 fn emit_host_run_transport_cached_in_workspace(
     workspace: &std::path::Path,
-    files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
+    process: &EmitHostProcess,
     build_environment: &EmitHostBuildEnvironment,
     ctx: &InterpContext,
-    require_transition_timing: bool,
 ) -> InterpResult<Value> {
     let ready_marker = workspace.join(".native_ready");
     let cold_compile_receipt = workspace.join(".native_cold_compile_nanos");
@@ -27263,11 +27747,10 @@ fn emit_host_run_transport_cached_in_workspace(
     let cold_control = std::env::var("GUNBC_CI_NATIVE_CACHE_COLD_CONTROL")
         .map(|v| v == "1")
         .unwrap_or(false);
-    // An ABSENT receipt is the ordinary warm miss. Any other read failure is the host refusing,
-    // and is refused as such rather than absorbed into a rebuild that hides it.
-    let recorded_cold_compile_nanos = match std::fs::read_to_string(&cold_compile_receipt) {
-        Ok(s) => s.trim().parse::<u128>().ok().filter(|n| *n > 0),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+    // A missing receipt is allowed. Preserve other host read errors.
+    match std::fs::read_to_string(&cold_compile_receipt) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
             return Err(InterpError::host_io(
                 "emit_host_run_transport_cached: read cold compile receipt",
@@ -27276,11 +27759,7 @@ fn emit_host_run_transport_cached_in_workspace(
             ))
         }
     };
-    // The timing receipt is part of readiness for the production transition: an old marker
-    // without its measured cold wall is a warm miss and widens to a rebuild, never a zero.
-    let compile_skipped = !cold_control
-        && ready_marker.exists()
-        && (!require_transition_timing || recorded_cold_compile_nanos.is_some());
+    let compile_skipped = !cold_control && ready_marker.exists();
     eprintln!(
         "[native-cache] key={} compile_skipped={} cold_control={}",
         workspace
@@ -27291,50 +27770,96 @@ fn emit_host_run_transport_cached_in_workspace(
         cold_control
     );
 
+    let mode = if compile_skipped {
+        EmitHostWorkspace::Warm
+    } else {
+        EmitHostWorkspace::Cold {
+            ready_marker,
+            cold_compile_receipt,
+        }
+    };
+    emit_host_run_transport_in_workspace(workspace, process, build_environment, mode, ctx)
+}
+
+enum EmitHostWorkspace {
+    Temporary,
+    Cold {
+        ready_marker: std::path::PathBuf,
+        cold_compile_receipt: std::path::PathBuf,
+    },
+    Warm,
+}
+
+fn emit_host_run_transport_in_workspace(
+    workspace: &std::path::Path,
+    process: &EmitHostProcess,
+    build_environment: &EmitHostBuildEnvironment,
+    mode: EmitHostWorkspace,
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    let operation = match mode {
+        EmitHostWorkspace::Temporary => {
+            materialize_emit_host_files(
+                workspace,
+                &process.workspace_files,
+                "emit_host_run_transport",
+                "emit_host_run_transport: mkdir",
+                "emit_host_run_transport: write",
+            )?;
+            "emit_host_run_transport"
+        }
+        EmitHostWorkspace::Cold { .. } => {
+            emit_host_materialize_workspace_files(workspace, &process.workspace_files)?;
+            "emit_host_run_transport_cached"
+        }
+        EmitHostWorkspace::Warm => "emit_host_run_transport_cached",
+    };
     let target_dir = workspace.join("target");
-    let run_command = |argv: &[String]| -> InterpResult<std::process::Output> {
+    let mut build_log = Vec::new();
+    let mut logged = |argv: &[String]| -> InterpResult<std::process::Output> {
         let program = resolve_host_tool_program(&argv[0])?;
         let mut command = std::process::Command::new(&program);
         command.args(&argv[1..]).current_dir(workspace);
         emit_host_apply_build_environment(&mut command, build_environment);
         command.env("CARGO_TARGET_DIR", &target_dir);
-        command.output().map_err(|e| {
-            host_tool_spawn_failure("emit_host_run_transport_cached", &argv[0], &program, &e)
-        })
-    };
-
-    if !compile_skipped {
-        emit_host_materialize_workspace_files(workspace, files)?;
-
-        let mut build_log: Vec<Value> = Vec::new();
-        let compile_started = std::time::Instant::now();
-        for argv in build_argvs {
-            let out = run_command(argv)?;
-            build_log.push(str_value(format!(
-                "{} -> {}",
-                argv.join(" "),
-                process_termination_label(&out.status)
-            )));
-            if !out.status.success() {
-                build_log.push(str_value(String::from_utf8_lossy(&out.stderr).to_string()));
-                return Ok(emit_host_transport_result_value(
-                    "EmitHostBuildStepFailed",
-                    process_termination_value(&out.status, ctx),
-                    &out.stdout,
-                    &out.stderr,
-                    build_log,
-                    ctx,
-                ));
-            }
-        }
-
-        let cold_compile_nanos = compile_started.elapsed().as_nanos();
-        let out = run_command(run_argv)?;
+        let out = command
+            .output()
+            .map_err(|e| host_tool_spawn_failure(operation, &argv[0], &program, &e))?;
         build_log.push(str_value(format!(
             "{} -> {}",
-            run_argv.join(" "),
+            argv.join(" "),
             process_termination_label(&out.status)
         )));
+        Ok(out)
+    };
+    let finish = |phase, out: std::process::Output, log| {
+        Ok(emit_host_transport_result_value(
+            phase,
+            process_termination_value(&out.status, ctx),
+            &out.stdout,
+            &out.stderr,
+            log,
+            ctx,
+        ))
+    };
+    if matches!(mode, EmitHostWorkspace::Warm) {
+        return finish("EmitHostRanWarm", logged(&process.run_argv)?, build_log);
+    }
+    let compile_started = std::time::Instant::now();
+    for argv in &process.build_argvs {
+        let out = logged(argv)?;
+        if !out.status.success() {
+            build_log.push(str_value(String::from_utf8_lossy(&out.stderr).to_string()));
+            return finish("EmitHostBuildStepFailed", out, build_log);
+        }
+    }
+    let cold_compile_nanos = compile_started.elapsed().as_nanos();
+    let out = logged(&process.run_argv)?;
+    if let EmitHostWorkspace::Cold {
+        ready_marker,
+        cold_compile_receipt,
+    } = mode
+    {
         if out.status.success() {
             std::fs::write(&ready_marker, b"1").map_err(|e| {
                 InterpError::host_io(
@@ -27351,109 +27876,56 @@ fn emit_host_run_transport_cached_in_workspace(
                 )
             })?;
         }
-        return Ok(emit_host_transport_result_value(
-            "EmitHostRanCold",
-            process_termination_value(&out.status, ctx),
-            &out.stdout,
-            &out.stderr,
-            build_log,
-            ctx,
-        ));
     }
-
-    let out = run_command(run_argv)?;
-    let mut build_log: Vec<Value> = Vec::new();
-    build_log.push(str_value(format!(
-        "{} -> {}",
-        run_argv.join(" "),
-        process_termination_label(&out.status)
-    )));
-    Ok(emit_host_transport_result_value(
-        "EmitHostRanWarm",
-        process_termination_value(&out.status, ctx),
-        &out.stdout,
-        &out.stderr,
-        build_log,
-        ctx,
-    ))
+    finish("EmitHostRanCold", out, build_log)
 }
 
-fn emit_host_run_transport_in_workspace(
-    workspace: &std::path::Path,
-    files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
-    build_environment: &EmitHostBuildEnvironment,
-    ctx: &InterpContext,
-) -> InterpResult<Value> {
-    use std::path::Component;
-
-    for (rel, text) in files {
-        let p = std::path::Path::new(rel);
-        if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(InterpError::TypeError {
-                msg: format!("emit_host_run_transport: workspace path escapes workspace: {rel}"),
-            });
-        }
-        let full = workspace.join(p);
-        if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| InterpError::host_io("emit_host_run_transport: mkdir", parent, &e))?;
-        }
-        std::fs::write(&full, text)
-            .map_err(|e| InterpError::host_io("emit_host_run_transport: write", &full, &e))?;
-    }
-
-    let target_dir = workspace.join("target");
-    let run_command = |argv: &[String]| -> InterpResult<std::process::Output> {
-        let program = resolve_host_tool_program(&argv[0])?;
-        let mut command = std::process::Command::new(&program);
-        // The uncached transport inherited the WHOLE ambient environment until gunbc#9727;
-        // it now receives exactly the declared admitted rows, as the cached transport does.
-        emit_host_apply_build_environment(&mut command, build_environment);
-        command
-            .args(&argv[1..])
-            .current_dir(workspace)
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .output()
-            .map_err(|e| host_tool_spawn_failure("emit_host_run_transport", &argv[0], &program, &e))
+#[cfg(unix)]
+#[test]
+fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
+    use EmitHostWorkspace::{Temporary, Warm};
+    let ok = "/bin/true";
+    let fail = "/bin/false";
+    let ctx = witness_carrier::test_ctx();
+    let workspace = std::env::temp_dir().join(format!("emit-host-test-{}", std::process::id()));
+    std::fs::create_dir(&workspace).unwrap();
+    let marker = workspace.join(".native_ready");
+    let receipt = workspace.join(".native_cold_compile_nanos");
+    let cold = || EmitHostWorkspace::Cold {
+        ready_marker: marker.clone(),
+        cold_compile_receipt: receipt.clone(),
     };
-
-    let mut build_log: Vec<Value> = Vec::new();
-    for argv in build_argvs {
-        let out = run_command(argv)?;
-        build_log.push(str_value(format!(
-            "{} -> {}",
-            argv.join(" "),
-            process_termination_label(&out.status)
-        )));
-        if !out.status.success() {
-            build_log.push(str_value(String::from_utf8_lossy(&out.stderr).to_string()));
-            return Ok(emit_host_transport_result_value(
-                "EmitHostBuildStepFailed",
-                process_termination_value(&out.status, ctx),
-                &out.stdout,
-                &out.stderr,
-                build_log,
-                ctx,
-            ));
-        }
-    }
-
-    let out = run_command(run_argv)?;
-    build_log.push(str_value(format!(
-        "{} -> {}",
-        run_argv.join(" "),
-        process_termination_label(&out.status)
-    )));
-    Ok(emit_host_transport_result_value(
-        "EmitHostRanCold",
-        process_termination_value(&out.status, ctx),
-        &out.stdout,
-        &out.stderr,
-        build_log,
-        ctx,
-    ))
+    let check = |mode, build: &str, run: &str, phase: &str| {
+        let spec = EmitHostProcess {
+            workspace_files: vec![],
+            build_argvs: vec![vec![build.to_owned()]],
+            run_argv: vec![run.to_owned()],
+        };
+        let result = emit_host_run_transport_in_workspace(
+            &workspace,
+            &spec,
+            &emit_host_constructed_build_environment(&[]),
+            mode,
+            &ctx,
+        )
+        .unwrap();
+        let tag = record_field(&ctx, &result, "phase").unwrap();
+        assert!(
+            matches!(tag, Value::Variant { variant_name, .. } if variant_name == ctx.sym(phase))
+        );
+    };
+    check(cold(), fail, "./must-not-run", "EmitHostBuildStepFailed");
+    check(cold(), ok, fail, "EmitHostRanCold");
+    check(Temporary, ok, ok, "EmitHostRanCold");
+    assert!(!marker.exists() && !receipt.exists());
+    check(cold(), ok, ok, "EmitHostRanCold");
+    assert_eq!(std::fs::read(marker).unwrap(), b"1");
+    assert!(std::fs::read_to_string(receipt)
+        .unwrap()
+        .parse::<u128>()
+        .is_ok());
+    check(Warm, "./must-not-build", ok, "EmitHostRanWarm");
+    std::fs::remove_dir_all(workspace).unwrap();
 }
 
 /// THE RUNTIME-OPERATION TABLE, entered by a NAME THE CALLER SUPPLIES.
@@ -27469,15 +27941,7 @@ fn eval_builtin(
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
 ) -> InterpResult<Option<Value>> {
-    if !residual_hunt_forensics_enabled() {
-        return eval_builtin_inner(name, args, ctx);
-    }
-    let started = std::time::Instant::now();
-    let result = eval_builtin_inner(name, args, ctx);
-    if matches!(result, Ok(Some(_))) {
-        record_builtin_time_inclusive(name, false, started.elapsed().as_nanos() as u64);
-    }
-    result
+    eval_builtin_inner(name, args, ctx)
 }
 
 /// Handler bodies for free-call builtin dispatch. Roster authority is
@@ -27568,7 +28032,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.chars_to_string" { "chars_to_string" } => {
                 let cps = match $positional.first().copied() {
-                    Some(v) => free_monoid_items(v).ok_or_else(|| InterpError::TypeError {
+                    Some(v) => value_to_list_carrier(v).ok_or_else(|| InterpError::TypeError {
                         msg: "chars_to_string expects a list of code points".to_string(),
                     })?,
                     None => {
@@ -27629,6 +28093,15 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.record_source_chars_index_lookup" { "record_source_chars_index_lookup" } => Ok(Some(Value::Unit)),
 
+            // The conversion counterpart of the lookup arm above: it counts the conversion where the
+            // interpreter realizes it, so the count does not depend on which realization ran the
+            // body (parse_witness source_chars reads the same number either way). The emitted
+            // counterpart is in src/v1/runtime_rust.dag, empty without the instrument feature.
+            arm "free_call.record_host_text_chars_conversion" { "record_host_text_chars_conversion" } => {
+                v1_rt::record_host_text_chars_conversion();
+                Ok(Some(Value::Unit))
+            },
+
             // Scaffold arm — a member of the trace_mark scaffold set named on
             // `v1_rt::trace_mark`'s doc comment.
             arm "free_call.trace_mark" { "trace_mark" } => {
@@ -27648,16 +28121,10 @@ macro_rules! v1_builtin_arms {
                     }
                     return Ok(Some(str_value(result)));
                 }
-                let record_push = |copied: usize| {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.list_push_calls += 1;
-                    counters.list_push_items_copied += copied as u64;
-                };
                 match $positional.as_slice() {
                     [a, b] => match (a, b) {
                         (l, Value::Str(s)) => match free_monoid_to_vec(l) {
                             Some(mut result) => {
-                                record_push(result.len());
                                 result.push(Value::Str(s.clone()));
                                 Ok(Some(list_value((result))))
                             }
@@ -27665,7 +28132,6 @@ macro_rules! v1_builtin_arms {
                         },
                         (Value::Str(s), r) => match free_monoid_to_vec(r) {
                             Some(result) => {
-                                record_push(result.len());
                                 let mut out = vec![Value::Str(s.clone())];
                                 out.extend(result);
                                 Ok(Some(list_value((out))))
@@ -27673,14 +28139,13 @@ macro_rules! v1_builtin_arms {
                             None => Ok(None),
                         },
                         _ => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                            (Some((a_items, a_copied)), Some((b_items, b_copied))) => {
-                                let mut counters = $ctx.mutation_counters.borrow_mut();
-                                counters.list_concat_calls += 1;
-                                counters.list_concat_items_copied += a_copied + b_copied;
-                                drop(counters);
+                            (Some(a_items), Some(b_items)) => {
                                 let mut result = (*a_items).clone();
-                                result.append((*b_items).clone());
-                                Ok(Some(list_value(result)))
+                                v1_rt::append_persistent(&mut result, (*b_items).clone());
+                                let joined = list_value(result);
+                                // PRODUCER 4 OF THE CONTRACT, free `concat` spelling.
+                                eval_recompute_extend_concat_hash($ctx, &a_items, &b_items, &joined);
+                                Ok(Some(joined))
                             }
                             _ => Ok(None),
                         },
@@ -27894,11 +28359,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.list_push" { "list_push" | "append" } => match $positional.as_slice() {
                 [list_val, item] if matches!(list_val, Value::Str(_)) => Ok(None),
                 [list_val, item] => match value_to_list_carrier(list_val) {
-                    Some((items, copied)) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_push_calls += 1;
-                        counters.list_push_items_copied += copied;
-                        drop(counters);
+                    Some(items) => {
                         let mut result = (*items).clone();
                         result.push_back((*item).clone());
                         let pushed = list_value(result);
@@ -27913,13 +28374,9 @@ macro_rules! v1_builtin_arms {
             arm "free_call.list_concat" { "list_concat" } => match $positional.as_slice() {
                 [a, b] if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) => Ok(None),
                 [a, b] => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                    (Some((a_items, a_copied)), Some((b_items, b_copied))) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_concat_calls += 1;
-                        counters.list_concat_items_copied += a_copied + b_copied;
-                        drop(counters);
+                    (Some(a_items), Some(b_items)) => {
                         let mut result = (*a_items).clone();
-                        result.append((*b_items).clone());
+                        v1_rt::append_persistent(&mut result, (*b_items).clone());
                         let joined = list_value(result);
                         // PRODUCER 4 OF THE CONTRACT — concat, O(1) in the two parents'
                         // already-paid evidence by the polynomial identity.
@@ -27937,10 +28394,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.set_insert" { "set_insert" } => match $positional.as_slice() {
                 [Value::Set(s), Value::Str(k)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.set_insert_calls += 1;
-                    counters.set_insert_items_copied += s.len() as u64;
-                    drop(counters);
                     let mut result = s.as_ref().clone();
                     result.insert(k.to_string());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -27950,10 +28403,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.set_union" { "set_union" } => match $positional.as_slice() {
                 [Value::Set(a), Value::Set(b)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.set_union_calls += 1;
-                    counters.set_union_items_copied += (a.len() + b.len()) as u64;
-                    drop(counters);
                     let mut result = a.as_ref().clone();
                     result.extend(b.iter().cloned());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -28038,9 +28487,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_merge" { "map_merge" } => match $positional.as_slice() {
                 [Value::Map(base), Value::Map(overlay)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.map_merge_calls += 1;
-                    drop(counters);
                     Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
                 }
                 _ => Ok(None),
@@ -28226,11 +28672,6 @@ macro_rules! v1_builtin_arms {
                 $ctx,
             )?)),
 
-            arm "free_call.emit_host_native_cache_evict" { "emit_host_native_cache_evict" } => Ok(Some(eval_emit_host_native_cache_evict_builtin(
-                $positional.first().copied(),
-                $ctx,
-            )?)),
-
             arm "free_call.contiguous_loop_elementwise_kernel" { "contiguous_loop_elementwise_kernel" } => {
                 let op_codes = expect_int_list_flex($positional.first().copied(), $name)?;
                 let a = expect_int_list_flex($positional.get(1).copied(), $name)?;
@@ -28252,6 +28693,49 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
+
+            arm "free_call.dependency_resolution_facts_accounted" { "dependency_resolution_facts_accounted" } => {
+                let pool_roots =
+                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_accounted")?;
+                let importer_roots =
+                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts_accounted")?;
+                let exclude_substrings =
+                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_accounted")?;
+                refuse_roots_that_are_not_walkable_directories(
+                    "dependency_resolution_facts_accounted",
+                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
+                )?;
+                // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
+                //   ["outcome=complete", "<path>\t<module>\t<1|0>", ...] -- only when the whole
+                //     acquisition ran; the line is EXACTLY the relation's edge record, so the
+                //     consumer's decode is the same law for a fresh acquisition and a hit.
+                //   ["outcome=refused", <stage>, <location>, <cause>] -- contained, never an exit.
+                // A row is never line-split downstream, so a field may keep any bytes; tabs are
+                // normalized only in the refusal strings, whose location/cause ride into verdicts.
+                let rows: Vec<String> = match crate::cli_run::dependency_resolution_facts_accounted(
+                    &pool_roots,
+                    &importer_roots,
+                    &exclude_substrings,
+                ) {
+                    crate::cli_run::DependencyAcquisition::Complete(facts) => {
+                        let mut rows = vec!["outcome=complete".to_string()];
+                        for f in facts {
+                            rows.push(format!(
+                                "{}\t{}\t{}",
+                                f.path,
+                                f.import_module,
+                                if f.target_declared { "1" } else { "0" }
+                            ));
+                        }
+                        rows
+                    }
+                    crate::cli_run::DependencyAcquisition::Refused { stage, location, cause } => {
+                        let flat = |s: String| s.replace('\t', " ").replace('\n', " ");
+                        vec!["outcome=refused".to_string(), stage, flat(location), flat(cause)]
+                    }
+                };
+                Ok(Some(list_value(rows.into_iter().map(|r| str_value(r)).collect::<Vec<_>>())))
+            },
             arm "free_call.contiguous_loop_elementwise_float_kernel" { "contiguous_loop_elementwise_float_kernel" } => {
                 let op_codes = expect_int_list_flex($positional.first().copied(), $name)?;
                 let fma_policy = expect_fma_contraction_policy_wire($positional.get(1).copied(), $name)?;
@@ -28273,173 +28757,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(
                     out.into_iter().map(Value::Float).collect::<Vec<_>>(),
                 )))
-            },
-
-            arm "free_call.import_resolution_facts" { "import_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "import_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "import_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "import_resolution_facts")?;
-                let facts = crate::cli_run::import_resolution_facts(
-                    &pool_roots,
-                    &importer_roots,
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ImportResolutionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.reference_resolution_facts" { "reference_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "reference_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "reference_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "reference_resolution_facts")?;
-                // Selection tier: Qualified + UniqueBare only (strict = true). AmbiguousBare is
-                // dropped here — same projection `reference_edges_as_import_facts` applies on the
-                // host twin's `selection_adjacency` path in `build_module_graph_facts_live_uncached`.
-                let facts = crate::cli_run::reference_edges_as_import_facts(
-                    &crate::cli_run::reference_resolution_facts(
-                        &pool_roots,
-                        &importer_roots,
-                        &exclude_substrings,
-                    ),
-                    true,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ImportResolutionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.dependency_resolution_facts" { "dependency_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "dependency_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts")?;
-                refuse_roots_that_are_not_walkable_directories(
-                    "dependency_resolution_facts",
-                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
-                )?;
-                // Reference-first exact union through the ONE dedup authority, then the
-                // import_module -> target_module rename. Both halves are the host twin of what
-                // `v2.lens.module_graph` composed in the interpreter; moved because it measured
-                // 104,943ms against 151ms for the two leaves it combines.
-                let facts = crate::cli_run::dependency_resolution_facts(
-                    &pool_roots,
-                    &importer_roots,
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDependencyEdge"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                            ($ctx.sym("target_module"), str_value(f.import_module)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.dependency_resolution_facts_at" { "dependency_resolution_facts_at" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_at")?;
-                let importer_path =
-                    expect_value_str($positional.get(1).copied(), "dependency_resolution_facts_at")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_at")?;
-                // The pool roots are anchored as directories, so they refuse typed here like the
-                // population read's. The importer is a FILE path by contract and is never anchored:
-                // it is a key into the population's importer grouping, not a root to walk.
-                refuse_roots_that_are_not_walkable_directories(
-                    "dependency_resolution_facts_at",
-                    &pool_roots,
-                )?;
-                // Same row shape as the population read, so a `.dag` consumer switching to the keyed
-                // form changes its source of rows and not its fold.
-                let facts = crate::cli_run::dependency_resolution_facts_at(
-                    &pool_roots,
-                    importer_path.as_str(),
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDependencyEdge"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                            ($ctx.sym("target_module"), str_value(f.import_module)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.module_declaration_facts_at" { "module_declaration_facts_at" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "module_declaration_facts_at")?;
-                let module_path =
-                    expect_value_str($positional.get(1).copied(), "module_declaration_facts_at")?;
-                // A list of zero or one, not an Optional: the keyed read stays the same SHAPE as the
-                // population read it narrows, so a `.dag` consumer switching to it changes its
-                // source of rows and not its fold.
-                let mut items: Vec<Value> = Vec::new();
-                if let Some(f) =
-                    crate::cli_run::module_declaration_fact_at(&pool_roots, module_path.as_str())
-                {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDeclarationFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), str_value(f.module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.module_declaration_facts" { "module_declaration_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "module_declaration_facts")?;
-                let facts = crate::cli_run::module_declaration_facts(&pool_roots);
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDeclarationFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), str_value(f.module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
             },
 
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
@@ -28512,11 +28829,10 @@ macro_rules! v1_builtin_arms {
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
                 let file = expect_str($positional.first().copied(), $name)?;
                 let source = expect_str($positional.get(1).copied(), $name)?;
-                let tokens = crate::cli_run::pool_acquire::tokens_for(&file, &source);
-                let source_index = crate::cli_run::pool_acquire::newline_index_for(&file, &source);
+                let (artifact, source_index) = crate::cli_run::pool_acquire::artifact_for(&file, &source);
                 let observed =
                     crate::v1_gunbc_parsed_import_statements::parsed_import_statements(
-                        file, tokens, source_index.clone(),
+                        file, artifact.tokens.clone(), source_index.clone(),
                     );
                 Ok(Some(Value::Record {
                     type_name: $ctx.sym("ParsedImportObservation"),
@@ -28550,34 +28866,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(namespace_structural_observation_admissions_value(
                     &compiled_module,
                     &admissions,
-                    $ctx,
-                )))
-            },
-
-            arm "free_call.compile_dag_diagnostic_census" { "compile_dag_diagnostic_census" } => {
-                let source = expect_str($positional.first().copied(), $name)?;
-                Ok(Some(compile_diagnostic_census_value(
-                    crate::cli_run::compile_dag_diagnostic_census(&source),
-                    $ctx,
-                )))
-            },
-
-            arm "free_call.compile_dag_multi_module_fixture" { "compile_dag_multi_module_fixture" } => {
-                let paths = expect_str_list($positional.first().copied(), $name)?;
-                let contents = expect_str_list($positional.get(1).copied(), $name)?;
-                let entry = expect_str($positional.get(2).copied(), $name)?;
-                Ok(Some(multi_module_compile_fixture_value(
-                    crate::cli_run::compile_dag_multi_module_fixture(&paths, &contents, &entry),
-                    $ctx,
-                )))
-            },
-
-            arm "free_call.claim_scope_dag_multi_module_fixture" { "claim_scope_dag_multi_module_fixture" } => {
-                let paths = expect_str_list($positional.first().copied(), $name)?;
-                let contents = expect_str_list($positional.get(1).copied(), $name)?;
-                let entry = expect_str($positional.get(2).copied(), $name)?;
-                Ok(Some(claim_scope_fixture_value(
-                    crate::cli_run::claim_scope_dag_multi_module_fixture(&paths, &contents, &entry),
                     $ctx,
                 )))
             },
@@ -28634,6 +28922,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(test)]
 /// Arm the recorder with the grounded surface. `None` DISARMS it, which is not the same fact as
 /// an empty surface: a disarmed recorder answers `SurfaceUnarmed` and a caller that cannot tell
 /// those apart would read "no opaque call reached" out of "nobody told me what opaque means".
@@ -28770,9 +29059,80 @@ fn apply_closure(
             at: "closure application".to_string(),
         });
     }
-    let result = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
-        apply_closure_inner(closure, args, env, ctx)
-    });
+    // TAIL FRAME REUSE (closure grain): only a CALL RUNG dispatch (ApplyDispatchTailArm) arms
+    // this; every other application site evaluates this closure with today's semantics.
+    let own_tail = APPLY_DISPATCH_TAIL.with(|c| c.replace(false));
+    let loop_ident = match closure {
+        // A CLOSURE application loops over its own (body, capture-env) identity. A Fn VALUE
+        // never loops here (it re-dispatches through call_function each attempt); its tail
+        // self-call records into the enclosing call_function loop's capture, if any.
+        Value::Closure {
+            body,
+            env: closure_env,
+            ..
+        } => Some(TailIdent::Clos(
+            Rc::as_ptr(body) as usize,
+            Rc::as_ptr(closure_env) as usize,
+        )),
+        _ => None,
+    };
+    if let Some(ident) = loop_ident {
+        TAIL_CAPTURES.with(|c| {
+            c.borrow_mut().push(TailCapture {
+                ident,
+                taken: std::cell::RefCell::new(None),
+            })
+        });
+    }
+    let mut current_args: Vec<Value> = args.to_vec();
+    let mut tail_iterations: u32 = 0;
+    let result = loop {
+        let step = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
+            apply_closure_inner(closure, &current_args, env, ctx, own_tail)
+        });
+        match step {
+            Ok(value) => {
+                let next = match loop_ident {
+                    Some(ident) => TAIL_CAPTURES.with(|c| {
+                        c.borrow().last().and_then(|cap| {
+                            if cap.ident == ident {
+                                match cap.taken.borrow_mut().take() {
+                                    Some(TailArgs::Positional(next)) => Some(next),
+                                    _ => None,
+                                }
+                            } else {
+                                None
+                            }
+                        })
+                    }),
+                    None => None,
+                };
+                match next {
+                    Some(next_args) => {
+                        tail_iterations += 1;
+                        if tail_iterations > TAIL_ITERATION_LIMIT {
+                            break Err(InterpError::TailDivergenceExceeded {
+                                limit: TAIL_ITERATION_LIMIT,
+                                at: match closure {
+                                    Value::Closure { body, .. } => format!(
+                                        "closure application ({}:{})",
+                                        body.span.file, body.span.start
+                                    ),
+                                    _ => "closure application".to_string(),
+                                },
+                            });
+                        }
+                        current_args = next_args;
+                    }
+                    None => break Ok(value),
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    if loop_ident.is_some() {
+        TAIL_CAPTURES.with(|c| c.borrow_mut().pop());
+    }
     CALL_DEPTH.with(|d| d.set(d.get() - 1));
     result
 }
@@ -28782,6 +29142,7 @@ fn apply_closure_inner(
     args: &[Value],
     env: &Rc<Env>,
     ctx: &InterpContext,
+    own_tail: bool,
 ) -> InterpResult<Value> {
     match closure {
         Value::Closure {
@@ -28789,14 +29150,22 @@ fn apply_closure_inner(
             body,
             env: closure_env,
         } => {
-            let mut bindings = HashMap::new();
+            let mut bindings = EnvBindings::new();
             for (i, param) in params.iter().enumerate() {
                 let val = args.get(i).cloned().unwrap_or(Value::Null);
                 bindings.insert(param.clone(), val);
             }
             let call_env = Env::extend(closure_env, bindings);
-            match eval_expr(body, &call_env, ctx) {
-                Err(InterpError::EarlyReturn { value }) => Ok(value),
+            // The closure body's final expression is a tail position only when THIS application
+            // was dispatched by the call rung (own_tail); combinator-internal applications
+            // (map/fold/...) keep today's semantics.
+            let body_result = if own_tail {
+                eval_tail_expr(body, &call_env, ctx)
+            } else {
+                eval_expr(body, &call_env, ctx)
+            };
+            match body_result {
+                Err(InterpError::EarlyReturn { value }) => Ok(value.0),
                 other => other,
             }
         }
@@ -28804,6 +29173,13 @@ fn apply_closure_inner(
             let node = node.clone();
             let named: Vec<(Option<String>, Value)> =
                 args.iter().map(|v| (None, v.clone())).collect();
+            // TAIL FRAME REUSE: calling a Fn VALUE whose declaration is the innermost frame
+            // loop's own fn, from a rung-dispatched tail position, records into that loop.
+            if own_tail && tail_capture_matches_last(TailIdent::Fn(Rc::as_ptr(&node) as usize)) {
+                tail_capture_record_last(TailArgs::Named(named));
+                CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
+                return Ok(Value::Unit);
+            }
             call_function(ctx, &node, &named, env)
         }
         _ => Err(InterpError::TypeError {
@@ -28834,231 +29210,9 @@ thread_local! {
     static FLATTEN_COUNTERS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
-/// Process-global (not thread-local): a background dump thread reads this
-/// concurrently with the interpreting thread, so this map must be visible
-/// across threads rather than per-thread like `FLATTEN_COUNTERS` above.
-static FLATTEN_BY_SITE: std::sync::Mutex<
-    Option<std::collections::HashMap<(&'static str, u32), (u64, u64)>>,
-> = std::sync::Mutex::new(None);
-
+#[cfg(test)]
 pub fn flatten_counters_snapshot() -> (u64, u64) {
     FLATTEN_COUNTERS.with(|c| c.get())
-}
-
-/// Per-call-site attribution for the `free_monoid_to_vec` O(n) materialization cost, keyed by
-/// the immediate caller's `file:line` (`#[track_caller]`). Residual-hunt instrumentation for
-/// adhoc-c328b166-bca's follow-on (datetime.dag still DNF after the three parse-stage fixes)
-/// -- MEASURE FIRST before any cut.
-pub fn flatten_by_site_snapshot() -> Vec<(&'static str, u32, u64, u64)> {
-    let guard = FLATTEN_BY_SITE.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|((file, line), (calls, total))| (*file, *line, *calls, *total))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// adhoc-c328b166-bca follow-on: `flatten_by_site_snapshot` attributes big materializations
-/// to the interpreter-internal call site, always `eval_fold_list_native` for the residual
-/// whale -- useless granularity. This keys the same signal by the fold closure's .dag source
-/// span, so the dump names the v2-level fold owning the cost.
-static BIG_FOLD_BY_DAG_SITE: std::sync::Mutex<
-    Option<std::collections::HashMap<String, (u64, u64)>>,
-> = std::sync::Mutex::new(None);
-
-fn record_big_fold_dag_site(closure: &Value, items: usize) {
-    let key = match closure {
-        Value::Closure { body, .. } => format!("{}:{}", body.span.file, body.span.start),
-        Value::Fn { node } => format!("fn@{}:{}", node.span.file, node.span.start),
-        other => format!("non-closure:{}", other.type_label()),
-    };
-    let mut guard = BIG_FOLD_BY_DAG_SITE.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = map.entry(key).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += items as u64;
-}
-
-pub fn big_fold_by_dag_site_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = BIG_FOLD_BY_DAG_SITE.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(site, (calls, total))| (site.clone(), *calls, *total))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// adhoc-c328b166-bca follow-on: inclusive wall-time per native builtin (function-style and
-/// method-style dispatch), to localize the residual whale in native code the fold counters
-/// cannot see (the medium-fixture run showed ~10 minutes of frozen fold counters and climbing
-/// RSS). Inclusive: a fold's time contains its closure applies.
-static BUILTIN_TIME: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64)>>> =
-    std::sync::Mutex::new(None);
-
-fn record_builtin_time_inclusive(name: &str, method_style: bool, nanos: u64) {
-    let key = if method_style {
-        format!("m:{}", name)
-    } else {
-        name.to_string()
-    };
-    let mut guard = BUILTIN_TIME.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = map.entry(key).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += nanos;
-}
-
-pub fn builtin_time_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = BUILTIN_TIME.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(name, (calls, nanos))| (name.clone(), *calls, *nanos))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-// adhoc-c328b166-bca follow-on: self-time profile per .dag function. The builtin-time table
-// showed native builtins near zero while wall-clock climbed, so the residual whale is
-// tree-walk residency inside .dag bodies; this names them. Self-time = inclusive minus child
-// call_function frames (closure applies inside a body attribute to that body).
-thread_local! {
-    static DAG_PROF_CHILD_STACK: std::cell::RefCell<Vec<u64>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-static DAG_FN_SELF_TIME: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64)>>> =
-    std::sync::Mutex::new(None);
-
-fn record_dag_fn_self_time(name: &str, self_nanos: u64) {
-    let mut guard = DAG_FN_SELF_TIME.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    if let Some(entry) = map.get_mut(name) {
-        entry.0 += 1;
-        entry.1 += self_nanos;
-    } else {
-        map.insert(name.to_string(), (1, self_nanos));
-    }
-}
-
-pub fn dag_fn_self_time_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = DAG_FN_SELF_TIME.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(name, (calls, nanos))| (name.clone(), *calls, *nanos))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-// SCAFFOLD (adhoc-c328b166-bca residual hunt, nimble-otter-476): the innermost `.dag`
-// function name, pushed on each `call_function` entry (RAII-popped). `fold_list` is a builtin
-// dispatched WITHOUT its own `call_function` frame, so the stack top names the `.dag`
-// function CONTAINING the fold_list call -- the O(n^2) re-fold caller the datetime DNF hunt
-// is chasing. Gated behind `GUNBC_FLATTEN_SITE_DUMP_SECS`; no push/pop otherwise.
-// dissolve-on: as the recorders above -- delete with the residual-hunt work item, not a
-// permanent profiler.
-thread_local! {
-    static CURRENT_DAG_FN: std::cell::RefCell<Vec<Rc<str>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-pub(crate) struct DagFnGuard(bool);
-impl DagFnGuard {
-    pub(crate) fn enter(name: &str) -> Self {
-        if residual_hunt_forensics_enabled() {
-            CURRENT_DAG_FN.with(|s| s.borrow_mut().push(Rc::from(name)));
-            DagFnGuard(true)
-        } else {
-            DagFnGuard(false)
-        }
-    }
-}
-impl Drop for DagFnGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            CURRENT_DAG_FN.with(|s| {
-                s.borrow_mut().pop();
-            });
-        }
-    }
-}
-
-fn current_dag_fn() -> String {
-    CURRENT_DAG_FN.with(|s| {
-        s.borrow()
-            .last()
-            .map(|r| r.to_string())
-            .unwrap_or_else(|| "<none>".to_string())
-    })
-}
-
-/// Caller attribution for LARGE left-folds (`eval_fold_list_native`, the datetime driver:
-/// ~5k-element lists folded thousands of times), keyed by the `.dag` function containing the
-/// `fold_list` call. Tuple = (calls, total_items, max_len, sample element `type_label`) --
-/// the element type answers clever-koi's deep-clone-vs-Rc-bump axis (Str => deep,
-/// Variant/List => Rc-bump).
-static FOLD_CALLER_STATS: std::sync::Mutex<
-    Option<std::collections::HashMap<String, (u64, u64, u64, &'static str)>>,
-> = std::sync::Mutex::new(None);
-
-fn record_fold_caller(items_len: usize, sample_elem: Option<&Value>, kind: &'static str) {
-    if !residual_hunt_forensics_enabled() || items_len < 100 {
-        return;
-    }
-    let caller = format!("{} [{}]", current_dag_fn(), kind);
-    let tl = sample_elem
-        .map(|v| v.type_label_public())
-        .unwrap_or("<empty>");
-    let mut guard = FOLD_CALLER_STATS.lock().unwrap();
-    let m = guard.get_or_insert_with(std::collections::HashMap::new);
-    let e = m.entry(caller).or_insert((0, 0, 0, tl));
-    e.0 += 1;
-    e.1 += items_len as u64;
-    if items_len as u64 > e.2 {
-        e.2 = items_len as u64;
-    }
-    e.3 = tl;
-}
-
-pub fn fold_caller_snapshot() -> Vec<(String, u64, u64, u64, &'static str)> {
-    let guard = FOLD_CALLER_STATS.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(k, (c, t, mx, tl))| (k.clone(), *c, *t, *mx, *tl))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// SCAFFOLD (adhoc-c328b166-bca residual hunt): the recorders below are opt-in, gated on the
-/// dump's env var (`GUNBC_FLATTEN_SITE_DUMP_SECS`), read once via OnceLock so the unset
-/// production path pays one relaxed load per call, not a mutex lock or HashMap/HashSet write.
-/// dissolve-on: the residual-hunt work item closes (adhoc-c328b166-bca) -- delete these
-/// recorders and their call sites, not a permanent profiler.
-#[cfg(any(test, feature = "test_hooks"))]
-static FORCE_FORENSICS_FOR_TEST: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(any(test, feature = "test_hooks"))]
-pub fn set_call_frequency_forensics_for_test(enabled: bool) {
-    FORCE_FORENSICS_FOR_TEST.store(enabled, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn residual_hunt_forensics_enabled() -> bool {
-    #[cfg(any(test, feature = "test_hooks"))]
-    if FORCE_FORENSICS_FOR_TEST.load(std::sync::atomic::Ordering::Relaxed) {
-        return true;
-    }
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("GUNBC_FLATTEN_SITE_DUMP_SECS").is_ok())
 }
 
 fn record_flatten(items: usize) {
@@ -29068,171 +29222,8 @@ fn record_flatten(items: usize) {
     });
 }
 
-fn record_flatten_site(items: usize, loc: &'static std::panic::Location<'static>) {
-    if !residual_hunt_forensics_enabled() {
-        return;
-    }
-    let mut guard = FLATTEN_BY_SITE.lock().unwrap();
-    let m = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = m.entry((loc.file(), loc.line())).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += items as u64;
-}
-
-/// Hypothesis-B instrumentation (adhoc-c328b166-bca residual hunt): every `Cons { head, tail
-/// }` match against a native `Value::List` clones the receiver and `split_off(1)`s it for
-/// `tail`. `im::Vector` makes this O(log n) once tree-ified, not the O(n) `free_monoid_to_vec`
-/// disease -- but `list_tail`'s call volume across a memoized parse (one per position, via
-/// `parse_current_position`) could still sum superlinear. `calls` and `receiver_len_sum`
-/// answer that by execution instead of reading `im`'s source.
-static LIST_CONS_TAIL_SPLIT: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-);
-
-fn record_list_cons_tail_split(receiver_len: usize) {
-    if !residual_hunt_forensics_enabled() {
-        return;
-    }
-    LIST_CONS_TAIL_SPLIT
-        .0
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    LIST_CONS_TAIL_SPLIT
-        .1
-        .fetch_add(receiver_len as u64, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub fn list_cons_tail_split_snapshot() -> (u64, u64) {
-    (
-        LIST_CONS_TAIL_SPLIT
-            .0
-            .load(std::sync::atomic::Ordering::Relaxed),
-        LIST_CONS_TAIL_SPLIT
-            .1
-            .load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
-pub const EXPR_VARIANT_COUNT: usize = 23;
-
-fn expr_variant_index(d: &ExprData) -> usize {
-    match d {
-        ExprData::NoExprData => 0,
-        ExprData::ExprLiteral { .. } => 1,
-        ExprData::ExprError { .. } => 2,
-        ExprData::ExprVar { .. } => 3,
-        ExprData::ExprFieldAccess { .. } => 4,
-        ExprData::ExprCall { .. } => 5,
-        ExprData::ExprMethodCall { .. } => 6,
-        ExprData::ExprMatch => 7,
-        ExprData::ExprIf => 8,
-        ExprData::ExprLet => 9,
-        ExprData::ExprRecordLit { .. } => 10,
-        ExprData::ExprListLit => 11,
-        ExprData::ExprBinOp { .. } => 12,
-        ExprData::ExprUnaryOp { .. } => 13,
-        ExprData::ExprLambda => 14,
-        ExprData::ExprStringInterp => 15,
-        ExprData::ExprBlock => 16,
-        ExprData::ExprCast => 17,
-        ExprData::ExprForEach => 18,
-        ExprData::ExprIndex => 19,
-        ExprData::ExprSlice => 20,
-        ExprData::ExprReturn => 21,
-        ExprData::ExprElaboratedLiteral { .. } => 22,
-    }
-}
-
-pub fn expr_variant_name(i: usize) -> &'static str {
-    const NAMES: [&str; EXPR_VARIANT_COUNT] = [
-        "NoExprData",
-        "ExprLiteral",
-        "ExprError",
-        "ExprVar",
-        "ExprFieldAccess",
-        "ExprCall",
-        "ExprMethodCall",
-        "ExprMatch",
-        "ExprIf",
-        "ExprLet",
-        "ExprRecordLit",
-        "ExprListLit",
-        "ExprBinOp",
-        "ExprUnaryOp",
-        "ExprLambda",
-        "ExprStringInterp",
-        "ExprBlock",
-        "ExprCast",
-        "ExprForEach",
-        "ExprIndex",
-        "ExprSlice",
-        "ExprReturn",
-        "ExprElaboratedLiteral",
-    ];
-    NAMES.get(i).copied().unwrap_or("?")
-}
-
 thread_local! {
-    static EVAL_COUNTS: RefCell<[u64; EXPR_VARIANT_COUNT]> =
-        const { RefCell::new([0; EXPR_VARIANT_COUNT]) };
-    static EVAL_SELF_NANOS: RefCell<[u128; EXPR_VARIANT_COUNT]> =
-        const { RefCell::new([0; EXPR_VARIANT_COUNT]) };
-    static ACTIVE_SUBJECT: RefCell<Option<String>> = const { RefCell::new(None) };
-    static SUBJECT_SELF_NANOS: RefCell<HashMap<String, u128>> = RefCell::new(HashMap::new());
-    static CHILD_NANOS: Cell<u128> = const { Cell::new(0) };
-    static PROFILE_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
     static MEMO_VERIFY_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
-    /// DIAGNOSTIC (2026-08-10 wedge RCA, behind GUNBC_INTERP_PROFILE=1 only). `ExprCast`
-    /// measured 72.9% of daily-page render self-time at ~38.5us/cast; suspected shape: a cast
-    /// resolves its target by SCANNING every item of every module, extracting source text per
-    /// item, once per alias-chain hop. These three counters make the multiplier observable:
-    /// kernel-walk calls, lookups it drives, items those lookups touch.
-    static CAST_KERNEL_CALLS: Cell<u64> = const { Cell::new(0) };
-    static TYPE_LOOKUP_CALLS: Cell<u64> = const { Cell::new(0) };
-    static TYPE_LOOKUP_ITEMS: Cell<u64> = const { Cell::new(0) };
-
-    /// DIAGNOSTIC (2026-09-05 floor-cost-w3 investigation, behind GUNBC_INTERP_PROFILE=1
-    /// only). SUSPECTED: `data` declarations are re-evaluated per claim because each fresh
-    /// `InterpContext` initialises an empty `data_cache` (`InterpContext::over_scope_indexes`,
-    /// field `data_cache: HashMap::new()`), and required-floor builds one `InterpContext` per
-    /// claim (noted "FRESH PER CLAIM" at the `InterpContext` allocation in
-    /// `required_floor_runner.rs`). The suspected shape: a claim whose call graph
-    /// reaches a `data` declaration pays the cost of evaluating its initialiser (List<String>
-    /// with 233 strings, a `phase_board_from_census_identities` fold over them, etc.) on the
-    /// first access, then caches it in the per-claim cache — only for the next claim to repeat
-    /// it. DATA_EVAL_LOOKUPS and DATA_EVAL_EVALS make the multiplier observable.
-    ///
-    /// NEGATIVE RESULT: #10544's after-artifact (run 33958329744 vs parent 33956318599) showed
-    /// the ~65ms floor in self_host_compile_phase_frontier_witness was the **type_index**, not
-    /// data_cache — module total went 2,140 -> 269 ms with these counters uninvolved. The
-    /// data_cache mechanism is real but was not the dominant cost in this module. A residual gap
-    /// in that same module (three claims at ~73ms on ~95k steps) and a 4.96ms probe scan vs
-    /// ~55ms observed floor on #10544 remain unassigned. These counters exist to settle that
-    /// class of question directly, not to establish a saving.
-    static DATA_EVAL_LOOKUPS: Cell<u64> = const { Cell::new(0) };
-    static DATA_EVAL_EVALS: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Diagnostic counters for the cast cost center. Zero-cost when profiling is off.
-pub fn cast_lookup_counters() -> (u64, u64, u64) {
-    (
-        CAST_KERNEL_CALLS.with(|c| c.get()),
-        TYPE_LOOKUP_CALLS.with(|c| c.get()),
-        TYPE_LOOKUP_ITEMS.with(|c| c.get()),
-    )
-}
-
-/// Diagnostic counters for the data-eval cost center. One thread-local read and an Option match
-/// per data-declaration access when profiling is off — not compiled out, same cost pattern as
-/// the cast counters above (whose own "Zero-cost" doc comment is incorrect in the same way and
-/// is pre-existing; not corrected here).
-/// `(data_eval_lookups, data_eval_evals)` — the gap between lookups and evals is the
-/// per-cache-hit saving that would be lost per-claim if the cache were shared across frames.
-pub fn data_eval_counters() -> (u64, u64) {
-    (
-        DATA_EVAL_LOOKUPS.with(|c| c.get()),
-        DATA_EVAL_EVALS.with(|c| c.get()),
-    )
 }
 
 /// Verification mode for the pointer-keyed cast memo (see cast_target_names). Off by default;
@@ -29250,184 +29241,30 @@ fn memo_verify_enabled() -> bool {
     })
 }
 
-pub fn eval_profile_enabled() -> bool {
-    PROFILE_FLAG.with(|c| match c.get() {
-        Some(b) => b,
-        None => {
-            let b = std::env::var("GUNBC_INTERP_PROFILE")
-                .map(|v| v == "1")
-                .unwrap_or(false);
-            c.set(Some(b));
-            b
-        }
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceReceipt {
-    pub subject_key: String,
-    /// WHICH PREEMPTION POPULATION THIS CLAIM BELONGS TO, OBSERVED RATHER THAN ASSUMED.
-    ///
-    /// `v2.workflow.required_floor` classifies a completed-over-limit claim as
-    /// `CompletedPastSafetyLimit` carrying a `ClaimPreemptionReachability`, because completion is
-    /// evidence of safety ONLY for a claim the poll could have stopped. For a claim whose cost
-    /// accrued inside an opaque host call no stride point falls inside it, so it completes
-    /// however far over the ceiling and the limit observed nothing. Until this field the seed
-    /// could not tell the two apart: the reachability was hand-supplied in
-    /// `test.claim.preemption_reachability` and every real crossing arrived at the floor as one
-    /// undifferentiated bucket, which is why nobody could say how many crossings were missed
-    /// interrupts and how many were near-line overshoots.
-    ///
-    /// IT REPORTS; IT DOES NOT GATE. Blocking behaviour is unchanged by this field's presence.
-    pub opaque_host_call_reach: OpaqueHostCallReach,
-    pub work_shape: String,
     /// Wall-clock duration of the witness — the MEASUREMENT basis, and what every
     /// existing receipt column projects.
     pub wall_nanos: u128,
     /// Thread-CPU duration of the witness — the ENFORCEMENT basis the fast-lane cap compares
     /// against, in both the cooperative stride-poll (`EvalBudgetExceeded`) and the
     /// completion-side backstop (`BudgetKind::Cpu`).
-    ///
-    /// Beside `wall_nanos`, not replacing it: two clocks on one occurrence, neither
-    /// substitutes. Before this field the enforced quantity was computed, spent on the budget
-    /// decision, and dropped — no artifact recorded the number the cap reads, so a threshold
-    /// built on a cost receipt selected a different population than the cap kills.
-    ///
-    /// Recording both is correct; provisional is that this one names its clock only by its
-    /// NAME. See `WITNESS_COST_CLOCK_BASIS_NOTE` for the ruled replacement (a basis-carrying
-    /// measurement) and the dissolution trigger.
-    ///
-    /// Since eval is single-threaded, CPU <= wall: a wall UNDER the cap proves CPU under it, so
-    /// "lands under the fast-lane budget" triggers were always decidable from wall alone. Wall
-    /// cannot answer the other direction — how near the cap a row sits, or whether an over-cap
-    /// wall reflects CPU at all — the ranking question the per-witness cost-envelope lane needs.
     pub cpu_nanos: u128,
-    pub eval_self_nanos: u128,
-    /// THE THIRD BASIS, AND THE ONLY ONE THAT IS NOT A CLOCK: evaluator steps taken by this
-    /// witness, marginal of stored shared-artifact fills — the same netting rule `cpu_nanos`
-    /// carries, so the two quantities describe the same window.
-    ///
-    /// It is here BESIDE the clocks and replaces neither. A step count says how much evaluation
-    /// work the claim performed and says nothing about how long that took on this machine; the
-    /// clocks say the opposite. `gunbc.rung_drop` `floor_cost_claim_qualification_unavailable` is the row
-    /// this field answers to, and it is answered only in part: the field makes a deterministic
-    /// work measure EXIST and be RECORDED per claim. It is not yet compared against anything,
-    /// so no cost verdict rests on it and the row stays standing.
+    /// Evaluator steps taken by this witness, marginal of stored shared-artifact fills — the
+    /// same netting rule `cpu_nanos` carries, so the two quantities describe the same window.
     pub eval_steps: u64,
-    pub sample_count: u64,
 }
 
-pub const WITNESS_COST_CLOCK_BASIS_NOTE: &str = "\
-Witness cost carries TWO clocks and they are not interchangeable. wall is the measurement \
-basis; cpu is the enforcement basis (thread CPU, what the fast-lane cap is compared \
-against). Recording only wall meant the enforced quantity appeared in no artifact. Eval is \
-single-threaded, so cpu <= wall: a wall figure under the cap PROVES cpu under the cap \
-(firing direction, decidable), while an over-cap wall figure proves nothing about cpu \
-(ranking direction, blind). \
-\
-RECORDING BOTH CLOCKS IS CORRECT AND IS NOT THE DEFECT (operator ruling 2026-08-05). The \
-defect a second bare field would introduce is a duration whose meaning lives only in its \
-field NAME. The ruled model is that each observed duration CARRIES ITS OWN BASIS -- \
-ClockBasis = CpuClock | WallClock, a basis-carrying elapsed measurement, and a basis on the \
-TimedOut outcome so a crossing says which cap it crossed. Under that model a receipt may \
-legitimately hold both a cpu and a wall observation, because neither is relying on its name \
-to say what it is. \
-\
-SEED DISPOSITION: the two u128 fields below are seed instrumentation -- they carry their \
-basis in a field name, which is exactly what the ruled model replaces. They are retained because the enforced quantity had to stop being \
-dropped before the authority lands, and the seed is not where the authority belongs. \
-DISSOLVE-ON: ClockBasis lands in the std.observation authority and the declaration-grain \
-receipt projects cpu and wall through it; at that point these two bare fields are replaced \
-by basis-carrying measurements and the clock half of this note is deleted with them. \
-\
-`eval_steps` IS SEED INSTRUMENTATION TOO AND ITS DISPOSITION IS NOT THAT ONE. This paragraph \
-exists because the sentence above once said the two u128 fields were the ONLY reason this \
-note exists, and that stopped being true the moment a third bare field landed in the same \
-struct (codex review 58626, which caught it). The distinction is not cosmetic: `eval_steps` \
-is a COUNT, not a duration. It has no clock basis, so ClockBasis landing neither replaces it \
-nor says anything about it -- and retiring this note on the DISSOLVE-ON above would delete \
-the only disposition the field has while the field itself survives, which is a trigger \
-discharging more than it covers. \
-\
-ITS OWN DISSOLVE-ON, named at a row a reader can evaluate rather than at a judgment about \
-how far v2 has got: the roadmap row `v1-zero-hand-maintained-rust`, the v1-exit lane's \
-finish line whose acceptance condition is that no hand-maintained Rust remains in the seed. \
-This counter counts THIS evaluator's steps, so it lives wherever that evaluator lives; when \
-the seed evaluator is gone the counter goes with it, and while that row is unaccepted this \
-surface is still owed. EARLIER REMOVAL IS PERMITTED AND EXPECTED -- v2 projecting the \
-per-claim work measure from a modeled receipt subsumes this -- but that is not the trigger, \
-because a scaffold may always dissolve early and what a trigger fixes is the point by which \
-it MUST be gone. \
-\
-WHAT DOES NOT DISSOLVE WITH IT: `evaluator_step_work_measure_tests`. Per gunbc.design_argument::guarantee_ladder (dissolution on climb) a \
-climb deletes the redundant lower-rung PRODUCTION handling and never the evidence -- the \
-envelope-invariance red, its size control and the fill-netting arm stay enrolled as the \
-executing proof that the measure is still invariant wherever it comes to be computed.";
-
-pub fn subject_self_nanos_snapshot() -> HashMap<String, u128> {
-    SUBJECT_SELF_NANOS.with(|m| m.borrow().clone())
-}
-
-pub fn eval_subject_set(subject_key: String) {
-    ACTIVE_SUBJECT.with(|s| *s.borrow_mut() = Some(subject_key));
-}
-
-pub fn eval_subject_clear() {
-    ACTIVE_SUBJECT.with(|s| *s.borrow_mut() = None);
-}
-
-pub fn eval_subject_timing_reset() {
-    SUBJECT_SELF_NANOS.with(|m| m.borrow_mut().clear());
-    CHILD_NANOS.set(0);
-}
-
-/// Both clocks are REQUIRED parameters. Defaulting `cpu_nanos` would reintroduce exactly
-/// the defect this field closes: a caller that forgot it would silently record zero for the
-/// enforced quantity, which reads as "measured, and free" rather than "not measured".
-///
-/// `eval_steps` is required for the same reason and one more: a defaulted zero on a work measure
-/// reads as "this claim evaluated nothing", which is a claim about the program rather than a
-/// gap in the instrument.
 pub fn performance_receipt_from_witness(
-    subject_key: String,
-    work_shape: &str,
     wall_nanos: u128,
     cpu_nanos: u128,
     eval_steps: u64,
 ) -> PerformanceReceipt {
-    let eval_self_nanos = SUBJECT_SELF_NANOS
-        .with(|m| m.borrow().get(&subject_key).copied())
-        .unwrap_or(0);
     PerformanceReceipt {
-        subject_key,
-        opaque_host_call_reach: opaque_host_call_reach(),
-        work_shape: work_shape.to_string(),
         wall_nanos,
         cpu_nanos,
-        eval_self_nanos,
         eval_steps,
-        sample_count: 1,
     }
-}
-
-#[derive(Clone)]
-pub struct EvalProfile {
-    pub counts: [u64; EXPR_VARIANT_COUNT],
-    pub self_nanos: [u128; EXPR_VARIANT_COUNT],
-}
-
-pub fn eval_profile_snapshot() -> EvalProfile {
-    EvalProfile {
-        counts: EVAL_COUNTS.with(|c| *c.borrow()),
-        self_nanos: EVAL_SELF_NANOS.with(|c| *c.borrow()),
-    }
-}
-
-pub fn eval_profile_reset() {
-    EVAL_COUNTS.with(|c| *c.borrow_mut() = [0; EXPR_VARIANT_COUNT]);
-    EVAL_SELF_NANOS.with(|c| *c.borrow_mut() = [0; EXPR_VARIANT_COUNT]);
-    eval_subject_timing_reset();
-    CHILD_NANOS.set(0);
 }
 
 /// O(1) length for values whose native realization tracks it, bypassing
@@ -29490,24 +29327,10 @@ mod native_len_tests {
 mod chars_receiver_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{
-        expect_str_free_monoid, list_value, str_value, with_active_context, ExecutionMode,
+        expect_str_free_monoid, fresh_ctx, list_value, str_value, with_active_context,
         InterpContext, InterpError, Value,
     };
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     fn empty_string(ctx: &InterpContext) -> Value {
         Value::Variant {
@@ -29627,14 +29450,7 @@ fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, 
     Some((get("Empty"), get("Cons"), get("head"), get("tail")))
 }
 
-/// The elements of a list value in either representation -- a kernel `List` or the structural
-/// `FreeMonoid` (`Cons`/`Empty`) that `std.algebra` folds return -- read in `ctx`.
-pub fn list_value_items(ctx: &InterpContext, val: &Value) -> Option<Vec<Value>> {
-    with_active_ctx(ctx, || free_monoid_to_vec(val))
-}
-
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
-    let site = std::panic::Location::caller();
     let mut out = Vec::new();
     let mut cur = val.clone();
     let monoid_syms = active_ctx().and_then(free_monoid_ctx_syms);
@@ -29643,13 +29459,11 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
             Value::List(items) => {
                 out.extend(items.iter().cloned());
                 record_flatten(out.len());
-                record_flatten_site(out.len(), site);
                 return Some(out);
             }
             Value::Str(s) => {
                 out.extend(s.chars().map(char_value));
                 record_flatten(out.len());
-                record_flatten_site(out.len(), site);
                 return Some(out);
             }
             Value::Variant {
@@ -29660,7 +29474,6 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
                 let (empty_sym, cons_sym, head_sym, tail_sym) = monoid_syms?;
                 if *variant_name == empty_sym {
                     record_flatten(out.len());
-                    record_flatten_site(out.len(), site);
                     return Some(out);
                 }
                 if *variant_name == cons_sym {
@@ -29750,21 +29563,11 @@ pub(crate) fn free_monoid_to_string(val: &Value) -> Option<String> {
     Some(out)
 }
 
-fn value_to_list_carrier(val: &Value) -> Option<(Rc<RrbVector<Value>>, u64)> {
-    match val {
-        Value::List(items) => Some((items.clone(), 0)),
-        _ => free_monoid_to_vec(val).map(|items| {
-            let copied = items.len() as u64;
-            (Rc::new(RrbVector::from(items)), copied)
-        }),
-    }
-}
-
 /// The members of a code-point (or any FreeMonoid) value as the persistent carrier, sharing a
 /// `Value::List`'s tree rather than flattening it. `free_monoid_to_vec` copies all n members, so a
 /// consumer that reads a slice through it pays O(n) per read and O(n^2) over a walk; this reads the
 /// list form in O(1) and flattens only the Str and Cons forms, which have no shared tree to borrow.
-fn free_monoid_items(val: &Value) -> Option<Rc<RrbVector<Value>>> {
+fn value_to_list_carrier(val: &Value) -> Option<Rc<RrbVector<Value>>> {
     match val {
         Value::List(items) => Some(Rc::clone(items)),
         other => free_monoid_to_vec(other).map(|items| Rc::new(RrbVector::from(items))),
@@ -29924,12 +29727,12 @@ mod slice_cost_tests {
     fn reading_a_list_value_does_not_flatten_it() {
         let list = list_value((0..N as i64).map(Value::Int).collect::<Vec<_>>());
         let before = flatten_counters_snapshot();
-        let items = free_monoid_items(&list).expect("a list is a free monoid");
+        let items = value_to_list_carrier(&list).expect("a list is a free monoid");
         assert_eq!(items.len(), N);
         assert_eq!(
             flatten_counters_snapshot(),
             before,
-            "free_monoid_items flattened a Value::List"
+            "value_to_list_carrier flattened a Value::List"
         );
         // RED CONTROL: the flattening read the get / count / chars_to_string arms used.
         free_monoid_to_vec(&list).expect("a list is a free monoid");
@@ -30039,11 +29842,12 @@ fn expect_string(val: &Value, context: &str) -> InterpResult<String> {
 }
 
 // SHA-256 of the text's UTF-8 bytes, lowercase hex: the host realization of the builtin
-// sha256_hex_of_text (declared at std.content_hash sha256_hex_of_text), the same RustCrypto sha2 the HMAC
-// seam below uses. The pure fold extdeps.crypto.sha2 sha256_hex shares its known answers.
+// sha256_hex_of_text (declared at std.content_hash sha256_hex_of_text). It answers through the one
+// runtime body emitted code also calls (v1.runtime_rust `v1_rt::sha256_hex_of_text`, reached by the
+// declaration's rust_host_bridge_shapes row), so the interpreter and the emitted route cannot disagree
+// on the digest. The pure fold extdeps.crypto.sha2 sha256_hex shares its known answers.
 fn sha256_hex_of_text_digest(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(text.as_bytes()))
+    v1_rt::sha256_hex_of_text(text.to_string())
 }
 
 /// The `hmac_sha256_hex` builtin's computation: the lowercase hex HMAC-SHA256 tag of `message`
@@ -30233,7 +30037,7 @@ mod walkable_root_refusal_tests {
     }
 }
 
-fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
+pub(crate) fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
     match val {
         Some(Value::List(items)) => {
             let mut out: Vec<String> = Vec::new();
@@ -30264,39 +30068,6 @@ fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<Strin
             msg: format!("{} requires a List<String> argument", context),
         }),
     }
-}
-
-fn expect_str_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
-    let Some(v) = val else {
-        return Err(InterpError::TypeError {
-            msg: format!("{} requires a List<String> argument", context),
-        });
-    };
-    let Some(items) = free_monoid_to_vec(v) else {
-        return Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects a List<String> argument, got {}",
-                context,
-                v.type_label()
-            ),
-        });
-    };
-    let mut out: Vec<String> = Vec::new();
-    for item in items {
-        match item {
-            Value::Str(ref s) => out.push(s.to_string()),
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "{} expects a List<String>, got element {}",
-                        context,
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-    Ok(out)
 }
 
 fn expect_int_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<i64>> {
@@ -30594,9 +30365,20 @@ mod file_effect_trace_tests {
             .join("dag/gunbc/observation_seed_render.dag")
             .to_string_lossy()
             .into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
-            .expect("observation_seed_render resolves");
-        crate::cli_run::make_eval_context(&graph, indices, super::ExecutionMode::Hermetic)
+        let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &[
+                "seed_file_effect_begin_line",
+                "byte_size",
+                "file_mode_of_octal_text",
+            ],
+            super::ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("observation_seed_render resolves");
+        ctx
     }
 
     fn variant(
@@ -30616,7 +30398,6 @@ mod file_effect_trace_tests {
             ctx,
             "byte_size",
             &[(Some("count".to_string()), Value::Int(bytes as i64))],
-            false,
         )
         .expect("std.measure byte_size constructs")
     }
@@ -30630,7 +30411,6 @@ mod file_effect_trace_tests {
             ctx,
             "file_mode_of_octal_text",
             &[(Some("text".to_string()), Value::Str(spelling.into()))],
-            false,
         )
         .expect("extdeps.access.posix file_mode_of_octal_text resolves")
     }
@@ -30666,7 +30446,6 @@ mod file_effect_trace_tests {
                 (Some("payload".to_string()), payload),
                 (Some("emoji".to_string()), Value::Bool(emoji)),
             ],
-            false,
         )
         .expect("the .dag oracle must resolve and render");
         match out {
@@ -31167,61 +30946,30 @@ mod shell_stdout_overflow_refusal_tests {
 }
 
 #[cfg(test)]
+fn fixture_leaf(name: &str, span: Rc<crate::v1_std_core::SourceSpan>) -> Rc<Node> {
+    let mut node = crate::v1_std_core::leaf_node_with_span(
+        Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+        name.to_owned(),
+        span,
+    );
+    // These fixtures have no identifier token, even when the name is nonempty.
+    Rc::make_mut(&mut node).ident_span = None;
+    node
+}
+
+#[cfg(test)]
 mod map_shell_outputs_optional_stream_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
+    use im::vector as im_vec;
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{
         make_field_init_node, make_field_node, make_text_part_node, no_span, Cardinality,
-        Connective, ExprData, InferredNode, Node,
+        InferredNode,
     };
 
     use super::bounded_shell_host_drain::CapturedStreamEvidence;
-    use super::{
-        map_shell_outputs, str_value, ExecutionMode, InterpContext, ShellLegExec, ShellResult,
-        Value,
-    };
-
-    fn map_shell_outputs_test_context() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
-
-    fn bare_type_node(name: &str, span: Rc<crate::v1_std_core::SourceSpan>) -> Rc<Node> {
-        Rc::new(Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: name.to_string(),
-            span: span.clone(),
-            ident_span: None,
-            children: Rc::new(im_vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(im_vec![]),
-            inferred: None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(im_vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(im_vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
-            ident: None,
-        })
-    }
+    use super::{map_shell_outputs, str_value, ShellLegExec, ShellResult, Value};
 
     fn shell_result_fixture(exit_code: i32, stdout_text: &str, stderr_text: &str) -> ShellResult {
         ShellResult {
@@ -31244,10 +30992,10 @@ mod map_shell_outputs_optional_stream_tests {
         }
     }
 
-    fn map_optional_stream_field(exit_code: i32, from_key: &str) -> Value {
-        let ctx = map_shell_outputs_test_context();
+    fn assert_optional_stream_field(exit_code: i32, from_key: &str, expected: Option<&str>) {
+        let ctx = super::witness_carrier::test_ctx();
         let span = no_span();
-        let str_type = bare_type_node("String", span.clone());
+        let str_type = super::fixture_leaf("String", span.clone());
         let mut field = make_field_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             from_key.to_string(),
@@ -31278,98 +31026,41 @@ mod map_shell_outputs_optional_stream_tests {
             span.clone(),
         );
         Rc::make_mut(&mut field).properties = Rc::new(im_vec![from_key_prop]);
-        let return_type = Rc::new(Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: "FixtureShellRecord".to_string(),
-            span: span.clone(),
-            ident_span: None,
-            children: Rc::new(im_vec![field]),
-            connective: Connective::NoConnective,
-            params: Rc::new(im_vec![]),
-            inferred: None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(im_vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(im_vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
-            ident: None,
-        });
-        let op_node = Rc::new(Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: "fixture_shell_op".to_string(),
-            span: span.clone(),
-            ident_span: None,
-            children: Rc::new(im_vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(im_vec![]),
-            inferred: Some(Rc::new(InferredNode::Resolved { node: return_type })),
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(im_vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(im_vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
-            ident: None,
-        });
+        let mut return_type = super::fixture_leaf("FixtureShellRecord", span.clone());
+        Rc::make_mut(&mut return_type).children = Rc::new(im_vec![field]);
+        let mut op_node = super::fixture_leaf("fixture_shell_op", span);
+        Rc::make_mut(&mut op_node).inferred =
+            Some(Rc::new(InferredNode::Resolved { node: return_type }));
         let mapped = map_shell_outputs(
             &shell_result_fixture(exit_code, "captured-stdout", "captured-stderr"),
             &op_node,
             &ctx,
         )
         .expect("map_shell_outputs");
-        match mapped {
-            Value::Record { ref fields, .. } => fields
-                .iter()
-                .find(|(sym, _)| ctx.sym(from_key) == *sym)
-                .map(|(_, v)| v.clone())
-                .unwrap_or(Value::Null),
-            other => panic!("expected record, got {other:?}"),
-        }
+        let Value::Record { fields, .. } = &mapped else {
+            panic!("expected record, got {mapped:?}");
+        };
+        let field = ctx.field(fields, from_key).expect("declared stream field");
+        let expected = match expected {
+            None => super::optional_absent(&ctx),
+            Some(text) => super::optional_present(str_value(text), &ctx),
+        };
+        assert_eq!(field, &expected);
     }
 
     #[test]
-    fn optional_stdout_is_null_on_failed_shell_not_captured_text() {
-        assert_eq!(
-            map_optional_stream_field(1, "stdout"),
-            Value::Null,
-            "optional stdout must stay absent when the shell failed"
-        );
+    fn optional_stdout_is_absent_on_failed_shell() {
+        assert_optional_stream_field(1, "stdout", None);
     }
 
     #[test]
-    fn optional_stderr_is_null_on_failed_shell_not_captured_text() {
-        assert_eq!(
-            map_optional_stream_field(1, "stderr"),
-            Value::Null,
-            "optional stderr must stay absent when the shell failed"
-        );
+    fn optional_stderr_is_absent_on_failed_shell() {
+        assert_optional_stream_field(1, "stderr", None);
     }
 
     #[test]
     fn optional_stdout_surfaces_text_on_success() {
-        assert_eq!(
-            map_optional_stream_field(0, "stdout"),
-            str_value("captured-stdout".to_string())
-        );
+        assert_optional_stream_field(0, "stdout", Some("captured-stdout"));
     }
 }
 
@@ -32691,7 +32382,7 @@ mod argv_arg_limit_test {
         );
         let elapsed = start.elapsed();
         kill_escaped_stream_holder();
-        let refused = matches!(outcome, Err(_));
+        let refused = outcome.is_err();
         assert!(
             refused,
             "an outer-budget trip is a refusal, never a completion"
@@ -33350,7 +33041,7 @@ mod evaluator_step_work_measure_tests {
             ctx.arm_eval_deadline(ms);
         }
         let before = evaluator_steps();
-        let value = run_in_context(&ctx, &format!("fixture.{module}.total"), false)
+        let value = run_in_context_with_args(&ctx, &format!("fixture.{module}.total"), &[])
             .expect("fixture must evaluate");
         std::hint::black_box(value);
         evaluator_steps().wrapping_sub(before)
@@ -34065,27 +33756,14 @@ mod value_depth_walker_tests {
 
     use im::{vector as im_vec, HashMap};
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{
-        account_value, cross_representation_numeric_straddle,
-        free_monoid_symbol_value_to_dotted_string, json_to_value, list_value, map_value,
-        optional_absent, portable_value_digest, portable_value_eq, portable_value_from_ctx_at,
-        portable_value_size_bytes, value_fast_eq, value_from_portable_ctx, value_hash, CanonKey,
-        ExecutionMode, InterpContext, MemoryAccounting, Value,
+        cross_representation_numeric_straddle, free_monoid_symbol_value_to_dotted_string,
+        fresh_ctx, json_to_value, list_value, map_value, optional_absent, portable_value_digest,
+        portable_value_eq, portable_value_from_ctx_at, portable_value_size_bytes, value_fast_eq,
+        value_from_portable_ctx, value_hash, CanonKey, InterpContext, Value,
     };
 
     const DEPTH: usize = 262_144;
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     /// `Link { next: Link { next: ... End } }`, built iteratively so construction itself uses no
     /// host stack per level.
@@ -34663,20 +34341,9 @@ mod t9_host_recursion_probes {
 
     use im::{vector as im_vec, HashMap};
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{no_span, Cardinality, Connective, ExprData, Node};
 
-    use super::{list_value, map_value, Env, ExecutionMode, InterpContext, Value};
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
+    use super::{fresh_ctx, list_value, map_value, Env, Value};
 
     fn body_node() -> Rc<Node> {
         Rc::new(Node {
@@ -34727,7 +34394,7 @@ mod t9_host_recursion_probes {
     fn env_parent_chain(depth: usize) {
         let mut env = Env::empty();
         for _ in 0..depth {
-            env = Env::extend(&env, HashMap::new());
+            env = Env::extend(&env, super::EnvBindings::new());
         }
         drop(env);
     }
@@ -34994,7 +34661,10 @@ mod whole_list_host_text_realization_tests {
 mod demand_share_tests {
     use super::*;
 
-    fn with_ctx(sources: &[(&str, &str)], f: impl FnOnce(&InterpContext) + Send + 'static) {
+    pub(super) fn with_ctx(
+        sources: &[(&str, &str)],
+        f: impl FnOnce(&InterpContext) + Send + 'static,
+    ) {
         let files: Vec<(String, String)> = sources
             .iter()
             .map(|(p, c)| (p.to_string(), c.to_string()))
@@ -35043,6 +34713,271 @@ mod demand_share_tests {
         }
     }
 
+    fn run_route(ctx: &InterpContext, function: &str) -> Value {
+        match crate::cli_run::run_named_function(ctx, function, &[]) {
+            Ok(value) => value,
+            Err(crate::cli_run::NamedFunctionRefusal::EvaluationFailed(e)) => {
+                panic!("{function} failed on the run route: {e}")
+            }
+            Err(_) => panic!("{function} was not run"),
+        }
+    }
+
+    fn claim_route(ctx: &InterpContext, function: &str) -> bool {
+        matches!(
+            crate::cli_run::run_claim(ctx, function),
+            crate::cli_run::ClaimOutcome::Pass
+        )
+    }
+
+    #[test]
+    fn both_routes_share_a_repeated_pure_call() {
+        let source = "module share_run\n\
+            fn roster() -> List<Int> { [1] }\n\
+            fn twice() -> List<Int> { concat(roster(), roster()) }\n\
+            fn twice_holds() -> Bool { count(twice()) == 2 }\n";
+        let shared = DemandShareProducerCounts {
+            produced: 1,
+            served: 1,
+            observed: 0,
+        };
+        with_ctx(&[("share_run.dag", source)], move |ctx| {
+            assert_eq!(ints(&run_route(ctx, "share_run.twice")), vec![1, 1]);
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_run.roster"),
+                shared,
+                "run route"
+            );
+        });
+        with_ctx(&[("share_run.dag", source)], move |ctx| {
+            assert!(claim_route(ctx, "share_run.twice_holds"));
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_run.roster"),
+                shared,
+                "claim route"
+            );
+        });
+    }
+
+    #[test]
+    fn a_tail_transfer_placeholder_is_never_shared_on_either_route() {
+        let source = "module tail_share\n\
+            fn step(n: Int = 7) -> Int { if n == 7 { 7 } else { step() } }\n\
+            fn first() -> Int { step(n: 0) }\n\
+            fn both() -> List<Int> { [step(n: 0), step()] }\n\
+            fn check() -> Bool { step(n: 0) == 7 && step() == 7 }\n";
+        with_ctx(&[("tail_share.dag", source)], |ctx| {
+            assert!(matches!(run_route(ctx, "tail_share.first"), Value::Int(7)));
+            assert_eq!(ints(&run_route(ctx, "tail_share.both")), vec![7, 7]);
+            assert!(matches!(
+                run_route(ctx, "tail_share.check"),
+                Value::Bool(true)
+            ));
+            assert!(claim_route(ctx, "tail_share.check"));
+        });
+    }
+
+    #[test]
+    fn an_observed_data_row_is_observed_again_by_each_invocation_on_either_route() {
+        let source = "module observed_row\n\
+            data stamp: Int = observed_monotonic_nanos(\"observed-row-control\")\n\
+            data constant: List<Int> = [4]\n\
+            data derived: List<Int> = [stamp]\n\
+            data four: Int = 4\n\
+            data built: List<Int> = [four]\n\
+            data guarded: List<Int> = if true { [5] } else { [stamp] }\n\
+            fn read() -> Int { stamp }\n\
+            fn read_derived() -> List<Int> { derived }\n\
+            fn read_built() -> List<Int> { built }\n\
+            fn read_guarded() -> List<Int> { guarded }\n\
+            fn read_holds() -> Bool { stamp >= 0 }\n\
+            fn read_constant() -> List<Int> { constant }\n";
+        with_ctx(&[("observed_row.dag", source)], |ctx| {
+            for _ in 0..2 {
+                let before = effect_observations(ctx);
+                run_route(ctx, "observed_row.read");
+                assert_eq!(effect_observations(ctx) - before, 1, "run route");
+                let before = effect_observations(ctx);
+                assert!(claim_route(ctx, "observed_row.read_holds"));
+                assert_eq!(effect_observations(ctx) - before, 1, "claim route");
+                let before = effect_observations(ctx);
+                run_route(ctx, "observed_row.read_derived");
+                assert_eq!(effect_observations(ctx) - before, 1, "a row reading it");
+            }
+            assert_eq!(ints(&run_route(ctx, "observed_row.read_constant")), vec![4]);
+            let key = ctx
+                .lookup_fn("observed_row.constant")
+                .map(|node| Rc::as_ptr(node) as usize)
+                .expect("constant is declared");
+            assert!(
+                ctx.data_cache.borrow().contains_key(&key),
+                "a constant row is kept"
+            );
+            assert_eq!(ints(&run_route(ctx, "observed_row.read_built")), vec![4]);
+            let built = ctx
+                .lookup_fn("observed_row.built")
+                .map(|node| Rc::as_ptr(node) as usize)
+                .expect("built is declared");
+            assert!(
+                ctx.data_cache.borrow().contains_key(&built),
+                "a row built from constant rows is kept"
+            );
+        });
+        with_ctx(&[("observed_row.dag", source)], |ctx| {
+            assert_eq!(ints(&run_route(ctx, "observed_row.read_guarded")), vec![5]);
+            let guarded = ctx
+                .lookup_fn("observed_row.guarded")
+                .map(|node| Rc::as_ptr(node) as usize)
+                .expect("guarded is declared");
+            assert!(
+                !ctx.data_cache.borrow().contains_key(&guarded),
+                "a row that can read an observed row is not kept"
+            );
+        });
+    }
+
+    #[test]
+    fn a_cast_with_a_missing_owner_escapes_a_witness_frame() {
+        let authority = r#"module v2.std.witness_evaluation
+type WitnessEvaluationFrame { label: Int }
+type WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }
+fn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }
+"#;
+        let consumer = r#"module frame_cast
+import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessEvaluation, WitnessReturned, WitnessRefused, evaluate_in_witness_frame }
+fn convert() -> Bool { (("abc" as Secret) as String) == "abc" }
+fn inside() -> Bool {
+  match evaluate_in_witness_frame(frame: WitnessEvaluationFrame { label: 1 }, subject: fn(_scope) { convert() }) {
+    WitnessReturned { value: v } => v
+    WitnessRefused { code: _ } => false
+  }
+}
+"#;
+        with_ctx(
+            &[
+                ("witness_evaluation.dag", authority),
+                ("frame_cast.dag", consumer),
+            ],
+            |ctx| {
+                let result = run_in_context_with_args(ctx, "frame_cast.inside", &[]);
+                assert!(
+                    matches!(&result, Err(InterpError::CastTypeUnresolved { name, at }) if name.contains("Secret") && at.starts_with("frame_cast.dag:")),
+                    "{result:?}"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_data_row_over_a_frame_read_is_read_again_after_its_frame_exits_on_either_route() {
+        let authority = "module v2.std.witness_evaluation\n\
+            type WitnessEvaluationFrame { label: Int }\n\
+            type WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }\n\
+            fn witness_evaluation_frame_active() -> Bool { false }\n\
+            fn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }\n";
+        let consumer = "module frame_row\n\
+            import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessEvaluation, WitnessReturned, WitnessRefused, witness_evaluation_frame_active, evaluate_in_witness_frame }\n\
+            data active: Bool = witness_evaluation_frame_active()\n\
+            fn frame_now() -> Bool { active }\n\
+            fn inside() -> Bool {\n\
+              match evaluate_in_witness_frame(frame: WitnessEvaluationFrame { label: 1 }, subject: fn(_scope) { frame_now() }) {\n\
+                WitnessReturned { value: v } => v\n\
+                WitnessRefused { code: _ } => false\n\
+              }\n\
+            }\n\
+            fn inside_then_after() -> List<Bool> { [inside(), frame_now()] }\n\
+            fn inside_then_after_holds() -> Bool { inside() && !frame_now() }\n";
+        let files = [
+            ("witness_evaluation.dag", authority),
+            ("frame_row.dag", consumer),
+        ];
+        with_ctx(&files, |ctx| {
+            let value = run_route(ctx, "frame_row.inside_then_after");
+            let Value::List(items) = &value else {
+                panic!("not a list: {value:?}");
+            };
+            let read: Vec<bool> = items
+                .iter()
+                .map(|v| matches!(v, Value::Bool(true)))
+                .collect();
+            assert_eq!(read, vec![true, false], "run route");
+        });
+        with_ctx(&files, |ctx| {
+            assert!(
+                claim_route(ctx, "frame_row.inside_then_after_holds"),
+                "claim route"
+            );
+        });
+    }
+
+    #[test]
+    fn a_data_row_over_an_unaccounted_host_read_is_read_again_by_each_invocation() {
+        let source = "module v2.extdeps.toolchain_interference\n\
+            type ToolchainInterferenceProbeResult = ToolchainInterferenceDiscriminated | ToolchainInterferenceProbeRefused { detail: String }\n\
+            data probe_row: ToolchainInterferenceProbeResult = toolchain_home_interference_probe()\n\
+            fn read() -> ToolchainInterferenceProbeResult { probe_row }\n";
+        let expected = std::env::var("RUNNER_TEMP")
+            .map(|t| format!("{t}/cargo"))
+            .unwrap_or_default();
+        let first = format!("{expected}/home-a-{}", std::process::id());
+        let second = format!("{expected}/home-b-{}", std::process::id());
+        let saved = std::env::var_os("CARGO_HOME");
+        let answers = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let homes = [first.clone(), second.clone()];
+        let sink = answers.clone();
+        with_ctx(&[("toolchain_interference.dag", source)], move |ctx| {
+            for home in homes {
+                std::env::set_var("CARGO_HOME", home);
+                let answer = run_route(ctx, "v2.extdeps.toolchain_interference.read");
+                sink.lock().unwrap().push(format!("{answer:?}"));
+            }
+        });
+        match saved {
+            Some(value) => std::env::set_var("CARGO_HOME", value),
+            None => std::env::remove_var("CARGO_HOME"),
+        }
+        let answers = answers.lock().unwrap().clone();
+        assert!(answers[0].contains(&first), "{}", answers[0]);
+        assert!(
+            answers[1].contains(&second) && !answers[1].contains(&first),
+            "{}",
+            answers[1]
+        );
+    }
+
+    #[test]
+    fn a_data_row_on_a_branch_not_taken_does_not_fail_the_run_route() {
+        let source = "module untaken_branch\n\
+            data broken_row: Int = 1 / 0\n\
+            fn reads_broken() -> Int { broken_row }\n\
+            fn answer() -> List<Int> { if 1 == 2 { [reads_broken()] } else { [7] } }\n";
+        with_ctx(&[("untaken_branch.dag", source)], |ctx| {
+            assert_eq!(ints(&run_route(ctx, "untaken_branch.answer")), vec![7]);
+        });
+    }
+
+    #[test]
+    fn a_data_row_the_function_reads_is_evaluated_on_the_run_route() {
+        let source = "module read_data\n\
+            data read_row: List<Int> = [3]\n\
+            data broken_row: Int = 1 / 0\n\
+            fn answer() -> List<Int> { concat(read_row, read_row) }\n\
+            fn breaks() -> Int { broken_row }\n";
+        with_ctx(&[("read_data.dag", source)], |ctx| {
+            assert_eq!(ints(&run_route(ctx, "read_data.answer")), vec![3, 3]);
+            match crate::cli_run::run_named_function(ctx, "read_data.breaks", &[]) {
+                Err(crate::cli_run::NamedFunctionRefusal::EvaluationFailed(
+                    InterpError::DivisionByZero,
+                )) => {}
+                Err(crate::cli_run::NamedFunctionRefusal::EvaluationFailed(other)) => {
+                    panic!("read_data.breaks failed for the wrong reason: {other}")
+                }
+                Ok(_) => panic!("read_data.breaks read a failing row and succeeded"),
+                Err(_) => panic!("read_data.breaks was not run"),
+            }
+        });
+    }
+
     const ROSTER: &str = "module share_fix\n\
         fn roster() -> List<Int> { [1, 2, 3] }\n\
         fn has(n: Int) -> Bool { count(filter(roster(), x => x == n)) == 1 }\n\
@@ -35058,7 +34993,7 @@ mod demand_share_tests {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             for _root in 0..2 {
                 let root = DemandShareRoot::enter(ctx, "all_have");
-                let value = run_in_context(ctx, "share_fix.all_have", false).expect("runs");
+                let value = run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("runs");
                 drop(root);
                 assert!(matches!(value, Value::Bool(true)), "got {value:?}");
                 let counts = demand_share_producer_counts(ctx, "share_fix.roster");
@@ -35080,7 +35015,7 @@ mod demand_share_tests {
     fn a_call_on_a_parameter_is_not_keyed() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "param_root");
-            let value = run_in_context(ctx, "share_fix.param_root", false).expect("runs");
+            let value = run_in_context_with_args(ctx, "share_fix.param_root", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(12)), "got {value:?}");
             assert_eq!(
@@ -35102,8 +35037,8 @@ mod demand_share_tests {
             fn twice() -> List<Int> { concat(roster(), roster()) }\n";
         with_ctx(&[("share_a.dag", a), ("share_b.dag", b)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "both");
-            let from_a = run_in_context(ctx, "share_a.twice", false).expect("a runs");
-            let from_b = run_in_context(ctx, "share_b.twice", false).expect("b runs");
+            let from_a = run_in_context_with_args(ctx, "share_a.twice", &[]).expect("a runs");
+            let from_b = run_in_context_with_args(ctx, "share_b.twice", &[]).expect("b runs");
             drop(root);
             assert_eq!(
                 ints(&from_a),
@@ -35145,7 +35080,7 @@ mod demand_share_tests {
             ] {
                 let before = effect_observations(ctx);
                 let root = DemandShareRoot::enter(ctx, entry);
-                run_in_context(ctx, entry, false).expect("runs");
+                run_in_context_with_args(ctx, entry, &[]).expect("runs");
                 drop(root);
                 assert_eq!(
                     effect_observations(ctx) - before,
@@ -35178,7 +35113,7 @@ mod demand_share_tests {
         with_ctx(&[("share_order.dag", ordered)], |ctx| {
             let before = effect_observations(ctx);
             let root = DemandShareRoot::enter_tracing(ctx, "ordered", Some("share_order.echo"));
-            run_in_context(ctx, "share_order.ordered", false).expect("runs");
+            run_in_context_with_args(ctx, "share_order.ordered", &[]).expect("runs");
             drop(root);
             assert_eq!(effect_observations(ctx) - before, 2, "two clock readings");
             assert_eq!(
@@ -35249,8 +35184,9 @@ mod demand_share_tests {
                 for memo in [true, false] {
                     ctx.eval_call_memo.borrow_mut().enabled = memo;
                     let root = DemandShareRoot::enter(ctx, "inside_then_after");
-                    let value = run_in_context(ctx, "frame_consumer.inside_then_after", false)
-                        .expect("runs");
+                    let value =
+                        run_in_context_with_args(ctx, "frame_consumer.inside_then_after", &[])
+                            .expect("runs");
                     drop(root);
                     let Value::List(items) = &value else {
                         panic!("not a list: {value:?}");
@@ -35294,7 +35230,8 @@ mod demand_share_tests {
         with_ctx(&[("share_reach.dag", algebra)], |ctx| {
             let root =
                 DemandShareRoot::enter_tracing(ctx, "total_twice", Some("share_reach.total"));
-            let value = run_in_context(ctx, "share_reach.total_twice", false).expect("runs");
+            let value =
+                run_in_context_with_args(ctx, "share_reach.total_twice", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(4)), "got {value:?}");
             assert_eq!(
@@ -35433,7 +35370,7 @@ mod witness_carrier {
         ks: &[i64],
     ) {
         let xs = list_items(produced);
-        let got: Vec<i64> = xs.iter().map(|v| int_value(v)).collect();
+        let got: Vec<i64> = xs.iter().map(int_value).collect();
         assert_eq!(got, ks, "a producer returned the wrong ordered contents");
         assert!(
             has_entry(ctx, produced),
@@ -35514,9 +35451,7 @@ mod witness_carrier {
     ) -> InterpResult<Value> {
         // The production host route: the entry is looked up in the resolved graph the
         // production resolve route built, and the interpreter's own call path runs it.
-        // eager_data_env=false, the same setting `cli_run::run_claim` passes: the prelude's
-        // eager data env belongs to the host-binding route, not to a std-only program.
-        run_in_context_with_args(ctx, function, args, false)
+        run_in_context_with_args(ctx, function, args)
     }
 }
 
@@ -36074,6 +36009,126 @@ mod suffix_witness_tests {
         );
     }
 
+    fn append_walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, u64) {
+        let xs = ints(&(0..scale).collect::<Vec<_>>());
+        let graph = witness_graph();
+        let ctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        set_eval_call_memo_enabled(&ctx, true);
+        reset_list_key_evidence_work();
+        let (_, misses0, _) = eval_call_memo_counters(&ctx);
+        let out = run_witness(&ctx, "append_sum", &[(None, xs)]).expect("append_sum evaluates");
+        let (_, misses1, _) = eval_call_memo_counters(&ctx);
+        (int_value(&out), list_key_evidence_work(), misses1 - misses0)
+    }
+
+    #[test]
+    fn an_accumulator_grown_by_append_of_a_fresh_literal_keys_linearly_at_n_and_2n() {
+        // THE RED CONTROL for the concat producer's one-sided arm. `append(acc, items: [h])` is
+        // the spelling the git tree-listing decoder grows its accumulators with: the right side is
+        // a fresh literal no key ever paid for, so a concat extension gated on BOTH parents dropped
+        // the accumulator's evidence at every step and the next key cold-folded the whole
+        // accumulator -- quadratic in n. With the unpaid side folded by the push rule the walk is
+        // one carried-range derivation, one concat derivation and one member read per step.
+        let (value_n, work_n, misses_n) = append_walk_work(N);
+        let (value_2n, work_2n, misses_2n) = append_walk_work(2 * N);
+        eprintln!(
+            "append-walk key-evidence work: n={N} total={} {work_n:?}, 2n={} total={} {work_2n:?}",
+            work_n.total(),
+            2 * N,
+            work_2n.total(),
+        );
+        assert_eq!(value_n, N, "the walk keeps every member");
+        assert_eq!(value_2n, 2 * N, "the doubled walk keeps every member");
+        // POSITIVE CONTROL: the walk's calls really were keyed (each step is a distinct demand).
+        assert!(misses_n >= N as u64, "the walk's demands must be keyed");
+        assert!(
+            misses_2n >= 2 * (N as u64),
+            "the doubled walk's demands must be keyed"
+        );
+        // Every step but the first: the seed `[]` is shorter than the first `[h]`, so that one
+        // child is folded cold (one member) by the next key, and every later step carries it.
+        assert!(
+            work_n.constructor_derivations >= (N - 1) as u64,
+            "the concat producer must derive the child's evidence at every step after the first"
+        );
+        // THE SAME ABSOLUTE CEILING AND DOUBLING BAND AS THE SUFFIX WALK. The quadratic arm at
+        // these sizes cold-folds on the order of n^2 / 2 members, orders above both bounds.
+        let ceiling = |scale: i64| 24 * scale + 4096;
+        assert!(
+            work_n.total() as i64 <= ceiling(N),
+            "append-walk key-evidence work at n exceeded the linear ceiling: {} > {}",
+            work_n.total(),
+            ceiling(N)
+        );
+        assert!(
+            work_2n.total() as i64 <= ceiling(2 * N),
+            "append-walk key-evidence work at 2n exceeded the linear ceiling: {} > {}",
+            work_2n.total(),
+            ceiling(2 * N)
+        );
+        assert!(
+            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
+            "append-walk work did not scale like n: total(n)={}, total(2n)={}",
+            work_n.total(),
+            work_2n.total()
+        );
+    }
+
+    #[test]
+    fn concat_with_one_unpaid_side_carries_evidence_equal_to_a_fresh_derivation() {
+        // Both one-sided arms, through every concat spelling that carries evidence, against the
+        // cold fold of the same contents; and the unpaid side is not entered.
+        let ctx = test_ctx();
+        let paid = ints(&[1, 2, 3]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, paid.clone())]);
+        let fresh_right = ints(&[4]);
+        let joined = eval_algebra_method_inner(
+            "append",
+            paid.clone(),
+            &[fresh_right.clone()],
+            &Env::empty(),
+            &ctx,
+        )
+        .expect("append method");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined, &[1, 2, 3, 4]);
+        assert!(
+            !has_entry(&ctx, &fresh_right),
+            "the unpaid side was entered by the concat producer"
+        );
+        let fresh_left = ints(&[0]);
+        let joined_free = eval_builtin(
+            "list_concat",
+            &[(None, fresh_left.clone()), (None, paid.clone())],
+            &ctx,
+        )
+        .expect("concat builtin")
+        .expect("list_concat is a known builtin");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_free, &[0, 1, 2, 3]);
+        assert!(!has_entry(&ctx, &fresh_left));
+        let joined_op = eval_binop(&BinOp::Add, paid.clone(), ints(&[5, 6]), &ctx).expect("list +");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_op, &[1, 2, 3, 5, 6]);
+        // The unpaid side LONGER than the paid one stays the ordinary derivation's job.
+        let long_fresh = ints(&[7, 8, 9, 10]);
+        let not_carried = eval_builtin("list_concat", &[(None, paid), (None, long_fresh)], &ctx)
+            .expect("concat builtin")
+            .expect("list_concat is a known builtin");
+        assert!(
+            !has_entry(&ctx, &not_carried),
+            "an unpaid side longer than the paid one was folded"
+        );
+        // Neither side paid for: nothing is entered.
+        let a = ints(&[1]);
+        let b = ints(&[2]);
+        let child = eval_builtin("list_concat", &[(None, a), (None, b)], &ctx)
+            .expect("concat builtin")
+            .expect("list_concat is a known builtin");
+        assert!(!has_entry(&ctx, &child), "an unkeyed lineage was entered");
+    }
+
     #[test]
     fn memo_off_produces_identical_values_through_the_same_carrier() {
         // GUNBC_EVAL_MEMO=0 is a values-identical diagnostic: the same program, the same
@@ -36117,6 +36172,1078 @@ mod suffix_witness_tests {
         assert!(
             on_hits1 - on_hits0 > 0 || on_misses1 - on_misses0 > 0,
             "the enabled realization must build and use keys"
+        );
+    }
+}
+
+#[cfg(test)]
+mod allocation_keyed_memo_test {
+    //! THE ALLOCATION-KEYED MEMO: admission by resolved declaration identity, service only
+    //! while every key address is still the allocation it was taken from, and a counted
+    //! ledger (plan leaf #17984, producer-bounded). The memo keys are ADDRESSES; the defence
+    //! against address reuse is the liveness witnesses stored beside each entry -- the same
+    //! rule `eval_recompute_memo_get` applies to the cross-claim content-hash memo -- and the
+    //! RETENTION that defence used to buy by force (an uncapped `keepalive` pinning every
+    //! memoized argument tree for the context's lifetime) is gone. These cells pin: the
+    //! rostered declaration memoizes, a FOREIGN HOMONYM of it does not, and an entry whose
+    //! argument carrier died REFUSES instead of serving.
+
+    use std::rc::Rc;
+
+    use im::{vector as im_vec, HashMap};
+
+    use crate::v1_compiler_infer_items::ResolvedGraph;
+
+    use super::{
+        allocation_keyed_memo_get, allocation_keyed_memo_key, allocation_keyed_memo_put,
+        AllocationKeyedMemoKey, ExecutionMode, InterpContext, Node, Value,
+        ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
+    };
+
+    fn fn_node(name: &str) -> Rc<Node> {
+        super::fixture_leaf(
+            name,
+            Rc::new(crate::v1_std_core::SourceSpan {
+                file: String::new(),
+                start: 0,
+                end: 0,
+            }),
+        )
+    }
+
+    fn ctx_with_declarations(entries: &[(&str, Rc<Node>)]) -> InterpContext {
+        let graph = ResolvedGraph {
+            modules: Rc::new(im_vec![]),
+            item_registry: Rc::new(HashMap::new()),
+            item_leaf_owner_modules: Rc::new(HashMap::new()),
+            diagnostics: Rc::new(im_vec![]),
+        };
+        let mut indexes = InterpContext::build_scope_indexes(&graph, Rc::new(HashMap::new()));
+        {
+            let ix = Rc::get_mut(&mut indexes).expect("sole owner: fresh indexes");
+            for (qualified, node) in entries {
+                ix.fn_nodes.insert(qualified.to_string(), node.clone());
+            }
+        }
+        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
+    }
+
+    fn record_arg(ctx: &InterpContext) -> Value {
+        Value::Record {
+            type_name: ctx.sym("TestTree"),
+            fields: Rc::new(vec![(ctx.sym("payload"), Value::Int(41))]),
+        }
+    }
+
+    fn args_of(v: &Value) -> Vec<(Option<String>, Value)> {
+        vec![(Some("n".to_string()), v.clone())]
+    }
+
+    /// A record carrier of a given arity: different arities allocate at different sizes, so
+    /// a freed population's addresses are not recycled into the fresh one between sweeps.
+    fn record_arg_of_arity(ctx: &InterpContext, arity: usize, salt: u32) -> Value {
+        Value::Record {
+            type_name: ctx.sym("TestTree"),
+            fields: Rc::new(
+                (0..arity)
+                    .map(|i| (ctx.sym("payload"), Value::Int(i as i64 + salt as i64)))
+                    .collect::<Vec<_>>(),
+            ),
+        }
+    }
+
+    /// The rostered declaration memoizes: first call misses and stores, the second is SERVED
+    /// from the entry while the argument carrier is alive.
+    #[test]
+    fn rostered_declaration_is_memoized_and_served() {
+        let node = fn_node("content_hash");
+        let ctx = ctx_with_declarations(&[("v2.std.node.content_hash", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        assert!(
+            allocation_keyed_memo_get(&ctx, &k).is_none(),
+            "first call must compute"
+        );
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(7));
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(Value::Int(7)),
+            "second call is served while the carrier is alive"
+        );
+        let (entries, hits, _misses, stale, stores, cap, budget, _nonport, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!((entries, hits, stale, stores), (1, 1, 0, 1));
+        assert_eq!((cap, budget), (0, 0));
+    }
+
+    /// A FOREIGN HOMONYM -- another module's `content_hash`, same leaf spelling, different
+    /// declaration -- is NOT memoized. Admission asks the RESOLVED node, never the spelling:
+    /// today's name-match would memoize this homonym while refusing the real callee's
+    /// qualified spelling; both questions now answer from the six rostered declarations.
+    #[test]
+    fn foreign_homonym_of_an_admitted_callee_is_not_memoized() {
+        let real = fn_node("content_hash");
+        let foreign = fn_node("content_hash");
+        let ctx = ctx_with_declarations(&[
+            ("v2.std.node.content_hash", real.clone()),
+            ("fx.other.module.content_hash", foreign.clone()),
+        ]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k_real = allocation_keyed_memo_key(&ctx, &real, &args)
+            .expect("the rostered declaration is admitted");
+        allocation_keyed_memo_put(&ctx, &k_real, Value::Int(3));
+        assert!(
+            allocation_keyed_memo_key(&ctx, &foreign, &args).is_none(),
+            "the homonym is refused the memo tier"
+        );
+        let (entries, hits, _misses, _stale, stores, _cap, _budget, _nonport, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!(
+            (entries, hits, stores),
+            (1, 0, 1),
+            "only the real callee ever reaches the map: one store, no serve yet"
+        );
+    }
+
+    /// A dead witness refuses: once every strong owner of the argument carrier is gone, the
+    /// stored entry -- keyed on that carrier's ADDRESS -- must refuse like a miss rather than
+    /// risk serving off a recycled address. The recomputation then overwrites the key.
+    #[test]
+    fn dead_argument_carrier_refuses_the_stale_entry() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let k = {
+            let arg = record_arg(&ctx);
+            let args = args_of(&arg);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+            allocation_keyed_memo_put(&ctx, &k, Value::Int(9));
+            assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(9)));
+            k
+        };
+        // `arg` dropped here: the entry's Fields witness is dead, the key address is unowned.
+        assert!(
+            allocation_keyed_memo_get(&ctx, &k).is_none(),
+            "a dead carrier refuses the entry keyed on its address"
+        );
+        let (_entries, _hits, _misses, stale, _stores, _cap, _budget, _nonport, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!(stale, 1, "the refusal is counted, never silent");
+    }
+
+    #[test]
+    fn tree_carrying_result_is_refused_the_store() {
+        // The payload door is closed too: a result that reaches an Rc<Node> (Value::Fn here)
+        // would pin the tree the weak keys refuse to pin. Scalar results stay memoized.
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
+        assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
+        allocation_keyed_memo_put(&ctx, &k, Value::Fn { node: fn_node("g") });
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(Value::Int(3)),
+            "the refused tree store must not displace the scalar entry"
+        );
+        let (tree_refusals, by_qn) = ctx.allocation_keyed_memo_tree_counts();
+        assert_eq!(tree_refusals, 1, "the tree store is refused and counted");
+        assert_eq!(
+            by_qn.get("v2.std.node.well_formed").map(|c| c.0),
+            Some(1),
+            "the accepted store is attributed to the resolved declaration"
+        );
+    }
+
+    /// Two-tier store, tier one: a composite result whose walk finds no Fn and
+    /// no Closure cannot retain a tree, so it stores strongly and is served.
+    #[test]
+    fn tree_free_composite_result_is_stored_and_served() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let result = Value::Record {
+            type_name: ctx.sym("Digest"),
+            fields: Rc::new(vec![
+                (
+                    ctx.sym("hash"),
+                    Value::Str(crate::v1_rt::RcStr::from("abc123")),
+                ),
+                (ctx.sym("count"), Value::Int(7)),
+            ]),
+        };
+        allocation_keyed_memo_put(&ctx, &k, result.clone());
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(result),
+            "the tree-free composite store is served"
+        );
+        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
+        assert_eq!(tree_refusals, 0, "no refusal for a tree-free composite");
+    }
+
+    /// Two-tier store, tier two: a composite holding a tree anywhere in it is
+    /// refused the store -- an entry must never be able to outlive the caller's
+    /// hold on the tree the composite references.
+    #[test]
+    fn composite_holding_a_tree_anywhere_is_refused_the_store() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(5));
+        let with_tree = Value::Record {
+            type_name: ctx.sym("HoldsFn"),
+            fields: Rc::new(vec![(
+                ctx.sym("f"),
+                Value::Fn {
+                    node: fn_node("captured"),
+                },
+            )]),
+        };
+        allocation_keyed_memo_put(&ctx, &k, with_tree);
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(Value::Int(5)),
+            "the tree-holding composite must not displace the stored scalar"
+        );
+        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
+        assert_eq!(
+            tree_refusals, 1,
+            "the tree-holding composite is refused and counted"
+        );
+    }
+
+    /// The byte budget is the binding limit and it is HONEST: a re-store under the same key
+    /// nets the old entry's accounting out (payload + fixed per-entry overhead) instead of
+    /// double-charging, and never pays the count cap. With main having no count limit, the
+    /// memo's retention must be bounded by bytes alone (manager msg_9c32a26a).
+    #[test]
+    fn re_store_under_one_key_nets_the_accounting_and_pays_no_count_cap() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
+        let (entries1, _h, _m, _s, stores1, cap1, bud1, _np, bytes1) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!((entries1, stores1, cap1, bud1), (1, 1, 0, 0));
+        assert!(
+            bytes1 >= ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
+            "the per-entry overhead is counted: bytes={bytes1}"
+        );
+        // Same key, equal-size payload: a replacement must not grow the accounted bytes.
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(7));
+        let (entries2, _h, _m, _s, stores2, cap2, bud2, _np, bytes2) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!(
+            (entries2, stores2, cap2, bud2),
+            (1, 2, 0, 0),
+            "the re-store replaces in place: one entry, two store events"
+        );
+        assert_eq!(
+            bytes2, bytes1,
+            "the replacement netted the old accounting out -- no double-charge"
+        );
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(Value::Int(7)),
+            "the entry answers with the freshest store"
+        );
+    }
+
+    /// A refused dead-witness entry is PURGED, not just refused: it can never serve, so its
+    /// bytes return to the budget at the refusal instead of lingering to the sweep.
+    #[test]
+    fn dead_witness_entry_is_purged_when_refused() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
+        assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
+        let (_e0, _h, _m, _s, _st, _c, _b, _np, bytes0) = ctx.allocation_keyed_memo_counts();
+        assert!(bytes0 > 0, "a live entry accounts bytes");
+        drop(args);
+        drop(arg);
+        assert!(
+            allocation_keyed_memo_get(&ctx, &k).is_none(),
+            "the dead witness refuses like a miss"
+        );
+        let (entries, _h, _m, _stale, _stores, _cap, _budget, _np, bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!(
+            (entries, bytes),
+            (0, 0),
+            "the refused entry was purged, bytes freed"
+        );
+        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
+        assert_eq!(
+            (purged_entries as usize, purged_bytes),
+            (1, bytes0),
+            "the purge is counted: one entry, exactly its accounted bytes"
+        );
+    }
+
+    /// ADMISSION PRESSURE ADVANCES THE SWEEP. A sweep that leaves 2,048 live entries schedules
+    /// the next one after 2,048 more; if those entries then die while still holding most of the
+    /// byte budget, fresh stores fill the rest of the budget long before 2,048 of them land. When
+    /// only successful stores advance the schedule, every later store is refused for good while
+    /// the table holds nothing but dead entries. Counting the refused attempts too brings the
+    /// sweep due, the sweep reclaims the dead population, and admission is retried once.
+    #[test]
+    fn a_budget_held_by_dead_entries_is_reclaimed_and_fresh_stores_resume() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let payload = super::str_value("x".repeat(80 * 1024));
+        let mut first: Vec<Value> = Vec::new();
+        for i in 0..2048u32 {
+            let arg = record_arg_of_arity(&ctx, 3 + (i % 10) as usize, i);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args_of(&arg)).expect("rostered");
+            allocation_keyed_memo_put(&ctx, &k, payload.clone());
+            first.push(arg);
+        }
+        let (entries, ..) = ctx.allocation_keyed_memo_counts();
+        assert_eq!(
+            entries, 2048,
+            "the first population is stored whole and alive"
+        );
+        drop(first);
+        // Fresh carriers of another arity, so the dead population's addresses are not recycled
+        // into them (a recycled address would replace a dead entry instead of adding one).
+        let mut fresh: Vec<Value> = Vec::new();
+        let mut served_late = 0;
+        for i in 0..2560u32 {
+            let arg = record_arg_of_arity(&ctx, 20 + (i % 10) as usize, i);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args_of(&arg)).expect("rostered");
+            allocation_keyed_memo_put(&ctx, &k, payload.clone());
+            if i >= 2048 && allocation_keyed_memo_get(&ctx, &k).is_some() {
+                served_late += 1;
+            }
+            fresh.push(arg);
+        }
+        let (purged_entries, _) = ctx.allocation_keyed_memo_purge_counts();
+        let (entries, _h, _m, _s, _stores, _cap, refused_budget, _np, bytes) =
+            ctx.allocation_keyed_memo_counts();
+        eprintln!(
+            "budget-held-by-dead: purged={purged_entries} entries={entries} bytes={bytes} \
+             refused_budget={refused_budget} served_of_last_512={served_late}"
+        );
+        assert!(
+            purged_entries >= 2048,
+            "the dead population was reclaimed: purged={purged_entries}"
+        );
+        assert_eq!(
+            served_late, 512,
+            "fresh stores resume once the dead population is reclaimed"
+        );
+    }
+
+    /// A BUDGET HELD BY LIVE ENTRIES: refused stores advance the sweep but do not each pay for
+    /// one. Every live entry survives, and twenty thousand refusals against about two thousand
+    /// live entries run a sweep only once per `max(floor, live)` of them.
+    #[test]
+    fn a_budget_held_by_live_entries_keeps_them_and_refusals_sweep_rarely() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let payload = super::str_value("x".repeat(120 * 1024));
+        let mut live: Vec<Value> = Vec::new();
+        let mut i = 0u32;
+        loop {
+            let arg = record_arg_of_arity(&ctx, 3 + (i % 10) as usize, i);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args_of(&arg)).expect("rostered");
+            allocation_keyed_memo_put(&ctx, &k, payload.clone());
+            live.push(arg);
+            i += 1;
+            if ctx.allocation_keyed_memo_counts().6 > 0 {
+                break;
+            }
+        }
+        let (held, ..) = ctx.allocation_keyed_memo_counts();
+        let sweeps_before = ctx.allocation_keyed_memo.borrow().sweep.sweeps;
+        let refusals = 20_000u32;
+        for j in 0..refusals {
+            let arg = record_arg_of_arity(&ctx, 20 + (j % 10) as usize, j);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args_of(&arg)).expect("rostered");
+            allocation_keyed_memo_put(&ctx, &k, payload.clone());
+            live.push(arg);
+        }
+        let (entries, _h, _m, _s, _st, _cap, refused_budget, _np, _b) =
+            ctx.allocation_keyed_memo_counts();
+        let (purged, _) = ctx.allocation_keyed_memo_purge_counts();
+        let sweeps = ctx.allocation_keyed_memo.borrow().sweep.sweeps - sweeps_before;
+        eprintln!(
+            "budget-held-by-live: held={held} entries={entries} purged={purged} \
+             refused_budget={refused_budget} refusals={refusals} sweeps_during_refusals={sweeps}"
+        );
+        assert_eq!(entries, held, "every live entry survived");
+        assert_eq!(purged, 0, "nothing live was purged");
+        let interval = (super::DEAD_ENTRY_SWEEP_FLOOR as usize).max(held) as u64;
+        assert!(
+            sweeps <= u64::from(refusals) / interval + 1,
+            "a refusal does not pay a sweep each: {sweeps} sweeps for {refusals} refusals, \
+             interval {interval}"
+        );
+        assert!(sweeps >= 1, "refusals do advance the schedule");
+    }
+
+    /// The amortized sweep: a bulk population whose carriers die is reclaimed at the next
+    /// sweep boundary, while live entries keep serving. This is the unit cell behind the
+    /// flat-leg claim -- a fresh-parse loop mints fresh carriers every round, and the
+    /// previous round's entries must not accumulate.
+    #[test]
+    fn sweep_reclaims_dead_entries_while_live_ones_survive() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let mut dying: Vec<Value> = Vec::new();
+        for i in 0..1100u32 {
+            let arg = record_arg_of_arity(&ctx, 3 + (i % 10) as usize, i);
+            let args = args_of(&arg);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+            allocation_keyed_memo_put(&ctx, &k, Value::Int(i as i64));
+            dying.push(arg);
+        }
+        // Kill all but 10, then push the insert count past the sweep interval. Fresh carriers
+        // use a different arity (different allocation shape) so freed addresses are not
+        // immediately recycled into the new population.
+        dying.truncate(10);
+        let mut live: Vec<(Value, AllocationKeyedMemoKey)> = Vec::new();
+        for i in 0..1024u32 {
+            let arg = record_arg_of_arity(&ctx, 20 + (i % 10) as usize, i);
+            let args = args_of(&arg);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+            allocation_keyed_memo_put(&ctx, &k, Value::Int(i as i64));
+            live.push((arg, k));
+        }
+        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
+        assert!(
+            purged_entries >= 1090,
+            "the sweep purged the dead population: purged={purged_entries}"
+        );
+        assert!(purged_bytes > 0, "purging releases accounted bytes");
+        // Survivors: the 10 kept carriers and the 1024 live ones, each still serving.
+        let (entries, _h, _m, _st, _stores, _cap, _budget, _np, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert!(
+            entries <= 1034,
+            "no dead weight survives the sweep: entries={entries}"
+        );
+        for (i, (_arg, k)) in live.iter().take(8).enumerate() {
+            assert_eq!(
+                allocation_keyed_memo_get(&ctx, k),
+                Some(Value::Int(i as i64)),
+                "a live entry survives its neighbours' purge and still serves"
+            );
+        }
+        let (_e, hits, _m, _st, _stores, _cap, _budget, _np, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert!(hits >= 8, "the survivors' serves are counted as hits");
+    }
+}
+
+#[cfg(test)]
+mod env_frame_scoping_tests {
+    //! THE SCOPING CONTROL for the activation-frame carrier (`EnvBindings`). A frame that bound a name
+    //! to the wrong value, lost a member when it grew past `ENV_FRAME_SCAN_MAX`, kept the first of
+    //! two bindings of one name, or let a callee's or an arm's name leak outward would compute a
+    //! plausible wrong answer, so each case below compares the value against the one the source
+    //! means.
+    use super::*;
+    use crate::v1_compiler_compile::SourceFile;
+
+    const SOURCE: &str = "module fixture.env_frame_scoping\nfn wide_list(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int, m: Int, n: Int, o: Int, p: Int, q: Int, r: Int, s: Int, t: Int) -> List<Int> { [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t] }\nfn call_wide() -> List<Int> { fixture.env_frame_scoping.wide_list(t: 20, s: 19, r: 18, q: 17, p: 16, o: 15, n: 14, m: 13, l: 12, k: 11, j: 10, i: 9, h: 8, g: 7, f: 6, e: 5, d: 4, c: 3, b: 2, a: 1) }\nfn inner(x: Int) -> Int { x * 10 }\nfn nested(x: Int) -> Int { fixture.env_frame_scoping.inner(x: x + 1) + x }\nfn shadowed(x: Int) -> Int { match x + 1 { y => match y { x => x * 100 } } }\nfn captured(k: Int) -> Int { fold([1, 2, 3], init: 0, f: (acc, x) => acc + x * k) }\n";
+
+    fn eval_fixture(function: &str, args: &[(Option<String>, Value)]) -> Value {
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
+                SourceFile {
+                    path: "workspace/src/env_frame_scoping.dag".to_string(),
+                    content: SOURCE.to_string(),
+                }
+            ),]));
+        let graph = result.graph.as_ref().expect("the scoping fixture resolves");
+        let ctx = InterpContext::new(
+            graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        run_in_context_with_args(&ctx, &format!("fixture.env_frame_scoping.{function}"), args)
+            .unwrap_or_else(|e| panic!("fixture.env_frame_scoping.{function} evaluates: {e:?}"))
+    }
+
+    fn int(v: &Value) -> i64 {
+        match v {
+            Value::Int(n) => *n,
+            other => panic!("expected an Int, got {other:?}"),
+        }
+    }
+
+    fn ints(v: &Value) -> Vec<i64> {
+        let items = value_to_list_carrier(v).expect("expected a list");
+        items.iter().map(int).collect()
+    }
+
+    #[test]
+    fn a_wide_call_binds_every_parameter_to_its_own_argument() {
+        // Twenty parameters: the frame passes ENV_FRAME_SCAN_MAX while the arguments bind, and the
+        // caller names them in reverse order, so neither position nor insertion order can stand in
+        // for the name.
+        let out = eval_fixture("call_wide", &[]);
+        assert_eq!(ints(&out), (1..=20).collect::<Vec<i64>>());
+    }
+
+    #[test]
+    fn a_callee_parameter_does_not_leak_into_the_caller() {
+        // nested(2) = inner(x: 3) + x = 30 + 2: the caller's `x` after the call is still its own.
+        let out = eval_fixture("nested", &[(Some("x".to_string()), Value::Int(2))]);
+        assert_eq!(int(&out), 32);
+    }
+
+    #[test]
+    fn an_arm_binding_shadows_the_parameter_of_the_same_name() {
+        // shadowed(4): the inner arm rebinds `x` to y = 5, so the body reads 5, not the parameter 4.
+        let out = eval_fixture("shadowed", &[(Some("x".to_string()), Value::Int(4))]);
+        assert_eq!(int(&out), 500);
+    }
+
+    #[test]
+    fn a_closure_reads_its_own_parameter_and_the_captured_one() {
+        // captured(7) = (1 + 2 + 3) * 7: `x` is the closure's parameter, `k` the enclosing call's.
+        let out = eval_fixture("captured", &[(Some("k".to_string()), Value::Int(7))]);
+        assert_eq!(int(&out), 42);
+    }
+
+    #[test]
+    fn a_frame_keeps_one_member_per_name_and_the_later_value_wins() {
+        let mut interner = SymbolInterner::default();
+        let (a, b) = (interner.intern("a"), interner.intern("b"));
+        let mut frame = EnvBindings::new();
+        frame.insert(a, Value::Int(1));
+        frame.insert(b, Value::Int(2));
+        frame.insert(a, Value::Int(3));
+        assert_eq!(frame.len(), 2);
+        assert_eq!(frame.get(&a), Some(&Value::Int(3)));
+        let mut later = EnvBindings::new();
+        later.insert(b, Value::Int(4));
+        frame.extend(later);
+        assert_eq!(
+            frame.get(&b),
+            Some(&Value::Int(4)),
+            "extend: the later frame's value wins"
+        );
+    }
+
+    #[test]
+    fn a_frame_past_the_scan_bound_keeps_every_member() {
+        let mut interner = SymbolInterner::default();
+        let names: Vec<Symbol> = (0..(3 * ENV_FRAME_SCAN_MAX))
+            .map(|i| interner.intern(&format!("n{i}")))
+            .collect();
+        let mut frame = EnvBindings::new();
+        for (i, name) in names.iter().enumerate() {
+            frame.insert(*name, Value::Int(i as i64));
+        }
+        // Every member, read before any rebinding: the member whose insert moved the frame to the
+        // hash map (n{ENV_FRAME_SCAN_MAX}) is the one a lossy move would drop.
+        assert_eq!(frame.len(), names.len());
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(frame.get(name), Some(&Value::Int(i as i64)), "member n{i}");
+        }
+        let last = names.len() - 1;
+        frame.insert(names[0], Value::Int(-1));
+        frame.insert(names[last], Value::Int(-2));
+        assert_eq!(frame.len(), names.len());
+        for (i, name) in names.iter().enumerate() {
+            let want = match i {
+                0 => -1,
+                i if i == last => -2,
+                i => i as i64,
+            };
+            assert_eq!(frame.get(name), Some(&Value::Int(want)), "member n{i}");
+        }
+        let parent = Env::extend(&Env::empty(), frame);
+        let unbound = interner.intern("unbound");
+        let child = Env::with_binding(&parent, names[1], Value::Int(100));
+        assert_eq!(
+            child.lookup(names[1]),
+            Some(&Value::Int(100)),
+            "the inner frame shadows"
+        );
+        assert_eq!(
+            child.lookup(names[2]),
+            Some(&Value::Int(2)),
+            "the outer frame still answers"
+        );
+        assert_eq!(child.lookup(unbound), None, "an unbound name is unbound");
+    }
+}
+
+#[cfg(test)]
+mod coproduct_scope_refusal_tests {
+    use super::{match_pattern, ExecutionMode, InterpContext, InterpError, Value};
+    use crate::std_target_representation::{
+        VariantParentIdentity::VariantParentIdentified, VariantParentKey::VariantParentDeclaration,
+    };
+    use crate::v1_compiler_compile::{ResolvedGraph, SourceFile};
+    use crate::v1_std_core::{authored_name_at, MatchPattern};
+    use std::rc::Rc;
+
+    const FIXTURE: &str = "module fixture.coproduct_scope\ntype Tree = Leaf { n: Int } | Bare {}\nfn depth(t: Tree) -> Int {\n  match t {\n    Leaf { n } => n\n    Bare {} => 0\n  }\n}\nfn witness() -> Int { depth(t: Leaf { n: 3 }) }\n";
+
+    // The fixture's prepared scope, with the `Tree` declaration left out when `without_tree`: a
+    // program whose scope does not carry the coproduct a pattern names.
+    fn ctx(without_tree: bool) -> InterpContext {
+        scoped_trees(without_tree, false)
+    }
+
+    fn scoped_trees(without_tree: bool, extra: bool) -> InterpContext {
+        let mut files = im::vector![Rc::new(SourceFile {
+            path: "fixture/coproduct_scope.dag".to_string(),
+            content: FIXTURE.to_string(),
+        })];
+        if extra {
+            files.push_back(Rc::new(SourceFile {
+                path: "fixture/other.dag".into(),
+                content: "module fixture.other\ntype Tree = Bare {} | Wrong {}\n".into(),
+            }));
+        }
+        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(files));
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let graph = result.graph.as_ref().expect("fixture resolves");
+        let si = result.source_indices.clone();
+        let modules: Vec<_> = graph
+            .modules
+            .iter()
+            .map(|m| {
+                let items: Vec<_> = m
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        !without_tree
+                            || m.type_env.module_path != "fixture.coproduct_scope"
+                            || authored_name_at(si.clone(), (*item).clone()) != "Tree"
+                    })
+                    .cloned()
+                    .collect();
+                Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                    items: Rc::new(items.into()),
+                    ..(**m).clone()
+                })
+            })
+            .collect();
+        let scope = ResolvedGraph {
+            modules: Rc::new(modules.into()),
+            ..(**graph).clone()
+        };
+        InterpContext::new(&scope, si, ExecutionMode::Hermetic)
+    }
+
+    fn bare_arm_read(ctx: &InterpContext) -> bool {
+        let pattern = MatchPattern::VariantPattern {
+            name: "Bare".to_string(),
+            parent_enum: Some("fixture.coproduct_scope.Tree".to_string()),
+            field_bindings: Rc::new(im::vector![]),
+            parent_identity: Rc::new(VariantParentIdentified {
+                key: Rc::new(VariantParentDeclaration {
+                    declaration: crate::std_decl_ref::decl_ref(
+                        "fixture.coproduct_scope".into(),
+                        "Tree".into(),
+                    ),
+                }),
+            }),
+        };
+        let value = Value::Variant {
+            type_name: ctx.sym("Tree"),
+            variant_name: ctx.sym("Bare"),
+            fields: Rc::new(vec![]),
+        };
+        match_pattern(&pattern, &value, ctx).is_some()
+    }
+
+    // The arm read on its own: a parent spelled `fixture.coproduct_scope.Tree` against a value
+    // carrying `Tree` is decided by resolving both spellings to the one declaration.
+    #[test]
+    fn a_foreign_tree_cannot_supply_the_missing_pattern_owner() {
+        let both = scoped_trees(false, true);
+        assert!(bare_arm_read(&both));
+        let only_other = scoped_trees(true, true);
+        assert!(only_other
+            .indexes
+            .fn_nodes
+            .contains_key("fixture.other.Tree"));
+        assert!(!bare_arm_read(&only_other));
+        assert!(only_other.coproduct_type_refusal.borrow().is_some());
+    }
+
+    #[test]
+    fn an_arm_read_resolves_a_differently_spelled_parent_through_the_scope() {
+        let declared = ctx(false);
+        assert!(bare_arm_read(&declared));
+        assert_eq!(*declared.coproduct_type_refusal.borrow(), None);
+        let missing = ctx(true);
+        assert!(!bare_arm_read(&missing));
+        assert_eq!(
+            missing.coproduct_type_refusal.borrow().as_deref(),
+            Some("fixture.coproduct_scope.Tree"),
+            "an unresolved coproduct is recorded for the owning match, not read as no coproduct"
+        );
+    }
+
+    // Positive control on the evaluation route: with `Tree` in scope the match reads its arm.
+    #[test]
+    fn a_match_on_a_coproduct_the_scope_declares_reads_its_record_arm() {
+        match super::run_in_context_with_args(&ctx(false), "witness", &[]) {
+            Ok(Value::Int(3)) => {}
+            other => panic!("expected the Leaf arm's payload 3, got {other:?}"),
+        }
+    }
+
+    // The other half of the route: the match that owns an arm read turns a recorded refusal into
+    // a refusal at its own site, rather than reading the arm as unmatched and falling through.
+    // With `an_arm_read_resolves_a_differently_spelled_parent_through_the_scope` this is the whole
+    // path: a coproduct the scope does not carry is recorded by the read, and refused, located, by
+    // the match.
+    #[test]
+    fn the_owning_match_refuses_a_recorded_unresolved_coproduct_located() {
+        let ctx = ctx(false);
+        *ctx.coproduct_type_refusal.borrow_mut() = Some("Tree".to_string());
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
+            Err(InterpError::CoproductTypeUnresolved { parent, at }) => {
+                assert_eq!(parent, "Tree");
+                assert!(
+                    at.starts_with("fixture/coproduct_scope.dag:"),
+                    "located: {at}"
+                );
+            }
+            other => panic!("expected CoproductTypeUnresolved, got {other:?}"),
+        }
+        assert_eq!(
+            *ctx.coproduct_type_refusal.borrow(),
+            None,
+            "taken by the match"
+        );
+    }
+}
+
+#[cfg(test)]
+mod hash_memo_expiry_tests {
+    use super::*;
+
+    /// One "request": a fresh accumulator threaded through 300 steps, each step passing it as
+    /// a composite argument to a pure call, so every step keys -- and the memo records -- an
+    /// allocation that is dead once the request's root closes.
+    const SOURCE: &str = "module memo_expiry\n\
+        fn width(xs: List<Int>) -> Int { count(xs) }\n\
+        fn grow(n: Int, acc: List<Int>) -> List<Int> { if n == 0 { acc } else { grow(n: n - 1, acc: list_push(acc, width(xs: acc))) } }\n\
+        fn request() -> Int { count(grow(n: 300, acc: [])) }\n";
+
+    const REQUESTS: usize = 40;
+
+    /// A LONG-LIVED CONTEXT SERVING REPEATED ROOTS KEEPS THE HASH MEMO BOUNDED BY ITS LIVE SET.
+    /// Each root is entered the way a serve host enters a request (`evaluate_entry`). Before the
+    /// sweep, the memo kept an entry for every composite any request ever keyed, so its length
+    /// grew by one request's keys per request and never fell. Between sweeps the schedule bounds
+    /// the table at `L_prev + max(floor, L_prev)` entries, `L_prev` being the live count at the
+    /// previous sweep -- here at most one request's keys -- so the bound below (live set, two
+    /// floors, one request) holds, and the test first proves that an unswept memo must exceed it.
+    /// No composite survives a request here, so this test alone would also pass a memo cleared
+    /// whole at every sweep; `a_live_composite_keeps_its_evidence_across_sweeps` rules that out.
+    #[test]
+    fn hash_memo_retention_stays_bounded_across_request_roots() {
+        super::demand_share_tests::with_ctx(&[("memo_expiry.dag", SOURCE)], |ctx| {
+            let len = || ctx.eval_recompute_hash_memo.borrow().len();
+            let live = || ctx.eval_recompute_hash_memo.borrow().live_len();
+            let baseline = len();
+            let request = || match evaluate_entry(ctx, "memo_expiry.request", &[]) {
+                Ok(Value::Int(300)) => {}
+                other => panic!("the request answers 300: {other:?}"),
+            };
+            request();
+            let per_request = len() - baseline;
+            let live_after_first = live();
+            assert!(
+                per_request >= 300,
+                "every step keys a fresh composite: per_request={per_request}"
+            );
+            let bound = live_after_first + 2 * DEAD_ENTRY_SWEEP_FLOOR as usize + per_request;
+            assert!(
+                baseline + REQUESTS * per_request > bound,
+                "discriminating: {REQUESTS} unswept requests ({per_request} entries each) exceed the bound {bound}"
+            );
+            for i in 1..REQUESTS {
+                request();
+                assert_eq!(
+                    live(),
+                    live_after_first,
+                    "request {i}: the composites alive after a request are the same set"
+                );
+                assert!(
+                    len() <= bound,
+                    "request {i}: the memo holds {} entries, over the bound {bound} \
+                     (live {live_after_first}, {per_request} keyed per request)",
+                    len()
+                );
+            }
+        });
+    }
+
+    /// The schedule itself: a sweep falls due after the floor while the live set is small, and
+    /// after as many attempts as the live set left by the last sweep once that set is larger --
+    /// so a scan of n live entries is paid for by n attempts. And the shrink rule fires only
+    /// after a collapse past four times `max(floor, live)`.
+    #[test]
+    fn sweep_interval_scales_with_the_live_set_left_by_the_last_sweep() {
+        let mut sweep = DeadEntrySweep::default();
+        let due_after = |sweep: &mut DeadEntrySweep| {
+            let mut n = 1u64;
+            while !sweep.note_attempt() {
+                n += 1;
+            }
+            n
+        };
+        assert_eq!(due_after(&mut sweep), DEAD_ENTRY_SWEEP_FLOOR);
+        sweep.swept(10, 0);
+        assert_eq!(due_after(&mut sweep), DEAD_ENTRY_SWEEP_FLOOR);
+        sweep.swept(5000, 0);
+        assert_eq!(due_after(&mut sweep), 5000);
+        let floor = DEAD_ENTRY_SWEEP_FLOOR as usize;
+        assert_eq!(DeadEntrySweep::shrink_target(4 * floor, 0), None);
+        assert_eq!(
+            DeadEntrySweep::shrink_target(4 * floor + 1, 0),
+            Some(2 * floor)
+        );
+        assert_eq!(DeadEntrySweep::shrink_target(40_000, 10_000), None);
+        assert_eq!(DeadEntrySweep::shrink_target(40_001, 10_000), Some(20_000));
+    }
+
+    use super::witness_carrier::test_ctx as plain_ctx;
+
+    /// Key one composite through the context's memo, exactly as an argument key does.
+    fn key(ctx: &InterpContext, v: &Value) -> u64 {
+        let mut memo = ctx.eval_recompute_hash_memo.borrow_mut();
+        eval_recompute_value_hash(&mut memo, &ctx.symbols.borrow(), v).expect("keyable")
+    }
+
+    fn pair(i: i64) -> Value {
+        list_value(vec![Value::Int(i), Value::Int(i + 1)])
+    }
+
+    /// A set, a different allocation shape from a list, so a freed list population's
+    /// addresses are not handed straight back to it (a reused address replaces an entry).
+    fn tag_set(i: i64) -> Value {
+        Value::Set(Rc::new(im::OrdSet::unit(format!("t{i}"))))
+    }
+
+    fn sweeps(ctx: &InterpContext) -> u64 {
+        ctx.eval_recompute_hash_memo.borrow().sweep.sweeps
+    }
+
+    fn list_ptr(v: &Value) -> usize {
+        match v {
+            Value::List(rc) => Rc::as_ptr(rc) as usize,
+            other => panic!("not a list: {other:?}"),
+        }
+    }
+
+    /// (a) A composite that stays alive keeps its evidence through several sweeps, and keying it
+    /// again is served from that evidence: no walk, no new entry. A memo cleared whole at every
+    /// sweep fails this.
+    #[test]
+    fn a_live_composite_keeps_its_evidence_across_sweeps() {
+        let ctx = plain_ctx();
+        let kept = list_value((0..64).map(Value::Int).collect::<Vec<_>>());
+        let h = key(&ctx, &kept);
+        let ptr = list_ptr(&kept);
+        let mut others = Vec::new();
+        let mut i = 0i64;
+        while sweeps(&ctx) < 4 {
+            let v = pair(i);
+            key(&ctx, &v);
+            // Half the population dies at once, so each sweep has dead entries to drop.
+            if i % 2 == 0 {
+                others.push(v);
+            }
+            i += 1;
+        }
+        let entry_before = ctx.eval_recompute_hash_memo.borrow().len();
+        assert!(
+            ctx.eval_recompute_hash_memo.borrow().get(&ptr).is_some(),
+            "the kept composite's entry survived {} sweeps",
+            sweeps(&ctx)
+        );
+        reset_list_key_evidence_work();
+        assert_eq!(key(&ctx, &kept), h, "its hash is unchanged");
+        let work = list_key_evidence_work();
+        assert_eq!(
+            (work.cold_fold_lists, work.evidence_entries),
+            (0, 0),
+            "keying it again was not re-derived"
+        );
+        assert!(
+            work.evidence_reads >= 1,
+            "it was served from the kept entry: {work:?}"
+        );
+        assert_eq!(
+            ctx.eval_recompute_hash_memo.borrow().len(),
+            entry_before,
+            "and added nothing"
+        );
+    }
+
+    /// (b) Release that composite: after the next sweep no entry for a dead allocation remains --
+    /// its own included.
+    #[test]
+    fn a_released_composite_is_gone_after_the_next_sweep() {
+        let ctx = plain_ctx();
+        let released = list_value((0..64).map(Value::Int).collect::<Vec<_>>());
+        key(&ctx, &released);
+        let ptr = list_ptr(&released);
+        let mut held = Vec::new();
+        for i in 0..2000 {
+            let v = pair(i);
+            key(&ctx, &v);
+            held.push(v);
+        }
+        drop(released);
+        drop(held);
+        let before = sweeps(&ctx);
+        let mut fresh = Vec::new();
+        let mut i = 0i64;
+        while sweeps(&ctx) == before {
+            assert!(i < 200_000, "a sweep fell due");
+            let v = tag_set(i);
+            key(&ctx, &v);
+            fresh.push(v);
+            i += 1;
+        }
+        let memo = ctx.eval_recompute_hash_memo.borrow();
+        assert_eq!(
+            memo.live_len(),
+            memo.len(),
+            "nothing dies after the sweep here, so every entry left is live"
+        );
+        assert!(
+            memo.get(&ptr).is_none_or(|(witness, _)| witness.alive()),
+            "the released composite's entry was expired"
+        );
+    }
+
+    /// (c) A memo holding only live entries keeps every one of them, and its sweeps stay rare:
+    /// the interval doubles with the live set, so n live entries cost O(log n) sweeps and O(n)
+    /// slots scanned in all.
+    #[test]
+    fn an_all_live_memo_keeps_every_entry_and_sweeps_rarely() {
+        let ctx = plain_ctx();
+        let n = 50_000;
+        let held: Vec<Value> = (0..n as i64)
+            .map(|i| {
+                let v = pair(i);
+                key(&ctx, &v);
+                v
+            })
+            .collect();
+        let memo = ctx.eval_recompute_hash_memo.borrow();
+        eprintln!(
+            "all-live: entries={} sweeps={} slots_scanned={} capacity={}",
+            memo.len(),
+            memo.sweep.sweeps,
+            memo.sweep.slots_scanned,
+            memo.full_capacity
+        );
+        assert_eq!(
+            (memo.len(), memo.live_len()),
+            (n, n),
+            "every live entry survived"
+        );
+        assert!(memo.sweep.sweeps <= 7, "sweeps={}", memo.sweep.sweeps);
+        assert!(
+            memo.sweep.slots_scanned <= 4 * n as u64,
+            "scan cost stays linear in the live set: {}",
+            memo.sweep.slots_scanned
+        );
+        drop(memo);
+        drop(held);
+    }
+
+    /// (d) One large request, then many small ones. The large request's dead entries stay until
+    /// as many attempts as it left live have arrived (the `L_prev` term of the bound); the next
+    /// sweep then drops them and shrinks the table once, so the later small requests scan a table
+    /// sized by the floor, not by the burst.
+    #[test]
+    fn a_large_request_then_small_ones_shrinks_the_table_once() {
+        let ctx = plain_ctx();
+        let burst = 20_000usize;
+        let large: Vec<Value> = (0..burst as i64)
+            .map(|i| {
+                let v = pair(i);
+                key(&ctx, &v);
+                v
+            })
+            .collect();
+        // Make the burst the live population a sweep leaves: L_prev = burst + the kept set.
+        let mut tail = Vec::new();
+        let start = sweeps(&ctx);
+        let mut i = 0i64;
+        while sweeps(&ctx) == start {
+            let v = tag_set(i);
+            key(&ctx, &v);
+            tail.push(v);
+            i += 1;
+        }
+        let peak_capacity = ctx.eval_recompute_hash_memo.borrow().full_capacity;
+        let l_prev = ctx.eval_recompute_hash_memo.borrow().sweep.live_after_last;
+        drop(large);
+        drop(tail);
+        let (sweeps0, scanned0) = {
+            let m = ctx.eval_recompute_hash_memo.borrow();
+            (m.sweep.sweeps, m.sweep.slots_scanned)
+        };
+        // Many small requests: 300 keyed composites each, all dead when the request ends.
+        let mut attempts = 0u64;
+        let mut collapsed_at = None;
+        for r in 0..400i64 {
+            let request: Vec<Value> = (0..300).map(|j| tag_set(1_000_000 + r * 300 + j)).collect();
+            for v in &request {
+                key(&ctx, v);
+            }
+            attempts += 300;
+            if collapsed_at.is_none() && sweeps(&ctx) > sweeps0 {
+                collapsed_at = Some((r, ctx.eval_recompute_hash_memo.borrow().full_capacity));
+            }
+        }
+        let m = ctx.eval_recompute_hash_memo.borrow();
+        let later_sweeps = m.sweep.sweeps - sweeps0;
+        let later_scanned = m.sweep.slots_scanned - scanned0;
+        eprintln!(
+            "large-then-small: burst={burst} L_prev={l_prev} peak_capacity={peak_capacity} \
+             collapsed_at(request, capacity)={collapsed_at:?} final_capacity={} entries={} \
+             later_sweeps={later_sweeps} later_slots_scanned={later_scanned} attempts={attempts}",
+            m.full_capacity,
+            m.len()
+        );
+        let (_, capacity_after_collapse) =
+            collapsed_at.expect("the burst's dead entries were swept");
+        let floor = DEAD_ENTRY_SWEEP_FLOOR as usize;
+        assert!(
+            capacity_after_collapse <= 4 * floor,
+            "the table shrank after the burst died: {capacity_after_collapse}"
+        );
+        assert!(
+            m.full_capacity <= 4 * floor,
+            "and stays sized by the floor: {}",
+            m.full_capacity
+        );
+        assert!(
+            later_scanned <= 8 * attempts,
+            "small requests pay O(1) amortized scan per attempt: {later_scanned} for {attempts}"
         );
     }
 }

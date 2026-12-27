@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.store_refusal_reported_as_contention
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { AtCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { MechanicallyPreventable }
 
-data store_refusal_reported_as_contention: RecurringFailureMode = RecurringFailureMode {
-  identity: "store_refusal_reported_as_contention" as NonEmptyStr,
+data store_refusal_reported_as_contention: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "store_refusal_reported_as_contention" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: MechanicallyPreventable }, standing: AtCeiling { rung: MechanicallyPreventable, ceiling_reason: "mechanically preventable at the external store boundary; the internal occupied-versus-refused partition is construction in cas_create_refusal." as NonEmptyStr } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable }, standing: gunbc.recurring_failure_mode.AtCeiling { rung: gunbc.guarantee_rung.MechanicallyPreventable, ceiling_reason: "mechanically preventable at the external store boundary; the internal occupied-versus-refused partition is construction in cas_create_refusal." as std.types.NonEmptyStr } },
 
   receipts: [
     "INVALID STATE: a conditional-write realization reports every unsuccessful write as a lost precondition, without observing that a competing publication actually defeated the expectation. HARM: permission, capacity, or IO refusal becomes ordinary contention; the caller re-evaluates and retries against a phantom winner while the operational deficit disappears from its own refusal channel. This is the gunbc.design_argument::fail_closed refusal-as-contention widen, not a missing shared outcome.",
@@ -34,11 +30,11 @@ data store_refusal_reported_as_contention: RecurringFailureMode = RecurringFailu
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_create_refusal"),
-    decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_classify_generation_read"),
-    decl_ref(module_path: "test.claim.durable_cas_file_store_witness", decl_name: "a_permission_refused_create_is_store_refused_not_contention"),
-    decl_ref(module_path: "test.claim.durable_cas_file_store_witness", decl_name: "an_unrecognized_read_kind_is_refused_as_unrecognized_not_as_other"),
-    decl_ref(module_path: "test.claim.durable_cas_file_store_wet_witness", decl_name: "a_non_contention_store_refusal_is_not_precondition_failed_by_real_execution"),
-    decl_ref(module_path: "test.claim.durable_cas_file_store_wet_witness", decl_name: "a_second_eligible_writer_loses_to_the_observed_winner_by_real_execution"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_create_refusal"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_classify_generation_read"),
+    std.decl_ref.decl_ref(module_path: "test.claim.durable_cas_file_store_witness", decl_name: "a_permission_refused_create_is_store_refused_not_contention"),
+    std.decl_ref.decl_ref(module_path: "test.claim.durable_cas_file_store_witness", decl_name: "an_unrecognized_read_kind_is_refused_as_unrecognized_not_as_other"),
+    std.decl_ref.decl_ref(module_path: "test.claim.durable_cas_file_store_wet_witness", decl_name: "a_non_contention_store_refusal_is_not_precondition_failed_by_real_execution"),
+    std.decl_ref.decl_ref(module_path: "test.claim.durable_cas_file_store_wet_witness", decl_name: "a_second_eligible_writer_loses_to_the_observed_winner_by_real_execution"),
   ],
 }

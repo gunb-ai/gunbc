@@ -1,0 +1,70 @@
+module gunbc.instruments.constructor_tag_demand_native
+
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
+
+type DemandColor = Red | Blue { name: String } | Green(Int)
+
+fn wants_tag<T>(x: T) -> String {
+  std.reflection.discriminant(v: x)
+}
+
+fn inner_tag<U>(u: U) -> String {
+  std.reflection.discriminant(v: u)
+}
+
+fn middle_tag<M>(m: M) -> String {
+  let s = inner_tag(u: m)
+  s
+}
+
+fn outer_tag<Q>(q: Q) -> String {
+  let s = middle_tag(m: q)
+  s
+}
+
+fn needs_tag<U>(u: U) -> String {
+  "spelled"
+}
+
+fn needs_tag_hop<T>(v: T) -> String {
+  needs_tag(u: v)
+}
+
+fn same_arm_payload_blind() -> Bool {
+  std.primitives.same_arm(tag: std.primitives.tag_of(v: Blue { name: "b" }), v: Blue { name: "z" })
+}
+
+fn different_arm_false() -> Bool {
+  std.primitives.same_arm(tag: std.primitives.tag_of(v: Red), v: Green(1))
+}
+
+type FixtureCase {
+  name: String
+  observed: Bool
+  expected: Bool
+}
+
+fn fixture_cases() -> List<FixtureCase> {
+  [
+    FixtureCase { name: "user_bounded_generic_concrete", observed: (wants_tag(x: Blue { name: "b" }) == "Blue"), expected: true },
+    FixtureCase { name: "forwarding_chain_concrete", observed: (outer_tag(q: Green(3)) == "Green"), expected: true },
+    FixtureCase { name: "foreign_same_spelled_concrete", observed: (needs_tag_hop(v: Red) == "spelled"), expected: true },
+    FixtureCase { name: "same_arm_payload_blind", observed: same_arm_payload_blind(), expected: true },
+    FixtureCase { name: "different_arm_false", observed: different_arm_false(), expected: false },
+  ]
+}
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn bool_word(b: Bool) -> String { if b { "true" } else { "false" } }
+
+fn case_line(c: FixtureCase) -> String {
+  concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
+}
+
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
+  let cases = fixture_cases()
+  let failed = count(filter(cases, c => c.observed != c.expected))
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+}

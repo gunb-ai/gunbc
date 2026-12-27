@@ -1,37 +1,6 @@
 module v2.lens.enforcement.gate
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { List }
-import v2.std.text { String }
-import std.algebra { for_all, contains, non_empty, list_head }
-import v2.lens.registry { LensRegistryEntryV0, LensIdV0 }
-import v2.lens.enforcement.vocab {
-  SubjectRoster,
-  EnforcementMode, AuditOnly, Blocking, enforcement_mode_satisfies,
-  ConsumerKind, ConsumerRequirement, WitnessOnly, consumer_is_live, consumer_satisfies,
-  ScopeSatisfaction, ScopeCovers, ScopeNarrowed, ScopeMissing,
-  subject_roster_covers,
-  NarrowingReason, narrowing_reason_same_variant,
-  RedControlStatus, red_control_passed,
-  SelfApplicationStatus, self_application_ok
-}
-import v2.lens.enforcement.contract {
-  LensContract, EnrollmentDiscoveryReceipt
-}
-import v2.lens.enforcement.lens_module_gate {
-  LensInvariantSurface,
-  lens_module_gate_blocking_holds,
-  lens_module_gate_unenrolled_count_from_facts,
-  lens_module_gate_unjustified_count_from_facts,
-  lens_module_gate_redundant_blocking_count_from_surfaces,
-  lens_module_gate_surfaces
-}
-import v2.lens.enforcement.standing_intent {
-  StandingIntent, IntentProperty, LensFamily, LensHygieneLiveness,
-  LensHygieneSelfApply, LensClosureQuestionZero, ModelAnemia, SingleAuthorityConsolidation
-}
-import v2.lens.module_graph { ModuleDeclarationFact }
 
 type LegVerdict = LegHolds | LegFails { reason: String }
 
@@ -49,30 +18,30 @@ fn question_zero_verdict_holds(v: QuestionZeroVerdict) -> Bool {
 }
 
 fn lens_closure_question_zero_verdict(
-  intent: StandingIntent,
-  facts: List<ModuleDeclarationFact>,
-  bound_module_paths: List<String>,
-  surfaces: List<LensInvariantSurface>
+  intent: v2.lens.enforcement.standing_intent.StandingIntent,
+  facts: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>,
+  bound_module_paths: std.types.List<String>,
+  surfaces: std.types.List<v2.lens.enforcement.lens_module_gate.LensInvariantSurface>
 ) -> QuestionZeroVerdict {
   QuestionZeroVerdict {
     intent_id: intent.id,
     unenrolled: leg_of(
-      ok: lens_module_gate_unenrolled_count_from_facts(facts: facts, bound_module_paths: bound_module_paths) == 0,
+      ok: v2.lens.enforcement.lens_module_gate.lens_module_gate_unenrolled_count_from_facts(facts: facts, bound_module_paths: bound_module_paths) == 0,
       reason: "candidate lens module is not enrolled and not on the consolidated roster"
     ),
     unjustified: leg_of(
-      ok: lens_module_gate_unjustified_count_from_facts(facts: facts, surfaces: surfaces) == 0,
+      ok: v2.lens.enforcement.lens_module_gate.lens_module_gate_unjustified_count_from_facts(facts: facts, surfaces: surfaces) == 0,
       reason: "candidate lens module lacks a lens invariant surface admission row"
     ),
     redundant_claim: leg_of(
-      ok: lens_module_gate_redundant_blocking_count_from_surfaces(surfaces: surfaces) == 0,
+      ok: v2.lens.enforcement.lens_module_gate.lens_module_gate_redundant_blocking_count_from_surfaces(surfaces: surfaces) == 0,
       reason: "the same registry invariant identity is declared genuinely new more than once with the same verdict authority and remedy"
     )
   }
 }
 
 fn lens_closure_question_zero_holds() -> Bool {
-  lens_module_gate_blocking_holds()
+  v2.lens.enforcement.lens_module_gate.lens_module_gate_blocking_holds()
 }
 
 type IntentVerdict {
@@ -85,9 +54,9 @@ type IntentVerdict {
   self_application: LegVerdict
 }
 
-type ReceiptLookup = ReceiptFound { value: EnrollmentDiscoveryReceipt } | ReceiptAbsent
+type ReceiptLookup = ReceiptFound { value: v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt } | ReceiptAbsent
 
-type ContractLookup = ContractFound { value: LensContract } | ContractAbsent
+type ContractLookup = ContractFound { value: v2.lens.enforcement.contract.LensContract } | ContractAbsent
 
 fn leg_holds(l: LegVerdict) -> Bool {
   match l {
@@ -104,71 +73,71 @@ fn leg_of(ok: Bool, reason: String) -> LegVerdict {
   if ok { LegHolds } else { LegFails { reason: reason } }
 }
 
-fn contract_answers(c: LensContract, p: IntentProperty) -> Bool {
+fn contract_answers(c: v2.lens.enforcement.contract.LensContract, p: v2.lens.enforcement.standing_intent.IntentProperty) -> Bool {
   match p {
-    LensFamily { lens } => c.entry.lens_id == lens
-    LensHygieneLiveness => false
-    LensHygieneSelfApply => false
-    LensClosureQuestionZero => false
-    ModelAnemia => false
-    SingleAuthorityConsolidation => false
+    v2.lens.enforcement.standing_intent.LensFamily { lens } => c.entry.lens_id == lens
+    v2.lens.enforcement.standing_intent.LensHygieneLiveness => false
+    v2.lens.enforcement.standing_intent.LensHygieneSelfApply => false
+    v2.lens.enforcement.standing_intent.LensClosureQuestionZero => false
+    v2.lens.enforcement.standing_intent.ModelAnemia => false
+    v2.lens.enforcement.standing_intent.SingleAuthorityConsolidation => false
   }
 }
 
-fn receipt_matches(r: EnrollmentDiscoveryReceipt, cid: LensIdV0) -> Bool {
+fn receipt_matches(r: v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt, cid: v2.lens.registry.LensIdV0) -> Bool {
   r.contract_id == cid
 }
 
-fn find_receipt(cid: LensIdV0, receipts: List<EnrollmentDiscoveryReceipt>) -> ReceiptLookup {
-  match list_head(xs: filter(xs: receipts, predicate: fn(r) { receipt_matches(r: r, cid: cid) })) {
-    Present { value: r } => ReceiptFound { value: r }
-    Absent => ReceiptAbsent
+fn find_receipt(cid: v2.lens.registry.LensIdV0, receipts: std.types.List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>) -> ReceiptLookup {
+  match std.algebra.list_head(xs: filter(xs: receipts, predicate: fn(r) { receipt_matches(r: r, cid: cid) })) {
+    std.optional.Present { value: r } => ReceiptFound { value: r }
+    std.optional.Absent => ReceiptAbsent
   }
 }
 
-fn narrowing_allowed(reason: NarrowingReason, allowed: List<NarrowingReason>) -> Bool {
-  any(xs: allowed, predicate: fn(a) { narrowing_reason_same_variant(a: a, b: reason) })
+fn narrowing_allowed(reason: v2.lens.enforcement.vocab.NarrowingReason, allowed: std.types.List<v2.lens.enforcement.vocab.NarrowingReason>) -> Bool {
+  any(xs: allowed, predicate: fn(a) { v2.lens.enforcement.vocab.narrowing_reason_same_variant(a: a, b: reason) })
 }
 
-fn scope_leg(intent: StandingIntent, s: ScopeSatisfaction) -> LegVerdict {
+fn scope_leg(intent: v2.lens.enforcement.standing_intent.StandingIntent, s: v2.lens.enforcement.vocab.ScopeSatisfaction) -> LegVerdict {
   match s {
-    ScopeCovers => LegHolds
-    ScopeMissing => LegFails { reason: "scope missing: undeclared reach gap" }
-    ScopeNarrowed { missing, reason } =>
+    v2.lens.enforcement.vocab.ScopeCovers => LegHolds
+    v2.lens.enforcement.vocab.ScopeMissing => LegFails { reason: "scope missing: undeclared reach gap" }
+    v2.lens.enforcement.vocab.ScopeNarrowed { missing, reason } =>
       if narrowing_allowed(reason: reason, allowed: intent.allowed_narrowing) {
         LegHolds
       } else {
         match intent.default_mode {
-          Blocking => LegFails { reason: "blocking intent narrowed by a reason not on the allow-list" }
-          AuditOnly => LegHolds
+          v2.lens.enforcement.vocab.Blocking => LegFails { reason: "blocking intent narrowed by a reason not on the allow-list" }
+          v2.lens.enforcement.vocab.AuditOnly => LegHolds
         }
       }
   }
 }
 
-fn self_ok(required: Bool, s: SelfApplicationStatus) -> Bool {
-  if required { self_application_ok(s: s) } else { true }
+fn self_ok(required: Bool, s: v2.lens.enforcement.vocab.SelfApplicationStatus) -> Bool {
+  if required { v2.lens.enforcement.vocab.self_application_ok(s: s) } else { true }
 }
 
-fn discovered_covers_required(required_subjects: SubjectRoster, discovered: SubjectRoster) -> Bool {
-  subject_roster_covers(claimed: discovered, desired: required_subjects)
+fn discovered_covers_required(required_subjects: v2.lens.enforcement.vocab.SubjectRoster, discovered: v2.lens.enforcement.vocab.SubjectRoster) -> Bool {
+  v2.lens.enforcement.vocab.subject_roster_covers(claimed: discovered, desired: required_subjects)
 }
 
-fn find_answering_contract(intent: StandingIntent, contracts: List<LensContract>) -> ContractLookup {
-  match list_head(xs: filter(xs: contracts, predicate: fn(c) { contract_answers(c: c, p: intent.property) })) {
-    Present { value: c } => ContractFound { value: c }
-    Absent => ContractAbsent
+fn find_answering_contract(intent: v2.lens.enforcement.standing_intent.StandingIntent, contracts: std.types.List<v2.lens.enforcement.contract.LensContract>) -> ContractLookup {
+  match std.algebra.list_head(xs: filter(xs: contracts, predicate: fn(c) { contract_answers(c: c, p: intent.property) })) {
+    std.optional.Present { value: c } => ContractFound { value: c }
+    std.optional.Absent => ContractAbsent
   }
 }
 
-fn claimed_mode_leg(c: LensContract, intent: StandingIntent) -> LegVerdict {
+fn claimed_mode_leg(c: v2.lens.enforcement.contract.LensContract, intent: v2.lens.enforcement.standing_intent.StandingIntent) -> LegVerdict {
   leg_of(
-    ok: enforcement_mode_satisfies(actual: c.mode, required: intent.default_mode),
+    ok: v2.lens.enforcement.vocab.enforcement_mode_satisfies(actual: c.mode, required: intent.default_mode),
     reason: "answering contract's mode does not satisfy the intent's required mode"
   )
 }
 
-fn intent_family_verdict(intent: StandingIntent, contracts: List<LensContract>, receipts: List<EnrollmentDiscoveryReceipt>) -> IntentVerdict {
+fn intent_family_verdict(intent: v2.lens.enforcement.standing_intent.StandingIntent, contracts: std.types.List<v2.lens.enforcement.contract.LensContract>, receipts: std.types.List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>) -> IntentVerdict {
   match find_answering_contract(intent: intent, contracts: contracts) {
     ContractAbsent => IntentVerdict {
       intent_id: intent.id,
@@ -194,8 +163,8 @@ fn intent_family_verdict(intent: StandingIntent, contracts: List<LensContract>, 
         claimed: claimed_mode_leg(c: c, intent: intent),
         scope_covered: scope_leg(intent: intent, s: r.scope_satisfaction),
         subjects_covered: leg_of(ok: discovered_covers_required(required_subjects: intent.required_subjects, discovered: r.discovered_subject_names), reason: "discovered subjects do not cover required_subjects (the decl_facts / v1-reach gap, e.g. build_type_env)"),
-        live_consumer: leg_of(ok: consumer_satisfies(actual: r.consumer_enrolled, required: intent.required_consumer), reason: "enrolled consumer does not satisfy the required consumer"),
-        red_control: leg_of(ok: red_control_passed(s: r.red_control_status), reason: "red control did not pass by execution"),
+        live_consumer: leg_of(ok: v2.lens.enforcement.vocab.consumer_satisfies(actual: r.consumer_enrolled, required: intent.required_consumer), reason: "enrolled consumer does not satisfy the required consumer"),
+        red_control: leg_of(ok: v2.lens.enforcement.vocab.red_control_passed(s: r.red_control_status), reason: "red control did not pass by execution"),
         self_application: leg_of(ok: self_ok(required: intent.self_application_required, s: r.self_application_status), reason: "lens does not self-apply and carries no exemption")
       }
     }
@@ -211,40 +180,40 @@ fn intent_verdict_holds(v: IntentVerdict) -> Bool {
     && leg_holds(l: v.self_application)
 }
 
-fn intent_family_holds(intent: StandingIntent, contracts: List<LensContract>, receipts: List<EnrollmentDiscoveryReceipt>) -> Bool {
+fn intent_family_holds(intent: v2.lens.enforcement.standing_intent.StandingIntent, contracts: std.types.List<v2.lens.enforcement.contract.LensContract>, receipts: std.types.List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>) -> Bool {
   intent_verdict_holds(v: intent_family_verdict(intent: intent, contracts: contracts, receipts: receipts))
 }
 
-fn contract_internally_consistent(c: LensContract, receipts: List<EnrollmentDiscoveryReceipt>) -> Bool {
+fn contract_internally_consistent(c: v2.lens.enforcement.contract.LensContract, receipts: std.types.List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>) -> Bool {
   match c.mode {
-    Blocking => match find_receipt(cid: c.entry.lens_id, receipts: receipts) {
-      ReceiptFound { value: r } => consumer_is_live(k: r.consumer_enrolled)
+    v2.lens.enforcement.vocab.Blocking => match find_receipt(cid: c.entry.lens_id, receipts: receipts) {
+      ReceiptFound { value: r } => v2.lens.enforcement.vocab.consumer_is_live(k: r.consumer_enrolled)
       ReceiptAbsent => false
     }
-    AuditOnly => true
+    v2.lens.enforcement.vocab.AuditOnly => true
   }
 }
 
-fn blocking_consumers_enrolled(contracts: List<LensContract>, receipts: List<EnrollmentDiscoveryReceipt>) -> Bool {
-  for_all(xs: contracts, predicate: fn(c) { contract_internally_consistent(c: c, receipts: receipts) })
+fn blocking_consumers_enrolled(contracts: std.types.List<v2.lens.enforcement.contract.LensContract>, receipts: std.types.List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>) -> Bool {
+  std.algebra.for_all(xs: contracts, predicate: fn(c) { contract_internally_consistent(c: c, receipts: receipts) })
 }
 
-fn receipt_self_ok(r: EnrollmentDiscoveryReceipt) -> Bool {
-  self_application_ok(s: r.self_application_status)
+fn receipt_self_ok(r: v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt) -> Bool {
+  v2.lens.enforcement.vocab.self_application_ok(s: r.self_application_status)
 }
 
-fn lenses_self_apply_or_exempt_holds(receipts: List<EnrollmentDiscoveryReceipt>) -> Bool {
-  for_all(xs: receipts, predicate: fn(r) { receipt_self_ok(r: r) })
+fn lenses_self_apply_or_exempt_holds(receipts: std.types.List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>) -> Bool {
+  std.algebra.for_all(xs: receipts, predicate: fn(r) { receipt_self_ok(r: r) })
 }
 
-fn intent_admissible(i: StandingIntent) -> Bool {
+fn intent_admissible(i: v2.lens.enforcement.standing_intent.StandingIntent) -> Bool {
   i.recurring
     && i.receiptable
-    && non_empty(xs: i.displaced_cost)
-    && non_empty(xs: i.mechanism_class)
-    && non_empty(xs: i.desired_scope.roots)
+    && std.algebra.non_empty(xs: i.displaced_cost)
+    && std.algebra.non_empty(xs: i.mechanism_class)
+    && std.algebra.non_empty(xs: i.desired_scope.roots)
 }
 
-fn all_intents_admissible(intents: List<StandingIntent>) -> Bool {
-  for_all(xs: intents, predicate: fn(i) { intent_admissible(i: i) })
+fn all_intents_admissible(intents: std.types.List<v2.lens.enforcement.standing_intent.StandingIntent>) -> Bool {
+  std.algebra.for_all(xs: intents, predicate: fn(i) { intent_admissible(i: i) })
 }

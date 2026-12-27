@@ -1,0 +1,322 @@
+module gunbc.live_deploy.lab_release_pair
+
+
+type LabReleaseMove {
+  row: gunbc.live_deploy.desired.DesiredDeployment
+  before: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection
+  after: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection
+}
+
+type LabReleaseAdmission
+  = LabMoveAdmitted { move: LabReleaseMove }
+  | LabMoveRefused { reason: String }
+
+fn lab_release_admit(
+  row: gunbc.live_deploy.desired.DesiredDeployment, revision: String, digest: String, previous: String, previous_digest: String,
+) -> LabReleaseAdmission {
+  match row.pair_delivery {
+    gunbc.live_deploy.spec.OperatorAdmittedPair { base_root } =>
+      if (base_root as String) != (row.instance.instance_root as String) {
+        LabMoveRefused { reason: "operator admission requires the declared instance root" }
+      } else if !std.content_hash.lower_hex_40(value: revision) || !std.content_hash.lower_hex_40(value: previous) || revision == previous {
+        LabMoveRefused { reason: "a move requires two distinct commit IDs" }
+      } else if !std.content_hash.lower_hex_64(value: digest) || !std.content_hash.lower_hex_64(value: previous_digest) {
+        LabMoveRefused { reason: "a move requires both executable digests" }
+      } else {
+        LabMoveAdmitted { move: LabReleaseMove {
+          row: row,
+          before: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: previous as std.types.CommitSha, digest: previous_digest as std.types.NonEmptyStr),
+          after: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: revision as std.types.CommitSha, digest: digest as std.types.NonEmptyStr),
+        } }
+      }
+    _ => LabMoveRefused { reason: "the deployment is not operator-admitted" }
+  }
+}
+
+fn lab_pair_drop_in(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha, agent: Bool) -> String {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
+  let binding = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }
+  let file = if agent {
+    gunbc.live_deploy.emit.live_deploy_agent_door_unit_file_for_closure(spec: spec, revision: binding)
+  } else {
+    std.optional.Present { value: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: spec, revision: binding, oidc_env: []) }
+  }
+  match file {
+    std.optional.Present { value: extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service, install: _ } } => {
+      let commands = flat_map(service, d => match d { extdeps.systemd.unit_file.ExecStart { command } => [command]  _ => [] })
+      let working = filter(service, d => match d { extdeps.systemd.unit_file.WorkingDirectory { path } => path == spec.service.repo_root  _ => false })
+      let environment = gunbc.live_deploy.emit.pair_launch_environment_directives(
+        start_path: gunbc.live_deploy.emit.pair_delivery_serve_start_path(mode: row.pair_delivery), binary: row.instance.serve_binary as String,
+      )
+      match first(l: commands) {
+        std.optional.Present { value: cmd } =>
+          if count(commands) != 1 || count(working) != 1 || count(environment) == 0 || cmd == gunbc.live_deploy.emit.live_deploy_launcher_execstart_refusal_poison {
+            ""
+          } else {
+            extdeps.systemd.unit_file.systemd_execstart_replacement_drop_in(environment: concat(working, environment), command: cmd)
+          }
+        std.optional.Absent => ""
+      }
+    }
+    _ => ""
+  }
+}
+
+fn lab_pair_write_plan(move: LabReleaseMove, agent: Bool, output: String) -> std.process.ProcessExit {
+  let body = lab_pair_drop_in(row: move.row, revision: move.after.head, agent: agent)
+  if body == "" || !starts_with(s: output, prefix: "/") {
+    std.process.exit_failure(reason: "the lab launcher requires an emitted unit and an absolute, new drop-in path")
+  } else {
+    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: output, content: body)
+    if written.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("writing the launch plan failed. ", written.error)) }
+  }
+}
+
+fn lab_pair_command_matches(command: extdeps.exec.command.ArgvCommand, expected: String) -> Bool {
+  match gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text } => text == expected || text == concat(expected, "\n")
+    extdeps.shell.exec.ProcessOutputAbsent => expected == ""
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
+  }
+}
+
+fn lab_pair_checkout(path: String, head: std.types.CommitSha, strict: Bool) -> Bool {
+  let clean = if strict {
+    lab_pair_command_matches(command: extdeps.git.git_status_porcelain_command(repository_dir: path), expected: "")
+  } else {
+    let status = extdeps.git.inspect.git.Inspect.WorkingTreeStatus(repository_path: path)
+    status.success && status.entries_nul == ""
+  }
+  lab_pair_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: path), expected: path)
+    && lab_pair_command_matches(command: extdeps.git.git_rev_parse_head_command(repository_dir: path), expected: head as String)
+    && clean
+}
+
+fn lab_pair_fixed_matches(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  let path = row.instance.serve_binary as String
+  let repo = row.instance.repo_root
+  let admitted = extdeps.git.git.Core.RevParseInRepo(repo: repo, target: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: row.instance) as std.types.GitRef)
+  admitted.exit_code == 0 && std.algebra.trim(admitted.revision) == (target.head as String)
+    && lab_pair_checkout(path: repo as String, head: target.head, strict: false)
+    && lab_pair_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: path), expected: path)
+    && match gunbc.command_runner.run_shell_command_capture(command: extdeps.crypto.hash.sha256sum_file_command(path: path), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessOutputPresent { text } => gunbc.live_deploy.release_pair_activation_exec.exec_sha256_hex_of(text: text) == std.optional.Present { value: target.digest as String }
+      _ => false
+    }
+}
+
+fn lab_pair_ready(target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  lab_pair_checkout(path: target.source_root, head: target.head, strict: true)
+    && lab_pair_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: target.executable), expected: target.executable)
+    && match gunbc.live_deploy.release_pair_activation_exec.exec_observe_member(selection: target, expected_digest: target.digest) {
+      gunbc.live_deploy.release_pair_activation.MemberVerified { path: _, digest: _ } => true
+      _ => false
+    }
+}
+
+fn lab_pair_receipt_matches(body: String, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: body) {
+    gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      (revision as String) == (target.head as String) && installed_digest == target.digest
+    gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _ } => false
+  }
+}
+
+fn lab_pair_member_receipt(target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> String {
+  join([target.locus, "/", gunbc.live_deploy.release_pair_activation_exec.pair_receipt_member_name], "")
+}
+
+fn lab_pair_selected(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  let root = row.instance.instance_root as String
+  let sibling = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: row.instance.serve_binary as String)
+  let member = lab_pair_member_receipt(target: target)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sibling)
+  gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root) == gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: target.locus as std.types.NonEmptyStr }
+    && gunbc.live_deploy.release_pair_activation_exec.exec_receipt_link_matches(path: sibling, base_root: root)
+    && gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: member)
+    && lab_pair_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: sibling), expected: member)
+    && read.success && lab_pair_receipt_matches(body: read.content, target: target)
+}
+
+fn lab_pair_no_staging(root: String) -> Bool {
+  match gunbc.live_deploy.release_pair_activation_exec.exec_observe_staging(base_root: root) {
+    gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: _ } => true
+    _ => false
+  }
+}
+
+fn lab_pair_checkpoint(move: LabReleaseMove, create: Bool) -> Bool {
+  let path = concat(move.after.locus, "/.gunbc-rollback")
+  let body = join([move.before.head as String, move.before.digest as String, move.after.head as String, move.after.digest as String, ""], "\n")
+  let placed = if create {
+    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: body)
+    match extdeps.filesystem.filesystem_io.filesystem_create_new(path: path, success: written.success, error: written.error, error_kind: written.error_kind) {
+      extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => true
+      extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => true
+      _ => false
+    }
+  } else { true }
+  if !placed || !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: path) { false } else {
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    read.success && read.content == body
+  }
+}
+
+fn lab_pair_selector_decision(
+  move: LabReleaseMove, reading: gunbc.live_deploy.release_pair_activation.PairSelectorObservation, rollback: Bool,
+) -> gunbc.live_deploy.release_pair_activation.PairPublicationDecision {
+  let expected = if rollback { move.after } else { move.before }
+  let target = if rollback { move.before } else { move.after }
+  if reading != (gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: expected.locus as std.types.NonEmptyStr }) {
+    gunbc.live_deploy.release_pair_activation.PublicationUnauthorized { cause: "the selector is not at the expected predecessor" as std.types.NonEmptyStr }
+  } else {
+    gunbc.live_deploy.release_pair_activation.PublicationAuthorized {
+      base_root: move.row.instance.instance_root as String as std.types.NonEmptyStr,
+      incoming_locus: target.locus as std.types.NonEmptyStr,
+      judged_against: gunbc.live_deploy.release_pair_activation.JudgedAgainstCurrent { locus: expected.locus as std.types.NonEmptyStr },
+    }
+  }
+}
+
+fn lab_pair_advance(move: LabReleaseMove, rollback: Bool) -> std.process.ProcessExit {
+  let root = move.row.instance.instance_root as String
+  let expected = if rollback { move.after } else { move.before }
+  let target = if rollback { move.before } else { move.after }
+  let reading = gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root)
+  if lab_pair_selected(row: move.row, target: target) && lab_pair_no_staging(root: root) {
+    if rollback || lab_pair_checkpoint(move: move, create: false) { std.process.ExitSuccess }
+    else { std.process.exit_failure(reason: "the selected release has a different predecessor") }
+  } else if !lab_pair_selected(row: move.row, target: expected) || !lab_pair_ready(target: expected) {
+    std.process.exit_failure(reason: "the selected predecessor disagrees with the expected release")
+  } else if !rollback && gunbc.live_deploy.release_pair_activation.release_pair_selection_precedence(
+    incoming: move.after.head, current: move.before.head,
+    base: gunbc.live_deploy.release_pair_activation_exec.exec_observe_merge_base(repository_path: move.row.instance.repo_root as String, current: move.before.head, incoming: move.after.head),
+  ) != gunbc.live_deploy.release_pair_activation.PrecedenceForwardPublication {
+    std.process.exit_failure(reason: "a lab publication requires a fast-forward from the selected release")
+  } else if !lab_pair_checkpoint(move: move, create: !rollback) {
+    std.process.exit_failure(reason: "the release lacks an exact rollback record for this move")
+  } else {
+    match gunbc.live_deploy.release_pair_activation_exec.exec_publish_selector_at(
+      boundary: (gunbc.live_deploy.release_pair_activation_exec.HostLive {}), base_root: root, serve_binary: move.row.instance.serve_binary as String,
+      head: target.head, expected_digest: target.digest,
+      decision: lab_pair_selector_decision(move: move, reading: reading, rollback: rollback),
+    ) {
+      gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } => std.process.exit_failure(reason: cause)
+      gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} =>
+        if lab_pair_selected(row: move.row, target: target) && lab_pair_no_staging(root: root) { std.process.ExitSuccess }
+        else { std.process.exit_failure(reason: "the selected release did not survive readback") }
+    }
+  }
+}
+
+fn lab_pair_seed_selector(root: String, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  match gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root) {
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: existing } => (existing as String) == target.locus && lab_pair_no_staging(root: root)
+    gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } => {
+      let decision = gunbc.live_deploy.release_pair_activation.PublicationAuthorized {
+        base_root: root as std.types.NonEmptyStr, incoming_locus: target.locus as std.types.NonEmptyStr, judged_against: gunbc.live_deploy.release_pair_activation.JudgedAgainstAbsent {},
+      }
+      match gunbc.live_deploy.release_pair_activation_exec.exec_stage_selector_at(boundary: (gunbc.live_deploy.release_pair_activation_exec.HostLive {}), base_root: root, head: target.head, decision: decision) {
+        gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause: _ } => false
+        gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} => match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
+          base_root: root, decision: decision, reading: gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root), staging: gunbc.live_deploy.release_pair_activation_exec.exec_observe_staging(base_root: root),
+        ) {
+          gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: _ } => false
+          gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from, to } => gunbc.live_deploy.release_pair_activation_exec.boundary_rename(boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {}, from: from, to: to)
+        }
+      }
+    }
+  }
+}
+
+fn lab_pair_bootstrap(move: LabReleaseMove) -> std.process.ProcessExit {
+  let target = move.before
+  let root = move.row.instance.instance_root as String
+  let binary = move.row.instance.serve_binary as String
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: binary)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt)
+  if lab_pair_selected(row: move.row, target: target) && lab_pair_no_staging(root: root) {
+    std.process.ExitSuccess
+  } else if !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: receipt) || !read.success || !lab_pair_receipt_matches(body: read.content, target: target) {
+    std.process.exit_failure(reason: "only the verified regular fixed receipt can seed the first pair")
+  } else if !gunbc.live_deploy.release_pair_activation_exec.exec_pair_receipt_member(locus: target.locus, body: read.content) || !lab_pair_seed_selector(root: root, target: target) {
+    std.process.exit_failure(reason: "the first pair conflicts with an existing selection or receipt")
+  } else {
+    match gunbc.live_deploy.release_pair_activation_exec.exec_prepare_pair_receipt_at(
+      boundary: (gunbc.live_deploy.release_pair_activation_exec.HostLive {}), base_root: root, reading: gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root),
+      serve_binary: binary, head: target.head, expected_digest: target.digest,
+    ) {
+      gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } => std.process.exit_failure(reason: cause)
+      gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} =>
+        if lab_pair_selected(row: move.row, target: target) { std.process.ExitSuccess }
+        else { std.process.exit_failure(reason: "cannot confirm the first selector and receipt") }
+    }
+  }
+}
+
+fn lab_pair_verify(move: LabReleaseMove) -> std.process.ProcessExit {
+  if !lab_pair_selected(row: move.row, target: move.after) || !lab_pair_no_staging(root: move.row.instance.instance_root as String) {
+    std.process.exit_failure(reason: "the selector and receipt do not name the requested release")
+  } else {
+    match gunbc.live_deploy.release_pair_activation_exec.exec_observe_activation(unit: move.row.names.unit_name, selection: move.after, port: move.row.instance.listen_port) {
+      gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: _ } } =>
+        if lab_pair_selected(row: move.row, target: move.after) { std.process.ExitSuccess }
+        else { std.process.exit_failure(reason: "the selection changed during activation readback") }
+      gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: _ } => std.process.exit_failure(reason: "the live dashboard is not serving the selected pair")
+      gunbc.live_deploy.release_pair_activation_exec.ActivationUnobservable { cause } => std.process.exit_failure(reason: cause)
+      gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause } => std.process.exit_failure(reason: cause)
+    }
+  }
+}
+
+fn lab_pair_mutate(move: LabReleaseMove, action: String) -> std.process.ProcessExit {
+  let instance = move.row.instance
+  let root = instance.instance_root as String
+  let serving = gunbc.live_deploy.release_pair_delivery.release_pair_serving_dir(base_root: root)
+  let lock = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(
+    host_identity: instance.host_identity, deployment_name: instance.deployment.name, instance_id: instance.instance_id, base_root: root,
+  )
+  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_admit_child(
+    lock_path: lock, host_identity: instance.host_identity, deployment_name: instance.deployment.name,
+    instance_id: instance.instance_id, base_root: root,
+  ) {
+    gunbc.live_deploy.deployment_execution_lease.LeaseHoldingRefused { cause } => std.process.exit_failure(reason: cause)
+    gunbc.live_deploy.deployment_execution_lease.LeaseHoldingAdmitted { inode_identity: _ } =>
+      if !lab_pair_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: serving), expected: serving) {
+        std.process.exit_failure(reason: "the lab selector directory must exist at its declared path")
+      } else {
+        match action {
+          "bootstrap" => lab_pair_bootstrap(move: move)
+          "publish" => lab_pair_advance(move: move, rollback: false)
+          "rollback" => lab_pair_advance(move: move, rollback: true)
+          _ => std.process.exit_failure(reason: "unknown lab deployment action")
+        }
+      }
+  }
+}
+
+fn lab_release_pair_cli(
+  action: String, revision: String, digest: String, previous: String, previous_digest: String, output: String = "",
+) -> std.process.ProcessExit {
+  match lab_release_admit(
+    row: gunbc.live_deploy.desired.srv1_lab_desired_deployment(), revision: revision, digest: digest, previous: previous, previous_digest: previous_digest,
+  ) {
+    LabMoveRefused { reason } => std.process.exit_failure(reason: reason)
+    LabMoveAdmitted { move } =>
+      if action == "plan" || action == "agent_plan" {
+        lab_pair_write_plan(move: move, agent: action == "agent_plan", output: output)
+      } else {
+        let target = if action == "bootstrap" || action == "rollback" { move.before } else { move.after }
+        if !lab_pair_ready(target: target) {
+          std.process.exit_failure(reason: concat("source or executable mismatch in ", target.locus))
+        } else if !lab_pair_fixed_matches(row: move.row, target: target) {
+          std.process.exit_failure(reason: "the fixed executable, clean checkout and admitted ref must match the incoming selection")
+        } else if action == "verify" {
+          lab_pair_verify(move: move)
+        } else {
+          lab_pair_mutate(move: move, action: action)
+        }
+      }
+  }
+}

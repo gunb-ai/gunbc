@@ -1,0 +1,74 @@
+module test.claim.heal_refusal_names_a_working_step_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn action_name(a: gunbc.heal_compare.HealRepairAction) -> String {
+  match a {
+    gunbc.heal_compare.WriteProgressReport => "progress"
+    gunbc.heal_compare.WriteSeedBuildArtifacts => "artifacts"
+    gunbc.heal_compare.InstallMirror { basename: b, expect_present: e } => if e { concat("drifted:", b) } else { concat("admitted:", b) }
+    gunbc.heal_compare.WritePartitionCrates => "partitions"
+    gunbc.heal_compare.RebuildCompiler => "rebuild"
+    gunbc.heal_compare.RecheckInFreshProcess { generation: g } => concat("recheck:", to_string(g))
+  }
+}
+
+fn last_action_name(actions: std.types.List<gunbc.heal_compare.HealRepairAction>) -> String {
+  fold(actions, init: "", f: fn(_, a) { action_name(a: a) })
+}
+
+data unowned_mirror_basename: String = "unowned_witness_mirror.rs"
+
+data unowned_mirror_module: String = "unowned_witness_mirror"
+
+data other_partition_module_one: String = "gunbc_witness_other_one"
+
+data other_partition_module_two: String = "gunbc_witness_other_two"
+
+data the_refusal_says: String = "The module has no row in v2.workflow.rust_crate_partition. If the seed's own crate needs it (a module under src/v1, or one that v1.compiler.seed_host_policy seed_rust_module_inputs lists, or one that such a module reaches directly or through others), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; if it is meant for a partition crate, add its row there."
+
+fn partition_verdict(basename: String, modules: std.types.List<String>) -> String {
+  match gunbc.heal_compare.heal_emitted_not_committed(basename: basename, partition: gunbc.heal_compare.HealPartitionModules { modules: modules }) {
+    gunbc.heal_check.EmittedNotCommitted { basename: _, why: w } => w
+    gunbc.heal_check.MirrorAdmitted { basename: _, module: m } => concat("admitted:", m)
+    _ => ""
+  }
+}
+
+fn refused_advice() -> String {
+  partition_verdict(basename: unowned_mirror_basename, modules: [other_partition_module_one, other_partition_module_two])
+}
+
+test fn the_refusal_is_the_whole_text_that_names_the_route_the_tree_established() -> Bool {
+  refused_advice() == the_refusal_says
+}
+
+test fn the_same_partition_holding_the_row_of_that_module_admits_the_mirror() -> Bool {
+  partition_verdict(basename: unowned_mirror_basename, modules: [other_partition_module_one, unowned_mirror_module, other_partition_module_two])
+    == concat("admitted:", unowned_mirror_module)
+}
+
+test fn a_repair_plan_opens_with_the_report_and_ends_with_the_fresh_recheck() -> Bool {
+  let findings = [gunbc.heal_check.ArtifactDrifted { path: "src/v1/stage0/src/instrument_registry_generated.rs" }]
+  match gunbc.heal_compare.heal_repair_step(findings: findings, generation: 2) {
+    gunbc.heal_compare.RepairApply { actions: acts } =>
+      match acts.first() {
+        std.optional.Present { value: a } => action_name(a: a) == "progress"
+          && last_action_name(actions: acts) == concat("recheck:", to_string(3))
+          && gunbc.heal_check.heal_list_has(xs: map(acts, a => action_name(a: a)), x: "rebuild")
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+test fn the_progress_line_promises_nothing_the_recheck_has_to_prove() -> Bool {
+  let line = gunbc.heal_compare.heal_repair_progress_report(generation: 4, report: "the findings being repaired")
+  !string_contains(s: line, pattern: "FixedPoint")
+    && !string_contains(s: line, pattern: "fixed point at")
+    && string_contains(s: line, pattern: "generation 4")
+    && string_contains(s: line, pattern: "not the verdict")
+    && string_contains(s: line, pattern: "the verdict is the repair's exit")
+    && string_contains(s: line, pattern: "the findings being repaired")
+}

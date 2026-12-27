@@ -1,28 +1,20 @@
 module extdeps.cloud.gcp.sts
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.cloud.gcp.gcp { cloud_platform_scope }
-import std.types { Int, NonEmptyStr, Secret, Bearer }
-import extdeps.ietf.http_semantics { GET, POST }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/iam/docs/reference/sts/rest"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.gcp.sts",
       decl_name: "gcp.STS",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -49,7 +41,7 @@ type MetadataRuntime {}
 
 data metadata_runtime: MetadataRuntime = {}
 
-data sts_endpoint: NonEmptyStr = "https://sts.googleapis.com/v1/token"
+data sts_endpoint: std.types.NonEmptyStr = "https://sts.googleapis.com/v1/token"
 
 data default_grant_type: String = "urn:ietf:params:oauth:grant-type:token-exchange"
 
@@ -57,9 +49,6 @@ data jwt_subject_token_type: String = "urn:ietf:params:oauth:token-type:jwt"
 
 data access_token_type: String = "urn:ietf:params:oauth:token-type:access_token"
 
-// RFC 8693 section 3.2.2 URNs, the remaining members the CLOSED types above already name. They were
-// declared with no consumer because nothing in the fleet federated until now; these mappers are what
-// makes `SubjectTokenType` and `RequestedTokenType` load-bearing instead of decorative.
 data id_token_subject_token_type: String = "urn:ietf:params:oauth:token-type:id_token"
 
 data saml2_subject_token_type: String = "urn:ietf:params:oauth:token-type:saml2"
@@ -86,21 +75,11 @@ service gcp.STS {
   }
 
   operation Exchange {
-    requires Network
+    requires std.resources.Network
     input {
       subject_token: Secret
-      // The full resource name of the workload identity provider, e.g.
-      // //iam.googleapis.com/projects/<n>/locations/global/workloadIdentityPools/<pool>/providers/<p>.
-      // THE REQUEST IS CAMEL-CASE AND THE RESPONSE IS SNAKE-CASE, and that asymmetry is the upstream
-      // contract, not a typo to harmonise: v1.token's request schema GoogleIdentityStsV1ExchangeTokenRequest
-      // names grantType / subjectToken / subjectTokenType / requestedTokenType / audience / scope
-      // (sts.googleapis.com $discovery/rest?version=v1, revision 20261022), while the response names
-      // access_token / expires_in / issued_token_type / token_type. The output block below already read
-      // the snake_case spelling; the body clause is the half that was missing.
-      audience: NonEmptyStr
-      // The default reads the one authority for this URI (extdeps.cloud.gcp.gcp::cloud_platform_scope)
-      // rather than restating it; cloud-platform is what the publisher's single Secret Manager read needs.
-      scope: NonEmptyStr = cloud_platform_scope
+      audience: std.types.NonEmptyStr
+      scope: std.types.NonEmptyStr = extdeps.cloud.gcp.gcp.cloud_platform_scope
       subject_token_type: SubjectTokenType = Jwt
       requested_token_type: RequestedTokenType = RequestAccessToken
     }
@@ -110,14 +89,8 @@ service gcp.STS {
     }
 
     idempotent
-    // No body clause meant NOTHING was sent: the transport reads a body only when one is declared
-    // (v1_interpreter.rs, body_json = find_property(transport, "body"), None otherwise), so the two
-    // declared inputs above never reached the wire. Same repair gcp.IAM.GenerateAccessToken already
-    // records in dag/extdeps/cloud/gcp/iam.dag. The spelling is JSON, which is what the endpoint's own
-    // discovery contract documents and what the pinned google-github-actions/auth (7c6bc770dae815cd3e89ee6cdf493a5fab2cc093,
-    // src/client/workload_identity_federation.ts:87-104, postJson) posts today.
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/token",
       body: {
         grantType: default_grant_type,
@@ -140,35 +113,22 @@ service gcp.STS {
 }
 
 service github.OIDC {
-  // The runner's OIDC sidecar, whose URL and request token ARRIVE PER RUN in the environment the
-  // Actions runner exports (extdeps.github.actions oidc_request_url_env and oidc_request_token_env).
-  // So the endpoint cannot be a static constant the way every other service in extdeps declares one:
-  // it is declared as an input name, which the transport resolves in the operation's own parameter
-  // environment (v1_interpreter.rs: base_url = eval_expr(config value, param_env, ctx), the same
-  // environment that substitutes a transport path template). It previously declared NO config block at
-  // all, and the transport refuses a missing endpoint rather than defaulting it (ServiceConfigMissing),
-  // so this operation could not be called by anything. Its path is "" because the URL is complete as
-  // supplied; a "/" here would append a byte the sidecar does not expect.
   config {
     endpoint: request_url
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: request_token
   }
 
   operation GetToken {
-    requires Network
+    requires std.resources.Network
     input {
-      // Appended as a query parameter, which is what the pinned action does with the same three
-      // values (7c6bc770dae815cd3e89ee6cdf493a5fab2cc093, src/client/workload_identity_federation.ts:180-186:
-      // requestURL.searchParams.set('audience', ...); Authorization: Bearer <request token>; response
-      // field named subject_token_field_name: value).
-      audience: NonEmptyStr
+      audience: std.types.NonEmptyStr
       request_url: String
       request_token: Secret
     }
     output { subject_token: Secret from "value" }
     readonly
-    transport rest { method: GET, path: "", query: { audience: audience } }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "", query: { audience: audience } }
     response {
       200 => GitHubOidcToken200Body
       401 => GitHubErrorShape
@@ -182,12 +142,12 @@ service gcp.Metadata {
   config { endpoint: "http://metadata.google.internal" }
 
   operation GetIdentityToken {
-    requires Network
-    input { audience: NonEmptyStr }
+    requires std.resources.Network
+    input { audience: std.types.NonEmptyStr }
     output { subject_token: Secret }
 
     readonly
-    transport rest { method: GET, path: "/computeMetadata/v1/instance/service-accounts/default/identity?audience=\{audience\}" }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/computeMetadata/v1/instance/service-accounts/default/identity?audience=\{audience\}" }
     response {
       200 => String
       404 => GcpErrorShape

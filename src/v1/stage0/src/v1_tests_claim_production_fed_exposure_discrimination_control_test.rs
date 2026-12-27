@@ -2,27 +2,11 @@
 // Source module: v1.tests.claim.production_fed_exposure_discrimination_control_test
 
 use self::ExposureOutcome::*;
-use crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::{
-    CrossFileProviderExportedExposure, ModuleLocalMemberExposure,
-};
-use crate::std_occurrence_binding_candidates::ReferenceBindingProjection::{
-    ReferenceBindingProjectionBound, ReferenceBindingProjectionUnbound,
-};
+use crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::*;
 pub use crate::std_occurrence_binding_candidates::{
-    resolve_type_reference_containment_binding, DeclarationExposureGrounding,
-    OccurrenceBindingCandidateInputs, OccurrenceModulePathRow, ReferenceBindingProjection,
+    DeclarationExposureGrounding, OccurrenceBindingCandidateInputs,
 };
-pub use crate::std_occurrence_identity::{
-    DeclarationOccurrence, OccurrenceId, OccurrenceTransport, ReferenceOccurrence,
-};
-pub use crate::std_types::{Bool, List, NonEmptyStr};
-use crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::{
-    ParsedOccurrenceBindingSourceReady, ParsedOccurrenceBindingSourceRefused,
-};
-pub use crate::v1_gunbc_occurrence_binding_parser_walk::{
-    declarations_named, occurrence_binding_inputs_from_transport,
-    parse_authored_occurrence_binding_source, reference_named, ParsedOccurrenceBindingSource,
-};
+pub use crate::std_occurrence_identity::OccurrenceId;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -44,43 +28,17 @@ pub fn inputs_in_consumer_module(
     declaration: OccurrenceId,
     consumer: String,
 ) -> Rc<OccurrenceBindingCandidateInputs> {
-    {
-        let __rb_0_0 = inputs.module_paths.clone().iter().cloned().fold(
-            Rc::new(vec![]),
-            |acc: Rc<Vec<Rc<OccurrenceModulePathRow>>>, row: Rc<OccurrenceModulePathRow>| {
-                v1_rt::concat(
-                    acc,
-                    Rc::new(vec![
-                        match (row.occurrence.value.clone() == declaration.value.clone()) {
-                            true => row.clone(),
-                            false => Rc::new(OccurrenceModulePathRow {
-                                occurrence: row.occurrence.clone(),
-                                module_path: consumer.clone(),
-                            }),
-                        },
-                    ]),
-                )
-            },
-        );
-        let __rb_1_0 = inputs.exposure_rows.clone();
-        let __rb_2_0 = inputs.authored_order_rows.clone();
-        let mut __rb_h = inputs;
-        match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.module_paths = __rb_0_0;
-                __rb_r.exposure_rows = __rb_1_0;
-                __rb_r.authored_order_rows = __rb_2_0;
-            }
-            None => {
-                __rb_h = Rc::new(OccurrenceBindingCandidateInputs {
-                    module_paths: __rb_0_0,
-                    exposure_rows: __rb_1_0,
-                    authored_order_rows: __rb_2_0,
-                });
-            }
-        }
-        __rb_h
-    }
+    Rc::new(crate::std_occurrence_binding_candidates::OccurrenceBindingCandidateInputs {
+    module_paths: inputs.module_paths.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathRow>>>, row: Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathRow>| v1_rt::concat(acc, Rc::new(vec![match (row.occurrence.value.clone() == declaration.value.clone()) {
+    true => row.clone(),
+    false => Rc::new(crate::std_occurrence_binding_candidates::OccurrenceModulePathRow {
+    occurrence: row.occurrence.clone(),
+    module_path: consumer.clone(),
+}),
+}]))),
+    exposure_rows: inputs.exposure_rows.clone(),
+    authored_order_rows: inputs.authored_order_rows.clone(),
+})
 }
 
 #[derive(
@@ -96,14 +54,14 @@ pub enum ExposureOutcome {
 
 pub fn outcome_under(grounding: DeclarationExposureGrounding) -> ExposureOutcome {
     match (*crate::v1_gunbc_occurrence_binding_parser_walk::parse_authored_occurrence_binding_source("exposure_control.dag".to_string(), exposure_subject())).clone() {
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => ExposureOutcome::OutcomeSubjectRefused,
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, module_path, .. } => match crate::v1_gunbc_occurrence_binding_parser_walk::reference_named(t.clone(), "ZqxProvided".to_string()) {
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => ExposureOutcome::OutcomeSubjectRefused,
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, module_path, .. } => match crate::v1_gunbc_occurrence_binding_parser_walk::reference_named(t.clone(), "ZqxProvided".to_string()) {
     std::option::Option::None => ExposureOutcome::OutcomeSubjectRefused,
     Some(reference) => match crate::v1_gunbc_occurrence_binding_parser_walk::declarations_named(t.clone(), "ZqxProvided".to_string()).first().cloned() {
     std::option::Option::None => ExposureOutcome::OutcomeSubjectRefused,
     Some(declaration) => match (*crate::std_occurrence_binding_candidates::resolve_type_reference_containment_binding(t.clone(), inputs_in_consumer_module(crate::v1_gunbc_occurrence_binding_parser_walk::occurrence_binding_inputs_from_transport(module_path.clone(), t.clone(), grounding), declaration.occurrence.clone(), "zqxexp.consumer".to_string()), reference.clone())).clone() {
-    ReferenceBindingProjection::ReferenceBindingProjectionBound { provider: _, .. } => ExposureOutcome::OutcomeBound,
-    ReferenceBindingProjection::ReferenceBindingProjectionUnbound { occurrence: _, .. } => ExposureOutcome::OutcomeUnbound,
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionBound { provider: _, .. } => ExposureOutcome::OutcomeBound,
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionUnbound { occurrence: _, .. } => ExposureOutcome::OutcomeUnbound,
     _ => ExposureOutcome::OutcomeOther,
 },
 },
@@ -113,20 +71,20 @@ pub fn outcome_under(grounding: DeclarationExposureGrounding) -> ExposureOutcome
 
 pub fn outcome_is_bound(o: ExposureOutcome) -> bool {
     match o.clone() {
-        ExposureOutcome::OutcomeBound => true,
-        ExposureOutcome::OutcomeUnbound => false,
-        ExposureOutcome::OutcomeOther => false,
-        ExposureOutcome::OutcomeSubjectRefused => false,
-    }
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeBound => true,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeUnbound => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeOther => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeSubjectRefused => false,
+}
 }
 
 pub fn outcome_is_unbound(o: ExposureOutcome) -> bool {
     match o.clone() {
-        ExposureOutcome::OutcomeUnbound => true,
-        ExposureOutcome::OutcomeBound => false,
-        ExposureOutcome::OutcomeOther => false,
-        ExposureOutcome::OutcomeSubjectRefused => false,
-    }
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeUnbound => true,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeBound => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeOther => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeSubjectRefused => false,
+}
 }
 
 pub fn production_fed_exposure_discrimination_holds() -> bool {

@@ -1,0 +1,617 @@
+module gunbc.instruments.interpreted_serve_parity_probe
+
+
+fn interpreted_serve_parity_seam_entry() -> String {
+  "dag/test/fixture/serve_seam_ingress.dag"
+}
+
+fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
+  if entry == interpreted_serve_parity_seam_entry() {
+    "serve_seam_ingress"
+  } else {
+    ""
+  }
+}
+
+fn interpreted_serve_probe_handler_for_entry(entry: String) -> String {
+  "serve_seam_probe"
+}
+
+fn interpreted_serve_probe_handler_module_for_entry(entry: String) -> String {
+  "test.fixture.serve_seam_probe"
+}
+
+fn interpreted_serve_probe_source_roots_for_entry(entry: String) -> std.types.List<String> {
+  gunbc.live_deploy.spec.deployment_serve_source_roots
+}
+
+fn interpreted_serve_probe_cpu_limit_ms_for_entry(entry: String) -> Int {
+  60000
+}
+
+fn interpreted_serve_probe_wall_limit_ms_for_entry(entry: String) -> Int {
+  120000
+}
+
+fn interpreted_serve_probe_release_revision() -> String {
+  "0000000000000000000000000000000000000000"
+}
+
+fn interpreted_serve_probe_answers_without_server_error(entry: String) -> Bool {
+  entry == interpreted_serve_parity_seam_entry()
+}
+
+fn interpreted_serve_probe_requests_for_entry(entry: String) -> std.types.List<String> {
+  ["/seam-a", "/seam-b"]
+}
+
+fn interpreted_serve_probe_subject_templates_for_entry(entry: String) -> std.types.List<String> {
+  []
+}
+
+fn interpreted_serve_probe_subject_of(
+  template: String,
+  body: String,
+) -> std.optional.Optional<String> {
+  std.optional.optional_absent()
+}
+
+fn interpreted_serve_probe_subject_refusal(template: String) -> String {
+  join(["no subject can be read for ", template, ": this entry runs no subject cases"], "")
+}
+
+fn interpreted_serve_probe_disposition_rows(
+  entry: String,
+  bound: std.types.List<String>,
+) -> std.types.List<String> {
+  [
+    "GET /seam-a -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
+    "GET /seam-b -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
+  ]
+}
+
+fn interpreted_serve_probe_subject_source_for_template(template: String) -> String {
+  ""
+}
+
+fn interpreted_serve_probe_receipt_attribution(
+  arm: String,
+  door: String,
+  store: String,
+) -> String {
+  join(
+    [
+      "receipt of ",
+      arm,
+      ": the stderr of the door ",
+      door,
+      " started with the resolved-program store ",
+      store,
+      " beside it; the [pre-entry] and [resolved-program] rows below are that door's own and no other arm's",
+    ],
+    "",
+  )
+}
+
+fn interpreted_serve_probe_case_row(request: String, status1: Int, status2: Int) -> String {
+  let head = join(
+    [
+      "case ",
+      request,
+      " -- compared; fresh start answered ",
+      to_string(value: status1),
+      ", stored product answered ",
+      to_string(value: status2),
+    ],
+    "",
+  )
+  head
+}
+
+fn interpreted_serve_probe_coverage_summary(entry: String) -> String {
+  "Compared the seam door's two probe routes. The seam arm exercises the instrument's own transport and judgment over the smallest served program."
+}
+
+
+fn interpreted_serve_probe_fresh_receipt_lines() -> std.types.List<String> {
+  ["[resolved-program] committed entry key="]
+}
+
+fn interpreted_serve_probe_reuse_receipt_lines() -> std.types.List<String> {
+  ["[resolved-program] reuse key=", "resolve 0 modules, typing 0 functions"]
+}
+
+fn interpreted_serve_probe_reuse_forbidden_rows() -> std.types.List<String> {
+  ["[pre-entry] phase=resolve_entry_graph_inclusive", "[pre-entry] phase=closure_typecheck"]
+}
+
+fn interpreted_serve_probe_announcement_prefix() -> String {
+  "http-ingress listening on 127.0.0.1:"
+}
+
+fn interpreted_serve_probe_announcement_suffix(
+  handler_module: String,
+  handler: String,
+  release_revision: String,
+  cpu_limit_ms: Int,
+  wall_limit_ms: Int,
+) -> String {
+  concat(
+    " -> ",
+    handler_module,
+    ".",
+    handler,
+    "() release_revision=",
+    release_revision,
+    " head_limit_bytes=16384 body_limit_bytes=1048576 read_timeout_ms=10000 eval_budget_cpu_ms=",
+    to_string(value: cpu_limit_ms),
+    " eval_budget_wall_ms=",
+    to_string(value: wall_limit_ms),
+  )
+}
+
+fn interpreted_serve_parity_judge(
+  entry: String,
+  requests: std.types.List<String>,
+  boot1_statuses: std.types.List<Int>,
+  boot1_bodies: std.types.List<String>,
+  boot1_receipt: String,
+  boot2_statuses: std.types.List<Int>,
+  boot2_bodies: std.types.List<String>,
+  boot2_receipt: String,
+  fresh_lines: std.types.List<String>,
+  reuse_lines: std.types.List<String>,
+  arms: String,
+) -> std.process.ProcessExit {
+  let fresh_missing = fresh_lines |> filter(line => !std.algebra.string_contains(s: boot1_receipt, pattern: line))
+  let reuse_missing = reuse_lines |> filter(line => !std.algebra.string_contains(s: boot2_receipt, pattern: line))
+  let reuse_contradicted = interpreted_serve_probe_reuse_forbidden_rows()
+    |> filter(row => std.algebra.string_contains(s: boot2_receipt, pattern: row))
+  match first_missing(fresh_missing, " the fresh start's receipt lacks") {
+    std.optional.Present { value: cause } => std.process.ExitFailure { code: 1, reason: cause }
+    std.optional.Absent =>
+      match first_missing(reuse_missing, " the restart's receipt lacks") {
+        std.optional.Present { value: cause } => std.process.ExitFailure { code: 1, reason: cause }
+        std.optional.Absent =>
+          match first_row_present(reuse_contradicted) {
+            std.optional.Present { value: row } => std.process.ExitFailure {
+              code: 1,
+              reason: join(
+                [
+                  "interpreted-serve-parity: DID-NOT-HOLD the restart's receipt carries ",
+                  row,
+                  " while also claiming the reuse route: a boot that printed the reuse line and walked the",
+                  " closure anyway is not a restart of the stored product. The reuse markers say the work was",
+                  " not done; the row says it was, and the row is the fact.",
+                ],
+                "",
+              ),
+            }
+            std.optional.Absent =>
+          if boot1_statuses |> length != requests |> length
+            || boot2_statuses |> length != requests |> length
+            || boot1_bodies |> length != requests |> length
+            || boot2_bodies |> length != requests |> length {
+            std.process.ExitFailure {
+              code: 1,
+              reason: concat(
+                "an arm answered ",
+                to_string(value: boot1_statuses |> length),
+                "/",
+                to_string(value: boot2_statuses |> length),
+                " of ",
+                to_string(value: requests |> length),
+                " requests: a door that dies or stalls mid-exchange is not parity between answers",
+              ),
+            }
+          } else if ! boot_announced(entry: entry, receipt: boot1_receipt) {
+            std.process.ExitFailure {
+              code: 2,
+              reason: "interpreted-serve-parity: SUBJECT-UNREACHED the fresh start never announced the listener the probe armed it with",
+            }
+          } else if ! boot_announced(entry: entry, receipt: boot2_receipt) {
+            std.process.ExitFailure {
+              code: 2,
+              reason: "interpreted-serve-parity: SUBJECT-UNREACHED the restart never announced the listener the probe armed it with",
+            }
+          } else if ! answered_without_server_error(entry: entry, statuses: boot1_statuses, requests: requests) {
+            std.process.ExitFailure {
+              code: 1,
+              reason: concat(
+                "interpreted-serve-parity: DID-NOT-HOLD the fresh start refused a route this entry's program must answer (",
+                first_unanswered_path(statuses: boot1_statuses, requests: requests, at: 0),
+                ")",
+              ),
+            }
+          } else if ! answered_without_server_error(entry: entry, statuses: boot2_statuses, requests: requests) {
+            std.process.ExitFailure {
+              code: 1,
+              reason: concat(
+                "interpreted-serve-parity: DID-NOT-HOLD the stored product refused a route this entry's program must answer (",
+                first_unanswered_path(statuses: boot2_statuses, requests: requests, at: 0),
+                ")",
+              ),
+            }
+          } else {
+            interpreted_serve_parity_compare(
+              requests: requests,
+              boot1_statuses: boot1_statuses,
+              boot1_bodies: boot1_bodies,
+              boot2_statuses: boot2_statuses,
+              boot2_bodies: boot2_bodies,
+              arms: arms,
+              at: 0,
+            )
+          }
+            }
+          }
+      }
+  }
+
+fn first_row_present(rows: std.types.List<String>) -> std.optional.Optional<String> {
+  match rows {
+    std.algebra.Cons { head: row, tail: _ } => std.optional.optional_present(value: row)
+    std.algebra.Empty => std.optional.optional_absent()
+  }
+}
+
+fn boot_announced(entry: String, receipt: String) -> Bool {
+  std.algebra.string_contains(s: receipt, pattern: interpreted_serve_probe_announcement_prefix())
+    && std.algebra.string_contains(
+      s: receipt,
+      pattern: interpreted_serve_probe_announcement_suffix(
+        handler_module: interpreted_serve_probe_handler_module_for_entry(entry: entry),
+        handler: interpreted_serve_probe_handler_for_entry(entry: entry),
+        release_revision: interpreted_serve_probe_release_revision(),
+        cpu_limit_ms: interpreted_serve_probe_cpu_limit_ms_for_entry(entry: entry),
+        wall_limit_ms: interpreted_serve_probe_wall_limit_ms_for_entry(entry: entry),
+      ),
+    )
+}
+
+fn is_server_error(status: Int) -> Bool {
+  status >= 500 && status < 600
+}
+
+fn answered_without_server_error(entry: String, statuses: std.types.List<Int>, requests: std.types.List<String>) -> Bool {
+  if ! interpreted_serve_probe_answers_without_server_error(entry: entry) {
+    true
+  } else {
+    statuses |> all(s => ! is_server_error(status: s))
+  }
+}
+
+fn first_unanswered_path(statuses: std.types.List<Int>, requests: std.types.List<String>, at: Int) -> String {
+  if at >= requests |> length {
+    "no request answered a server error"
+  } else {
+    match std.algebra.list_at_optional(xs: requests, index: at) {
+      std.optional.Absent => "no request answered a server error"
+      std.optional.Present { value: path } =>
+        if ! is_server_error(status: status_at(statuses: statuses, index: at)) {
+          first_unanswered_path(statuses: statuses, requests: requests, at: at + 1)
+        } else {
+          concat(path, " answered ", to_string(value: status_at(statuses: statuses, index: at)))
+        }
+    }
+  }
+}
+
+fn body_length_note(b1: String, b2: String) -> String {
+  if b1 |> length == b2 |> length {
+    ": the same length, different bytes -- a body the stored product did not earn"
+  } else {
+    ""
+  }
+}
+
+fn disagreement(
+  at: Int,
+  path: String,
+  verdict: String,
+  b1: String,
+  b2: String,
+  arms: String,
+) -> std.process.ProcessExit {
+  std.process.ExitFailure {
+    code: 1,
+    reason: join(
+      [
+        "interpreted-serve-parity: DID-NOT-HOLD request[",
+        to_string(value: at),
+        "] ",
+        path,
+        " ",
+        verdict,
+        "\n  ",
+        bodies_note(b1: b1, b2: b2),
+        "\n  ",
+        disagreement_locus(b1: b1, b2: b2),
+        "\n  first body: ",
+        quoted_body(body: b1),
+        "\n  second body: ",
+        quoted_body(body: b2),
+        "\n  ",
+        arms,
+      ],
+      "",
+    ),
+  }
+}
+
+fn interpreted_serve_parity_report(
+  requests: std.types.List<String>,
+  boot1_statuses: std.types.List<Int>,
+  boot1_bodies: std.types.List<String>,
+  boot2_statuses: std.types.List<Int>,
+  boot2_bodies: std.types.List<String>,
+) -> String {
+  join(
+    [
+      "the reader walked the requests it selected and accepted no exception: this entry serves no",
+      " freshness law and normalises no member, so a pair of arms agrees only when it agrees byte for byte.",
+    ],
+    "",
+  )
+}
+
+fn quoted_body(body: String) -> String {
+  if body |> length <= 1200 {
+    body
+  } else {
+    join(["<", to_string(value: body |> length), " bytes -- too long to quote here>"], "")
+  }
+}
+
+fn bodies_note(b1: String, b2: String) -> String {
+  if b1 == b2 {
+    join(["the two bodies are the SAME BYTES (", to_string(value: b1 |> length), " bytes each)"], "")
+  } else {
+    join(
+      [
+        "the two bodies DIFFER (",
+        to_string(value: b1 |> length),
+        " bytes against ",
+        to_string(value: b2 |> length),
+        ")",
+      ],
+      "",
+    )
+  }
+}
+
+fn status_at(statuses: std.types.List<Int>, index: Int) -> Int {
+  match std.algebra.list_at_optional(xs: statuses, index: index) {
+    std.optional.Present { value: status } => status
+    std.optional.Absent => -1
+  }
+}
+
+fn scalar_count(text: String) -> Int {
+  std.host_text.chars(text: text) |> length
+}
+
+type DiffScan {
+  index: Int
+  found: Bool
+  at: Int
+}
+
+fn first_difference(b1: String, b2: String) -> Int {
+  let left = std.host_text.chars(text: b1)
+  let right = std.host_text.chars(text: b2)
+  let n2 = scalar_count(text: b2)
+  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, c) =>
+    if acc.found {
+      acc
+    } else if acc.index >= n2 {
+      acc
+    } else {
+      match std.algebra.list_at_optional(xs: right, index: acc.index) {
+        std.optional.Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
+        std.optional.Present { value: d } =>
+          if std.types.char_eq(a: c, b: d) {
+            DiffScan { index: acc.index + 1, found: False, at: 0 }
+          } else {
+            DiffScan { index: acc.index + 1, found: True, at: acc.index }
+          }
+      }
+    }
+  )
+  if scan.found {
+    scan.at
+  } else if scalar_count(text: b1) != n2 {
+    let n1 = scalar_count(text: b1)
+    if n1 < n2 {
+      n1
+    } else {
+      n2
+    }
+  } else {
+    -1
+  }
+}
+
+fn first_differing_octet(b1: String, b2: String) -> Int {
+  let left = std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: b1))
+  let right = std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: b2))
+  let n1 = scalar_int(std.algebra.length(left))
+  let n2 = scalar_int(std.algebra.length(right))
+  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, octet) =>
+    if acc.found {
+      acc
+    } else if acc.index >= n2 {
+      acc
+    } else {
+      match std.algebra.list_at_optional(xs: right, index: acc.index) {
+        std.optional.Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
+        std.optional.Present { value: other } =>
+          if octet == other {
+            DiffScan { index: acc.index + 1, found: False, at: 0 }
+          } else {
+            DiffScan { index: acc.index + 1, found: True, at: acc.index }
+          }
+      }
+    }
+  )
+  if scan.found {
+    scan.at
+  } else if n1 != n2 {
+    if n1 < n2 {
+      n1
+    } else {
+      n2
+    }
+  } else {
+    -1
+  }
+}
+
+fn body_window(body: String, at: Int) -> String {
+  let from = if at > 40 { at - 40 } else { 0 }
+  match bounded_window(body: body, from: from, to: at + 40) {
+    std.optional.Present { value: text } => text
+    std.optional.Absent => "<no window: the position is not a scalar position>"
+  }
+}
+
+fn bounded_window(body: String, from: Int, to: Int) -> std.optional.Optional<String> {
+  match std.checked_arithmetic.checked_int_to_nat(n: from) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: lo } => match std.checked_arithmetic.checked_int_to_nat(n: to) {
+      std.optional.Absent => std.optional.optional_absent()
+      std.optional.Present { value: hi } => std.optional.optional_present(value: std.host_text.substring(text: body, start: lo, end: hi))
+    }
+  }
+}
+
+fn disagreement_locus(b1: String, b2: String) -> String {
+  let at = first_difference(b1: b1, b2: b2)
+  if at < 0 {
+    "the two bodies are the same text, so there is no position to point at"
+  } else {
+    join(
+      [
+        "first difference at octet ",
+        to_string(value: first_differing_octet(b1: b1, b2: b2)),
+        " (character ",
+        to_string(value: at),
+        " of ",
+        to_string(value: scalar_count(text: b1)),
+        " against ",
+        to_string(value: scalar_count(text: b2)),
+        " characters): [",
+        body_window(body: b1, at: at),
+        "] against [",
+        body_window(body: b2, at: at),
+        "]",
+      ],
+      "",
+    )
+  }
+}
+
+fn scalar_int(n: std.nat.Nat) -> Int {
+  std.nat.nat_cata(n: n, zero: 0, succ: fn(previous) { previous + 1 })
+}
+
+fn first_missing(lines: std.types.List<String>, what: String) -> std.optional.Optional<String> {
+  match lines |> first {
+    std.optional.Present { value: line } => std.optional.optional_present(value: concat("interpreted-serve-parity: DID-NOT-HOLD", what, " ", line))
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+fn interpreted_serve_parity_compare(
+  requests: std.types.List<String>,
+  boot1_statuses: std.types.List<Int>,
+  boot1_bodies: std.types.List<String>,
+  boot2_statuses: std.types.List<Int>,
+  boot2_bodies: std.types.List<String>,
+  arms: String,
+  at: Int,
+) -> std.process.ProcessExit {
+  if at >= requests |> length {
+    std.process.ExitSuccess
+  } else {
+    match std.algebra.list_at_optional(xs: requests, index: at) {
+      std.optional.Absent => missing_position(at: at)
+      std.optional.Present { value: path } =>
+        match std.algebra.list_at_optional(xs: boot1_statuses, index: at) {
+          std.optional.Absent => missing_position(at: at)
+          std.optional.Present { value: s1 } =>
+            match std.algebra.list_at_optional(xs: boot2_statuses, index: at) {
+              std.optional.Absent => missing_position(at: at)
+              std.optional.Present { value: s2 } =>
+                match std.algebra.list_at_optional(xs: boot1_bodies, index: at) {
+                  std.optional.Absent => missing_position(at: at)
+                  std.optional.Present { value: b1 } =>
+                    match std.algebra.list_at_optional(xs: boot2_bodies, index: at) {
+                      std.optional.Absent => missing_position(at: at)
+                      std.optional.Present { value: b2 } =>
+                        if s1 != s2 {
+                          disagreement(
+                            at: at,
+                            path: path,
+                            verdict: join(
+                              [
+                                "answered status ",
+                                to_string(value: s1),
+                                " from the fresh start and ",
+                                to_string(value: s2),
+                                " from the stored product",
+                              ],
+                              "",
+                            ),
+                            b1: b1,
+                            b2: b2,
+                            arms: arms,
+                          )
+                        } else if b1 != b2 {
+                          disagreement(
+                            at: at,
+                            path: path,
+                            verdict: join(
+                              [
+                                "answered ",
+                                to_string(value: b1 |> length),
+                                " bytes from the fresh start and ",
+                                to_string(value: b2 |> length),
+                                " bytes from the stored product",
+                                body_length_note(b1: b1, b2: b2),
+                              ],
+                              "",
+                            ),
+                            b1: b1,
+                            b2: b2,
+                            arms: arms,
+                          )
+                        } else {
+                          interpreted_serve_parity_compare(
+                            requests: requests,
+                            boot1_statuses: boot1_statuses,
+                            boot1_bodies: boot1_bodies,
+                            boot2_statuses: boot2_statuses,
+                            boot2_bodies: boot2_bodies,
+                            arms: arms,
+                            at: at + 1,
+                          )
+                        }
+                    }
+                }
+            }
+        }
+    }
+  }
+}
+
+fn missing_position(at: Int) -> std.process.ProcessExit {
+  std.process.ExitFailure {
+    code: 1,
+    reason: concat(
+      "interpreted-serve-parity: DID-NOT-HOLD request[",
+      to_string(value: at),
+      "] has no positional answer in one of the arms' lists",
+    ),
+  }
+}

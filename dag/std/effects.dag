@@ -1,13 +1,5 @@
 module std.effects
-import std.optional { Absent, Present }
 
-import std.types { String, List }
-import extdeps.uri_path {
-  PathTemplate,
-  has_path_params, last_path_param
-}
-import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
-import std.algebra { collection_map_shape }
 type EffectShape<K>
   = ReadEffect
   | UpsertEffect { key_source: K }
@@ -16,51 +8,20 @@ type EffectShape<K>
   | AppendEffect
   | ExecuteEffect
 
-// ExecuteEffect is the invoke-nature EffectShape variant (process/binary execution at a grounded
-// filesystem position). NOT derived from HTTP methods; grounded by deploy-preflight displaced cost
-// (sudo -n <binary> probes, whoami). std.effect_grant.verb_of_effect_shape coarsens it to
-// Verb.Execute -- the verb is never minted without a shape arm (gunbc.design_argument::single_authority). dissolve-on = none
-// (landed authority).
-
 type CreateCause<K>
   = PostAlways
   | CreateIfAbsent { key_source: K }
-  | KeylessFallback { method: HttpMethod }
-
-// KeylessFallback de-conflates PostAlways. derive_effect_shape maps a PUT/PATCH/DELETE whose path
-// carries no key onto CreateEffect, and before this variant that arm answered PostAlways -- so one
-// cause meant BOTH 'the spec said POST' AND 'we fell back because there was no key', losing the
-// originating method (state-space conflation, DESIGN failure-mode list). The conflation was
-// observable: check_modifier_vs_derivation could only hedge 'idempotency may be spec-declared' on a
-// keyless PUT because it could not see which case it held. RESIDUE (deliberate, not oversight):
-// is_idempotent_effect still answers false for KeylessFallback, preserving the pre-variant verdict
-// exactly. RFC 9110 makes PUT and DELETE idempotent BY METHOD, so the method-derived refinement
-// (keyless PUT declared idempotent => Agrees, not DerivationUnknown) is the correct end state -- it
-// changes live verdicts and generate_idempotency_obligations output, so it lands with its own
-// discriminating witness rather than riding this de-conflation. Discriminating control:
-// test.claim.effects_witness.effects_keyless_fallback_is_not_post_witnesses.
+  | KeylessFallback { method: extdeps.ietf.http_semantics.HttpMethod }
 
 type KeySource
   = PathParam { param: String }
   | InputField { field: String }
-  | CompositeKey { fields: List<String> }
+  | CompositeKey { fields: std.types.List<String> }
 
 type IdempotencyEvidence
   = LatticeEffect { shape: EffectShape<KeySource> }
   | IdentityEffect
   | NonIdempotent { shape: EffectShape<KeySource>, reason: String }
-
-// EffectShape<K>/CreateCause<K> are GENERIC (the single-authority TYPE, shared across the
-// REST-derivation instantiation K=KeySource here and v2's substrate-witness instantiation
-// K=Symbol). The predicates below are CONCRETE to EffectShape<KeySource>, not generic, by a
-// declared emitter frontier: the v1 Rust emitter lowers every match as `match
-// (*x.clone()).clone()`, so a generic fn matching EffectShape<K> needs `where K: Clone` (and
-// PartialEq for the key `==`), but the emitter emits generic FUNCTIONS without bounds (it bounds
-// generic TYPES via emit_type_params_with_clone_bound, not functions). Making the predicates
-// generic breaks the emitted stage0 seed (std.effects is real compiler seed via
-// v1_compiler_effect_derivation). dissolve-on = emitter emits Clone/PartialEq bounds on generic
-// functions; then these lift to <K>. v2's harness uses the TYPE at K=Symbol and does not call these
-// predicates (it builds Node witnesses), so the concreteness costs nothing today.
 
 fn is_idempotent_effect(shape: EffectShape<KeySource>) -> Bool {
   match shape {
@@ -133,7 +94,7 @@ type CompositionVerdict
   = IdempotentComposition
   | BrokenBy { first_breaker: OperationEffect }
 
-fn compose_effects(effects: List<OperationEffect>) -> CompositionVerdict {
+fn compose_effects(effects: std.types.List<OperationEffect>) -> CompositionVerdict {
   fold(effects, init: IdempotentComposition, f: (acc, e) =>
     match acc {
       BrokenBy { first_breaker: breaker } => acc
@@ -149,63 +110,59 @@ fn compose_effects(effects: List<OperationEffect>) -> CompositionVerdict {
 
 type DerivedOpEffect {
   operation_name: String
-  method: HttpMethod
-  path_template: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod
+  path_template: extdeps.uri_path.PathTemplate
   shape: EffectShape<KeySource>
 }
 
 type DeriveOpEffectResult
   = DerivedEffect { effect: DerivedOpEffect }
-  | MethodHasNoOperationEffect { operation_name: String, method: HttpMethod }
+  | MethodHasNoOperationEffect { operation_name: String, method: extdeps.ietf.http_semantics.HttpMethod }
   | MalformedPathInput {
       operation_name: String,
-      method: HttpMethod,
+      method: extdeps.ietf.http_semantics.HttpMethod,
       raw_path: String,
       segment: String,
       reason: String
     }
 
-// CONNECT (RFC 9110 section 9.3.6) asks the recipient to open a tunnel; it names no resource
-// operation, so no EffectShape describes it. It is a typed MethodHasNoEffectShape rather than any
-// shape arm -- a CreateEffect or ExecuteEffect here would be a fabricated classification that the
-// idempotency obligations downstream would then trust. TRACE (9.3.8) is safe, so it reads.
 type MethodEffectShape
   = MethodShaped { shape: EffectShape<KeySource> }
   | MethodHasNoEffectShape
 
 fn derive_effect_shape(
-  method: HttpMethod,
-  path: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  path: extdeps.uri_path.PathTemplate
 ) -> MethodEffectShape {
   match method {
-    GET     => MethodShaped { shape: ReadEffect }
-    HEAD    => MethodShaped { shape: ReadEffect }
-    OPTIONS => MethodShaped { shape: ReadEffect }
-    TRACE   => MethodShaped { shape: ReadEffect }
-    CONNECT => MethodHasNoEffectShape
-    POST    => MethodShaped { shape: CreateEffect { cause: PostAlways } }
-    DELETE =>
-      match last_path_param(template: path) {
-        Present { value: p } => MethodShaped { shape: DeleteEffect { key_source: PathParam { param: p } } }
-        Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: DELETE } } }
+    extdeps.ietf.http_semantics.GET     => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.HEAD    => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.OPTIONS => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.TRACE   => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.CONNECT => MethodHasNoEffectShape
+    extdeps.ietf.http_semantics.POST    => MethodShaped { shape: CreateEffect { cause: PostAlways } }
+    extdeps.ietf.http_semantics.DELETE =>
+      match extdeps.uri_path.last_path_param(template: path) {
+        std.optional.Present { value: p } => MethodShaped { shape: DeleteEffect { key_source: PathParam { param: p } } }
+        std.optional.Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: extdeps.ietf.http_semantics.DELETE } } }
       }
-    PUT =>
-      match last_path_param(template: path) {
-        Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
-        Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: PUT } } }
+    extdeps.ietf.http_semantics.PUT =>
+      match extdeps.uri_path.last_path_param(template: path) {
+        std.optional.Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
+        std.optional.Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: extdeps.ietf.http_semantics.PUT } } }
       }
-    PATCH =>
-      match last_path_param(template: path) {
-        Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
-        Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: PATCH } } }
+    extdeps.ietf.http_semantics.PATCH =>
+      match extdeps.uri_path.last_path_param(template: path) {
+        std.optional.Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
+        std.optional.Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: extdeps.ietf.http_semantics.PATCH } } }
       }
   }
 }
 
 fn derive_op_effect(
   operation_name: String,
-  method: HttpMethod,
-  path: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  path: extdeps.uri_path.PathTemplate
 ) -> DeriveOpEffectResult {
   match derive_effect_shape(method: method, path: path) {
     MethodShaped { shape: shape } =>
@@ -220,12 +177,6 @@ fn derive_op_effect(
   }
 }
 
-// AN OPERATION'S DECLARED EFFECT CLAIM: the effect arms of the surface operation modifier
-// (`readonly`, `idempotent`). This is the one authority for which effect claims exist. A lowered
-// Arrow carries them on v2.std.node CoreEdgeLabel ArrowEffectClaimsEdge, spelled through
-// v2.std.arrow_contract effect_claim_label, and check_modifier_vs_derivation judges whether a claim
-// agrees with the derived EffectShape. `hermetic` is not an effect claim: it is a std.execution_mode
-// ExecutionMode claim, carried on its own edge (XL-2 ruling 2026-10-01).
 type EffectClaim
   = ReadonlyClaim
   | IdempotentClaim
@@ -290,15 +241,15 @@ fn check_modifier_vs_derivation(
     }
   } else if !declared_idempotent && declared_readonly {
     match op.method {
-      GET => Agrees
-      HEAD => Agrees
-      OPTIONS => Agrees
-      TRACE => Agrees
-      POST => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      PUT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      DELETE => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      CONNECT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      PATCH => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.GET => Agrees
+      extdeps.ietf.http_semantics.HEAD => Agrees
+      extdeps.ietf.http_semantics.OPTIONS => Agrees
+      extdeps.ietf.http_semantics.TRACE => Agrees
+      extdeps.ietf.http_semantics.POST => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.PUT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.DELETE => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.CONNECT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.PATCH => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
     }
   } else {
     Agrees
@@ -320,8 +271,8 @@ type IdempotencyTestObligation {
 }
 
 fn generate_idempotency_obligations(
-  ops: List<DerivedOpEffect>
-) -> List<IdempotencyTestObligation> {
+  ops: std.types.List<DerivedOpEffect>
+) -> std.types.List<IdempotencyTestObligation> {
   ops |> filter(o => is_idempotent_effect(shape: o.shape))
       |> map(o => IdempotencyTestObligation {
            operation_name: o.operation_name,

@@ -1,12 +1,9 @@
 module gunbc.recurring_failure_mode.infer_child_context_cannot_depend_on_a_sibling_result
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
 
-data infer_child_context_cannot_depend_on_a_sibling_result: RecurringFailureMode = RecurringFailureMode {
-  identity: "infer_child_context_cannot_depend_on_a_sibling_result" as NonEmptyStr,
-  rung: RungUnread { cause: BlockerClassUnstated },
+data infer_child_context_cannot_depend_on_a_sibling_result: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "infer_child_context_cannot_depend_on_a_sibling_result" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
 
   receipts: [
     "INVALID STATE: v2.compiler.infer infers every child subtree independently before its parent's behavior row executes. A Loop domain's SYNTHESIZED element type is required to instantiate the step member formal's fresh type variable, but no inference traversal can carry one child's settled result into another child's inference context. The fold encoding compounds it by storing the step BEFORE the domain (v2.compiler.fold_lowering fold_recurrence_encoding emits Positional step as child 0 and the named loop_domain_edge as child 1), so ordinary left-to-right child order cannot supply the relation either. HARM: the valid helper `fold(root.children, init: false, f: fn(found, e) { found || g_tree_has_arrow_body(root: e.target) })` is refused at `e.target` with infer_reason_projection_receiver_declares_no_fields -- `e` stays typed as its fresh variable instead of Edge, although the Loop domain carries `root.children: List<Edge>` and Edge declares `target: Node`. The refusal is typed and located and nothing is fabricated, so this is a capability gap on the loud side of the ladder, never a silent wrong answer.",
@@ -16,20 +13,20 @@ data infer_child_context_cannot_depend_on_a_sibling_result: RecurringFailureMode
     "A SECOND AUTHORITY FOR THE BINDER'S TYPE, FOUND WHILE CLIMBING (#13028, link (a)). The frame instantiates a fresh formal where a binder's type becomes a REFERENCE's type, infer_lexical_reference_facts; but v2.compiler.infer infer_branch_operand_resolved_type_in_tree -- the operand reader of binary infix, branch, match and list introduction -- answered a lexical reference by reading its binding's DECLARED type straight off ResolvedTree.lexical_bindings, beside the reference's facts. With no frame the two agreed, so the duplicate was invisible; under a frame they disagreed, and `found + e.target` refused infer_transform_operand_type_mismatch at `found` after the frame had typed it. The reader now reads the facts, so a binder's type has one authority and every consumer sees the instantiated type. Evidence it changed nothing unframed: the infer-entries digest over 17 fixtures is byte-identical base vs head. The tell for the next such reader: an instance applied at one consumer and a mismatch at another for the same binder.",
   ],
   evidence: [
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_entries_for_tree", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_fold_algebra", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_loop_row_on_entries", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node_topdown", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.fold_lowering", decl_name: "fold_recurrence_encoding", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.parse.expression_bodied_fn_decl_parse", decl_name: "g_tree_has_arrow_body", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_lexical_reference_facts", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_projection_receiver", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.std.anonymous_binder", decl_name: "fresh_type_variable", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node_dependent", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_fold_member_frame", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.fold_lowering", decl_name: "fold_realized_member_role", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_projection_base", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.compiler.infer_fold_member_instance", decl_name: "fmi_fold_member_projects_a_declared_field", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_entries_for_tree", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_fold_algebra", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_loop_row_on_entries", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node_topdown", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.fold_lowering", decl_name: "fold_recurrence_encoding", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.parse.expression_bodied_fn_decl_parse", decl_name: "g_tree_has_arrow_body", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_lexical_reference_facts", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_projection_receiver", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.std.anonymous_binder", decl_name: "fresh_type_variable", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node_dependent", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_fold_member_frame", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.fold_lowering", decl_name: "fold_realized_member_role", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_projection_base", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.compiler.infer_fold_member_instance", decl_name: "fmi_fold_member_projects_a_declared_field", field: std.decl_ref.WholeDeclaration },
   ],
 }

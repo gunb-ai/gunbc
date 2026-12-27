@@ -1,50 +1,22 @@
 module gunbc.roadmap.roadmap_runtime_plan
 
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, roadmap_authority_projection_with, roadmap_retired_node_ids_of_read,
-}
-import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_history_of_read, roadmap_all_events_after_snapshot_close }
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, RoadmapAllEventsRead,
-  roadmap_events_read_all, roadmap_event_carrier_layout_for_instance,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance }
 
-// THE ONE PLAN, folded over a caller-supplied carrier layout. Same rows, same folding, same typed refusal.
-//
-// ONE READ, NOT TWO. This used to fold history and retired from two separate attached reads
-// (roadmap_acceptance_event_history_load_over and roadmap_retired_node_ids_load_over), so every projection
-// paid two snapshot worktree add / fetch / reset --hard / read-every-event / remove cycles, and the two
-// halves could describe two different event sets if an event landed between them. It now takes one read and
-// folds both halves through roadmap_plan_projection_of_read.
-fn roadmap_plan_projection_over_layout(layout: RoadmapEventCarrierLayout) -> RoadmapAuthorityProjection {
-  roadmap_plan_projection_of_read(read: roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)))
+fn roadmap_plan_projection_over_layout(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  roadmap_plan_projection_of_read(read: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read_over(layout: layout))
 }
 
-// THE SHARED PLAN FOLD over an already-taken read, so history and retired always describe the SAME event set.
-fn roadmap_plan_projection_of_read(read: RoadmapAllEventsRead) -> RoadmapAuthorityProjection {
-  roadmap_authority_projection_with(
-    history: roadmap_operator_acceptance_history_of_read(read: read),
-    runtime: [],
-    retired: roadmap_retired_node_ids_of_read(read: read))
+fn roadmap_plan_projection_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  roadmap_plan_projection_over_render(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: read))
 }
 
-// THE PLAN AN INSTANCE SERVES IS READ FROM THAT INSTANCE'S OWN CARRIER. The instance is a parameter, never a
-// pin: a serve entry, belt pass or served observation running for the srv1 lab reads the lab's carrier
-// (its own repo_root and worktree), and only the srv1 live instance reads /opt/gunbc/gunbc. Before this,
-// every such caller went through roadmap_plan_projection(), which is pinned to srv1_live_dashboard_instance,
-// so each lab /healthz probe added and removed a git worktree in PRODUCTION's repository (incident
-// 2026-11-26, srv1-lab-codex-feedback-v0 at a58ba3e3).
-fn roadmap_plan_projection_for_instance(instance: HostDashboardInstance) -> RoadmapAuthorityProjection {
-  roadmap_plan_projection_over_layout(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
+fn roadmap_plan_projection_over_render(render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.roadmap_authority_projection_with(render: render, runtime: [])
 }
 
-// THE ONE PLAN: the declared rows and closing-contract pairs of gunbc.roadmap.roadmap_authority, with the
-// acceptance history, folded into the one RoadmapDocument every consumer reads. There is no second
-// definition source: the fabric runtime task store was deleted on 2026-11-08
-// (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08), so a task is defined only by a
-// row in the repository and its status lives in the event log. This nullary is the srv1 LIVE instance's
-// binding of roadmap_plan_projection_for_instance and nothing else; a caller that holds an instance passes it.
-fn roadmap_plan_projection() -> RoadmapAuthorityProjection {
-  roadmap_plan_projection_for_instance(instance: srv1_live_dashboard_instance())
+fn roadmap_plan_projection_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  roadmap_plan_projection_over_layout(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance))
+}
+
+fn roadmap_plan_projection() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  roadmap_plan_projection_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
 }

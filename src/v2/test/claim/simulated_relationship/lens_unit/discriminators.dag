@@ -1,137 +1,123 @@
 module v2.test.claim.simulated_relationship.lens_unit.discriminators
 
-import std.types { List }
-import v2.lens.simulated_relationship { chain_is_simulated }
-import v2.std.node {
-  Node, Edge, EdgeLabel, Positional,
-  NodeKind, TypeNode, Connective, Atom, Conj,
-  Symbol, node_synthetic,
-  NotADeclaration
-}
-import v2.std.anti_unification {
-  ChainGeneralization, anti_unify_chain, hole_node, fillings_all_leaves, template_has_hole
-}
-import v2.std.exact_structural_equality_zip_fold_predicate { exact_structural_equality_zip_fold }
-import std.algebra { FreeMonoid, zip_eq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn atom(id: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
+fn atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [])
 }
-fn conj2(a: Node, b: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn conj2(a: v2.std.node.Node, b: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: a, declaration: NotADeclaration },
-      Edge { label: Positional, target: b, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: a, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: b, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
-fn conj3(a: Node, b: Node, c: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn conj3(a: v2.std.node.Node, b: v2.std.node.Node, c: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: a, declaration: NotADeclaration },
-      Edge { label: Positional, target: b, declaration: NotADeclaration },
-      Edge { label: Positional, target: c, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: a, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: b, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: c, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-data red_gate_chain: List<Node> = [
+data red_gate_chain: std.types.List<v2.std.node.Node> = [
   conj3(a: atom(id: ^run), b: atom(id: ^gate_rust),  c: atom(id: ^acc0)),
   conj3(a: atom(id: ^run), b: atom(id: ^gate_emit),  c: atom(id: ^acc1)),
   conj3(a: atom(id: ^run), b: atom(id: ^gate_layer), c: atom(id: ^acc2))
 ]
 
-data red_positional_typecheck: List<Node> = [
+data red_positional_typecheck: std.types.List<v2.std.node.Node> = [
   conj3(a: atom(id: ^eq), b: atom(id: ^skip0), c: atom(id: ^demand_isolation)),
   conj3(a: atom(id: ^eq), b: atom(id: ^skip1), c: atom(id: ^demand_cpu)),
   conj3(a: atom(id: ^eq), b: atom(id: ^skip2), c: atom(id: ^demand_memory))
 ]
 
-data green_divergent_op: List<Node> = [
+data green_divergent_op: std.types.List<v2.std.node.Node> = [
   conj2(a: atom(id: ^is_if),     b: atom(id: ^stmt_first)),
   conj2(a: atom(id: ^is_assign), b: conj2(a: atom(id: ^skip), b: atom(id: ^stmt_first))),
   conj2(a: atom(id: ^is_loop),   b: conj2(a: atom(id: ^skip), b: atom(id: ^stmt_first)))
 ]
 
-data green_distinct_input: List<Node> = [
+data green_distinct_input: std.types.List<v2.std.node.Node> = [
   conj2(a: atom(id: ^label), b: atom(id: ^v_nullary)),
   conj2(a: atom(id: ^label), b: conj2(a: atom(id: ^record_ctor), b: atom(id: ^field_a))),
   conj2(a: atom(id: ^label), b: conj2(a: atom(id: ^record_ctor), b: atom(id: ^field_b)))
 ]
 
-data green_too_short: List<Node> = [
+data green_too_short: std.types.List<v2.std.node.Node> = [
   conj3(a: atom(id: ^run), b: atom(id: ^gate_rust), c: atom(id: ^acc0)),
   conj3(a: atom(id: ^run), b: atom(id: ^gate_emit), c: atom(id: ^acc1))
 ]
 
-data green_pure_duplication: List<Node> = [
+data green_pure_duplication: std.types.List<v2.std.node.Node> = [
   conj2(a: atom(id: ^x), b: atom(id: ^y)),
   conj2(a: atom(id: ^x), b: atom(id: ^y)),
   conj2(a: atom(id: ^x), b: atom(id: ^y))
 ]
 
 test fn gate_chain_is_simulated() -> Bool {
-  chain_is_simulated(steps: red_gate_chain)
+  v2.lens.simulated_relationship.chain_is_simulated(steps: red_gate_chain)
 }
 test fn positional_typecheck_is_simulated() -> Bool {
-  chain_is_simulated(steps: red_positional_typecheck)
+  v2.lens.simulated_relationship.chain_is_simulated(steps: red_positional_typecheck)
 }
 test fn divergent_operation_is_not_simulated() -> Bool {
-  !chain_is_simulated(steps: green_divergent_op)
+  !v2.lens.simulated_relationship.chain_is_simulated(steps: green_divergent_op)
 }
 test fn distinct_input_is_not_simulated() -> Bool {
-  !chain_is_simulated(steps: green_distinct_input)
+  !v2.lens.simulated_relationship.chain_is_simulated(steps: green_distinct_input)
 }
 test fn too_short_chain_is_not_simulated() -> Bool {
-  !chain_is_simulated(steps: green_too_short)
+  !v2.lens.simulated_relationship.chain_is_simulated(steps: green_too_short)
 }
 test fn pure_duplication_is_not_simulated() -> Bool {
-  !chain_is_simulated(steps: green_pure_duplication)
+  !v2.lens.simulated_relationship.chain_is_simulated(steps: green_pure_duplication)
 }
 
-fn node_eq(a: Node, b: Node) -> Bool {
-  exact_structural_equality_zip_fold(source_facts: a, candidate: b)
+fn node_eq(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool {
+  v2.std.exact_structural_equality_zip_fold_predicate.exact_structural_equality_zip_fold(source_facts: a, candidate: b)
 }
-fn fillings_eq(a: FreeMonoid<Node>, b: FreeMonoid<Node>) -> Bool {
-  zip_eq(a: a, b: b, eq: fn(x, y) { node_eq(a: x, b: y) })
+fn fillings_eq(a: std.algebra.FreeMonoid<v2.std.node.Node>, b: std.algebra.FreeMonoid<v2.std.node.Node>) -> Bool {
+  std.algebra.zip_eq(a: a, b: b, eq: fn(x, y) { node_eq(a: x, b: y) })
 }
 fn per_element_eq(
-  a: FreeMonoid<FreeMonoid<Node>>,
-  b: FreeMonoid<FreeMonoid<Node>>
+  a: std.algebra.FreeMonoid<std.algebra.FreeMonoid<v2.std.node.Node>>,
+  b: std.algebra.FreeMonoid<std.algebra.FreeMonoid<v2.std.node.Node>>
 ) -> Bool {
-  zip_eq(a: a, b: b, eq: fn(x, y) { fillings_eq(a: x, b: y) })
+  std.algebra.zip_eq(a: a, b: b, eq: fn(x, y) { fillings_eq(a: x, b: y) })
 }
 
-fn expected_gate_template() -> Node {
-  conj3(a: atom(id: ^run), b: hole_node(), c: hole_node())
+fn expected_gate_template() -> v2.std.node.Node {
+  conj3(a: atom(id: ^run), b: v2.std.anti_unification.hole_node(), c: v2.std.anti_unification.hole_node())
 }
-data expected_gate_fillings: List<List<Node>> = [
+data expected_gate_fillings: std.types.List<std.types.List<v2.std.node.Node>> = [
   [atom(id: ^gate_rust),  atom(id: ^acc0)],
   [atom(id: ^gate_emit),  atom(id: ^acc1)],
   [atom(id: ^gate_layer), atom(id: ^acc2)]
 ]
 
 test fn gate_template_is_the_minimal_form() -> Bool {
-  node_eq(a: anti_unify_chain(steps: red_gate_chain).template, b: expected_gate_template())
+  node_eq(a: v2.std.anti_unification.anti_unify_chain(steps: red_gate_chain).template, b: expected_gate_template())
 }
 test fn gate_fillings_are_the_substitution_list() -> Bool {
   per_element_eq(
-    a: anti_unify_chain(steps: red_gate_chain).per_element,
+    a: v2.std.anti_unification.anti_unify_chain(steps: red_gate_chain).per_element,
     b: expected_gate_fillings
   )
 }
 
 test fn divergent_op_fillings_are_not_all_leaves() -> Bool {
-  !fillings_all_leaves(per_element: anti_unify_chain(steps: green_divergent_op).per_element)
+  !v2.std.anti_unification.fillings_all_leaves(per_element: v2.std.anti_unification.anti_unify_chain(steps: green_divergent_op).per_element)
 }
 test fn divergent_op_template_still_has_a_hole() -> Bool {
-  template_has_hole(template: anti_unify_chain(steps: green_divergent_op).template)
+  v2.std.anti_unification.template_has_hole(template: v2.std.anti_unification.anti_unify_chain(steps: green_divergent_op).template)
 }
 test fn pure_duplication_template_has_no_hole() -> Bool {
-  !template_has_hole(template: anti_unify_chain(steps: green_pure_duplication).template)
+  !v2.std.anti_unification.template_has_hole(template: v2.std.anti_unification.anti_unify_chain(steps: green_pure_duplication).template)
 }

@@ -1,0 +1,23 @@
+module gunbc.planning.piece.v1_tlc_call_boundary
+
+
+data v1_tlc_call_boundary: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v1-tlc-call-boundary"),
+  identity: gunbc.planning.piece.minted(s: "rn_TN5WMLFX64UDFXYNODP73QS3T4"),
+  owner: gunbc.planning.piece.CompilerGuaranteeOwner,
+  name: "Call validation is isolated from expression traversal and evaluation",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "build_call_argument_formal_correspondence"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "direct_call_shape_diags"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "infer_call_arguments_generic"),
+  ],
+  delivers: [],
+  needs: [
+    gunbc.planning.piece.v1_tlc_generic_evidence.v1_tlc_generic_evidence.id,
+    gunbc.planning.piece.v1_tlc_method_arguments.v1_tlc_method_arguments.id,
+  ],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.infer_callable_type_argument_witness", anchor: "fold_lambda_calls_a_nullary_element_parameter"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.infer_callable_type_argument_witness", anchor: "unbound_callee_in_the_same_lambda_still_refuses"),
+  ],
+}

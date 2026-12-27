@@ -36,8 +36,8 @@ use v1_compiler::cli_run::target_invocation_host::{
     CARRIED_BUILD_SLICE_IDENTITY, CARRIED_BUILD_TOOLCHAIN_IDENTITY,
 };
 use v1_compiler::closure_identity::{
-    compiler_identity_from_sources, symbol_census_key, transform_content_digest,
-    COMPILER_IDENTITY_TAG,
+    compiler_identity_from_causes, compiler_identity_from_sources, symbol_census_key,
+    transform_content_digest, CompilerIdentityCause, COMPILER_IDENTITY_TAG,
 };
 
 const PREFIX: &str = "[compiler-identity] ";
@@ -617,4 +617,77 @@ fn the_census_reuse_key_is_keyed_on_the_derived_compiler_identity() {
         &observed[..16],
         compiler
     ));
+}
+
+// ---------------------------------------------------------------------------
+// L1 controls — the whole-source-subject arm of the one fold.
+// ---------------------------------------------------------------------------
+
+/// CONTROL (pinned / no schema-induced rekeying): the READ-SET arm's output for FIXED observed
+/// inputs is byte-for-byte what the pre-extension fold produced. Provenance of the literal below:
+/// `compiler_identity_from_sources` at commit 9f42327dab310d776edf98bf1091572ed2b23a4d, produced by
+/// `cargo test -p v1-compiler --test compiler_identity_from_sources zz_provenance_print_pinned`
+/// (a throwaway print of the pre-extension fold, never committed). L1's whole-source-subject arm
+/// must not move this value — the existing read-set keying is preserved, not rekeyed.
+#[test]
+fn read_set_arm_preserves_pinned_identity_for_fixed_inputs() {
+    const FIXED_READ_SET: &str =
+        "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+    const FIXED_TOOLCHAIN: &str = "rustc 1.93.0; host: x86_64-unknown-linux-gnu";
+    const PINNED_READ_SET_IDENTITY: &str =
+        "sha256:1d694e826aa237c5555fc5febd5692d94a72a5fe7ccf0dbfc436d3bc58ff1aab";
+    // The historical two-string entry point is byte-identical to the pre-extension fold.
+    assert_eq!(
+        compiler_identity_from_sources(FIXED_READ_SET, FIXED_TOOLCHAIN),
+        PINNED_READ_SET_IDENTITY,
+        "the read-set arm moved: the whole-source-subject extension rekeyed the existing arm"
+    );
+    // The variant read-set path is THE SAME fold, not a second derivation: same digest.
+    assert_eq!(
+        compiler_identity_from_causes(
+            &CompilerIdentityCause::ReadSet {
+                read_set_identity: FIXED_READ_SET.to_string(),
+            },
+            FIXED_TOOLCHAIN,
+        ),
+        PINNED_READ_SET_IDENTITY,
+        "the read-set arm of the fold disagrees with its historical entry point"
+    );
+}
+
+/// CONTROL (cause distinction): the SAME strings under the read-set and whole-source-subject arms
+/// give DIFFERENT identities — a whole-subject key and a read-set key are distinct quantities, so
+/// one can never be served in place of the other.
+#[test]
+fn read_set_and_source_subject_arms_give_different_identities() {
+    const S: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+    const TC: &str = "rustc 1.93.0; host: x86_64-unknown-linux-gnu";
+    let read_set = compiler_identity_from_causes(
+        &CompilerIdentityCause::ReadSet {
+            read_set_identity: S.to_string(),
+        },
+        TC,
+    );
+    let subject = compiler_identity_from_causes(
+        &CompilerIdentityCause::WholeSourceSubject {
+            source_subject_identity: S.to_string(),
+        },
+        TC,
+    );
+    assert_ne!(
+        read_set, subject,
+        "the whole-source-subject arm folds the read-set axis: one quantity stands in for the \
+         other, so a whole-subject key could be served as a read-set key"
+    );
+    // Each arm is stable across calls (the fold carries no hidden state).
+    assert_eq!(
+        subject,
+        compiler_identity_from_causes(
+            &CompilerIdentityCause::WholeSourceSubject {
+                source_subject_identity: S.to_string(),
+            },
+            TC,
+        ),
+        "the whole-source-subject arm is not a pure fold of its declared cause"
+    );
 }

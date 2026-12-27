@@ -4,11 +4,8 @@
 use self::ComparisonSide::*;
 use self::VersionComparison::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::Ordering;
-use crate::std_algebra::Ordering::*;
-pub use crate::std_types::{brand, NonEmptyStr};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -19,8 +16,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "en.wikipedia.org/wiki/Software_versioning".to_string(),
     }),
@@ -45,7 +42,7 @@ pub enum ComparisonSide {
 #[serde(tag = "_variant")]
 pub enum VersionComparison {
     VersionCompared {
-        ordering: Ordering,
+        ordering: crate::std_algebra::Ordering,
     },
     VersionComparisonRefused {
         side: ComparisonSide,

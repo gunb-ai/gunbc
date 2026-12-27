@@ -1,30 +1,15 @@
 module gunbc.recurring_failure_mode.a_counter_acquired_under_one_predicate_and_released_under_another_goes_negative
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A RESOURCE COUNTER WHOSE INCREMENT IS GUARDED BY ONE PREDICATE AND WHOSE DECREMENT IS GUARDED BY ANOTHER
-// DRIFTS, SILENTLY, IN THE DIRECTION THAT MAKES THE NEXT ADMISSION MORE PERMISSIVE. Filed 2026-10-31 by
-// proud-bear-756 at the manager's direction (calm-crab-645, msg_b18efa42). The defect was found by
-// calm-moth-166 reading the srv1 dev policy and fixed by them in PR #15113 (merged as 6975bc9e610e);
-// this row files the CLASS and its executed RED and claims no credit for the fix.
+data a_counter_acquired_under_one_predicate_and_released_under_another_goes_negative: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_counter_acquired_under_one_predicate_and_released_under_another_goes_negative" as std.types.NonEmptyStr,
 
-data a_counter_acquired_under_one_predicate_and_released_under_another_goes_negative: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_counter_acquired_under_one_predicate_and_released_under_another_goes_negative" as NonEmptyStr,
-
-  // FOUND SILENTLY WRONG. The figure lives in a shared dictionary read only by a stats endpoint; no request
-  // failed because of it, so no case could have seen it through a status code. Silent wrongness is below the
-  // ladder, not a rung on it. The ceiling is MechanicallyPreventable: one case refuses the state and it has
-  // been executed once by hand.
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundBelowTheLadder,
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "the capability of a paired reservation and release to be ONE construct rather than two predicates in two phases -- the shape the modeled front door already has, where the seat's use is opened at admit and ended by front_door_stream_end exactly for the use that opened it -- plus the executed case that refuses any pair which can release a reservation it never made"
     },
   },
@@ -81,10 +66,10 @@ data a_counter_acquired_under_one_predicate_and_released_under_another_goes_nega
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_access_lines"),
-    decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_log_lines"),
-    decl_ref(module_path: "gunbc.instruments.router_proxy_falsifier", decl_name: "falsifier_cases"),
-    decl_ref(module_path: "gunbc.serving.serving_front_door", decl_name: "front_door_stream_end"),
-    decl_ref(module_path: "gunbc.serving.turn_admission", decl_name: "serving_group_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_access_lines"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_log_lines"),
+    std.decl_ref.decl_ref(module_path: "gunbc.instruments.router_proxy_falsifier", decl_name: "falsifier_cases"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_front_door", decl_name: "front_door_stream_end"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.turn_admission", decl_name: "serving_group_admission"),
   ],
 }

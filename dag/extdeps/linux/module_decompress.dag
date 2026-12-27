@@ -1,44 +1,29 @@
 module extdeps.linux.module_decompress
 
-import std.types { Int, NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Https, Uri }
 
-// IN-KERNEL MODULE DECOMPRESSION (CONFIG_MODULE_DECOMPRESS), Linux v6.8 kernel/module/decompress.c.
-// finit_module(2) with MODULE_INIT_COMPRESSED_FILE hands the kernel a compressed module file; a zstd
-// decoder error is printed by module_zstd_decompress as the line below and returned to the caller as
-// -EINVAL. THE LINE NAMES NO MODULE: the printk carries the decoder status and nothing else, so the
-// kernel log alone never identifies which file failed -- that identity is a userspace fact (the
-// loader that issued the finit_module call).
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/torvalds/linux/blob/v6.8/kernel/module/decompress.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.module_decompress",
       decl_name: "linux_module_zstd_decompress_failed_prefix",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-// pr_err("ZSTD-decompression failed with status %d\n", retval), retval = zstd_get_error_code(ret).
-data linux_module_zstd_decompress_failed_prefix: NonEmptyStr = "ZSTD-decompression failed with status "
+data linux_module_zstd_decompress_failed_prefix: std.types.NonEmptyStr = "ZSTD-decompression failed with status "
 
-// The stem of that line without its status clause: a line carrying the stem but no parseable status
-// is still a record of this printk, truncated or garbled, never an unrelated line.
-data linux_module_zstd_decompress_failed_stem: NonEmptyStr = "ZSTD-decompression failed"
+data linux_module_zstd_decompress_failed_stem: std.types.NonEmptyStr = "ZSTD-decompression failed"
 
-// zstd_errors.h ZSTD_ErrorCode: the status values a decoder can return are the library's own enum.
-// Only the rows this corpus has observed are carried; any other status is kept as its integer.
 type ZstdErrorCode
   = ZstdCorruptionDetected
   | ZstdErrorCodeOther { code: Int }

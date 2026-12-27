@@ -66,10 +66,6 @@ test fn reverse_reverses() -> Bool {
     && list_eq(xs: list_reverse(xs: Empty), ys: Empty)
 }
 
-// list_init is the drop-the-last combinator, claimed on the sample the v1 fixture and the
-// emitter witness both read: [1,2,3] loses its last member, and the two boundary shapes --
-// empty and singleton -- are the arms a rewrite must keep (a fold that forgets the pending
-// member, or commits it, fails one of these).
 test fn init_drops_the_last_member_in_order() -> Bool {
   list_eq(xs: list_init(xs: sample()), ys: [1, 2])
     && list_eq(xs: list_init(xs: Empty), ys: Empty)
@@ -80,10 +76,6 @@ fn zip_eq_doubling_step(seed: FreeMonoid<Int>) -> FreeMonoid<Int> {
   list_append(left: seed, right: seed)
 }
 
-// Built by DOUBLING so the list is assembled in log2(n) concats, not one recursion per
-// member: a per-member builder would itself be the depth defect this claim is here to catch.
-// The seed carries 18 members, so 13 doublings give 147,456 -- past the 100,000 the
-// interpreter's own CALL_DEPTH_LIMIT refuses outright, and far past an 8 MB main-thread stack.
 fn zip_eq_list_doubled(seed: FreeMonoid<Int>, doublings: Int) -> FreeMonoid<Int> {
   if doublings <= 0 {
     seed
@@ -104,23 +96,6 @@ fn zip_eq_same_int(x: Int, y: Int) -> Bool {
   x == y
 }
 
-// ELEMENTWISE EQUALITY OVER A LIST TOO LONG TO RECURSE OVER. THE RED: zip_eq used to put
-// its recursive call inside `&&` (eq(ha, hb) && zip_eq(a: ta, b: tb, eq: eq)), holding the
-// frame across the element comparison AND the whole rest of the list, so call depth equalled
-// the list's length. On that replaced shape THIS claim refuses rather than answering: the
-// interpreter reaches its own call-depth ceiling inside `zip_eq` and reports it as a typed
-// runtime refusal naming that function, which is how the wet lane reports a per-member
-// recursion. It is the claim's own arms that make it refuse -- every arm calls std.algebra
-// zip_eq directly, so nothing here stands in for the function under test, and a fold that
-// never compared pairs would fail the negative arms instead.
-// The producer that re-derives the refusal (gunbc.design_argument::how_to_work: name the instrument, never transcribe its
-// output) is this claim run by the seed interpreter, `gunbc --dry-run run --entry <this file> --function
-// <this claim>`, which reports its Bool in the refusal line (no gunbc test route reaches a src/v2/test/claim
-// module on the interpreter since the claim-execution cutover deleted the claim-batch binary).
-// The long arms are deep by construction and each asks a different question: the first must be
-// true after walking every pair of a 147,456-member list, the other two must be false because one
-// list outran the other -- the two base cases only an end-to-end walk can decide. Nothing appends
-// to a long list, because a per-member builder would reintroduce the depth under test.
 test fn zip_eq_compares_a_list_too_long_to_recurse_over() -> Bool {
   let seed = zip_eq_same_seed()
   let long = zip_eq_list_doubled(seed: seed, doublings: 13)

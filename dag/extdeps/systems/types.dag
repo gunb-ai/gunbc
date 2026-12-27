@@ -1,32 +1,20 @@
 module extdeps.systems.types
 
-import std.types { NonEmptyStr, List, Int, Bool, String }
-import std.measure { ByteSize, Bandwidth, Watt, BitWidth, Hertz, HardwareThreadCount, hardware_thread_count_value, byte_size, byte_size_count, Millimeter, Celsius, watt, watt_count, Volt }
-import std.nat { Nat }
-import extdeps.storage.types { PcieLink }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.gpu.types { GpuDeviceCatalogRow }
-import extdeps.memory.types { MemoryFacts }
-import extdeps.toolchain.types { Architecture }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/System_on_a_chip"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systems.types",
       decl_name: "IntegratedComputeSystemCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.systems.types.extdeps_external_authority_anchor,
@@ -34,106 +22,70 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type CpuCoreCluster {
-  microarchitecture: NonEmptyStr
-  core_count: HardwareThreadCount
+  microarchitecture: std.types.NonEmptyStr
+  core_count: std.measure.HardwareThreadCount
 }
 
 type NetworkPortMedium = WiredEthernet | WirelessLan | ShortRangeWireless | SmartNic
 
 type SystemNetworkPort {
   medium: NetworkPortMedium
-  product_name: NonEmptyStr?
-  bandwidth: Bandwidth?
+  product_name: std.types.NonEmptyStr?
+  bandwidth: std.measure.Bandwidth?
 }
 
-// A discrete CpuModelCatalogRow assumes a socketed, homogeneous-core part with cited per-level cache geometry (extdeps.cpu.types); a discrete GpuBoardCatalogRow assumes a card or module attached to a host. Neither shape fits a single-package SoC that fuses a heterogeneous-core CPU cluster and a GPU behind one shared memory pool inside a sealed desktop enclosure with its own board-level NIC/storage/PSU facts -- forcing either would either fabricate cache geometry that is not cited anywhere, or silently drop the CPU/network/storage/power facts the product actually ships with. IntegratedComputeSystemCatalogRow is the system-grain shape for that class of product; it NESTS a GpuDeviceCatalogRow for the embedded GPU (the one piece that already has a grounded, reusable authority) rather than re-deriving GPU facts inline.
 type IntegratedComputeSystemCatalogRow {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
-  soc_model: NonEmptyStr
-  cpu_architecture: Architecture
-  cpu_core_clusters: List<CpuCoreCluster>
-  gpu: GpuDeviceCatalogRow
-  memory: MemoryFacts
-  memory_bus_width: BitWidth
-  memory_data_rate: Hertz
-  memory_bandwidth: Bandwidth?
-  storage_capacity: ByteSize
-  network_ports: List<SystemNetworkPort>
-  external_power_supply: Watt
-  soc_thermal_design_power: Watt
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
+  soc_model: std.types.NonEmptyStr
+  cpu_architecture: extdeps.toolchain.types.Architecture
+  cpu_core_clusters: std.types.List<CpuCoreCluster>
+  gpu: extdeps.gpu.types.GpuDeviceCatalogRow
+  memory: extdeps.memory.types.MemoryFacts
+  memory_bus_width: std.measure.BitWidth
+  memory_data_rate: std.measure.Hertz
+  memory_bandwidth: std.measure.Bandwidth?
+  storage_capacity: std.measure.ByteSize
+  network_ports: std.types.List<SystemNetworkPort>
+  external_power_supply: std.measure.Watt
+  soc_thermal_design_power: std.measure.Watt
 }
 
 fn integrated_compute_system_cpu_core_count(row: IntegratedComputeSystemCatalogRow) -> Int {
-  fold(row.cpu_core_clusters, init: 0, f: (acc, cluster) => acc + hardware_thread_count_value(cluster.core_count))
+  fold(row.cpu_core_clusters, init: 0, f: (acc, cluster) => acc + std.measure.hardware_thread_count_value(cluster.core_count))
 }
 
-// A COHERENT SUPERCHIP IS NOT AN INTEGRATED SYSTEM, and forcing it into the row above would erase
-// the two facts that decide what it is worth. IntegratedComputeSystemCatalogRow is a sealed
-// enclosure with ONE memory pool, its own NIC, storage and PSU. A superchip module is neither: it
-// ships with no enclosure, NIC, storage or power supply (those belong to whatever carrier board it
-// mounts on, which is a separately governed product), and its memory is TWO tiers -- the GPU's own
-// memory, read at the GPU's full bandwidth, and the CPU's memory, which the GPU reaches coherently
-// over a chip-to-chip link at a different bandwidth. Collapsing them into one MemoryFacts would either
-// report the small fast tier as the whole pool or the whole pool as fast; both are wrong answers to
-// "will this model's weights decode at HBM speed".
-//
-// The chip-to-chip link is carried PER DIRECTION, because the vendor headline is the bidirectional
-// aggregate and a reader comparing it to a one-way memory bandwidth would double it.
-//
-// The GPU tier is the nested GpuDeviceCatalogRow (memory + memory_bandwidth), so it is not restated.
-// figure_standing is ON the row rather than beside it so no consumer can read a figure without also
-// reading whether it was cited -- the extdeps.external_authority CitedFigureStanding coproduct.
 type CoherentMemoryTier {
-  memory: MemoryFacts
-  bandwidth: Bandwidth
+  memory: extdeps.memory.types.MemoryFacts
+  bandwidth: std.measure.Bandwidth
 }
 
-// board_designation is Absent where no cited document names the board for that configuration: an
-// unknown identifier is carried as unknown, never as an explanatory sentence a consumer could match on.
 type CoherentSuperchipCatalogRow {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
-  board_designation: NonEmptyStr?
-  cpu_architecture: Architecture
-  cpu_core_clusters: List<CpuCoreCluster>
-  gpu: GpuDeviceCatalogRow
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
+  board_designation: std.types.NonEmptyStr?
+  cpu_architecture: extdeps.toolchain.types.Architecture
+  cpu_core_clusters: std.types.List<CpuCoreCluster>
+  gpu: extdeps.gpu.types.GpuDeviceCatalogRow
   cpu_memory: CoherentMemoryTier
-  chip_to_chip_bandwidth_per_direction: Bandwidth
-  module_power_floor: Watt
-  module_power_ceiling: Watt
-  figure_standing: CitedFigureStanding
+  chip_to_chip_bandwidth_per_direction: std.measure.Bandwidth
+  module_power_floor: std.measure.Watt
+  module_power_ceiling: std.measure.Watt
+  figure_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-// EVERY BYTE THE GPU CAN ADDRESS COHERENTLY: its own tier plus the CPU tier behind the chip-to-chip
-// link. Derived, never authored, so the two tiers cannot disagree with their sum.
-fn coherent_superchip_coherent_capacity(row: CoherentSuperchipCatalogRow) -> ByteSize {
-  byte_size(count: byte_size_count(b: row.gpu.memory.capacity) + byte_size_count(b: row.cpu_memory.memory.capacity))
+fn coherent_superchip_coherent_capacity(row: CoherentSuperchipCatalogRow) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.byte_size_count(b: row.gpu.memory.capacity) + std.measure.byte_size_count(b: row.cpu_memory.memory.capacity))
 }
 
-// ── A SYSTEM'S MEMORY COMPONENTS, ADDRESSABLE ────────────────────────────────────────────────────
-//
-// The rows above carry each memory's FACTS but give no way to name "this memory of this system", so
-// a consumer that places bytes on one memory and not another had nothing to point at. These are
-// derived projections over the existing fields and add no figures. A component's identity is the
-// system's own catalog name plus how its GPU reaches that memory.
-//
-// Addressability is a physical fact about the package, not a deployment choice:
-// - the integrated SoC's one pool serves CPU and GPU alike;
-// - a superchip's GPU memory is reached directly;
-// - its CPU memory is reached across the coherent chip-to-chip link at that link's per-direction
-//   rate.
-// A new system shape adds its own projection here. No generic enum of memories grows an arm.
 type GpuMemoryAddressability
   = GpuAndCpuShareOnePool
   | GpuAddressesDirectly
-  | GpuAddressesAcrossCoherentLink { per_direction: Bandwidth }
+  | GpuAddressesAcrossCoherentLink { per_direction: std.measure.Bandwidth }
 
-// SEALED: the row-shape projections below are the only constructors, so a component always carries
-// facts copied from a catalog row and never hand-assembled ones.
 type SystemMemoryComponent sole_constructor {
-  system: NonEmptyStr
-  memory: MemoryFacts
+  system: std.types.NonEmptyStr
+  memory: extdeps.memory.types.MemoryFacts
   addressability: GpuMemoryAddressability
 }
 
@@ -141,11 +93,11 @@ fn integrated_system_unified_memory(row: IntegratedComputeSystemCatalogRow) -> S
   SystemMemoryComponent { system: row.soc_model, memory: row.memory, addressability: GpuAndCpuShareOnePool }
 }
 
-fn integrated_system_memory_components(row: IntegratedComputeSystemCatalogRow) -> List<SystemMemoryComponent> {
+fn integrated_system_memory_components(row: IntegratedComputeSystemCatalogRow) -> std.types.List<SystemMemoryComponent> {
   [integrated_system_unified_memory(row: row)]
 }
 
-fn coherent_superchip_memory_components(row: CoherentSuperchipCatalogRow) -> List<SystemMemoryComponent> {
+fn coherent_superchip_memory_components(row: CoherentSuperchipCatalogRow) -> std.types.List<SystemMemoryComponent> {
   [
     SystemMemoryComponent { system: row.model, memory: row.gpu.memory, addressability: GpuAddressesDirectly },
     SystemMemoryComponent {
@@ -156,163 +108,134 @@ fn coherent_superchip_memory_components(row: CoherentSuperchipCatalogRow) -> Lis
   ]
 }
 
-fn gpu_memory_addressability_wire(a: GpuMemoryAddressability) -> NonEmptyStr {
+fn gpu_memory_addressability_wire(a: GpuMemoryAddressability) -> std.types.NonEmptyStr {
   match a {
-    GpuAndCpuShareOnePool => "unified" as NonEmptyStr
-    GpuAddressesDirectly => "gpu-local" as NonEmptyStr
-    GpuAddressesAcrossCoherentLink { per_direction: _ } => "across-coherent-link" as NonEmptyStr
+    GpuAndCpuShareOnePool => "unified" as std.types.NonEmptyStr
+    GpuAddressesDirectly => "gpu-local" as std.types.NonEmptyStr
+    GpuAddressesAcrossCoherentLink { per_direction: _ } => "across-coherent-link" as std.types.NonEmptyStr
   }
 }
 
-// IDENTITY IS THE WHOLE FACT, not a name:
-// - the system;
-// - the memory's capacity and kind;
-// - the complete addressability, including a coherent link's rate.
-// Equality on the two coproducts is the derived structural equality (gunbc.design_argument::closed_grounded_substrate: operations come
-// from inhabitance), so a new arm needs no table here.
-// Two components agree only when every fact agrees. A row edited to different memory, or to a
-// different link rate, under the same system name projects a component that is NOT the original's,
-// so a tier join can never alias them.
 fn system_memory_component_same(a: SystemMemoryComponent, b: SystemMemoryComponent) -> Bool {
   (a.system as String) == (b.system as String)
-    && byte_size_count(b: a.memory.capacity) == byte_size_count(b: b.memory.capacity)
+    && std.measure.byte_size_count(b: a.memory.capacity) == std.measure.byte_size_count(b: b.memory.capacity)
     && a.memory.memory_kind == b.memory.memory_kind
     && a.addressability == b.addressability
 }
 
-fn system_memory_component_wire(c: SystemMemoryComponent) -> NonEmptyStr {
-  join([c.system as String, "/", gpu_memory_addressability_wire(a: c.addressability) as String], "") as NonEmptyStr
+fn system_memory_component_wire(c: SystemMemoryComponent) -> std.types.NonEmptyStr {
+  join([c.system as String, "/", gpu_memory_addressability_wire(a: c.addressability) as String], "") as std.types.NonEmptyStr
 }
 
-// ── COMPLETE SUPERCHIP SERVERS ───────────────────────────────────────────────────────────────
-//
-// A COMPLETE SERVER IS THE THIRD SHAPE, beside the sealed integrated system and the bare superchip: an
-// OEM chassis built around ONE superchip module, with its own carrier, power supplies, management
-// controller, storage and slots. It references the module rows it supports rather than restating
-// their memory figures, so a server cannot disagree with NVIDIA about what a GH200 holds. Supported and
-// announced module configurations are kept apart because a vendor's "coming soon" is not a shipping
-// configuration.
 type PowerSupplyRedundancy
   = SuppliesOnePlusOne
   | SuppliesNonRedundant
 
-// A SUPPLY'S OUTPUT DEPENDS ON ITS INPUT, so it is a list of ratings by AC input range, as vendors
-// print them ("1000W @ 100-127Vac input / 2000W @ 200-240Vac input"). A rating whose input range the
-// source does not state carries no range, and is never assumed to hold at a site's voltage.
 type SupplyInputRange {
-  minimum_vac: Nat
-  maximum_vac: Nat
+  minimum_vac: std.nat.Nat
+  maximum_vac: std.nat.Nat
 }
 
 type SupplyOutputRating {
   input: SupplyInputRange?
-  output: Watt
+  output: std.measure.Watt
 }
 
 type ServerPowerSupplies {
-  form: NonEmptyStr
-  count: Nat
+  form: std.types.NonEmptyStr
+  count: std.nat.Nat
   redundancy: PowerSupplyRedundancy
-  output_ratings: List<SupplyOutputRating>
+  output_ratings: std.types.List<SupplyOutputRating>
 }
 
-// THE CARRIER INSIDE A SERVER, as its vendor documents it: the module connectors, each power input
-// with its rail where the document names one, and each connector by designator with the vendor's own
-// family name and function. Recorded so a different carrier (P4261) can be read against a documented
-// one -- as a pattern, never as its pinout.
 type BoardPowerInput {
-  designator: NonEmptyStr
-  label: NonEmptyStr
-  rail: Volt?
+  designator: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
+  rail: std.measure.Volt?
 }
 
 type BoardConnector {
-  designators: List<NonEmptyStr>
-  family: NonEmptyStr
-  function: NonEmptyStr
-  link: PcieLink?
+  designators: std.types.List<std.types.NonEmptyStr>
+  family: std.types.NonEmptyStr
+  function: std.types.NonEmptyStr
+  link: extdeps.storage.types.PcieLink?
 }
 
 type SuperchipCarrierBoardRow {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
-  module_connectors: List<NonEmptyStr>
-  power_inputs: List<BoardPowerInput>
-  connectors: List<BoardConnector>
-  on_board_devices: List<NonEmptyStr>
-  management_board: NonEmptyStr?
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
+  module_connectors: std.types.List<std.types.NonEmptyStr>
+  power_inputs: std.types.List<BoardPowerInput>
+  connectors: std.types.List<BoardConnector>
+  on_board_devices: std.types.List<std.types.NonEmptyStr>
+  management_board: std.types.NonEmptyStr?
 }
 
 type ServerManagementController {
-  bmc: NonEmptyStr
-  dedicated_management_lan: NonEmptyStr
+  bmc: std.types.NonEmptyStr
+  dedicated_management_lan: std.types.NonEmptyStr
 }
 
 type StorageBay {
-  count: Nat
-  form_factor: NonEmptyStr
-  link: PcieLink?
-  placement: NonEmptyStr
+  count: std.nat.Nat
+  form_factor: std.types.NonEmptyStr
+  link: extdeps.storage.types.PcieLink?
+  placement: std.types.NonEmptyStr
 }
 
 type ExpansionSlot {
-  count: Nat
-  mechanical: NonEmptyStr
-  link: PcieLink
-  intended_for: NonEmptyStr?
+  count: std.nat.Nat
+  mechanical: std.types.NonEmptyStr
+  link: extdeps.storage.types.PcieLink
+  intended_for: std.types.NonEmptyStr?
 }
 
 type FrontPanelPort {
-  count: Nat
-  connector: NonEmptyStr
-  function: NonEmptyStr?
+  count: std.nat.Nat
+  connector: std.types.NonEmptyStr
+  function: std.types.NonEmptyStr?
 }
 
 type ChassisDimensions {
-  width: Millimeter
-  depth: Millimeter
-  height: Millimeter
+  width: std.measure.Millimeter
+  depth: std.measure.Millimeter
+  height: std.measure.Millimeter
 }
 
 type TemperatureRange {
-  minimum: Celsius
-  maximum: Celsius
+  minimum: std.measure.Celsius
+  maximum: std.measure.Celsius
 }
 
 type HumidityRange {
-  minimum_percent: Nat
-  maximum_percent: Nat
-  condition: NonEmptyStr
+  minimum_percent: std.nat.Nat
+  maximum_percent: std.nat.Nat
+  condition: std.types.NonEmptyStr
 }
 
 type SuperchipServerCatalogRow {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
-  form_factor: NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
+  form_factor: std.types.NonEmptyStr
   dimensions: ChassisDimensions?
-  supported_superchips: List<CoherentSuperchipCatalogRow>
-  announced_superchips: List<CoherentSuperchipCatalogRow>
-  module_power_ceiling: Watt
+  supported_superchips: std.types.List<CoherentSuperchipCatalogRow>
+  announced_superchips: std.types.List<CoherentSuperchipCatalogRow>
+  module_power_ceiling: std.measure.Watt
   carrier: SuperchipCarrierBoardRow?
   power_supplies: ServerPowerSupplies
   management: ServerManagementController?
-  host_network: List<SystemNetworkPort>
-  storage_bays: List<StorageBay>
-  expansion_slots: List<ExpansionSlot>
-  front_panel: List<FrontPanelPort>
-  fans: NonEmptyStr?
+  host_network: std.types.List<SystemNetworkPort>
+  storage_bays: std.types.List<StorageBay>
+  expansion_slots: std.types.List<ExpansionSlot>
+  front_panel: std.types.List<FrontPanelPort>
+  fans: std.types.NonEmptyStr?
   operating_temperature: TemperatureRange?
   non_operating_temperature: TemperatureRange?
   non_operating_humidity: HumidityRange?
-  figure_standing: CitedFigureStanding
+  figure_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-// THE MOST A SERVER CAN DRAW FROM ITS SUPPLIES AT A GIVEN MAINS VOLTAGE, WITH REDUNDANCY HELD: the
-// rating whose input range contains the voltage, then one supply's worth if 1+1 (the system must run on
-// one) or all of them summed if not. Absent when no stated rating covers the voltage -- a "2000W"
-// printed without its input range answers nothing about a 120 V site. A ceiling on draw, not a
-// measurement of it.
-fn supply_rating_at(row: SuperchipServerCatalogRow, mains_vac: Nat) -> Watt? {
+fn supply_rating_at(row: SuperchipServerCatalogRow, mains_vac: std.nat.Nat) -> std.measure.Watt? {
   match (filter(row.power_supplies.output_ratings, r => match r.input {
     Present { value: range } => range.minimum_vac <= mains_vac && mains_vac <= range.maximum_vac
     Absent => false
@@ -322,12 +245,12 @@ fn supply_rating_at(row: SuperchipServerCatalogRow, mains_vac: Nat) -> Watt? {
   }
 }
 
-fn server_supply_ceiling_at(row: SuperchipServerCatalogRow, mains_vac: Nat) -> Watt? {
+fn server_supply_ceiling_at(row: SuperchipServerCatalogRow, mains_vac: std.nat.Nat) -> std.measure.Watt? {
   match supply_rating_at(row: row, mains_vac: mains_vac) {
     Absent => Absent
     Present { value: w } => match row.power_supplies.redundancy {
       SuppliesOnePlusOne => Present { value: w }
-      SuppliesNonRedundant => Present { value: watt(count: watt_count(w: w) * row.power_supplies.count) }
+      SuppliesNonRedundant => Present { value: std.measure.watt(count: std.measure.watt_count(w: w) * row.power_supplies.count) }
     }
   }
 }

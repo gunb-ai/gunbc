@@ -1,51 +1,27 @@
 module extdeps.dhcp.v4
 
-import std.types { NonEmptyStr, String, Bool }
-import std.nat { Nat }
-import std.measure { Second, second, second_count }
-import std.error_primitives { Result, Ok, Err }
-import extdeps.dns.domain_name { HostName, DomainNameParseError, parse_host_name }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "datatracker.ietf.org/doc/html/rfc2132#section-3.14"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.dhcp.v4",
       decl_name: "DhcpClientHostNameOption12",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-// BOTH ANEMIC BRANDS THIS MODULE CARRIED ARE CLOSED, AND THE SECOND IS CLOSED IN THE WAY ITS OWN
-// frontier row demanded. The Ipv4Address brand went first, 2026-07-24, into the structured four-octet
-// carrier in extdeps.network.ipv4; consumers import that directly, because ipv4 is a network concept
-// rather than a DHCP one and re-homing it through this module was a layering artifact. The
-// MacAddress brand followed on 2026-10-26, under plan gunbc.plans.site_segment_anchor_bmc_reach (deleted 2026-11-08)
-// phase S1: the brand is DELETED and every consumer site is re-homed onto extdeps.network.mac
-// Eui48Address, the six grounded octets. That is the conjunction the row's unbound reason carried in
-// words -- deletion PLUS migration -- which is exactly what no trigger could encode, so the row left
-// with the brand instead of being left behind to assert a closure nobody had done.
-//
-// WHAT THIS MODULE IS NOW, SEEN FROM THE DELETION: nothing in it spells a MAC. A lease fact carries
-// an `Eui48Address` from its owner module (extdeps.router.verizon_cr1000a Cr1000aDhcpLeaseRow is the
-// row shape that took the type), and the brand is gone rather than reimplemented, which is the gunbc.design_argument::single_authority
-// refusal the row existed to enforce. The remaining vocabulary is genuinely DHCP-shaped -- lease
-// status, address origin, assignment policy, the option-12 hostname -- and none of it needs a string
-// standing in for six octets again.
-type DhcpClientHostNameOption12 = HostName
+type DhcpClientHostNameOption12 = extdeps.dns.domain_name.HostName
 
 type DhcpLeaseAssignment =
     DynamicLease
@@ -63,20 +39,20 @@ type DhcpAddressOrigin =
 type DhcpLeaseObservation
   = DynamicDhcpLease {
       client_hostname: DhcpClientHostNameOption12?
-      lease_time_remaining: Second
+      lease_time_remaining: std.measure.Second
       status: DhcpLeaseStatus
     }
   | StaticDhcpReservation {
-      reservation_label: NonEmptyStr
+      reservation_label: std.types.NonEmptyStr
       status: DhcpLeaseStatus
     }
 
-fn dhcp_lease_remaining_from_cited_minutes(minutes: Nat) -> Second {
-  second(minutes * 60)
+fn dhcp_lease_remaining_from_cited_minutes(minutes: std.nat.Nat) -> std.measure.Second {
+  std.measure.second(minutes * 60)
 }
 
-fn dhcp_lease_remaining_cited_minutes(remaining: Second) -> Nat {
-  second_count(remaining) / 60
+fn dhcp_lease_remaining_cited_minutes(remaining: std.measure.Second) -> std.nat.Nat {
+  std.measure.second_count(remaining) / 60
 }
 
 fn dhcp_mac_pinned_reservation_not_contradictory(
@@ -97,9 +73,9 @@ fn dhcp_mac_pinned_reservation_not_contradictory(
   }
 }
 
-fn parse_dhcp_client_hostname_option12(raw: String) -> Result<DhcpClientHostNameOption12, DomainNameParseError> {
-  match parse_host_name(raw: raw) {
-    Ok { value: host } => Ok { value: host }
-    Err { value: e } => Err { value: e }
+fn parse_dhcp_client_hostname_option12(raw: String) -> std.error_primitives.Result<DhcpClientHostNameOption12, extdeps.dns.domain_name.DomainNameParseError> {
+  match extdeps.dns.domain_name.parse_host_name(raw: raw) {
+    std.error_primitives.Ok { value: host } => std.error_primitives.Ok { value: host }
+    std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
   }
 }

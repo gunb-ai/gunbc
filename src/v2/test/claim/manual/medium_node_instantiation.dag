@@ -1,18 +1,14 @@
 module v2.test.claim.manual.medium_node_instantiation
 
-import v2.std.node { node_same_occurrence }
-import std.live_tree { LiveTreeDisposition }
-import v2.extdeps.runtimes.v2_evaluator { v2_eval_bool_literal_pin }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn medium_node_lossless() -> Medium<Node> {
-  Medium { carried: v2_eval_bool_literal_pin, fidelity: Lossless }
+  Medium { carried: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin, fidelity: Lossless }
 }
 
 test fn medium_node_carried_is_expected() -> Bool {
-  node_same_occurrence(a: medium_node_lossless().carried, b: v2_eval_bool_literal_pin)
+  v2.std.node.node_same_occurrence(a: medium_node_lossless().carried, b: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin)
 }
 
 test fn medium_node_fidelity_is_lossless() -> Bool {
@@ -23,7 +19,7 @@ test fn medium_node_fidelity_is_lossless() -> Bool {
 }
 
 test fn medium_node_lossy_tag_not_lossless() -> Bool {
-  match (Medium { carried: v2_eval_bool_literal_pin, fidelity: Lossy }).fidelity {
+  match (Medium { carried: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin, fidelity: Lossy }).fidelity {
     Lossless => false
     Lossy => true
   }

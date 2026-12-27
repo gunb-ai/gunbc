@@ -11,7 +11,7 @@ use v1_compiler::std_occurrence_identity::{
     OccurrenceContainmentPath, OccurrenceIdAllocator, OccurrenceTransport,
 };
 use v1_compiler::v1_compiler_parse::{parse_with_table_in_occurrence_scope, ParseWithTableResult};
-use v1_compiler::v1_compiler_tokenize::tokenize;
+use v1_compiler::v1_compiler_tokenize::tokenize_module;
 use v1_compiler::v1_std_core::{
     build_newline_index, empty_intern_table, make_expr_node, no_span, with_required_cardinality,
     ExprData, InferredNode, MatchPattern, NewlineIndex, Node,
@@ -28,7 +28,7 @@ fn parse_source(
         build_newline_index(file.to_string(), source.to_string()),
     );
     parse_with_table_in_occurrence_scope(
-        tokenize(
+        tokenize_module(
             source.to_string(),
             file.to_string(),
             v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),

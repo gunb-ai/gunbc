@@ -1,92 +1,61 @@
 module extdeps.systemd.service_exec
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_find_first, list_append }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.posix.shell_command_language { PosixShellNameAdmitted, PosixShellNameRefused, admit_posix_shell_name }
-import extdeps.posix.sh_invocation {
-  PosixShOperandPart, PosixShOperandText, PosixShOperandVariable,
-  PosixShExecWithOperandReady, PosixShExecWithOperandRefused, posix_sh_exec_with_operand_command,
-}
 
-// WHAT THE SERVICE MANAGER HANDS A STOP COMMAND, and how a command line is spelled to it. Two
-// upstream facts, both from systemd's own manuals, and nothing about any one consumer: which unit
-// carries a stop hook, what it writes and where are workflow facts that live with the workflow.
-
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Environment%20Variables%20Set%20or%20Propagated%20by%20the%20Service%20Manager"
   }
 }
 
-data systemd_service_command_lines_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_service_command_lines_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Command%20lines"
   }
 }
 
-// systemd.service(5), "Command lines", the table of special executable prefixes: ":" -- "environment
-// variable substitution (as described below this list) is not applied", and the prefixes may be combined.
-data systemd_service_exec_prefixes_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_service_exec_prefixes_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/255/systemd.service.html#Command%20lines"
   }
 }
 
-data systemd_exec_process_exit_codes_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_exec_process_exit_codes_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/255/systemd.exec.html#Process%20Exit%20Codes"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systemd.service_exec",
       decl_name: "ServiceStopVariable",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [systemd_service_command_lines_authority, systemd_service_exec_prefixes_authority, systemd_exec_process_exit_codes_authority]
 }
 
-// systemd.exec(5), "Environment Variables Set or Propagated by the Service Manager":
-//   $INVOCATION_ID  -- set for every process the manager spawns for the unit: the unit's current
-//                      invocation, a 128-bit id formatted as 32 lowercase hex characters.
-//   $SERVICE_RESULT -- set for ExecStop= and ExecStopPost= only: the service's result, one of the
-//                      words below.
-//   $EXIT_CODE      -- set for ExecStop= and ExecStopPost= only: how the main process ended:
-//                      "exited", "killed" or "dumped" (empty if it never ran).
-//   $EXIT_STATUS    -- set for ExecStop= and ExecStopPost= only: the numeric exit status when
-//                      $EXIT_CODE is "exited", otherwise the signal NAME (e.g. "TERM").
-// They exist only while the stop command runs, so a record of the main process's end that survives
-// the unit has to be written by that command, from these values.
 type ServiceStopVariable
   = InvocationIdVariable
   | ServiceResultVariable
   | ExitCodeVariable
   | ExitStatusVariable
 
-fn service_stop_variable_name(variable: ServiceStopVariable) -> NonEmptyStr {
+fn service_stop_variable_name(variable: ServiceStopVariable) -> std.types.NonEmptyStr {
   match variable {
-    InvocationIdVariable => "INVOCATION_ID" as NonEmptyStr
-    ServiceResultVariable => "SERVICE_RESULT" as NonEmptyStr
-    ExitCodeVariable => "EXIT_CODE" as NonEmptyStr
-    ExitStatusVariable => "EXIT_STATUS" as NonEmptyStr
+    InvocationIdVariable => "INVOCATION_ID" as std.types.NonEmptyStr
+    ServiceResultVariable => "SERVICE_RESULT" as std.types.NonEmptyStr
+    ExitCodeVariable => "EXIT_CODE" as std.types.NonEmptyStr
+    ExitStatusVariable => "EXIT_STATUS" as std.types.NonEmptyStr
   }
 }
 
-// $SERVICE_RESULT's documented words (systemd.exec(5)). An unlisted word is carried, not dropped:
-// a manager newer than this model may add one, and the reader must say so rather than guess.
 type ServiceResult
   = ServiceResultSuccess
   | ServiceResultProtocol
@@ -114,9 +83,6 @@ fn service_result_of_wire(word: String) -> ServiceResult {
   else { ServiceResultUnlisted { word: word } }
 }
 
-// The wire word systemd prints for each Result= outcome -- the exact reverse of the table above,
-// kept beside it so a consumer quoting a Result word (the slot activation readback's refusal
-// text) cannot drift from the parser. The Unlisted carrier prints its carried word back.
 fn service_result_wire_label(result: ServiceResult) -> String {
   match result {
     ServiceResultSuccess => "success"
@@ -133,19 +99,6 @@ fn service_result_wire_label(result: ServiceResult) -> String {
   }
 }
 
-// A yes/no question about the Result= vocabulary, answered at the vocabulary's home: consumers
-// read this predicate instead of re-matching the wire variants into their own booleans. The
-// match is EXHAUSTIVE, not wildcarded: if systemd grows a Result word and the parser grows its
-// variant, this predicate stops compiling until the new word is consciously classified -- the
-// predicate can never widen silently.
-//
-// Disposition (review 95518, green): this IS the canonical surface for "did the last exec end
-// clean", the same shape the reviewer asked for in review 95497 ("add it beside
-// service_result_of_wire"). One consumer today (the activation readback). Why not generalized
-// into a result-classification fold: a ServiceResultClass sum would add a concept with one
-// question to answer; the trigger to build it is a second distinct question over the same
-// vocabulary (e.g. the retry policy classifying oom-kill apart from exit-code), named as the
-// follow-up lane in runner actuation retry policy.
 fn service_result_is_success(result: ServiceResult) -> Bool {
   match result {
     ServiceResultSuccess => true
@@ -163,8 +116,6 @@ fn service_result_is_success(result: ServiceResult) -> Bool {
 }
 
 
-// $EXIT_CODE's documented words. "Exited" carries a numeric status; the other two carry a signal
-// name, and the two are different facts -- a process killed by SIGTERM did not exit 15.
 type ServiceExitCode
   = ServiceExitCodeExited
   | ServiceExitCodeKilled
@@ -178,111 +129,57 @@ fn service_exit_code_of_wire(word: String) -> ServiceExitCode {
   else { ServiceExitCodeUnlisted { word: word } }
 }
 
-// ONE PIECE OF A STOP COMMAND'S OPERAND: text passed through unchanged, or a stop variable whose value the
-// command reads when it runs. Keeping the two apart is what lets the renderer refuse a literal that would be
-// read as syntax, instead of trusting that a string happens not to contain one.
 type ExecWordPart
   = ExecLiteral { text: String }
   | ExecVariable { variable: ServiceStopVariable }
 
-// A literal is refused, never escaped, when it holds a character the command-line parser would
-// treat as syntax: whitespace or a quote (word boundaries), a backslash (escapes), "$" (expansion)
-// or "%" (unit specifiers). Escaping would be a second grammar to get right; every literal this
-// repository mints is a path or an identifier that has no need of those characters.
 fn exec_literal_admissible(text: String) -> Bool {
   !(string_contains(s: text, pattern: " ") || string_contains(s: text, pattern: "\t") || string_contains(s: text, pattern: "\n") || string_contains(s: text, pattern: "\"")
     || string_contains(s: text, pattern: "'") || string_contains(s: text, pattern: "\\") || string_contains(s: text, pattern: "$") || string_contains(s: text, pattern: "%"))
 }
 
 type ExecCommandLineRendering
-  = ExecCommandLineRendered { line: NonEmptyStr }
-  | ExecCommandLineRefused { reason: NonEmptyStr }
+  = ExecCommandLineRendered { line: std.types.NonEmptyStr }
+  | ExecCommandLineRefused { reason: std.types.NonEmptyStr }
 
-// AN ARGV AS ONE ExecStart=/ExecStopPost= VALUE. The manager splits the value on whitespace into
-// words, the first naming the program, and runs it directly: no shell is involved at any point
-// (systemd.service(5), "Command lines"), which is why a typed argv can be handed over at all. Every
-// word passes the same admissibility test as a literal part, so no word reaches the manager carrying an
-// expansion: a stop variable is read from the stop command's environment instead
-// (exec_stop_operand_command_line_full_privileges, which says why).
-fn exec_command_line(command: ArgvCommand) -> ExecCommandLineRendering {
-  let words = argv_words(command: command)
+fn exec_command_line(command: extdeps.exec.command.ArgvCommand) -> ExecCommandLineRendering {
+  let words = extdeps.exec.command.argv_words(command: command)
   let refused = words |> filter(w => !exec_literal_admissible(text: w))
   match refused.first() {
-    Present { value: bad } =>
-      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as NonEmptyStr }
-    Absent => ExecCommandLineRendered { line: join(words, " ") as NonEmptyStr }
+    std.optional.Present { value: bad } =>
+      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as std.types.NonEmptyStr }
+    std.optional.Absent => ExecCommandLineRendered { line: join(words, " ") as std.types.NonEmptyStr }
   }
 }
 
-// AN ARGV WHOSE WORDS MAY ALSO NAME VARIABLES THE UNIT LOADS FROM ITS ENVIRONMENT. systemd substitutes
-// "${NAME}" in a command line from Environment= and EnvironmentFile= as well as from its own stop-time
-// variables (systemd.service(5), "Command lines"). The caller declares which names its unit loads,
-// and a word may carry "${NAME}" only for one of those; the remainder after stripping them must be an
-// admissible literal. An undeclared name, or a "$" anywhere else, refuses. The manager substitutes these,
-// so on a TRANSIENT unit a daemon-reload between the unit's creation and the command's run passes them
-// literally (exec_stop_operand_command_line_full_privileges states the measurement); a command that runs
-// at start, as every current caller's does, is exposed only for that window.
-fn exec_command_line_with_environment(command: ArgvCommand, environment: List<NonEmptyStr>) -> ExecCommandLineRendering {
-  exec_words_line_with_environment(words: argv_words(command: command), environment: environment)
+fn exec_command_line_with_environment(command: extdeps.exec.command.ArgvCommand, environment: std.types.List<std.types.NonEmptyStr>) -> ExecCommandLineRendering {
+  exec_words_line_with_environment(words: extdeps.exec.command.argv_words(command: command), environment: environment)
 }
 
-fn exec_words_line_with_environment(words: List<String>, environment: List<NonEmptyStr>) -> ExecCommandLineRendering {
+fn exec_words_line_with_environment(words: std.types.List<String>, environment: std.types.List<std.types.NonEmptyStr>) -> ExecCommandLineRendering {
   let refused = words |> filter(w => !exec_literal_admissible(text: w) && !exec_word_is_environment_reference(word: w, environment: environment))
   match refused.first() {
-    Present { value: bad } =>
-      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as NonEmptyStr }
-    Absent => match words.first() {
-      Absent => ExecCommandLineRefused { reason: "an empty argv has no program" as NonEmptyStr }
-      Present { value: _ } => ExecCommandLineRendered { line: join(words, " ") as NonEmptyStr }
+    std.optional.Present { value: bad } =>
+      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as std.types.NonEmptyStr }
+    std.optional.Absent => match words.first() {
+      std.optional.Absent => ExecCommandLineRefused { reason: "an empty argv has no program" as std.types.NonEmptyStr }
+      std.optional.Present { value: _ } => ExecCommandLineRendered { line: join(words, " ") as std.types.NonEmptyStr }
     }
   }
 }
 
-fn exec_word_is_environment_reference(word: String, environment: List<NonEmptyStr>) -> Bool {
+fn exec_word_is_environment_reference(word: String, environment: std.types.List<std.types.NonEmptyStr>) -> Bool {
   let stripped = fold(environment, init: word, f: (acc, name) => replace(acc, join(["$", "{", name as String, "}"], ""), ""))
   stripped != word && exec_literal_admissible(text: stripped)
 }
 
-// THE "+" COMMAND-LINE PREFIX, from the special executable prefixes systemd.service(5) documents
-// ("Command lines"): it runs that one command with full privileges -- outside the unit's file-system
-// namespacing and sandboxing (ProtectSystem=, ProtectHome=, ReadWritePaths= and the rest), while the
-// main process keeps them. That is what lets a stop hook write where the unit's own process may not.
-// In a user manager "full privileges" are the user's own; the prefix never grants more than the
-// manager's principal holds.
 data exec_full_privileges_prefix: String = "+"
 
-// THE ":" COMMAND-LINE PREFIX, from the same table: the manager applies no environment-variable
-// substitution to that one command. Prefixes combine, in any order.
 data exec_no_substitution_prefix: String = ":"
 
-// WHY A STOP VARIABLE IS NEVER SPELLED "${NAME}" ON A TRANSIENT UNIT'S COMMAND LINE. systemd.service(5)
-// documents "${NAME}" as substituted by the manager when the command runs, and on a unit loaded from a
-// unit file that holds. A TRANSIENT unit (systemd-run) is serialized by the manager to
-// /run/systemd/transient/<unit>.service with every "$" of a substituted command doubled, and
-// `systemctl daemon-reload` re-reads that file, where "$$" is the documented literal dollar. So a reload
-// while the unit runs makes its stop command run with "${NAME}" passed through LITERALLY. Measured on
-// systemd 255.4-1ubuntu8.18 (srv1, 2026-12-04): the stop hook
-// `install -d .../r+${INVOCATION_ID}+${SERVICE_RESULT}+${EXIT_CODE}+${EXIT_STATUS}` wrote
-// r+<32 hex>+success+exited+0 with no reload and r+${INVOCATION_ID}+${SERVICE_RESULT}+${EXIT_CODE}+${EXIT_STATUS}
-// after one. Spelling "$$" to the manager does not repair it: the serializer doubles that to "$$$$", a
-// reload reads back "$$", and a shell expands "$$" to its own process id -- the same measurement wrote
-// <pid>0+<pid>{INVOCATION_ID}+... into the hook's working directory. Deploys and lab advances reload
-// routinely, so every stop hook running across one lost its record.
-//
-// THE STABLE FORM TAKES NO SUBSTITUTION FROM THE MANAGER. The ":" prefix turns it off for the one command,
-// and the serializer then writes that command with its "$" undoubled, so the line a reload reads is the
-// line that was sent. The values are still the manager's: systemd.exec(5) places $INVOCATION_ID,
-// $SERVICE_RESULT, $EXIT_CODE and $EXIT_STATUS in the stop command's ENVIRONMENT, and a POSIX shell reads
-// them from there when it runs, composes the operand and execs the command with it
-// (extdeps.posix.sh_invocation posix_sh_exec_with_operand_command). Measured the same day, with and
-// without a reload while the unit ran: both wrote <prefix>+<32 hex>+success+exited+0. An unset variable
-// becomes the empty string, exactly as the manager's substitution made it.
-//
-// The command line is `+:sh -c '<program>' sh <command...>`: the program is the one word with whitespace
-// and quotes in it, so it is the one word spelled inside single quotes (exec_unsubstituted_word).
 type ExecStopOperandScan
-  = ExecStopOperandScanning { parts: List<PosixShOperandPart> }
-  | ExecStopOperandScanRefused { reason: NonEmptyStr }
+  = ExecStopOperandScanning { parts: std.types.List<extdeps.posix.sh_invocation.PosixShOperandPart> }
+  | ExecStopOperandScanRefused { reason: std.types.NonEmptyStr }
 
 fn exec_stop_operand_step(acc: ExecStopOperandScan, part: ExecWordPart) -> ExecStopOperandScan {
   match acc {
@@ -291,127 +188,110 @@ fn exec_stop_operand_step(acc: ExecStopOperandScan, part: ExecWordPart) -> ExecS
       match part {
         ExecLiteral { text } =>
           if exec_literal_admissible(text: text) {
-            ExecStopOperandScanning { parts: list_append(left: parts, right: [PosixShOperandText { text: text }]) }
+            ExecStopOperandScanning { parts: std.algebra.list_append(left: parts, right: [extdeps.posix.sh_invocation.PosixShOperandText { text: text }]) }
           } else {
-            ExecStopOperandScanRefused { reason: join(["command-line literal carries a character systemd would read as syntax: ", text], "") as NonEmptyStr }
+            ExecStopOperandScanRefused { reason: join(["command-line literal carries a character systemd would read as syntax: ", text], "") as std.types.NonEmptyStr }
           }
         ExecVariable { variable } =>
-          match admit_posix_shell_name(spelling: service_stop_variable_name(variable: variable) as String) {
-            PosixShellNameAdmitted { name } => ExecStopOperandScanning { parts: list_append(left: parts, right: [PosixShOperandVariable { name: name }]) }
-            PosixShellNameRefused { spelling } => ExecStopOperandScanRefused { reason: join(["stop variable is not a shell name: ", spelling], "") as NonEmptyStr }
+          match extdeps.posix.shell_command_language.admit_posix_shell_name(spelling: service_stop_variable_name(variable: variable) as String) {
+            extdeps.posix.shell_command_language.PosixShellNameAdmitted { name } => ExecStopOperandScanning { parts: std.algebra.list_append(left: parts, right: [extdeps.posix.sh_invocation.PosixShOperandVariable { name: name }]) }
+            extdeps.posix.shell_command_language.PosixShellNameRefused { spelling } => ExecStopOperandScanRefused { reason: join(["stop variable is not a shell name: ", spelling], "") as std.types.NonEmptyStr }
           }
       }
   }
 }
 
 type ExecStopOperandCommand
-  = ExecStopOperandCommandReady { command: ArgvCommand }
-  | ExecStopOperandCommandRefused { reason: NonEmptyStr }
+  = ExecStopOperandCommandReady { command: extdeps.exec.command.ArgvCommand }
+  | ExecStopOperandCommandRefused { reason: std.types.NonEmptyStr }
 
-// THE STOP COMMAND'S ARGV: `command` with ONE more operand, composed from `operand` by the process itself
-// when it runs, from the stop variables in its environment.
-fn exec_stop_operand_command(command: List<String>, operand: List<ExecWordPart>) -> ExecStopOperandCommand {
+fn exec_stop_operand_command(command: std.types.List<String>, operand: std.types.List<ExecWordPart>) -> ExecStopOperandCommand {
   match fold(operand, init: ExecStopOperandScanning { parts: [] }, f: (acc, p) => exec_stop_operand_step(acc: acc, part: p)) {
     ExecStopOperandScanRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
     ExecStopOperandScanning { parts } =>
-      match posix_sh_exec_with_operand_command(command: command, operand: parts) {
-        PosixShExecWithOperandRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
-        PosixShExecWithOperandReady { command: sh } => ExecStopOperandCommandReady { command: sh }
+      match extdeps.posix.sh_invocation.posix_sh_exec_with_operand_command(command: command, operand: parts) {
+        extdeps.posix.sh_invocation.PosixShExecWithOperandRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
+        extdeps.posix.sh_invocation.PosixShExecWithOperandReady { command: sh } => ExecStopOperandCommandReady { command: sh }
       }
   }
 }
 
-// THE SAME ARGV AS ONE ExecStopPost= VALUE, with full privileges ("+") and no manager substitution (":").
-fn exec_stop_operand_command_line_full_privileges(command: List<String>, operand: List<ExecWordPart>) -> ExecCommandLineRendering {
+fn exec_stop_operand_command_line_full_privileges(command: std.types.List<String>, operand: std.types.List<ExecWordPart>) -> ExecCommandLineRendering {
   match exec_stop_operand_command(command: command, operand: operand) {
     ExecStopOperandCommandRefused { reason } => ExecCommandLineRefused { reason: reason }
     ExecStopOperandCommandReady { command: sh } => exec_command_line_unsubstituted_full_privileges(command: sh)
   }
 }
 
-// ONE WORD ON A LINE THE MANAGER DOES NOT SUBSTITUTE. A word with no syntax character is spelled bare. A
-// word holding whitespace, '"' or "$" is spelled inside single quotes, which make it one word and its
-// whitespace and '"' literal (systemd.service(5), "Command lines": quoting); its "$" is literal only because
-// the line carries ":". Inside the quotes a backslash still begins an escape, a "'" ends the quote, a newline ends
-// the line and a "%" is a specifier, so a word holding any of those refuses rather than being escaped.
 fn exec_unsubstituted_word(word: String) -> String? {
   if exec_literal_admissible(text: word) {
-    Present { value: word }
+    std.optional.Present { value: word }
   } else if string_contains(s: word, pattern: "'") || string_contains(s: word, pattern: "\\") || string_contains(s: word, pattern: "\n") || string_contains(s: word, pattern: "%") {
-    Absent
+    std.optional.Absent
   } else {
-    Present { value: join(["'", word, "'"], "") }
+    std.optional.Present { value: join(["'", word, "'"], "") }
   }
 }
 
-fn exec_command_line_unsubstituted_full_privileges(command: ArgvCommand) -> ExecCommandLineRendering {
-  let words = argv_words(command: command)
-  match words |> filter(w => match exec_unsubstituted_word(word: w) { Absent => true  Present { value: _ } => false }) |> first {
-    Present { value: bad } =>
-      ExecCommandLineRefused { reason: join(["argv word cannot be spelled to systemd even inside quotes: ", bad], "") as NonEmptyStr }
-    Absent =>
+fn exec_command_line_unsubstituted_full_privileges(command: extdeps.exec.command.ArgvCommand) -> ExecCommandLineRendering {
+  let words = extdeps.exec.command.argv_words(command: command)
+  match words |> filter(w => match exec_unsubstituted_word(word: w) { std.optional.Absent => true  std.optional.Present { value: _ } => false }) |> first {
+    std.optional.Present { value: bad } =>
+      ExecCommandLineRefused { reason: join(["argv word cannot be spelled to systemd even inside quotes: ", bad], "") as std.types.NonEmptyStr }
+    std.optional.Absent =>
       ExecCommandLineRendered {
-        line: join([exec_full_privileges_prefix, exec_no_substitution_prefix, join(words |> flat_map(w => match exec_unsubstituted_word(word: w) { Present { value: spelled } => [spelled]  Absent => [] as List<String> }), " ")], "") as NonEmptyStr,
+        line: join([exec_full_privileges_prefix, exec_no_substitution_prefix, join(words |> flat_map(w => match exec_unsubstituted_word(word: w) { std.optional.Present { value: spelled } => [spelled]  std.optional.Absent => [] as std.types.List<String> }), " ")], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-// EXEC-SETUP FAILURES: systemd.exec(5), "Process Exit Codes". When the manager cannot finish
-// preparing the child (namespaces, capabilities, user, ...) the child exits with a status from the
-// reserved 200-series BEFORE the command's own main() runs, so that status says the command never
-// executed. It is not the command's verdict, and a reader that takes any nonzero status for the
-// command refusing something merges "never ran" with "ran and was refused".
-// Transcribed from the table as published for systemd 255 (the user manager on srv1); statuses the
-// table gaps over (223, 234) and anything past EXIT_CREDENTIALS are NOT modeled here, so they are
-// absent from this list rather than guessed (gunbc.design_argument::epistemic_humility): a reader must not treat absence as
-// proof the command ran, and a consumer must also require the command's own status.
-type ExecSetupFailure = ExecSetupFailure { status: Int, name: NonEmptyStr }
+type ExecSetupFailure = ExecSetupFailure { status: Int, name: std.types.NonEmptyStr }
 
-data exec_setup_failures: List<ExecSetupFailure> = [
-  ExecSetupFailure { status: 200, name: "EXIT_CHDIR" as NonEmptyStr },
-  ExecSetupFailure { status: 201, name: "EXIT_NICE" as NonEmptyStr },
-  ExecSetupFailure { status: 202, name: "EXIT_FDS" as NonEmptyStr },
-  ExecSetupFailure { status: 203, name: "EXIT_EXEC" as NonEmptyStr },
-  ExecSetupFailure { status: 204, name: "EXIT_MEMORY" as NonEmptyStr },
-  ExecSetupFailure { status: 205, name: "EXIT_LIMITS" as NonEmptyStr },
-  ExecSetupFailure { status: 206, name: "EXIT_OOM_ADJUST" as NonEmptyStr },
-  ExecSetupFailure { status: 207, name: "EXIT_SIGNAL_MASK" as NonEmptyStr },
-  ExecSetupFailure { status: 208, name: "EXIT_STDIN" as NonEmptyStr },
-  ExecSetupFailure { status: 209, name: "EXIT_STDOUT" as NonEmptyStr },
-  ExecSetupFailure { status: 210, name: "EXIT_CHROOT" as NonEmptyStr },
-  ExecSetupFailure { status: 211, name: "EXIT_IOPRIO" as NonEmptyStr },
-  ExecSetupFailure { status: 212, name: "EXIT_TIMERSLACK" as NonEmptyStr },
-  ExecSetupFailure { status: 213, name: "EXIT_SECUREBITS" as NonEmptyStr },
-  ExecSetupFailure { status: 214, name: "EXIT_SETSCHEDULER" as NonEmptyStr },
-  ExecSetupFailure { status: 215, name: "EXIT_CPUAFFINITY" as NonEmptyStr },
-  ExecSetupFailure { status: 216, name: "EXIT_GROUP" as NonEmptyStr },
-  ExecSetupFailure { status: 217, name: "EXIT_USER" as NonEmptyStr },
-  ExecSetupFailure { status: 218, name: "EXIT_CAPABILITIES" as NonEmptyStr },
-  ExecSetupFailure { status: 219, name: "EXIT_CGROUP" as NonEmptyStr },
-  ExecSetupFailure { status: 220, name: "EXIT_SETSID" as NonEmptyStr },
-  ExecSetupFailure { status: 221, name: "EXIT_CONFIRM" as NonEmptyStr },
-  ExecSetupFailure { status: 222, name: "EXIT_STDERR" as NonEmptyStr },
-  ExecSetupFailure { status: 224, name: "EXIT_PAM" as NonEmptyStr },
-  ExecSetupFailure { status: 225, name: "EXIT_NETWORK" as NonEmptyStr },
-  ExecSetupFailure { status: 226, name: "EXIT_NAMESPACE" as NonEmptyStr },
-  ExecSetupFailure { status: 227, name: "EXIT_NO_NEW_PRIVILEGES" as NonEmptyStr },
-  ExecSetupFailure { status: 228, name: "EXIT_SECCOMP" as NonEmptyStr },
-  ExecSetupFailure { status: 229, name: "EXIT_SELINUX_CONTEXT" as NonEmptyStr },
-  ExecSetupFailure { status: 230, name: "EXIT_PERSONALITY" as NonEmptyStr },
-  ExecSetupFailure { status: 231, name: "EXIT_APPARMOR_PROFILE" as NonEmptyStr },
-  ExecSetupFailure { status: 232, name: "EXIT_ADDRESS_FAMILIES" as NonEmptyStr },
-  ExecSetupFailure { status: 233, name: "EXIT_RUNTIME_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 235, name: "EXIT_CHOWN" as NonEmptyStr },
-  ExecSetupFailure { status: 236, name: "EXIT_SMACK_PROCESS_LABEL" as NonEmptyStr },
-  ExecSetupFailure { status: 237, name: "EXIT_KEYRING" as NonEmptyStr },
-  ExecSetupFailure { status: 238, name: "EXIT_STATE_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 239, name: "EXIT_CACHE_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 240, name: "EXIT_LOGS_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 241, name: "EXIT_CONFIGURATION_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 242, name: "EXIT_NUMA_POLICY" as NonEmptyStr },
-  ExecSetupFailure { status: 243, name: "EXIT_CREDENTIALS" as NonEmptyStr },
+data exec_setup_failures: std.types.List<ExecSetupFailure> = [
+  ExecSetupFailure { status: 200, name: "EXIT_CHDIR" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 201, name: "EXIT_NICE" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 202, name: "EXIT_FDS" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 203, name: "EXIT_EXEC" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 204, name: "EXIT_MEMORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 205, name: "EXIT_LIMITS" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 206, name: "EXIT_OOM_ADJUST" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 207, name: "EXIT_SIGNAL_MASK" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 208, name: "EXIT_STDIN" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 209, name: "EXIT_STDOUT" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 210, name: "EXIT_CHROOT" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 211, name: "EXIT_IOPRIO" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 212, name: "EXIT_TIMERSLACK" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 213, name: "EXIT_SECUREBITS" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 214, name: "EXIT_SETSCHEDULER" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 215, name: "EXIT_CPUAFFINITY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 216, name: "EXIT_GROUP" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 217, name: "EXIT_USER" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 218, name: "EXIT_CAPABILITIES" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 219, name: "EXIT_CGROUP" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 220, name: "EXIT_SETSID" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 221, name: "EXIT_CONFIRM" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 222, name: "EXIT_STDERR" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 224, name: "EXIT_PAM" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 225, name: "EXIT_NETWORK" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 226, name: "EXIT_NAMESPACE" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 227, name: "EXIT_NO_NEW_PRIVILEGES" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 228, name: "EXIT_SECCOMP" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 229, name: "EXIT_SELINUX_CONTEXT" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 230, name: "EXIT_PERSONALITY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 231, name: "EXIT_APPARMOR_PROFILE" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 232, name: "EXIT_ADDRESS_FAMILIES" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 233, name: "EXIT_RUNTIME_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 235, name: "EXIT_CHOWN" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 236, name: "EXIT_SMACK_PROCESS_LABEL" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 237, name: "EXIT_KEYRING" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 238, name: "EXIT_STATE_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 239, name: "EXIT_CACHE_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 240, name: "EXIT_LOGS_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 241, name: "EXIT_CONFIGURATION_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 242, name: "EXIT_NUMA_POLICY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 243, name: "EXIT_CREDENTIALS" as std.types.NonEmptyStr },
 ]
 
-fn exec_setup_failure_of_status(status: Int) -> Optional<ExecSetupFailure> {
-  list_find_first(xs: exec_setup_failures, predicate: fn(row) { row.status == status })
+fn exec_setup_failure_of_status(status: Int) -> std.optional.Optional<ExecSetupFailure> {
+  std.algebra.list_find_first(xs: exec_setup_failures, predicate: fn(row) { row.status == status })
 }

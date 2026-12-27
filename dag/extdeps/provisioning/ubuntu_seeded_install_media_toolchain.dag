@@ -1,24 +1,19 @@
 module extdeps.provisioning.ubuntu_seeded_install_media_toolchain
 
-import std.types { NonEmptyStr, List, Bool }
-import extdeps.tools { CliTool }
-import extdeps.tools.xorriso { xorriso_cli_tool }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/xorriso/"
   }
 }
 
 type InstallMediaRemasterToolchainRequirement {
-  required_tools: List<CliTool>
+  required_tools: std.types.List<extdeps.tools.CliTool>
 }
 
 data install_media_remaster_toolchain_requirement: InstallMediaRemasterToolchainRequirement = InstallMediaRemasterToolchainRequirement {
-  required_tools: [xorriso_cli_tool],
+  required_tools: [extdeps.tools.xorriso.xorriso_cli_tool],
 }
 
 fn install_media_remaster_toolchain_includes_xorriso(
@@ -27,7 +22,7 @@ fn install_media_remaster_toolchain_includes_xorriso(
   fold(
     requirement.required_tools,
     init: false,
-    f: (acc, tool) => acc || tool.program.invocation == xorriso_cli_tool.program.invocation
+    f: (acc, tool) => acc || tool.program.invocation == extdeps.tools.xorriso.xorriso_cli_tool.program.invocation
   )
 }
 

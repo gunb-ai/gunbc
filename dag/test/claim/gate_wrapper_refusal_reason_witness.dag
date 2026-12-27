@@ -1,0 +1,40 @@
+module test.claim.gate_wrapper_refusal_reason_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn exit_is_success(e: std.process.ProcessExit) -> Bool {
+  match e {
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
+  }
+}
+
+fn exit_reason(e: std.process.ProcessExit) -> String {
+  match e {
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: reason } => reason
+  }
+}
+
+fn exit_code(e: std.process.ProcessExit) -> Int {
+  match e {
+    std.process.ExitSuccess => 0
+    std.process.ExitFailure { code: code, reason: _ } => code
+  }
+}
+
+test fn wrapper_refusal_carries_the_gate_reason() -> Bool {
+  let wrapper_exit = gunbc.instruments.floor_effect_gate_witness.dag_compile_clean_gate_passes()
+  let gate_exit = gunbc.instruments.ci_gates.run_spec_gate(g: gunbc.ci.ci_gate.DagCompileCleanGate)
+  !exit_is_success(e: wrapper_exit)
+    && exit_reason(e: wrapper_exit) != ""
+    && exit_reason(e: wrapper_exit) == exit_reason(e: gate_exit)
+}
+
+test fn wrapper_refusal_carries_the_exit_code() -> Bool {
+  let wrapper_exit = gunbc.instruments.floor_effect_gate_witness.dag_compile_clean_gate_passes()
+  let gate_exit = gunbc.instruments.ci_gates.run_spec_gate(g: gunbc.ci.ci_gate.DagCompileCleanGate)
+  exit_code(e: wrapper_exit) != 0
+    && exit_code(e: wrapper_exit) == exit_code(e: gate_exit)
+}

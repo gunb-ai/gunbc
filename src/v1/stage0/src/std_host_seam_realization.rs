@@ -2,13 +2,8 @@
 // Source module: std.host_seam_realization
 
 use self::HostSeamDeclarationSelection::*;
-pub use crate::std_decl_ref::{declaration_ref_eq, DeclarationRef};
-use crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam;
-pub use crate::std_primitive_projection::{
-    primitive_identity_runtime_name, primitive_projection_roster, PrimitiveIdentity,
-    PrimitiveProjection, ProjectionFidelity,
-};
-pub use crate::std_types::{Bool, List};
+pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_primitive_projection::{PrimitiveIdentity, PrimitiveProjection};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -18,8 +13,8 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HostSeamRealization {
-    pub primitive: Rc<PrimitiveIdentity>,
-    pub declaration: Rc<DeclarationRef>,
+    pub primitive: Rc<crate::std_primitive_projection::PrimitiveIdentity>,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
 }
 
 pub fn host_seam_realization_rows() -> Rc<Vec<Rc<HostSeamRealization>>> {
@@ -55,7 +50,7 @@ pub fn host_seam_projection_population() -> Rc<Vec<Rc<PrimitiveProjection>>> {
 
 pub fn primitive_projection_is_host_realized_seam(row: Rc<PrimitiveProjection>) -> bool {
     match (*row.fidelity.clone()).clone() {
-        ProjectionFidelity::HostRealizedSeam => true,
+        crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam => true,
         _ => false,
     }
 }
@@ -74,7 +69,7 @@ pub fn host_seam_realization_for_declaration(
     ))
     .clone()
     {
-        HostSeamDeclarationSelection::SeamSelected {
+        crate::std_host_seam_realization::HostSeamDeclarationSelection::SeamSelected {
             realization: realization,
             ..
         } => Some(realization.clone()),
@@ -195,10 +190,10 @@ pub enum HostSeamDeclarationSelection {
         realization: Rc<HostSeamRealization>,
     },
     NotAHostRealizedSeam {
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     AmbiguousProjectionRows {
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
         row_count: i64,
         host_row_count: i64,
     },

@@ -1,29 +1,11 @@
 module test.claim.data_class_marker_identity_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-// THE MARKER-NOMINAL WITNESS APPLIED TO Classified, on the emitted-Rust path.
-// test.claim.phantom_marker_type_argument_identity_witness establishes that distinct bare
-// marker declarations used as type arguments render distinctly; this is the same claim on the
-// product's carrier: Classified<PersonalIdentity, T> and Classified<BuildOutput, T> are two
-// declared identities in the projection, never one erased Classified<()>, so on that path a
-// value of one handed where the other is declared is a rustc type error. It establishes
-// RENDERING, not refusal: no rustc run is enrolled here, so the emission path's rung for the
-// sink-category class is claimed no higher than "rendered distinctly" in this change.
-
-fn w_classified_markers_render_distinctly() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module classified_marker_identity\n\nimport product.data_category { PersonalIdentity, BuildOutput }\nimport product.data_class { Classified }\n\ntype TwoClassifications {\n  who: Classified<PersonalIdentity, String>\n  what: Classified<BuildOutput, String>\n}\n"))
+fn w_classified_markers_render_distinctly() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module classified_marker_identity\n\nimport product.data_category { PersonalIdentity, BuildOutput }\nimport product.data_class { Classified }\n\ntype TwoClassifications {\n  who: Classified<PersonalIdentity, String>\n  what: Classified<BuildOutput, String>\n}\n"))
 }
 
-test data classified_over_two_markers_is_two_identities_in_the_projection: CompileFixtureRow =
-  row_with_emitted_text(w_classified_markers_render_distinctly(), "src/classified_marker_identity.rs", ["Classified<PersonalIdentity", "Classified<BuildOutput"], ["Classified<()"])
+test data classified_over_two_markers_is_two_identities_in_the_projection: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_classified_markers_render_distinctly(), "src/classified_marker_identity.rs", ["Classified<PersonalIdentity", "Classified<BuildOutput"], ["Classified<()"])

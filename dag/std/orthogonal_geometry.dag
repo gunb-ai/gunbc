@@ -1,81 +1,23 @@
 module std.orthogonal_geometry
 
-import std.types { Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.nat { Nat }
-import std.measure { Millimeter, millimeter }
-import std.checked_arithmetic { IntegerOverflow }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity_eq }
-import std.spatial_frame { FrameExtent, SpatialFrameRegistry, extent_in_frame }
-import std.affine_space { Point2, Point3, point2, point3, SignedFrameComponent, signed_frame_component, signed_frame_component_count }
-import std.euclidean_geometry {
-  AxisDirection3, PositiveX, NegativeX, PositiveY, NegativeY, PositiveZ, NegativeZ,
-  axis_direction_axis, axis_direction_is_negative, axis_direction_of,
-  Axis3, Axis3X, Axis3Y, Axis3Z, axis3_index, axis3_eq,
-}
 
-// SPATIAL-3A: EXACT ORTHOGONAL GEOMETRY. Everything here is closed under integer millimetre
-// arithmetic - no square roots, no trigonometry, no rounding policy - which is the whole reason the
-// band exists at this point in the program rather than after an approximate-numeric realization.
-// Rectilinear architectural geometry (rooms, walls, slabs, openings, racks) is expressible exactly,
-// so it should be, and the layer that needs a real number should be the one that pays for it.
-//
-// WHAT THIS BAND DOES NOT CLAIM, stated first because the tempting overclaim is the one adjacent to
-// it: there are NO general polygon Boolean operations here. Union, intersection and difference of
-// arbitrary orthogonal loops are absent, not stubbed, not approximated. Rectilinear Booleans are
-// exactly representable in principle, but they need a sweep with a canonical output ordering and a
-// degeneracy policy for touching-but-not-overlapping edges, and inventing that policy underneath a
-// name like `union` is how a plausible wrong region reaches a consumer. They arrive when a consumer
-// needs them, with their own witnesses.
-//
-// THE WALLS ARE CONSTRUCTION, NOT VALIDATION. Every carrier below is `sole_constructor`, so its
-// record literal cannot be written and no cast can reach it from any other module (DESIGN section
-// 4b, rung four for these classes): the only route to a value is the mint beside it, and the mint
-// refuses. A degenerate segment, a non-closed loop, a zero-extent box and a non-coplanar surface
-// therefore have no constructor anywhere outside this module rather than being checked after the
-// fact by a caller who might not check.
-//
-// FRAMES ARE CHECKED, NOT ASSUMED. Every mint taking more than one located value compares the
-// carried CoordinateFrameIdentity of its inputs and refuses a mismatch. This is the same authority
-// std.affine_space uses and for the same measured reason - see std.coordinate_frame for why the
-// frame is carried data rather than a type parameter.
-
-// TWO CARRIERS DELIBERATELY NOT MINTED, recorded rather than silently omitted (gunbc.design_argument::single_authority -
-// the nicknaming rule). The band's sketch named both `AxisAlignedSegment2` and `OrthogonalSegment2`,
-// and both `AxisAlignedSurface3` and `OrthogonalSurface3`. In two dimensions a segment whose
-// endpoints differ on exactly one axis IS the orthogonal segment - the two names denote the same
-// set, and minting both would be one concept with two authorities, which is the violation that gets
-// consolidated later at cost. The same holds for a planar rectangle lying in an axis-perpendicular
-// plane. If a consumer ever needs a segment that is perpendicular to a NEIGHBOUR without being
-// parallel to a global axis - a rotated rectilinear loop - that is a genuinely different concept and
-// earns its own carrier then, most likely as a loop plus an OrthogonalRotation3 rather than as a
-// second segment type.
 type Axis2
   = Axis2X
   | Axis2Y
 
-// TYPED REFUSALS, ONE PER INVALID STATE THIS MODULE CAN BE ASKED FOR. A single string reason would
-// make every one of these the same fact to a consumer, and they have different remedies: a
-// coincident pair of endpoints is an authoring slip, a frame mismatch is a composition error, and a
-// self-intersecting loop is a geometry error. They are distinguished here so a caller can act.
-// AN AREA OR VOLUME SPELLED IN MILLIMETRES, ASKED OF A FRAME WHOSE QUANTUM IS NOT THE
-// MILLIMETRE. The extents in this module answer in the frame and need no such arm; the area and
-// volume folds in std.orthogonal_topology still label their results, and no frame-relative area
-// or volume carrier exists for them to answer in. So they refuse here rather than multiplying
-// frame counts and calling the product square millimetres.
 type OrthogonalRefusal
   = SegmentEndpointsCoincide
   | SegmentNotAxisAligned
-  | ExtentNotPositive { axis: Axis3 }
-  | OrthogonalFrameMismatch { expected: CoordinateFrameIdentity, observed: CoordinateFrameIdentity }
+  | ExtentNotPositive { axis: std.euclidean_geometry.Axis3 }
+  | OrthogonalFrameMismatch { expected: std.coordinate_frame.CoordinateFrameIdentity, observed: std.coordinate_frame.CoordinateFrameIdentity }
   | LoopTooFewVertices { supplied: Int }
   | LoopEdgeNotAxisAligned
   | LoopEdgesNotPerpendicular
   | LoopSelfIntersects
-  | MillimetreFrameRequiredForMetric { frame: CoordinateFrameIdentity }
+  | MillimetreFrameRequiredForMetric { frame: std.coordinate_frame.CoordinateFrameIdentity }
   | RotationAxesParallel
   | BoundingBoxHasNoPoints
-  | ShellArithmeticRefused { cause: IntegerOverflow }
+  | ShellArithmeticRefused { cause: std.checked_arithmetic.IntegerOverflow }
   | SpacesInterpenetrate
 
 type OrthogonalConstruction<T>
@@ -83,85 +25,50 @@ type OrthogonalConstruction<T>
   | OrthogonalRefused { cause: OrthogonalRefusal }
 
 
-// THE 24 ORIENTATION-PRESERVING SIGNED AXIS PERMUTATIONS, AND THEY ARE 24 BY CONSTRUCTION RATHER
-// THAN BY ENUMERATION OR BY A DETERMINANT CHECK.
-//
-// A rotation is fixed by where it sends +X and +Y: six choices for the image of X, and then four
-// perpendicular choices for the image of Y, giving exactly 6 x 4 = 24. The image of Z is DERIVED as
-// the cross product of the other two, which is what makes every reachable value orientation-
-// preserving: a right-handed cross product cannot produce a reflection, so determinant -1 is not a
-// state that gets checked and rejected - it has no representation.
-//
-// The two alternatives were both worse. Enumerating 24 named variants is a table to get wrong once
-// and to maintain forever, and it makes composition a 24x24 case analysis. Storing three images and
-// checking the determinant concedes that the reflected state is writable and then validates it away,
-// which is the construction-over-validation inversion gunbc.design_argument::fail_closed names.
 type OrthogonalRotation3 sole_constructor {
-  x_image: AxisDirection3
-  y_image: AxisDirection3
+  x_image: std.euclidean_geometry.AxisDirection3
+  y_image: std.euclidean_geometry.AxisDirection3
 }
 
-// Cross product of two PERPENDICULAR signed unit axes. The caller establishes perpendicularity; this
-// is total over that domain and its result for parallel inputs would be meaningless, which is
-// exactly why the only mint that calls it refuses parallel axes first.
-// SIGN COMPOSES AS A PRODUCT OF THREE SIGNS: the two operands' and the base orientation's, where
-// the base is positive exactly when (a, b) is a cyclic pair - (X,Y), (Y,Z), (Z,X). Written as
-// booleans, "the result is negative" is the XOR of the operand-sign disagreement with the
-// anti-cyclic base, which reduces to equality with `cyclic`. An earlier revision wrote the exact
-// negation of that and derived NegativeZ for the identity rotation X x Y; the orientation control
-// caught it, which is the whole reason that control asserts a derived value rather than only that
-// construction succeeded.
-fn perpendicular_axis_cross(a: AxisDirection3, b: AxisDirection3) -> AxisDirection3 {
-  let ia = axis3_index(a: axis_direction_axis(d: a))
-  let ib = axis3_index(a: axis_direction_axis(d: b))
+fn perpendicular_axis_cross(a: std.euclidean_geometry.AxisDirection3, b: std.euclidean_geometry.AxisDirection3) -> std.euclidean_geometry.AxisDirection3 {
+  let ia = std.euclidean_geometry.axis3_index(a: std.euclidean_geometry.axis_direction_axis(d: a))
+  let ib = std.euclidean_geometry.axis3_index(a: std.euclidean_geometry.axis_direction_axis(d: b))
   let third = 3 - ia - ib
   let cyclic = ((ib - ia) + 3) % 3 == 1
-  let operand_signs_disagree = axis_direction_is_negative(d: a) != axis_direction_is_negative(d: b)
-  let third_axis = if third == 0 { Axis3X } else { if third == 1 { Axis3Y } else { Axis3Z } }
-  axis_direction_of(axis: third_axis, negative: operand_signs_disagree == cyclic)
+  let operand_signs_disagree = std.euclidean_geometry.axis_direction_is_negative(d: a) != std.euclidean_geometry.axis_direction_is_negative(d: b)
+  let third_axis = if third == 0 { std.euclidean_geometry.Axis3X } else { if third == 1 { std.euclidean_geometry.Axis3Y } else { std.euclidean_geometry.Axis3Z } }
+  std.euclidean_geometry.axis_direction_of(axis: third_axis, negative: operand_signs_disagree == cyclic)
 }
 
-fn orthogonal_rotation3(x_image: AxisDirection3, y_image: AxisDirection3) -> OrthogonalConstruction<OrthogonalRotation3> {
-  if axis3_eq(a: axis_direction_axis(d: x_image), b: axis_direction_axis(d: y_image)) {
+fn orthogonal_rotation3(x_image: std.euclidean_geometry.AxisDirection3, y_image: std.euclidean_geometry.AxisDirection3) -> OrthogonalConstruction<OrthogonalRotation3> {
+  if std.euclidean_geometry.axis3_eq(a: std.euclidean_geometry.axis_direction_axis(d: x_image), b: std.euclidean_geometry.axis_direction_axis(d: y_image)) {
     OrthogonalRefused { cause: RotationAxesParallel }
   } else {
     OrthogonalReady { value: OrthogonalRotation3 { x_image: x_image, y_image: y_image } }
   }
 }
 
-fn rotation_x_image(r: OrthogonalRotation3) -> AxisDirection3 { r.x_image }
+fn rotation_x_image(r: OrthogonalRotation3) -> std.euclidean_geometry.AxisDirection3 { r.x_image }
 
-fn rotation_y_image(r: OrthogonalRotation3) -> AxisDirection3 { r.y_image }
+fn rotation_y_image(r: OrthogonalRotation3) -> std.euclidean_geometry.AxisDirection3 { r.y_image }
 
-// DERIVED, NEVER STORED. Storing z_image beside the other two would admit a record whose three
-// images disagree - the reflection this construction exists to exclude - so it is computed on
-// demand from the two that are stored (gunbc.design_argument::demand_before_materialization: one authority, no second representation).
-fn rotation_z_image(r: OrthogonalRotation3) -> AxisDirection3 {
+fn rotation_z_image(r: OrthogonalRotation3) -> std.euclidean_geometry.AxisDirection3 {
   perpendicular_axis_cross(a: r.x_image, b: r.y_image)
 }
 
-// A SEGMENT PARALLEL TO A COORDINATE AXIS. The axis is DERIVED from the endpoints rather than
-// supplied beside them: a caller-supplied axis is a second representation of a fact the endpoints
-// already determine, and the two can disagree.
-//
-// Both degenerate and diagonal inputs refuse, and they refuse DIFFERENTLY. Coincident endpoints are
-// a segment with no direction - a point wearing a segment's type, whose direction and length every
-// consumer would then have to special-case. A diagonal is a real segment this exact kernel cannot
-// represent. Same rejection, different fact, so a caller can tell an authoring slip from a modelling
-// limit.
 type AxisAlignedSegment2 sole_constructor {
-  frame: CoordinateFrameIdentity
-  start: Point2
-  end: Point2
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  start: std.affine_space.Point2
+  end: std.affine_space.Point2
   axis: Axis2
 }
 
-fn axis_aligned_segment2(start: Point2, end: Point2) -> OrthogonalConstruction<AxisAlignedSegment2> {
-  if !coordinate_frame_identity_eq(a: start.frame, b: end.frame) {
+fn axis_aligned_segment2(start: std.affine_space.Point2, end: std.affine_space.Point2) -> OrthogonalConstruction<AxisAlignedSegment2> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: start.frame, b: end.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: start.frame, observed: end.frame } }
   } else {
-    let dx = signed_frame_component_count(c: end.x) - signed_frame_component_count(c: start.x)
-    let dy = signed_frame_component_count(c: end.y) - signed_frame_component_count(c: start.y)
+    let dx = std.affine_space.signed_frame_component_count(c: end.x) - std.affine_space.signed_frame_component_count(c: start.x)
+    let dy = std.affine_space.signed_frame_component_count(c: end.y) - std.affine_space.signed_frame_component_count(c: start.y)
     if (dx == 0 && dy == 0) {
       OrthogonalRefused { cause: SegmentEndpointsCoincide }
     } else if (dx != 0 && dy != 0) {
@@ -177,76 +84,66 @@ fn axis_aligned_segment2(start: Point2, end: Point2) -> OrthogonalConstruction<A
   }
 }
 
-fn segment2_start(s: AxisAlignedSegment2) -> Point2 { s.start }
-fn segment2_end(s: AxisAlignedSegment2) -> Point2 { s.end }
+fn segment2_start(s: AxisAlignedSegment2) -> std.affine_space.Point2 { s.start }
+fn segment2_end(s: AxisAlignedSegment2) -> std.affine_space.Point2 { s.end }
 fn segment2_axis(s: AxisAlignedSegment2) -> Axis2 { s.axis }
-fn segment2_frame(s: AxisAlignedSegment2) -> CoordinateFrameIdentity { s.frame }
+fn segment2_frame(s: AxisAlignedSegment2) -> std.coordinate_frame.CoordinateFrameIdentity { s.frame }
 
-// Length is exact and nonnegative: one coordinate difference, magnitude taken. No root is involved
-// precisely because the segment is axis-aligned, which is the property the carrier guarantees.
-//
-// THE UNIT IS THE FRAME'S, NOT THIS FUNCTION'S. An earlier revision returned Millimeter, which was
-// true only because every frame the layer had been asked to hold was a millimetre frame. It is the
-// reader that committed, never the carrier: a segment holds signed components and does not know
-// what they measure. Handed a board frame the old reader answered a whole-millimetre count of a
-// micrometre extent — 0 for a 500 um pitch — so the shape did not lose accuracy, it lost the
-// distinction between two adjacent pins. The extent is now read in the frame's registered unit and
-// an unregistered frame refuses rather than defaulting. The millimetre answer is still available
-// and is now DERIVED: frame_length_as_millimeter over this, which refuses when the frame is not a
-// millimetre frame instead of truncating into one.
-fn segment2_extent(registry: SpatialFrameRegistry, s: AxisAlignedSegment2) -> FrameExtent {
-  let dx = signed_frame_component_count(c: s.end.x) - signed_frame_component_count(c: s.start.x)
-  let dy = signed_frame_component_count(c: s.end.y) - signed_frame_component_count(c: s.start.y)
+fn segment2_extent(registry: std.spatial_frame.SpatialFrameRegistry, s: AxisAlignedSegment2) -> std.spatial_frame.FrameExtent {
+  let dx = std.affine_space.signed_frame_component_count(c: s.end.x) - std.affine_space.signed_frame_component_count(c: s.start.x)
+  let dy = std.affine_space.signed_frame_component_count(c: s.end.y) - std.affine_space.signed_frame_component_count(c: s.start.y)
   let d = dx + dy
-  extent_in_frame(registry: registry, identity: s.frame, count: if d < 0 { 0 - d } else { d })
+  std.spatial_frame.extent_in_frame(registry: registry, identity: s.frame, count: if d < 0 { 0 - d } else { d })
 }
 
-// AN AXIS-ALIGNED RECTANGLE, held as its two extreme corners rather than as an origin plus a width
-// and a height. The corner pair is what makes "positive extent on both axes" a single comparison the
-// mint can perform, and it is also the form every consumer of a rectangle actually wants: a caller
-// with an origin and a size can compute the far corner, while a caller with two corners handed an
-// origin-plus-size carrier has to do signed arithmetic to recover what it already had.
-//
-// DEGENERATE IS REFUSED, not admitted as a thin rectangle. A rectangle with zero width is a segment
-// and a rectangle with zero height is a segment; admitting either means every downstream area,
-// containment and intersection operation carries a special case for a shape that is not a rectangle.
 type AxisAlignedRectangle2 sole_constructor {
-  frame: CoordinateFrameIdentity
-  min: Point2
-  max: Point2
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  min: std.affine_space.Point2
+  max: std.affine_space.Point2
+  width: std.nat.Nat
+  height: std.nat.Nat
 }
 
-fn axis_aligned_rectangle2(min: Point2, max: Point2) -> OrthogonalConstruction<AxisAlignedRectangle2> {
-  if !coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
+fn axis_aligned_rectangle2(min: std.affine_space.Point2, max: std.affine_space.Point2) -> OrthogonalConstruction<AxisAlignedRectangle2> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: min.frame, observed: max.frame } }
-  } else if signed_frame_component_count(c: max.x) <= signed_frame_component_count(c: min.x) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3X } }
-  } else if signed_frame_component_count(c: max.y) <= signed_frame_component_count(c: min.y) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Y } }
+  } else if std.affine_space.signed_frame_component_count(c: max.x) <= std.affine_space.signed_frame_component_count(c: min.x) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
+  } else if std.affine_space.signed_frame_component_count(c: max.y) <= std.affine_space.signed_frame_component_count(c: min.y) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
   } else {
-    OrthogonalReady { value: AxisAlignedRectangle2 { frame: min.frame, min: min, max: max } }
+    match std.checked_arithmetic.checked_int_subtract(a: std.affine_space.signed_frame_component_count(c: max.x), b: std.affine_space.signed_frame_component_count(c: min.x)) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: width } => match std.checked_arithmetic.checked_int_subtract(a: std.affine_space.signed_frame_component_count(c: max.y), b: std.affine_space.signed_frame_component_count(c: min.y)) {
+        std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+        std.checked_arithmetic.CheckedIntReady { value: height } => match std.checked_arithmetic.checked_int_magnitude(a: width) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+          std.checked_arithmetic.CheckedNatReady { value: width_count } => match std.checked_arithmetic.checked_int_magnitude(a: height) {
+            std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+            std.checked_arithmetic.CheckedNatReady { value: height_count } => OrthogonalReady { value: AxisAlignedRectangle2 {
+              frame: min.frame,
+              min: min,
+              max: max,
+              width: width_count,
+              height: height_count,
+            } }
+          }
+        }
+      }
+    }
   }
 }
 
-// THE 2D SIBLINGS OF box3_contains_point AND box3_overlaps, on the same boundary convention: a
-// point on the edge is contained, and two rectangles sharing only an edge are ADJACENT rather than
-// overlapping. That convention is what makes these usable for placement — two parts butted against
-// one another are legal, two parts sharing interior area are a collision — and it is stated here
-// because getting it backwards reports every neighbour as a fault.
-//
-// These are the plane siblings of the 3D pair rather than a second implementation of it: a board
-// is drawn in a plane, and lifting every footprint into a degenerate box to reuse the 3D test
-// would invent a Z extent no authority supplies, then compare on it.
-fn rectangle2_contains_point(r: AxisAlignedRectangle2, p: Point2) -> Bool {
-  coordinate_frame_identity_eq(a: r.frame, b: p.frame)
-    && signed_frame_component_count(c: p.x) >= signed_frame_component_count(c: r.min.x)
-    && signed_frame_component_count(c: p.x) <= signed_frame_component_count(c: r.max.x)
-    && signed_frame_component_count(c: p.y) >= signed_frame_component_count(c: r.min.y)
-    && signed_frame_component_count(c: p.y) <= signed_frame_component_count(c: r.max.y)
+fn rectangle2_contains_point(r: AxisAlignedRectangle2, p: std.affine_space.Point2) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: r.frame, b: p.frame)
+    && std.affine_space.signed_frame_component_count(c: p.x) >= std.affine_space.signed_frame_component_count(c: r.min.x)
+    && std.affine_space.signed_frame_component_count(c: p.x) <= std.affine_space.signed_frame_component_count(c: r.max.x)
+    && std.affine_space.signed_frame_component_count(c: p.y) >= std.affine_space.signed_frame_component_count(c: r.min.y)
+    && std.affine_space.signed_frame_component_count(c: p.y) <= std.affine_space.signed_frame_component_count(c: r.max.y)
 }
 
 fn rectangle2_contains_rectangle(outer: AxisAlignedRectangle2, inner: AxisAlignedRectangle2) -> OrthogonalConstruction<Bool> {
-  if !coordinate_frame_identity_eq(a: outer.frame, b: inner.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: outer.frame, b: inner.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: outer.frame, observed: inner.frame } }
   } else {
     OrthogonalReady {
@@ -256,206 +153,155 @@ fn rectangle2_contains_rectangle(outer: AxisAlignedRectangle2, inner: AxisAligne
 }
 
 fn rectangle2_overlaps(a: AxisAlignedRectangle2, b: AxisAlignedRectangle2) -> OrthogonalConstruction<Bool> {
-  if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: a.frame, observed: b.frame } }
   } else {
-    let overlaps_x = signed_frame_component_count(c: a.min.x) < signed_frame_component_count(c: b.max.x)
-      && signed_frame_component_count(c: b.min.x) < signed_frame_component_count(c: a.max.x)
-    let overlaps_y = signed_frame_component_count(c: a.min.y) < signed_frame_component_count(c: b.max.y)
-      && signed_frame_component_count(c: b.min.y) < signed_frame_component_count(c: a.max.y)
+    let overlaps_x = std.affine_space.signed_frame_component_count(c: a.min.x) < std.affine_space.signed_frame_component_count(c: b.max.x)
+      && std.affine_space.signed_frame_component_count(c: b.min.x) < std.affine_space.signed_frame_component_count(c: a.max.x)
+    let overlaps_y = std.affine_space.signed_frame_component_count(c: a.min.y) < std.affine_space.signed_frame_component_count(c: b.max.y)
+      && std.affine_space.signed_frame_component_count(c: b.min.y) < std.affine_space.signed_frame_component_count(c: a.max.y)
     OrthogonalReady { value: overlaps_x && overlaps_y }
   }
 }
 
-fn rectangle2_min(r: AxisAlignedRectangle2) -> Point2 { r.min }
-fn rectangle2_max(r: AxisAlignedRectangle2) -> Point2 { r.max }
-fn rectangle2_frame(r: AxisAlignedRectangle2) -> CoordinateFrameIdentity { r.frame }
+fn rectangle2_min(r: AxisAlignedRectangle2) -> std.affine_space.Point2 { r.min }
+fn rectangle2_max(r: AxisAlignedRectangle2) -> std.affine_space.Point2 { r.max }
+fn rectangle2_frame(r: AxisAlignedRectangle2) -> std.coordinate_frame.CoordinateFrameIdentity { r.frame }
 
-fn rectangle2_width(registry: SpatialFrameRegistry, r: AxisAlignedRectangle2) -> FrameExtent {
-  extent_in_frame(
-    registry: registry,
-    identity: r.frame,
-    count: signed_frame_component_count(c: r.max.x) - signed_frame_component_count(c: r.min.x)
-  )
+fn rectangle2_width(registry: std.spatial_frame.SpatialFrameRegistry, r: AxisAlignedRectangle2) -> std.spatial_frame.FrameExtent {
+  std.spatial_frame.extent_in_frame(registry: registry, identity: r.frame, count: r.width)
 }
 
-fn rectangle2_height(registry: SpatialFrameRegistry, r: AxisAlignedRectangle2) -> FrameExtent {
-  extent_in_frame(
-    registry: registry,
-    identity: r.frame,
-    count: signed_frame_component_count(c: r.max.y) - signed_frame_component_count(c: r.min.y)
-  )
+fn rectangle2_height(registry: std.spatial_frame.SpatialFrameRegistry, r: AxisAlignedRectangle2) -> std.spatial_frame.FrameExtent {
+  std.spatial_frame.extent_in_frame(registry: registry, identity: r.frame, count: r.height)
 }
 
-// AN AXIS-PERPENDICULAR PLANE, named by the axis it is perpendicular TO and the coordinate at which
-// it sits. This is the only plane family exactly representable here: a plane at any other
-// orientation needs a normal whose components are not all zero-or-one, and normalising it needs a
-// root. That restriction is the carrier's meaning rather than a limitation hidden inside it - a
-// general plane is a different carrier, arriving with the approximate-numeric realization.
 type Plane3 sole_constructor {
-  frame: CoordinateFrameIdentity
-  normal_axis: Axis3
-  offset: SignedFrameComponent
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  normal_axis: std.euclidean_geometry.Axis3
+  offset: std.affine_space.SignedFrameComponent
 }
 
-fn plane3(frame: CoordinateFrameIdentity, normal_axis: Axis3, offset: Int) -> Plane3 {
-  Plane3 { frame: frame, normal_axis: normal_axis, offset: signed_frame_component(count: offset) }
+fn plane3(frame: std.coordinate_frame.CoordinateFrameIdentity, normal_axis: std.euclidean_geometry.Axis3, offset: Int) -> Plane3 {
+  Plane3 { frame: frame, normal_axis: normal_axis, offset: std.affine_space.signed_frame_component(count: offset) }
 }
 
-fn plane3_frame(p: Plane3) -> CoordinateFrameIdentity { p.frame }
-fn plane3_normal_axis(p: Plane3) -> Axis3 { p.normal_axis }
-fn plane3_offset(p: Plane3) -> SignedFrameComponent { p.offset }
+fn plane3_frame(p: Plane3) -> std.coordinate_frame.CoordinateFrameIdentity { p.frame }
+fn plane3_normal_axis(p: Plane3) -> std.euclidean_geometry.Axis3 { p.normal_axis }
+fn plane3_offset(p: Plane3) -> std.affine_space.SignedFrameComponent { p.offset }
 
-fn point3_component_on_axis(p: Point3, axis: Axis3) -> Int {
+fn point3_component_on_axis(p: std.affine_space.Point3, axis: std.euclidean_geometry.Axis3) -> Int {
   match axis {
-    Axis3X => signed_frame_component_count(c: p.x)
-    Axis3Y => signed_frame_component_count(c: p.y)
-    Axis3Z => signed_frame_component_count(c: p.z)
+    std.euclidean_geometry.Axis3X => std.affine_space.signed_frame_component_count(c: p.x)
+    std.euclidean_geometry.Axis3Y => std.affine_space.signed_frame_component_count(c: p.y)
+    std.euclidean_geometry.Axis3Z => std.affine_space.signed_frame_component_count(c: p.z)
   }
 }
 
-fn plane3_contains_point(plane: Plane3, p: Point3) -> Bool {
-  coordinate_frame_identity_eq(a: plane.frame, b: p.frame)
-    && point3_component_on_axis(p: p, axis: plane.normal_axis) == signed_frame_component_count(c: plane.offset)
+fn plane3_contains_point(plane: Plane3, p: std.affine_space.Point3) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: plane.frame, b: p.frame)
+    && point3_component_on_axis(p: p, axis: plane.normal_axis) == std.affine_space.signed_frame_component_count(c: plane.offset)
 }
 
-// AN AXIS-ALIGNED BOX, the 3D sibling of the rectangle and refused on the same grounds in three
-// axes rather than two. The refusal NAMES WHICH AXIS collapsed, because "the box is degenerate" sends
-// a caller to inspect three numbers when the mint already knows which one is wrong.
 type AxisAlignedBox3 sole_constructor {
-  frame: CoordinateFrameIdentity
-  min: Point3
-  max: Point3
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  min: std.affine_space.Point3
+  max: std.affine_space.Point3
 }
 
-fn axis_aligned_box3(min: Point3, max: Point3) -> OrthogonalConstruction<AxisAlignedBox3> {
-  if !coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
+fn axis_aligned_box3(min: std.affine_space.Point3, max: std.affine_space.Point3) -> OrthogonalConstruction<AxisAlignedBox3> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: min.frame, observed: max.frame } }
-  } else if signed_frame_component_count(c: max.x) <= signed_frame_component_count(c: min.x) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3X } }
-  } else if signed_frame_component_count(c: max.y) <= signed_frame_component_count(c: min.y) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Y } }
-  } else if signed_frame_component_count(c: max.z) <= signed_frame_component_count(c: min.z) {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Z } }
+  } else if std.affine_space.signed_frame_component_count(c: max.x) <= std.affine_space.signed_frame_component_count(c: min.x) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
+  } else if std.affine_space.signed_frame_component_count(c: max.y) <= std.affine_space.signed_frame_component_count(c: min.y) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
+  } else if std.affine_space.signed_frame_component_count(c: max.z) <= std.affine_space.signed_frame_component_count(c: min.z) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
   } else {
     OrthogonalReady { value: AxisAlignedBox3 { frame: min.frame, min: min, max: max } }
   }
 }
 
-fn box3_min(b: AxisAlignedBox3) -> Point3 { b.min }
-fn box3_max(b: AxisAlignedBox3) -> Point3 { b.max }
-fn box3_frame(b: AxisAlignedBox3) -> CoordinateFrameIdentity { b.frame }
+fn box3_min(b: AxisAlignedBox3) -> std.affine_space.Point3 { b.min }
+fn box3_max(b: AxisAlignedBox3) -> std.affine_space.Point3 { b.max }
+fn box3_frame(b: AxisAlignedBox3) -> std.coordinate_frame.CoordinateFrameIdentity { b.frame }
 
-fn box3_contains_point(b: AxisAlignedBox3, p: Point3) -> Bool {
-  coordinate_frame_identity_eq(a: b.frame, b: p.frame)
-    && signed_frame_component_count(c: p.x) >= signed_frame_component_count(c: b.min.x)
-    && signed_frame_component_count(c: p.x) <= signed_frame_component_count(c: b.max.x)
-    && signed_frame_component_count(c: p.y) >= signed_frame_component_count(c: b.min.y)
-    && signed_frame_component_count(c: p.y) <= signed_frame_component_count(c: b.max.y)
-    && signed_frame_component_count(c: p.z) >= signed_frame_component_count(c: b.min.z)
-    && signed_frame_component_count(c: p.z) <= signed_frame_component_count(c: b.max.z)
+fn box3_contains_point(b: AxisAlignedBox3, p: std.affine_space.Point3) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: b.frame, b: p.frame)
+    && std.affine_space.signed_frame_component_count(c: p.x) >= std.affine_space.signed_frame_component_count(c: b.min.x)
+    && std.affine_space.signed_frame_component_count(c: p.x) <= std.affine_space.signed_frame_component_count(c: b.max.x)
+    && std.affine_space.signed_frame_component_count(c: p.y) >= std.affine_space.signed_frame_component_count(c: b.min.y)
+    && std.affine_space.signed_frame_component_count(c: p.y) <= std.affine_space.signed_frame_component_count(c: b.max.y)
+    && std.affine_space.signed_frame_component_count(c: p.z) >= std.affine_space.signed_frame_component_count(c: b.min.z)
+    && std.affine_space.signed_frame_component_count(c: p.z) <= std.affine_space.signed_frame_component_count(c: b.max.z)
 }
 
-// TWO BOXES OVERLAP IFF THEY OVERLAP ON ALL THREE AXES, and touching faces do NOT overlap. That
-// boundary convention is stated because it is a real choice with consequences: two rooms sharing a
-// wall plane are adjacent, not intersecting, and a containment test that called them intersecting
-// would report every neighbour as a collision.
 fn box3_overlaps(a: AxisAlignedBox3, b: AxisAlignedBox3) -> OrthogonalConstruction<Bool> {
-  if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: a.frame, observed: b.frame } }
   } else {
-    let overlaps_x = signed_frame_component_count(c: a.min.x) < signed_frame_component_count(c: b.max.x)
-      && signed_frame_component_count(c: b.min.x) < signed_frame_component_count(c: a.max.x)
-    let overlaps_y = signed_frame_component_count(c: a.min.y) < signed_frame_component_count(c: b.max.y)
-      && signed_frame_component_count(c: b.min.y) < signed_frame_component_count(c: a.max.y)
-    let overlaps_z = signed_frame_component_count(c: a.min.z) < signed_frame_component_count(c: b.max.z)
-      && signed_frame_component_count(c: b.min.z) < signed_frame_component_count(c: a.max.z)
+    let overlaps_x = std.affine_space.signed_frame_component_count(c: a.min.x) < std.affine_space.signed_frame_component_count(c: b.max.x)
+      && std.affine_space.signed_frame_component_count(c: b.min.x) < std.affine_space.signed_frame_component_count(c: a.max.x)
+    let overlaps_y = std.affine_space.signed_frame_component_count(c: a.min.y) < std.affine_space.signed_frame_component_count(c: b.max.y)
+      && std.affine_space.signed_frame_component_count(c: b.min.y) < std.affine_space.signed_frame_component_count(c: a.max.y)
+    let overlaps_z = std.affine_space.signed_frame_component_count(c: a.min.z) < std.affine_space.signed_frame_component_count(c: b.max.z)
+      && std.affine_space.signed_frame_component_count(c: b.min.z) < std.affine_space.signed_frame_component_count(c: a.max.z)
     OrthogonalReady { value: overlaps_x && overlaps_y && overlaps_z }
   }
 }
 
-// A BOUNDING BOX IS DERIVED, NEVER AUTHORED. It is the one construction here that cannot be wrong
-// given a nonempty input, so it takes points rather than corners and computes the extremes. The
-// empty list is the only refusal: the bounding box of nothing is not a degenerate box, it is a
-// question with no answer, and returning a zero-extent box at the origin would be a fabricated one.
-//
-// It deliberately returns the CORNERS rather than an AxisAlignedBox3: a set of coplanar points has
-// no positive extent on the axis they share, and that is not a defect in the input. A caller that
-// needs a box passes the corners to axis_aligned_box3 and receives the degeneracy refusal with the
-// axis named, which is strictly more information than this function collapsing the two cases.
 type BoundingBox3 sole_constructor {
-  frame: CoordinateFrameIdentity
-  min: Point3
-  max: Point3
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  min: std.affine_space.Point3
+  max: std.affine_space.Point3
 }
 
-fn min_int(a: Int, b: Int) -> Int { if a < b { a } else { b } }
-fn max_int(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 
-fn bounding_box3(points: List<Point3>) -> OrthogonalConstruction<BoundingBox3> {
+fn bounding_box3(points: std.types.List<std.affine_space.Point3>) -> OrthogonalConstruction<BoundingBox3> {
   match points |> first {
     Absent => OrthogonalRefused { cause: BoundingBoxHasNoPoints }
     Present { value: head } =>
       let frame_mismatch = fold(points, init: none, f: (acc, p) =>
         match acc {
           Present { value: _ } => acc
-          Absent => if coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
+          Absent => if std.coordinate_frame.coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
         })
       match frame_mismatch {
         Present { value: other } =>
           OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: head.frame, observed: other } }
         Absent =>
-          let lo_x = fold(points, init: signed_frame_component_count(c: head.x), f: (acc, p) => min_int(a: acc, b: signed_frame_component_count(c: p.x)))
-          let lo_y = fold(points, init: signed_frame_component_count(c: head.y), f: (acc, p) => min_int(a: acc, b: signed_frame_component_count(c: p.y)))
-          let lo_z = fold(points, init: signed_frame_component_count(c: head.z), f: (acc, p) => min_int(a: acc, b: signed_frame_component_count(c: p.z)))
-          let hi_x = fold(points, init: signed_frame_component_count(c: head.x), f: (acc, p) => max_int(a: acc, b: signed_frame_component_count(c: p.x)))
-          let hi_y = fold(points, init: signed_frame_component_count(c: head.y), f: (acc, p) => max_int(a: acc, b: signed_frame_component_count(c: p.y)))
-          let hi_z = fold(points, init: signed_frame_component_count(c: head.z), f: (acc, p) => max_int(a: acc, b: signed_frame_component_count(c: p.z)))
+          let lo_x = fold(points, init: std.affine_space.signed_frame_component_count(c: head.x), f: (acc, p) => std.realization_width.int_min(a: acc, b: std.affine_space.signed_frame_component_count(c: p.x)))
+          let lo_y = fold(points, init: std.affine_space.signed_frame_component_count(c: head.y), f: (acc, p) => std.realization_width.int_min(a: acc, b: std.affine_space.signed_frame_component_count(c: p.y)))
+          let lo_z = fold(points, init: std.affine_space.signed_frame_component_count(c: head.z), f: (acc, p) => std.realization_width.int_min(a: acc, b: std.affine_space.signed_frame_component_count(c: p.z)))
+          let hi_x = fold(points, init: std.affine_space.signed_frame_component_count(c: head.x), f: (acc, p) => std.realization_width.int_max(a: acc, b: std.affine_space.signed_frame_component_count(c: p.x)))
+          let hi_y = fold(points, init: std.affine_space.signed_frame_component_count(c: head.y), f: (acc, p) => std.realization_width.int_max(a: acc, b: std.affine_space.signed_frame_component_count(c: p.y)))
+          let hi_z = fold(points, init: std.affine_space.signed_frame_component_count(c: head.z), f: (acc, p) => std.realization_width.int_max(a: acc, b: std.affine_space.signed_frame_component_count(c: p.z)))
           OrthogonalReady { value: BoundingBox3 {
             frame: head.frame,
-            min: point3(frame: head.frame, x: lo_x, y: lo_y, z: lo_z),
-            max: point3(frame: head.frame, x: hi_x, y: hi_y, z: hi_z),
+            min: std.affine_space.point3(frame: head.frame, x: lo_x, y: lo_y, z: lo_z),
+            max: std.affine_space.point3(frame: head.frame, x: hi_x, y: hi_y, z: hi_z),
           } }
       }
   }
 }
 
-fn bounding_box3_min(b: BoundingBox3) -> Point3 { b.min }
-fn bounding_box3_max(b: BoundingBox3) -> Point3 { b.max }
+fn bounding_box3_min(b: BoundingBox3) -> std.affine_space.Point3 { b.min }
+fn bounding_box3_max(b: BoundingBox3) -> std.affine_space.Point3 { b.max }
 
-// A CLOSED RECTILINEAR LOOP. The vertices are held in order and closure is IMPLICIT - the last
-// vertex connects to the first - rather than being expressed by repeating the first vertex at the
-// end. A repeated closing vertex is a second representation of a fact the carrier already
-// guarantees, and it makes "is this loop closed" a runtime question about list contents instead of
-// something true by construction.
-//
-// FOUR WALLS, and each refuses distinctly because each sends a caller somewhere different:
-// CLOSURE IS NOT A REFUSAL ARM because it is not a reachable state: the last vertex connects to the
-// first by construction, so there is no unclosed loop for a mint to reject. A LoopNotClosed variant
-// was declared here and never emitted, and an unreachable refusal is rung inflation on the sum -
-// a consumer reads it as a live failure mode and writes a handler for a state nothing produces.
-// The same held for a SurfaceNotInPlane arm: a surface is a Plane3 plus a 2D rectangle, so
-// non-coplanarity has no representation either. Both deleted (cursor review 51202).
-//   - at least four vertices, since three axis-aligned edges cannot close
-//   - one frame across every vertex
-//   - every edge axis-aligned (consecutive vertices differ on exactly one axis)
-//   - consecutive edges perpendicular (the axis alternates, including across the closing edge)
-//   - no self-intersection
 type OrthogonalLoop2 sole_constructor {
-  frame: CoordinateFrameIdentity
-  vertices: List<Point2>
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  vertices: std.types.List<std.affine_space.Point2>
 }
 
-fn point2_x(p: Point2) -> Int { signed_frame_component_count(c: p.x) }
-fn point2_y(p: Point2) -> Int { signed_frame_component_count(c: p.y) }
+fn point2_x(p: std.affine_space.Point2) -> Int { std.affine_space.signed_frame_component_count(c: p.x) }
+fn point2_y(p: std.affine_space.Point2) -> Int { std.affine_space.signed_frame_component_count(c: p.y) }
 
-fn point2_same_position(a: Point2, b: Point2) -> Bool {
+fn point2_same_position(a: std.affine_space.Point2, b: std.affine_space.Point2) -> Bool {
   point2_x(p: a) == point2_x(p: b) && point2_y(p: a) == point2_y(p: b)
 }
 
-// An edge's axis is X when the y coordinates agree and y when the x coordinates agree; a diagonal
-// or a zero-length step has neither, and answers `none` rather than a defaulted axis.
-fn loop_edge_axis(a: Point2, b: Point2) -> Axis2? {
+fn loop_edge_axis(a: std.affine_space.Point2, b: std.affine_space.Point2) -> Axis2? {
   let dx = point2_x(p: b) - point2_x(p: a)
   let dy = point2_y(p: b) - point2_y(p: a)
   if dx != 0 && dy == 0 {
@@ -474,28 +320,21 @@ fn axis2_eq(a: Axis2, b: Axis2) -> Bool {
   }
 }
 
-// TWO AXIS-ALIGNED SEGMENTS INTERSECT IFF THEY OVERLAP ON BOTH AXES, which is the whole reason this
-// band restricts itself to axis-aligned geometry: the general segment-intersection predicate needs
-// cross products and a degeneracy analysis, and this one is four integer comparisons. Endpoints
-// count (closed ranges) because two non-adjacent edges of a simple loop must not even touch.
 fn ranges_overlap(a_lo: Int, a_hi: Int, b_lo: Int, b_hi: Int) -> Bool {
-  min_int(a: a_lo, b: a_hi) <= max_int(a: b_lo, b: b_hi)
-    && min_int(a: b_lo, b: b_hi) <= max_int(a: a_lo, b: a_hi)
+  std.realization_width.int_min(a: a_lo, b: a_hi) <= std.realization_width.int_max(a: b_lo, b: b_hi)
+    && std.realization_width.int_min(a: b_lo, b: b_hi) <= std.realization_width.int_max(a: a_lo, b: a_hi)
 }
 
-fn segments_touch(a1: Point2, a2: Point2, b1: Point2, b2: Point2) -> Bool {
+fn segments_touch(a1: std.affine_space.Point2, a2: std.affine_space.Point2, b1: std.affine_space.Point2, b2: std.affine_space.Point2) -> Bool {
   ranges_overlap(a_lo: point2_x(p: a1), a_hi: point2_x(p: a2), b_lo: point2_x(p: b1), b_hi: point2_x(p: b2))
     && ranges_overlap(a_lo: point2_y(p: a1), a_hi: point2_y(p: a2), b_lo: point2_y(p: b1), b_hi: point2_y(p: b2))
 }
 
-// Adjacency is MODULAR: edge i neighbours i-1 and i+1, and edge 0 neighbours edge n-1 across the
-// implicit closure - exactly the pair a non-modular comparison forgets, admitting a loop whose
-// closing edge lies along its first.
 fn edges_are_adjacent(i: Int, j: Int, n: Int) -> Bool {
   i == j || ((i + 1) % n) == j || ((j + 1) % n) == i
 }
 
-fn any_repeated_vertex(vertices: List<Point2>) -> Bool {
+fn any_repeated_vertex(vertices: std.types.List<std.affine_space.Point2>) -> Bool {
   fold(vertices |> enumerate, init: false, f: (acc, pair) =>
     if acc {
       true
@@ -505,7 +344,7 @@ fn any_repeated_vertex(vertices: List<Point2>) -> Bool {
     })
 }
 
-fn any_nonadjacent_edges_touch(edges: List<LoopEdge>, n: Int) -> Bool {
+fn any_nonadjacent_edges_touch(edges: std.types.List<LoopEdge>, n: Int) -> Bool {
   fold(edges |> enumerate, init: false, f: (acc, a_pair) =>
     if acc {
       true
@@ -521,28 +360,17 @@ fn any_nonadjacent_edges_touch(edges: List<LoopEdge>, n: Int) -> Bool {
     })
 }
 
-// EDGES ARE MATERIALISED ONCE, and this is a cost-shape fix rather than a tidy-up (gunbc.design_argument::how_to_work, bare
-// minimum cost - a proven quadratic fold is always fixed, and "n is small for a room" is not a
-// time-stable fact because reuse changes n). The first cut read vertex i through
-// `vertices |> skip(i) |> first`, which is linear in i, inside a fold over all vertices - quadratic
-// for each linear pass - and inside a NESTED fold for the pairwise edge test, which made that test
-// cubic rather than the quadratic it looks like. The pairwise comparison is inherently quadratic;
-// the indexing was not, and that is the part that was a defect.
-//
-// The accumulator carries the previous vertex so the pass is linear, and it conses rather than
-// appending because `concat(list, [x])` is itself quadratic - the closing edge is added after the
-// single reverse.
 type LoopEdge {
-  start: Point2
-  end: Point2
+  start: std.affine_space.Point2
+  end: std.affine_space.Point2
 }
 
 type LoopEdgeAccum {
-  edges: List<LoopEdge>
-  prev: Point2?
+  edges: std.types.List<LoopEdge>
+  prev: std.affine_space.Point2?
 }
 
-fn loop_edges(vertices: List<Point2>) -> List<LoopEdge> {
+fn loop_edges(vertices: std.types.List<std.affine_space.Point2>) -> std.types.List<LoopEdge> {
   match vertices |> first {
     Absent => []
     Present { value: head } =>
@@ -563,13 +391,10 @@ fn loop_edge_axis_of(e: LoopEdge) -> Axis2? {
   loop_edge_axis(a: e.start, b: e.end)
 }
 
-fn any_edge_unaligned(edges: List<LoopEdge>) -> Bool {
+fn any_edge_unaligned(edges: std.types.List<LoopEdge>) -> Bool {
   fold(edges, init: false, f: (acc, e) => acc || loop_edge_axis_of(e: e) == none)
 }
 
-// PERPENDICULARITY IS READ OFF CONSECUTIVE EDGES IN ONE PASS, closing edge included: the fold
-// carries the previous edge's axis and the first edge's axis, and compares the last against the
-// first at the end. A non-modular pass would forget exactly the closing pair.
 type AxisPassAccum {
   parallel_found: Bool
   first_axis: Axis2?
@@ -587,7 +412,7 @@ fn axis2_opt_parallel(a: Axis2?, b: Axis2?) -> Bool {
   }
 }
 
-fn any_adjacent_edges_parallel(edges: List<LoopEdge>) -> Bool {
+fn any_adjacent_edges_parallel(edges: std.types.List<LoopEdge>) -> Bool {
   let acc = fold(edges, init: AxisPassAccum { parallel_found: false, first_axis: none, prev_axis: none }, f: (a, e) =>
     let this_axis = loop_edge_axis_of(e: e)
     match a.prev_axis {
@@ -602,7 +427,7 @@ fn any_adjacent_edges_parallel(edges: List<LoopEdge>) -> Bool {
   acc.parallel_found || axis2_opt_parallel(a: acc.prev_axis, b: acc.first_axis)
 }
 
-fn orthogonal_loop2(vertices: List<Point2>) -> OrthogonalConstruction<OrthogonalLoop2> {
+fn orthogonal_loop2(vertices: std.types.List<std.affine_space.Point2>) -> OrthogonalConstruction<OrthogonalLoop2> {
   let n = vertices |> count
   if n < 4 {
     OrthogonalRefused { cause: LoopTooFewVertices { supplied: n } }
@@ -613,7 +438,7 @@ fn orthogonal_loop2(vertices: List<Point2>) -> OrthogonalConstruction<Orthogonal
         let frame_mismatch = fold(vertices, init: none, f: (acc, p) =>
           match acc {
             Present { value: _ } => acc
-            Absent => if coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
+            Absent => if std.coordinate_frame.coordinate_frame_identity_eq(a: head.frame, b: p.frame) { none } else { Present { value: p.frame } }
           })
         match frame_mismatch {
           Present { value: other } =>
@@ -636,99 +461,84 @@ fn orthogonal_loop2(vertices: List<Point2>) -> OrthogonalConstruction<Orthogonal
   }
 }
 
-fn loop2_vertices(l: OrthogonalLoop2) -> List<Point2> { l.vertices }
-fn loop2_frame(l: OrthogonalLoop2) -> CoordinateFrameIdentity { l.frame }
+fn loop2_vertices(l: OrthogonalLoop2) -> std.types.List<std.affine_space.Point2> { l.vertices }
+fn loop2_frame(l: OrthogonalLoop2) -> std.coordinate_frame.CoordinateFrameIdentity { l.frame }
 
-// A RECTANGLE LYING IN AN AXIS-PERPENDICULAR PLANE. The plane fixes one coordinate and the
-// rectangle supplies the other two, so the surface is a plane plus a 2D rectangle rather than four
-// 3D corners: four corners admit a non-planar quadrilateral, and checking coplanarity afterwards
-// concedes that the non-planar state is writable. Here it has no representation.
-//
-// The 2D rectangle's axes are the plane's two IN-PLANE axes, taken in ascending index order (a
-// plane perpendicular to Y is spanned by X then Z). That ordering is a convention this carrier owns
-// and states, so a consumer reading `min.x` knows which physical axis it is looking at.
+fn ray_crosses_edge(e: LoopEdge, p: std.affine_space.Point2) -> Bool {
+  let x = point2_x(p: e.start)
+  let y_lo = std.realization_width.int_min(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  let y_hi = std.realization_width.int_max(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  x == point2_x(p: e.end) && x > point2_x(p: p) && point2_y(p: p) >= y_lo && point2_y(p: p) < y_hi
+}
+
+fn loop2_contains_point(l: OrthogonalLoop2, p: std.affine_space.Point2) -> Bool {
+  std.coordinate_frame.coordinate_frame_identity_eq(a: l.frame, b: p.frame)
+    && count(filter(loop_edges(vertices: l.vertices), e => ray_crosses_edge(e: e, p: p))) % 2 == 1
+}
+
+fn edge_enters_open_box(e: LoopEdge, min: std.affine_space.Point2, max: std.affine_space.Point2) -> Bool {
+  let ex_lo = std.realization_width.int_min(a: point2_x(p: e.start), b: point2_x(p: e.end))
+  let ex_hi = std.realization_width.int_max(a: point2_x(p: e.start), b: point2_x(p: e.end))
+  let ey_lo = std.realization_width.int_min(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  let ey_hi = std.realization_width.int_max(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  ex_lo < point2_x(p: max) && ex_hi > point2_x(p: min) && ey_lo < point2_y(p: max) && ey_hi > point2_y(p: min)
+}
+
+fn loop2_contains_box(l: OrthogonalLoop2, min: std.affine_space.Point2, max: std.affine_space.Point2) -> Bool {
+  let corners = [min, std.affine_space.point2(frame: min.frame, x: point2_x(p: max), y: point2_y(p: min)), max, std.affine_space.point2(frame: min.frame, x: point2_x(p: min), y: point2_y(p: max))]
+  point2_x(p: min) <= point2_x(p: max) && point2_y(p: min) <= point2_y(p: max)
+    && all(corners, c => loop2_contains_point(l: l, p: c))
+    && !any(loop_edges(vertices: l.vertices), e => edge_enters_open_box(e: e, min: min, max: max))
+}
+
 type AxisAlignedSurface3 sole_constructor {
   plane: Plane3
   extent: AxisAlignedRectangle2
 }
 
-// THE PLANE IS DERIVED FROM THE RECTANGLE, NOT SUPPLIED BESIDE IT. An earlier revision took a
-// Plane3 parameter and checked only that the frames matched, which left a real invalid state
-// writable: AxisAlignedRectangle2 is built from Point2, whose x and y ARE the frame's X and Y
-// components, so an XY rectangle paired with a Y-normal or X-normal plane mints a surface whose
-// coordinates do not lie in its own plane. Refusing that pairing would have been validation
-// conceding the state is writable (gunbc.design_argument::fail_closed); removing the parameter leaves it with no
-// representation. The frame-mismatch arm went with it - there is now only one frame in play.
-//
-// The cost of the construction is stated rather than hidden: this mints XY-plane surfaces only.
-// A genuinely X-normal or Y-normal surface needs a 2D carrier that records which plane its two
-// coordinates span, which the band does not have; the parameter did not deliver that generality,
-// it silently mis-delivered it. Dissolve-on: a plane-carrying 2D rectangle, at which point the
-// plane is read from the extent rather than constructed here.
-// The mint is TOTAL and says so in its return type. Once the plane is derived there is no invalid
-// input left for it to reject, and keeping the OrthogonalConstruction wrapper would advertise a
-// refusal that no arm can produce - the same rung inflation on the shape that the deleted
-// LoopNotClosed and SurfaceNotInPlane arms were on the sum. Every caller stops paying a match for
-// an arm that cannot arrive.
 fn axis_aligned_surface3(offset: Int, extent: AxisAlignedRectangle2) -> AxisAlignedSurface3 {
   AxisAlignedSurface3 {
-    plane: plane3(frame: rectangle2_frame(r: extent), normal_axis: Axis3Z, offset: offset),
+    plane: plane3(frame: rectangle2_frame(r: extent), normal_axis: std.euclidean_geometry.Axis3Z, offset: offset),
     extent: extent,
   }
 }
 
 fn surface3_plane(s: AxisAlignedSurface3) -> Plane3 { s.plane }
 fn surface3_extent(s: AxisAlignedSurface3) -> AxisAlignedRectangle2 { s.extent }
-fn surface3_frame(s: AxisAlignedSurface3) -> CoordinateFrameIdentity { s.plane.frame }
+fn surface3_frame(s: AxisAlignedSurface3) -> std.coordinate_frame.CoordinateFrameIdentity { s.plane.frame }
 
-// A PRISM IS A RECTILINEAR FOOTPRINT EXTRUDED BETWEEN TWO PARALLEL PLANES, which is what a room, a
-// slab and a wall all are. It is held as the loop plus the extrusion axis and two offsets rather
-// than as a 3D solid, because that is the form the footprint was authored in and re-deriving it
-// from a solid would need the face decomposition the band does not have.
-//
-// The extrusion refuses a non-positive height for the reason the box does: a prism of zero height
-// is a surface, and admitting it makes every volume and containment operation carry a special case.
 type OrthogonalPrism3 sole_constructor {
   footprint: OrthogonalLoop2
-  low: SignedFrameComponent
-  high: SignedFrameComponent
+  low: std.affine_space.SignedFrameComponent
+  high: std.affine_space.SignedFrameComponent
+  height: std.nat.Nat
 }
 
-// THE EXTRUSION AXIS IS DERIVED, NOT SUPPLIED. It was an Axis3 parameter, and any of the three was
-// accepted once the height was positive - so extruding an XY footprint along X or Y was writable
-// and geometrically undefined. OrthogonalLoop2 is a loop of Point2, whose components are the
-// frame's X and Y, so the only axis a footprint can be extruded along is Z. Deleting the parameter
-// and the field is the construction fix; refusing a non-Z argument would have been the validation
-// one (gunbc.design_argument::fail_closed). Same dissolve-on as the surface above: a plane-carrying 2D loop is what
-// would make a genuinely X- or Y-extruded prism representable.
 fn orthogonal_prism3(footprint: OrthogonalLoop2, low: Int, high: Int) -> OrthogonalConstruction<OrthogonalPrism3> {
   if high <= low {
-    OrthogonalRefused { cause: ExtentNotPositive { axis: Axis3Z } }
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
   } else {
-    OrthogonalReady { value: OrthogonalPrism3 {
-      footprint: footprint,
-      low: signed_frame_component(count: low),
-      high: signed_frame_component(count: high),
-    } }
+    match std.checked_arithmetic.checked_int_subtract(a: high, b: low) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: height } => match std.checked_arithmetic.checked_int_magnitude(a: height) {
+        std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+        std.checked_arithmetic.CheckedNatReady { value: height_count } => OrthogonalReady { value: OrthogonalPrism3 {
+          footprint: footprint,
+          low: std.affine_space.signed_frame_component(count: low),
+          high: std.affine_space.signed_frame_component(count: high),
+          height: height_count,
+        } }
+      }
+    }
   }
 }
 
 fn prism3_footprint(p: OrthogonalPrism3) -> OrthogonalLoop2 { p.footprint }
-fn prism3_frame(p: OrthogonalPrism3) -> CoordinateFrameIdentity { p.footprint.frame }
+fn prism3_frame(p: OrthogonalPrism3) -> std.coordinate_frame.CoordinateFrameIdentity { p.footprint.frame }
 
-fn prism3_low(p: OrthogonalPrism3) -> SignedFrameComponent { p.low }
-fn prism3_high(p: OrthogonalPrism3) -> SignedFrameComponent { p.high }
+fn prism3_low(p: OrthogonalPrism3) -> std.affine_space.SignedFrameComponent { p.low }
+fn prism3_high(p: OrthogonalPrism3) -> std.affine_space.SignedFrameComponent { p.high }
 
-// THE LAST MILLIMETRE ASSERTION IN THIS FILE, and it survived two rounds of this migration by
-// being three lines away from the extents that were fixed. It read the frame-owned counts and
-// labelled the difference millimetres, so a micrometre-registered frame reported a 2400-count
-// height as millimeter(2400) - the same silent mislabel the 2D extents above stopped making.
-// It now answers in the frame, exactly as rectangle2_width and rectangle2_height do, so an
-// unregistered frame yields ExtentFrameUnregistered rather than a number nobody can read.
-fn prism3_height(registry: SpatialFrameRegistry, p: OrthogonalPrism3) -> FrameExtent {
-  extent_in_frame(
-    registry: registry,
-    identity: p.footprint.frame,
-    count: signed_frame_component_count(c: p.high) - signed_frame_component_count(c: p.low)
-  )
+fn prism3_height(registry: std.spatial_frame.SpatialFrameRegistry, p: OrthogonalPrism3) -> std.spatial_frame.FrameExtent {
+  std.spatial_frame.extent_in_frame(registry: registry, identity: p.footprint.frame, count: p.height)
 }

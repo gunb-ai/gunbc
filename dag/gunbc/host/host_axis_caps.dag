@@ -1,81 +1,32 @@
 module gunbc.host.host_axis_caps
-import std.optional { Present }
 
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.ownership { Ownership, Owned, Ensured }
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-}
-import gunbc.host.host_converge {
-  gunbc_runner_per_slot_dropin_path,
-  gunbc_runner_per_slot_swap_dropin_path,
-  gunbc_runner_per_slot_high_dropin_path,
-  gunbc_runner_per_slot_tasks_dropin_path,
-  gunbc_runner_control_dropin_dir_prefix,
-  gunbc_runtime_system_control_dropin_dir_prefix,
-  SliceControlUnit, SessionsSliceControl, UncappedSliceControl,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import extdeps.systemd {
-  MemoryMax,
-  MemoryHigh,
-  systemd_memory_max_property,
-  systemd_memory_high_property,
-  systemd_memory_swap_max_property,
-  systemd_tasks_max_property,
-  systemd_cpu_quota_property,
-}
-import extdeps.systemd.unit_file { systemd_directive_value_wire, DirectiveCpuTime }
-import extdeps.systemd.systemctl {
-  systemctl_daemon_reload_argv,
-  systemctl_set_property_argv,
-}
-import extdeps.tools.gnu_coreutils { rm_force_command }
-import extdeps.exec.command { argv_words }
-import std.measure { ByteSize, byte_size_count }
-import v2.extdeps.languages.bash_build {
-  bash_build_with_redir_to_file,
-  bash_build_word_lit,
-}
-import v2.std.node { Node }
-import gunbc.shell_command_text {
-  shell_command_intent,
-  shell_privileged_command_intent,
 
-  shell_command_text_of_stmts,
-}
-
-// On the other runner hosts the same derived_runner_slot_cap_members list is written by
-// gunbc.runner.runner_host_file_converge (administrator over the fleet key; host-wide drain-first,
-// live-cgroup readback); the row below predates that route and is left as it was.
 data host_axis_caps_note: String = "PerSlotMemoryCap axis, closed vertically on the membership_reconcile spine — the first non-degenerate reconcile in the repo (desired vs a real OBSERVED set, not observed=[]). MemoryMax SINGLE AUTHORITY: drop-in content authored here (derived_runner_slot_cap_settings) and written by gunbc.runner.runner_host_file_converge, the one writer of runner-unit drop-ins, under its drain bracket; the live_deploy instance apply carried a second copy until 2026-10-30. system.control set-property RESIDUE (50-<Property>.conf under /etc and /run systemd/system.control/<unit>.d) shadows those drop-ins and is removed by the same converge one file at a time (control_shadow_residue_paths), never by systemctl revert, which deletes every drop-in of the unit. A CapMember is a per-slot systemd drop-in keyed by its file path (stable IDENTITY, so a content drift is Modified->MemberChanged, never Remove+Add). The interference domain is the drop-in directory itself: ownership is DERIVED from the path (managed set -> Owned; anything else -> a foreign occupant, Ensured), never stored, so a Removed foreign file yields MemberRemovalRefused (R5, no effect arm, never deleted). Idempotence = zero hunks (Unchanged); perturb = Modified->MemberChanged of exactly the drifted row; foreign occupant = ApplyRefused wholesale. Live apply/observe are host_effect_apply typed transports (operator one-liners for the go-live receipts); this module is the pure, hermetically-witnessed fold."
 
-type CapMemberAt = NonEmptyStr
+type CapMemberAt = std.types.NonEmptyStr
 
 type CapMember {
-  dropin_path: NonEmptyStr
+  dropin_path: std.types.NonEmptyStr
   content: String
 }
 
-data caps_managed_dropin_paths: List<NonEmptyStr> = [
-  gunbc_runner_per_slot_dropin_path as NonEmptyStr,
-  gunbc_runner_per_slot_swap_dropin_path as NonEmptyStr,
-  gunbc_runner_per_slot_high_dropin_path as NonEmptyStr,
-  gunbc_runner_per_slot_tasks_dropin_path as NonEmptyStr,
+data caps_managed_dropin_paths: std.types.List<std.types.NonEmptyStr> = [
+  gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr,
+  gunbc.host.host_converge.gunbc_runner_per_slot_swap_dropin_path as std.types.NonEmptyStr,
+  gunbc.host.host_converge.gunbc_runner_per_slot_high_dropin_path as std.types.NonEmptyStr,
+  gunbc.host.host_converge.gunbc_runner_per_slot_tasks_dropin_path as std.types.NonEmptyStr,
 ]
 
-fn cap_is_managed_path(p: NonEmptyStr) -> Bool {
+fn cap_is_managed_path(p: std.types.NonEmptyStr) -> Bool {
   fold(caps_managed_dropin_paths, init: false, f: (acc, mp) => acc || (mp as String == p as String))
 }
 
-fn cap_member_key(m: CapMember) -> NonEmptyStr {
+fn cap_member_key(m: CapMember) -> std.types.NonEmptyStr {
   m.dropin_path
 }
 
-fn cap_member_key_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn cap_member_key_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   a as String == b as String
 }
 
@@ -83,80 +34,59 @@ fn cap_member_value_eq(a: CapMember, b: CapMember) -> Bool {
   a.content == b.content
 }
 
-fn cap_member_ownership(m: CapMember) -> Ownership? {
+fn cap_member_ownership(m: CapMember) -> gunbc.ownership.Ownership? {
   if cap_is_managed_path(p: m.dropin_path) {
-    Present { value: Owned }
+    std.optional.Present { value: gunbc.ownership.Owned }
   } else {
-    Present { value: Ensured }
+    std.optional.Present { value: gunbc.ownership.Ensured }
   }
 }
 
-fn cap_dropin_content(property: NonEmptyStr, bytes_value: NonEmptyStr) -> String {
+fn cap_dropin_content(property: std.types.NonEmptyStr, bytes_value: std.types.NonEmptyStr) -> String {
   join(["[Service]\n", property as String, "=", bytes_value as String, "\n"], "")
 }
 
-fn desired_cap_member(dropin_path: NonEmptyStr, property: NonEmptyStr, bytes_value: NonEmptyStr) -> CapMember {
+fn desired_cap_member(dropin_path: std.types.NonEmptyStr, property: std.types.NonEmptyStr, bytes_value: std.types.NonEmptyStr) -> CapMember {
   CapMember {
     dropin_path: dropin_path,
     content: cap_dropin_content(property: property, bytes_value: bytes_value),
   }
 }
 
-// ONE DESIRED CAP IS A TYPED SETTING: the drop-in it lives in, the property it sets and its value. The
-// member's file content is rendered from it (desired_cap_member); a consumer that needs the property
-// reads the field and never parses the rendering back.
 type CapSetting {
-  dropin_path: NonEmptyStr
-  property: NonEmptyStr
-  value: NonEmptyStr
+  dropin_path: std.types.NonEmptyStr
+  property: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 fn cap_setting_member(s: CapSetting) -> CapMember {
   desired_cap_member(dropin_path: s.dropin_path, property: s.property, bytes_value: s.value)
 }
 
-// Runtime shell is a MODELED BASH PROGRAM here, not a String built by join. Every
-// executed statement in this module is a bash grammar tree (v2.extdeps.languages.bash_build)
-// serialized once at the foreign-executor edge through gunbc.shell_command_text (which owns the
-// single argv -> text step over v2.workflow.bash_command_fold_serialize)
-// — so word quoting is the serializer's structural job (POSIX single-quote, cited at
-// extdeps.posix.shell_command_language) instead of an apostrophe an author remembered to type,
-// and a shape the grammar cannot express REFUSES with a poison marker rather than emitting a
-// hand-spelled fallback (gunbc.design_argument::fail_closed). The statement JOIN is the grammar's too
-// (shell_command_text_of_stmts over bash_fold_serialize_stmts_semi), so sequencing is not
-// workflow-code concatenation either.
-fn cap_write_content_intent(content: String, path: Node) -> Node {
-  bash_build_with_redir_to_file(
-    inner: shell_command_intent(words: ["printf", "%s", content]),
+fn cap_write_content_intent(content: String, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: gunbc.shell_command_text.shell_command_intent(words: ["printf", "%s", content]),
     path: path,
   )
 }
 
-fn cap_upsert_stmts(m: CapMember) -> List<Node> {
+fn cap_upsert_stmts(m: CapMember) -> std.types.List<v2.std.node.Node> {
   [
     cap_write_content_intent(
       content: m.content,
-      path: bash_build_word_lit(text: m.dropin_path as String),
+      path: v2.extdeps.languages.bash_build.bash_build_word_lit(text: m.dropin_path as String),
     ),
-    shell_command_intent(words: systemctl_daemon_reload_argv()),
+    gunbc.shell_command_text.shell_command_intent(words: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
   ]
 }
 
-// WHAT THIS RENDERS IS READ BY A HUMAN, NOT RUN BY CONVERGE — and that changed on 2026-08-21
-// rather than always having been true. Its execution consumer was
-// gunbc.host_converge_realize's PerSlotMemoryCap arm, which is deleted; its remaining production
-// consumer is gunbc.fleet.fleet_converge_plan cap_apply_line, which renders these lines into plan.txt
-// for review and deliberately does NOT emit them into apply.sh
-// (fleet_converge_cap_apply_shell_note). The drop-in writes themselves are deploy-principal
-// authority. The rendering is still built as a modeled bash program rather than joined text,
-// because a line an operator may copy is a line that must be correct to copy.
 fn cap_upsert_script(m: CapMember) -> String {
-  shell_command_text_of_stmts(stmts: cap_upsert_stmts(m: m))
+  gunbc.shell_command_text.shell_command_text_of_stmts(stmts: cap_upsert_stmts(m: m))
 }
 
-fn caps_reconcile(desired: List<CapMember>, observed: List<CapMember>) -> MembershipPlan<CapMember, CapMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+fn caps_reconcile(desired: std.types.List<CapMember>, observed: std.types.List<CapMember>) -> gunbc.membership_reconcile.MembershipPlan<CapMember, CapMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: desired,
       observed: observed,
       key_of: cap_member_key,
@@ -167,132 +97,87 @@ fn caps_reconcile(desired: List<CapMember>, observed: List<CapMember>) -> Member
   )
 }
 
-// WHAT `systemctl set-property` LEAVES BEHIND, AND NOTHING ELSE. set-property writes one drop-in per
-// property, named 50-<Property>.conf, under the unit's .d directory in /etc/systemd/system.control
-// (persistent) or /run/systemd/system.control (--runtime) (systemctl(1), systemd 255). Those paths
-// are the whole residue a set-property shadow can be, so clearing it removes exactly them. `systemctl
-// revert` was the earlier tool and it is not this operation: it removes EVERY drop-in of the unit,
-// including ones another converge owns (the srv1-02 role drop-in, lost 2026-10-30 to a revert of
-// actions-runner@srv1-02.service; gunbc.recurring_failure_mode
-// a_residue_teardown_removes_every_dropin_of_the_unit_it_names).
-data control_shadow_dir_prefixes: List<String> = [
-  gunbc_runner_control_dropin_dir_prefix,
-  gunbc_runtime_system_control_dropin_dir_prefix,
+data control_shadow_dir_prefixes: std.types.List<String> = [
+  gunbc.host.host_converge.gunbc_runner_control_dropin_dir_prefix,
+  gunbc.host.host_converge.gunbc_runtime_system_control_dropin_dir_prefix,
 ]
 
-fn control_shadow_filename(property: NonEmptyStr) -> NonEmptyStr {
-  join(["50-", property as String, ".conf"], "") as NonEmptyStr
+fn control_shadow_filename(property: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["50-", property as String, ".conf"], "") as std.types.NonEmptyStr
 }
 
-fn control_shadow_dropin_path(prefix: String, unit: NonEmptyStr, property: NonEmptyStr) -> NonEmptyStr {
-  join([prefix, unit as String, ".d/", control_shadow_filename(property: property) as String], "") as NonEmptyStr
+fn control_shadow_dropin_path(prefix: String, unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([prefix, unit as String, ".d/", control_shadow_filename(property: property) as String], "") as std.types.NonEmptyStr
 }
 
-// Every set-property residue path of the named properties on one unit, in both control directories.
-fn control_shadow_residue_paths(unit: NonEmptyStr, properties: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn control_shadow_residue_paths(unit: std.types.NonEmptyStr, properties: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(control_shadow_dir_prefixes, prefix => map(properties, p => control_shadow_dropin_path(prefix: prefix, unit: unit, property: p)))
 }
 
-// One unlink-if-present per residue path. rm -f, never -r: a residue path is a file, and one that
-// turns out to be a directory refuses rather than taking its contents (extdeps.tools.gnu_coreutils
-// rm_force_command).
-fn control_shadow_removal_argvs(unit: NonEmptyStr, properties: List<NonEmptyStr>) -> List<List<String>> {
-  map(control_shadow_residue_paths(unit: unit, properties: properties), p => argv_words(command: rm_force_command(path: p as String)))
+fn control_shadow_removal_argvs(unit: std.types.NonEmptyStr, properties: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.List<String>> {
+  map(control_shadow_residue_paths(unit: unit, properties: properties), p => extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: p as String)))
 }
 
-// The properties the runner-slot caps set, read from the settings the members are rendered from.
-fn runner_slot_cap_properties() -> List<NonEmptyStr> {
+fn runner_slot_cap_properties() -> std.types.List<std.types.NonEmptyStr> {
   map(derived_runner_slot_cap_settings(), c => c.property)
 }
 
 fn derived_runner_memory_max_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_dropin_path as NonEmptyStr,
-    property: systemd_memory_max_property as NonEmptyStr,
-    value: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_max)) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)) as std.types.NonEmptyStr,
   }
 }
 
 fn derived_runner_memory_high_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_high_dropin_path as NonEmptyStr,
-    property: systemd_memory_high_property as NonEmptyStr,
-    value: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_high)) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_high_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high)) as std.types.NonEmptyStr,
   }
 }
 
-// SWAP IS AUTHORED LIKE THE OTHER TWO CEILINGS. 30-fleet-swap.conf was enrolled in
-// caps_managed_dropin_paths but absent from the desired set, so gunbc_runner_slot_desired's
-// memory_swap_max (0) was written by nothing and a hand-set swap ceiling was neither authored
-// against nor reconciled.
 fn derived_runner_memory_swap_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_swap_dropin_path as NonEmptyStr,
-    property: systemd_memory_swap_max_property as NonEmptyStr,
-    value: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_swap_max)) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_swap_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_memory_swap_max_property as std.types.NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max)) as std.types.NonEmptyStr,
   }
 }
 
-// TasksMax IS THE FOURTH ROW OF THE ONE SLOT-CAP LIST, NOT A SECOND RENDERING. 50-fleet-tasks.conf was
-// authored a second time in gunbc.fleet.fleet_converge_plan beside this list, so the plan and the
-// deploy disagreed on how many drop-ins a slot carries. The fleet plan and the runner-host converge
-// both read this one list.
 fn derived_runner_tasks_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_tasks_dropin_path as NonEmptyStr,
-    property: systemd_tasks_max_property,
-    value: to_string(gunbc_runner_slot_desired().tasks_max) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_tasks_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_tasks_max_property,
+    value: to_string(gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().tasks_max) as std.types.NonEmptyStr,
   }
 }
 
-fn derived_runner_slot_cap_settings() -> List<CapSetting> {
+fn derived_runner_slot_cap_settings() -> std.types.List<CapSetting> {
   [derived_runner_memory_max_cap_setting(), derived_runner_memory_high_cap_setting(), derived_runner_memory_swap_cap_setting(), derived_runner_tasks_cap_setting()]
 }
 
-fn derived_runner_slot_cap_members() -> List<CapMember> {
+fn derived_runner_slot_cap_members() -> std.types.List<CapMember> {
   map(derived_runner_slot_cap_settings(), c => cap_setting_member(s: c))
 }
 
-// ── RAISING A CAP IS ORDERED AFTER RETIREMENT, AND THE ORDER IS A TYPE ────────────────────────
-//
-// WHAT ADMISSION ALREADY DOES: the runner-host converge bounds the units these drop-ins target by
-// `gunbc_runner_committed_width`, so a host whose width is REFUSED gets no units and therefore no
-// caps. That answers WHETHER a host may be written to.
-//
-// WHAT IT DOES NOT ANSWER IS WHEN. Narrowing a width from 21 to 12 narrows the target list -- it
-// does not stop slots 13..21 EXISTING or SERVING. Applying the raise then commits the host to
-// twelve slots at the new ceiling PLUS nine still holding the old one.
-//
-// THE OBSERVATION IS AN INPUT RATHER THAN A LOOKUP, so a fixture can drive every arm this claims to
-// refuse; a zero-argument derivation over today's fleet would leave the refusing arms unreachable
-// and the check on them a decoration.
 type SurplusSlotObservation
-  = SurplusSlotsObserved { retired: List<NonEmptyStr>, still_present: List<NonEmptyStr> }
+  = SurplusSlotsObserved { retired: std.types.List<std.types.NonEmptyStr>, still_present: std.types.List<std.types.NonEmptyStr> }
   | SurplusSlotsUnobserved { cause: String }
 
-// THE REQUIRED RETIRING SET IS CARRIED, AND WITHOUT IT THE GATE COULD NOT SEE AN OMISSION.
-//
-// An earlier revision partitioned only the SUPPLIED standings and admitted whenever `still_present`
-// was empty. That detects an incomplete STANDING and is blind to an incomplete COLLECTION of them:
-// `standings = []` projects to `retired: [], still_present: []` and admitted, as did one truthful
-// completion supplied while another required retiree was simply omitted. Evidence about the slots
-// someone chose to mention is not evidence about the slots that must go.
-//
-// AN EMPTY REQUIRED SET IS LEGITIMATE and is not rejected: a host with no surplus -- including the
-// already-converged second pass -- has nothing to retire, and refusing that would make convergence
-// non-idempotent.
 type CapRaiseStanding
   = CapRaiseAdmitted
-  | CapRaiseBlockedPendingRetirement { still_present: List<NonEmptyStr> }
-  | CapRaiseBlockedIncompleteEvidence { missing: List<NonEmptyStr> }
+  | CapRaiseBlockedPendingRetirement { still_present: std.types.List<std.types.NonEmptyStr> }
+  | CapRaiseBlockedIncompleteEvidence { missing: std.types.List<std.types.NonEmptyStr> }
   | CapRaiseBlockedUnobserved { cause: String }
 
-fn retirement_evidence_covers(required: List<NonEmptyStr>, retired: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn retirement_evidence_covers(required: std.types.List<std.types.NonEmptyStr>, retired: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   required |> filter(r => !any(retired, d => (d as String) == (r as String)))
 }
 
 fn cap_raise_standing(
-  required_retiring: List<NonEmptyStr>,
+  required_retiring: std.types.List<std.types.NonEmptyStr>,
   observation: SurplusSlotObservation,
 ) -> CapRaiseStanding {
   match observation {
@@ -320,66 +205,56 @@ fn cap_raise_standing_blocks(standing: CapRaiseStanding) -> Bool {
   }
 }
 
-fn slice_control_set_property_argv(unit: NonEmptyStr, property: NonEmptyStr, bytes: ByteSize) -> List<String> {
-  systemctl_set_property_argv(
+fn slice_control_set_property_argv(unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr, bytes: std.measure.ByteSize) -> std.types.List<String> {
+  extdeps.systemd.systemctl.systemctl_set_property_argv(
     unit: unit,
     property: property,
-    value: to_string(byte_size_count(b: bytes)) as NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: bytes)) as std.types.NonEmptyStr,
   )
 }
 
-// The properties a slice's control sequence sets: memory on every slice, and the sessions slice's CPU
-// cap beside it.
-fn slice_control_properties(u: SliceControlUnit) -> List<NonEmptyStr> {
+fn slice_control_properties(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<std.types.NonEmptyStr> {
   match u {
-    UncappedSliceControl { caps: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr]
-    SessionsSliceControl { caps: _, cpu_quota: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr, systemd_cpu_quota_property as NonEmptyStr]
+    gunbc.host.host_converge.UncappedSliceControl { caps: _ } => [extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr]
+    gunbc.host.host_converge.SessionsSliceControl { caps: _, cpu_quota: _ } => [extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr, extdeps.systemd.systemd_cpu_quota_property as std.types.NonEmptyStr]
   }
 }
 
-fn slice_control_unit_name(u: SliceControlUnit) -> NonEmptyStr {
+fn slice_control_unit_name(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.NonEmptyStr {
   match u {
-    UncappedSliceControl { caps: c } => c.unit
-    SessionsSliceControl { caps: c, cpu_quota: _ } => c.unit
+    gunbc.host.host_converge.UncappedSliceControl { caps: c } => c.unit
+    gunbc.host.host_converge.SessionsSliceControl { caps: c, cpu_quota: _ } => c.unit
   }
 }
 
-fn slice_control_set_property_argvs(u: SliceControlUnit) -> List<List<String>> {
+fn slice_control_set_property_argvs(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<std.types.List<String>> {
   match u {
-    UncappedSliceControl { caps: c } => [
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_max_property as NonEmptyStr, bytes: c.memory_max),
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_high_property as NonEmptyStr, bytes: c.memory_high),
+    gunbc.host.host_converge.UncappedSliceControl { caps: c } => [
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, bytes: c.memory_max),
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr, bytes: c.memory_high),
     ]
-    SessionsSliceControl { caps: c, cpu_quota: t } => [
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_max_property as NonEmptyStr, bytes: c.memory_max),
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_high_property as NonEmptyStr, bytes: c.memory_high),
-      systemctl_set_property_argv(
+    gunbc.host.host_converge.SessionsSliceControl { caps: c, cpu_quota: t } => [
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, bytes: c.memory_max),
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr, bytes: c.memory_high),
+      extdeps.systemd.systemctl.systemctl_set_property_argv(
         unit: c.unit,
-        property: systemd_cpu_quota_property as NonEmptyStr,
-        value: systemd_directive_value_wire(value: DirectiveCpuTime { threads: t }) as NonEmptyStr,
+        property: extdeps.systemd.systemd_cpu_quota_property as std.types.NonEmptyStr,
+        value: extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveCpuTime { threads: t }) as std.types.NonEmptyStr,
       ),
     ]
   }
 }
 
-// THE RESIDUE OF THE PROPERTIES THIS SEQUENCE SETS IS CLEARED, THEN THE MANAGER RELOADS, THEN EACH
-// PROPERTY IS SET PERSISTENTLY so the model owns system.control. Only the set-property files of those
-// properties are removed (control_shadow_removal_argvs): a runtime shadow of a managed property would
-// otherwise outlive the persistent write, and any other drop-in of the slice is not this sequence's.
-// THE ARGV LIST IS THE AUTHORITY; the shell statements and the typed realization both project it.
-fn slice_control_converge_argvs_for_unit(u: SliceControlUnit) -> List<List<String>> {
+fn slice_control_converge_argvs_for_unit(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<std.types.List<String>> {
   concat(
     concat(
       control_shadow_removal_argvs(unit: slice_control_unit_name(u: u), properties: slice_control_properties(u: u)),
-      [systemctl_daemon_reload_argv()],
+      [extdeps.systemd.systemctl.systemctl_daemon_reload_argv()],
     ),
     slice_control_set_property_argvs(u: u),
   )
 }
 
-// ONE UNIT'S CONVERGE INTENTS, SHARED BY THE ROSTER FOLD BELOW AND BY THE PER-UNIT CLAIM
-// (test.claim.host.sessions_slice_cpu_witness imports it to read the CPUQuota/MemoryHigh lines
-// without going through the plan). Untouched from main; it is the leaf the roster enumerates over.
-fn slice_control_converge_stmts_for_unit(u: SliceControlUnit) -> List<Node> {
-  map(slice_control_converge_argvs_for_unit(u: u), argv => shell_privileged_command_intent(argv: argv))
+fn slice_control_converge_stmts_for_unit(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<v2.std.node.Node> {
+  map(slice_control_converge_argvs_for_unit(u: u), argv => gunbc.shell_command_text.shell_privileged_command_intent(argv: argv))
 }

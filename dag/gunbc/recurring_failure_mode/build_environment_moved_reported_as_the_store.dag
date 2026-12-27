@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.build_environment_moved_reported_as_the_store
+
+
+data build_environment_moved_reported_as_the_store: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "build_environment_moved_reported_as_the_store" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "the capability of the store-commit carrier to admit only the store's own refusals: RestrictedCompileStoreCommit's not-stored arm carrying a typed store refusal instead of a String detail, so no fact that is not the store's can be written into it",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a restricted build whose unit succeeded, but whose build environment moved between the attempt's open and the transfer's return, is answered as the store refusing its result. The door read the environment digest before and after (gunbc.compute.restricted_compile_serve restricted_compile_environment_read), and a different digest minted RestrictedCompileNotStored with a prose detail, which restricted_compile_stored_result maps, with every other not-stored detail, to StoreUnavailable. HARM: one name, store-unavailable, carried two materially different contracts (DESIGN 3, meaning fork): the store refused, which a re-send on the same host does not cure, and the environment moved, which a re-send cures because it builds under one environment. The second was reduced to a string, so no client could act on it, and the answer was cannot-serve (exit 2).",
+
+    "SPECIMENS: 2026-12-19, srv3 and srv4. Every request whose window spanned the host's daily unattended-upgrade (which moved the dpkg versions the environment preimage reads) answered store-unavailable although its unit succeeded; every other success on those hosts in the same hours was stored.",
+
+    "WHERE THE CHAIN WAS FIRST UNJUSTIFIED (DESIGN 6b): at the comparison, which threw away which fact it established. A Bool 'unchanged' could not say moved from unread, and the only carrier downstream of it was the store-commit type. The repair keeps the comparison's answer as a type (gunbc.compute.restricted_compile_serve RestrictedCompileEnvironmentStanding, restricted_compile_environment_standing) and mints the refusal from it outside the store-commit type (restricted_compile_settled_result): a moved environment is gunbc.compute.work_request BuildEnvironmentMoved naming both digests and retry as its remedy, an unread one is BuildEnvironmentUnreread, and only a store that refused its commit is StoreUnavailable. Both are refusals: a mixed-environment observation fits neither key, so no verdict is served. Both answer work-ended-unsuccessfully (the work ran), not cannot-serve, so the walk does not read them as proven not sent.",
+
+    "RUNG: mechanically preventable. test.claim.compute.restricted_compile_witness a_build_whose_environment_moved_is_refused_as_moved_and_never_as_the_store goes red if the moved arm collapses back to StoreUnavailable. It is not structural while RestrictedCompileNotStored carries a String a caller could fill with this fact; that is the trigger.",
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_environment_standing"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_settled_result"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.work_request", decl_name: "WorkInfrastructureRefusal"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "a_build_whose_environment_moved_is_refused_as_moved_and_never_as_the_store"),
+  ],
+}

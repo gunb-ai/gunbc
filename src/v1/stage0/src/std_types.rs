@@ -6,14 +6,6 @@ use self::DocSourceKind::*;
 use self::FermiDepth::*;
 use self::TopologyNodeKind::*;
 use self::WherePredicateMarker::*;
-pub use crate::std_algebra::{
-    algebra_type_param_names, carrier_container_algebra_rows, carrier_container_alias_rows,
-    carrier_container_arity_rows, carrier_container_roster_map, collection_map_shape,
-    kernel_algebra_profile, list_head, map_lookup, FinitePowerSet, FinitelySupportedFunction,
-    FreeMonoid,
-};
-pub use crate::std_optional::{optional_absent, optional_present, Optional};
-pub use crate::std_unicode_types::unicode_scalar;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -70,7 +62,10 @@ pub fn container_param_names_for(kind_name: String) -> Rc<Vec<String>> {
     if (kind_name.clone() == "Witness".to_string()) {
         Rc::new(vec!["T".to_string()])
     } else {
-        match v1_rt::lookup(&kernel_algebra_profile(), kind_name.clone()) {
+        match v1_rt::lookup(
+            &crate::std_algebra::kernel_algebra_profile(),
+            kind_name.clone(),
+        ) {
             Some(p) => crate::std_algebra::algebra_type_param_names(p.clone()),
             std::option::Option::None => Rc::new(vec![]),
         }
@@ -335,9 +330,9 @@ pub type GistId = String;
 
 pub type Secret = std::string::String;
 
-pub type SecretValue = String;
+pub type SecretValue = std::string::String;
 
-pub fn secret_of_text(text: String) -> String {
+pub fn secret_of_text(text: String) -> std::string::String {
     text.clone()
 }
 
@@ -387,7 +382,7 @@ pub fn path_segment_is_safe(raw: String) -> bool {
         || v1_rt::string_contains(&raw, "/".to_string()))
         || v1_rt::string_contains(&raw, "\\".to_string()))
         || v1_rt::string_contains(&raw, "\n".to_string()))
-        || v1_rt::string_contains(&raw, "\x0d".to_string()))
+        || v1_rt::string_contains(&raw, "\r".to_string()))
         || v1_rt::string_contains(&raw, "\x00".to_string()))
 }
 
@@ -406,15 +401,6 @@ pub struct GlobPattern {
 }
 
 pub type FilePath = String;
-
-pub fn file_path_sentinel_scaffold_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "review 45141. FilePath where string_non_empty made empty-string absent-file sentinels unwritable; interim re-spellings encode absence in a nominally-non_empty carrier (state-space conflation — path promises a real path while sentinel means absent/synthetic). Sites: emit_rust/go/python emit_*_test_file returns TextFile { path: \"<none>\", content: \"\" }, filtered by string_length(content) > 0 not path; 00_core no_span uses SourceSpan.file \"<synthetic>\" for the null span (make_span, which fabricated that file name for CALLER-SUPPLIED offsets, is deleted -- the fileless constructor now takes no offsets, so a located range inside a nonexistent file has no constructor). Preserves pre-wall behavior. dissolve-on: feature:optional-textfile-and-source-span (lift emit carriers to Option<TextFile> and SourceSpan.file to optional FilePath; delete sentinels and content-length filter).".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Eq, std::hash::Hash)]
 pub struct SourceSpan {

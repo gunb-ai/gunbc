@@ -13,7 +13,7 @@
 //! (`gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`); clippy `--all-targets` compiles it.
 
 use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::RenderTarget;
+use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
 
 use crate::helpers::workspace_root;
 
@@ -26,7 +26,13 @@ fn emit_probe() -> String {
         "src/v2".to_string(),
         "fixtures/sort_by_decorate_once".to_string(),
     ];
-    let run = compile_entry_emission(&roots, PROBE_ENTRY, true, RenderTarget::Rust);
+    let run = compile_entry_emission(
+        &roots,
+        PROBE_ENTRY,
+        true,
+        RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
+    );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
             "the probe entry must reach emission; disposition: {}",

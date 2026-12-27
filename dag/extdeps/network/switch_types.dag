@@ -1,68 +1,42 @@
 module extdeps.network.switch_types
 
-import std.types { NonEmptyStr, Int, Bool, List }
-import std.measure { Milliwatt, milliwatt, Bandwidth, bandwidth }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Network_switch"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.network.switch_types",
       decl_name: "NetworkSwitchCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-// A PORT GROUP IS ONE CONNECTOR FAMILY AT ONE COUNT, RATED AT THE FULL SET OF DATA RATES THE
-// VENDOR CALLS OUT FOR IT. A modern managed switch carries several connector families at several
-// rates (10G RJ45, 50G SFP56, 200G QSFP56, 400G QSFP56-DD), and the old `port_count` +
-// single-`port_speed` pair could not state one honestly: the fastest rate would have been a
-// fabricated summary of the rest, and a switch whose rates a vendor does not publish would have
-// forced an invented number. The port inventory below is a list of these groups, and a product
-// module carries exactly the groups its vendor's port table names -- no summary field is derived
-// from it here.
 type SwitchPortGroup {
-  connector: NonEmptyStr
+  connector: std.types.NonEmptyStr
   port_count: Int
-  data_rates: List<Bandwidth>
+  data_rates: std.types.List<std.measure.Bandwidth>
 }
 
-// switching_capacity is OPTIONAL because not every vendor publishes one. MikroTik, for example,
-// does not state a switching capacity for the CRS812 on its product page or datasheet; carrying a
-// derived figure there would be a fabricated fact, and carrying `Absent` is the honest row. A
-// vendor that does publish it (Arista's 1.04 Tbps for the 7050S-52) carries `Present { value }`.
-
-// A tracked modelling gap whose dissolution condition is machine-readable and feature-tagged.
-// Designed for gaps that gate release readiness — the feature tag, dissolution trigger and
-// the note about what carries the facts in the meantime. Informational gaps that document known
-// modelling limitations without a dissolution trigger remain as prose String in the consuming
-// module's open-gaps list; this typed carrier is for gaps that need to be JOINED against rather
-// than merely read. gunbc.design_argument::source_annotations: a dissolution condition belongs in a typed carrier.
 type TrackedGap {
-  feature_tag: NonEmptyStr
-  dissolves_on: NonEmptyStr
-  note: NonEmptyStr
+  feature_tag: std.types.NonEmptyStr
+  dissolves_on: std.types.NonEmptyStr
+  note: std.types.NonEmptyStr
 }
 
 type NetworkSwitchCatalogRow {
-  model: NonEmptyStr
-  manufacturer: Vendor<Hardware>
-  port_inventory: List<SwitchPortGroup>
+  model: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  port_inventory: std.types.List<SwitchPortGroup>
   fanless: Bool
-  switching_capacity: Bandwidth?
-  max_power_draw: Milliwatt
+  switching_capacity: std.measure.Bandwidth?
+  max_power_draw: std.measure.Milliwatt
 }

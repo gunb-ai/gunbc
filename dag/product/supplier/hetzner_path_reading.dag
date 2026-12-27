@@ -1,31 +1,5 @@
 module product.supplier.hetzner_path_reading
 
-import std.types { Bool, List, NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.cloud.hetzner {
-  hetzner_technical_organizational_measures_page,
-  hetzner_data_protection_overview_page,
-}
-
-// WHAT THIS MODULE IS AND WHY IT IS NOT IN extdeps. These rows are receipts of THIS
-// REPOSITORY reading Hetzner's published pages against product.fabric.provider_route's
-// nine-path questions and recording TYPED SILENCES. gunbc.design_argument::single_authority: observations produced
-// by this repository are receipts in the observing product layer, never Unobserved
-// properties authored inside the upstream module.
-//
-// THE TWO CARRIERS ARE NOT TWO NAMES FOR ONE CONCEPT. HetznerPublishedReading in
-// extdeps.cloud.hetzner transcribes a sentence upstream DID publish -- those rows are
-// Located.evidence and contract_terms, vendor facts with a dated statement.
-// HetznerPathDocumentReading records that a page was read against a path question and
-// DID NOT ANSWER it; the silences are OUR questions (FinlandOrHelsinkiUnmentioned is
-// not Hetzner vocabulary). consulted lists may cite both because a document that
-// answered another path can fail to answer this one; that is one DeclarationRef
-// vocabulary, not a merged type. A statement blob on THIS carrier would either
-// duplicate the silences or sit unread (gunbc.design_argument::source_annotations). Consuming these rows as
-// ProviderPathLocated.evidence would invent an answer they explicitly do not give.
-//
-// Production consumption of these readings as unread consulted citations is
-// product.supplier.hetzner nine-path closures, not this annotation.
 
 type HetznerPathDocumentSilence
   = LogSystemCountryUnstated
@@ -33,13 +7,13 @@ type HetznerPathDocumentSilence
   | FinlandOrHelsinkiUnmentioned
 
 type HetznerPathDocumentReading {
-  authority: ExternalAuthority
-  read_on: NonEmptyStr
-  silences: List<HetznerPathDocumentSilence>
+  authority: extdeps.external_authority.ExternalAuthority
+  read_on: std.types.NonEmptyStr
+  silences: std.types.List<HetznerPathDocumentSilence>
 }
 
 data hetzner_technical_organizational_measures_reading: HetznerPathDocumentReading = HetznerPathDocumentReading {
-  authority: hetzner_technical_organizational_measures_page,
+  authority: extdeps.cloud.hetzner.hetzner_technical_organizational_measures_page,
   read_on: "2026-09-12",
   silences: [
     LogSystemCountryUnstated,
@@ -49,19 +23,19 @@ data hetzner_technical_organizational_measures_reading: HetznerPathDocumentReadi
 }
 
 data hetzner_data_protection_overview_reading: HetznerPathDocumentReading = HetznerPathDocumentReading {
-  authority: hetzner_data_protection_overview_page,
+  authority: extdeps.cloud.hetzner.hetzner_data_protection_overview_page,
   read_on: "2026-09-12",
   silences: [],
 }
 
-fn hetzner_published_readings() -> List<HetznerPathDocumentReading> {
+fn hetzner_published_readings() -> std.types.List<HetznerPathDocumentReading> {
   [
     hetzner_technical_organizational_measures_reading,
     hetzner_data_protection_overview_reading,
   ]
 }
 
-fn hetzner_published_reading_locators() -> List<NonEmptyStr> {
+fn hetzner_published_reading_locators() -> std.types.List<std.types.NonEmptyStr> {
   map(hetzner_published_readings(), r => r.authority.uri.locator)
 }
 

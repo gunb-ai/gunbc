@@ -1,29 +1,20 @@
 module extdeps.github.auth
 
-import extdeps.github.github { GitHubAuthToken, GitHubScope, ScopeGist, ScopeRepo }
-import std.credentials { CredentialSource, EnvVar }
-import extdeps.shell.credentials { env_credential }
-import std.types { NonEmptyStr, Timestamp, Secret }
-import extdeps.transports.rest { RestResult, RestRefused, RestRefusal, rest_credential_absent }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/authentication"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.auth",
       decl_name: "GitHubTokenMetadataAuthority",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,22 +22,22 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GitHubTokenMetadataAuthority
-  = DeclaredGitHubTokenMetadata { scopes: List<GitHubScope>, expires_at: Timestamp? }
+  = DeclaredGitHubTokenMetadata { scopes: List<extdeps.github.github.GitHubScope>, expires_at: std.types.Timestamp? }
 
 type GitHubAuthSource {
-  credential_source: CredentialSource
+  credential_source: std.credentials.CredentialSource
   token_metadata: GitHubTokenMetadataAuthority
 }
 
 data default_github_auth_source: GitHubAuthSource = {
-  credential_source: EnvVar { name: "GITHUB_TOKEN" },
+  credential_source: std.credentials.EnvVar { name: "GITHUB_TOKEN" },
   token_metadata: DeclaredGitHubTokenMetadata {
-    scopes: [ScopeRepo, ScopeGist],
+    scopes: [extdeps.github.github.ScopeRepo, extdeps.github.github.ScopeGist],
     expires_at: none
   }
 }
 
-data structural_coverage_gap_github_token_metadata_verification: List<CoverageClosureEntry> = [
+data structural_coverage_gap_github_token_metadata_verification: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "GitHubAuthToken" },
@@ -57,39 +48,26 @@ data structural_coverage_gap_github_token_metadata_verification: List<CoverageCl
   }
 ]
 
-// A TOKEN READ IS AN OBSERVATION, AND MAY FIND NOTHING. `env_credential` answers `token: Secret?`
-// because the variable may be unset; this func used to reach the secret with a cast, so an unset
-// GITHUB_TOKEN produced a `GitHubAuthToken` whose secret was the literal text `Absent` -- a forged
-// credential indistinguishable from a real one at every later boundary.
-//
-// The absence is answered here, not carried further, so `GitHubAuthToken.token` KEEPS its
-// non-optional `Secret`: that type still means a token was actually read. The refusal names the
-// variable, because "no token" and "the wrong variable" are different problems for the caller and
-// only the second is fixable by editing the auth source.
 type GitHubAuthTokenRead
-  = GitHubAuthTokenObserved { token: GitHubAuthToken }
-  | GitHubAuthTokenUnavailable { variable: NonEmptyStr }
+  = GitHubAuthTokenObserved { token: extdeps.github.github.GitHubAuthToken }
+  | GitHubAuthTokenUnavailable { variable: std.types.NonEmptyStr }
 
-// THE VARIABLE NAME IS THE AUTH SOURCE'S, NOT THE STEP'S. A workflow step that binds GITHUB_TOKEN by
-// literal can bind a name this module never reads, and the fold would then see an absent token while the
-// step believes it supplied one -- the a_step_carries_a_script_that_reads_env_the_step_never_binds shape.
-// The step's env entry is emitted from here instead, so the name and the reader cannot drift apart.
-fn github_token_env_name() -> NonEmptyStr {
+fn github_token_env_name() -> std.types.NonEmptyStr {
   match default_github_auth_source.credential_source {
-    EnvVar { name } => name as NonEmptyStr
+    std.credentials.EnvVar { name } => name as std.types.NonEmptyStr
   }
 }
 
 fn github_token() -> GitHubAuthTokenRead
 {
   cred = match default_github_auth_source.credential_source {
-    EnvVar { name } => env_credential(env_var: name as NonEmptyStr)
+    std.credentials.EnvVar { name } => extdeps.shell.credentials.env_credential(env_var: name as std.types.NonEmptyStr)
   }
   return match cred.token {
     Absent =>
       GitHubAuthTokenUnavailable {
         variable: match default_github_auth_source.credential_source {
-          EnvVar { name } => name as NonEmptyStr
+          std.credentials.EnvVar { name } => name as std.types.NonEmptyStr
         }
       }
     Present { value: secret } =>
@@ -107,24 +85,13 @@ fn github_token() -> GitHubAuthTokenRead
   }
 }
 
-// THE AMBIENT TOKEN IS SELECTED BY ITS CALLER, NOT BY THE TRANSPORT. A service that takes its token
-// as an operation input once also declared `auth_source: EnvVar { name: "GITHUB_TOKEN" }`, and the
-// interpreter fell back to that variable whenever the input was empty -- so `auth_token: ""` meant
-// "whatever this process's environment holds", decided in the realization where no caller could see
-// it, while the emitter for the same declaration ignored the input altogether. A caller that means
-// the workflow's own token now says so by reading it here, and an unset variable is refused before
-// any request is built: the refusal is the access decision's, so it reaches the caller as the typed
-// RestCredentialRefused arm its existing RestRefused handling already eliminates.
-fn github_token_absent_refusal(variable: NonEmptyStr) -> RestRefusal {
-  rest_credential_absent(evidence: variable, profile: "extdeps.github.auth", action: "present a GitHub token")
+fn github_token_absent_refusal(variable: std.types.NonEmptyStr) -> extdeps.transports.rest.RestRefusal {
+  extdeps.transports.rest.rest_credential_absent(evidence: variable, profile: "extdeps.github.auth", action: "present a GitHub token")
 }
 
-// ONE PLACE A CALLER PRESENTS THE AMBIENT TOKEN. A caller passes the operation as a function of the
-// token; the variable is read here and the refusal for an unset one is built here, so every call site
-// is `github_rest(call: token => github.X.Op(auth_token: token, ...))` and the rule is written once.
-fn github_rest<T>(call: fn(Secret) -> RestResult<T>) -> RestResult<T> {
+fn github_rest<T>(call: fn(Secret) -> extdeps.transports.rest.RestResult<T>) -> extdeps.transports.rest.RestResult<T> {
   match github_token() {
     GitHubAuthTokenObserved { token } => call(token.token)
-    GitHubAuthTokenUnavailable { variable } => RestRefused { refusal: github_token_absent_refusal(variable: variable) }
+    GitHubAuthTokenUnavailable { variable } => extdeps.transports.rest.RestRefused { refusal: github_token_absent_refusal(variable: variable) }
   }
 }

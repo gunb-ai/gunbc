@@ -1,0 +1,47 @@
+module gunbc.fleet.site_router_site
+
+
+type SiteRouterSite {
+  router: product.placement_supply.PhysicalAssetIdentity
+  lan: extdeps.network.ipv4.Ipv4InterfaceAddress
+}
+
+fn site_router_lan_prefix(site: SiteRouterSite) -> std.types.NonEmptyStr {
+  extdeps.network.ipv4.render_ipv4_prefix(p: extdeps.network.ipv4.ipv4_network_of(a: site.lan))
+}
+
+fn site_router_lan_interface_address(site: SiteRouterSite) -> std.types.NonEmptyStr {
+  extdeps.network.ipv4.render_ipv4_cidr(addr: site.lan.address, prefix: site.lan.prefix)
+}
+
+fn site_router_lan_host(site: SiteRouterSite) -> std.types.NonEmptyStr {
+  extdeps.network.ipv4.render_ipv4_address(addr: site.lan.address)
+}
+
+fn site_router_lan_admits_host_address(site: SiteRouterSite, held: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Bool {
+  held.prefix == site.lan.prefix
+    && (extdeps.network.ipv4.render_ipv4_prefix(p: extdeps.network.ipv4.ipv4_network_of(a: held)) as String) == (site_router_lan_prefix(site: site) as String)
+    && !extdeps.network.ipv4.ipv4_address_eq(a: held.address, b: site.lan.address)
+}
+
+fn site_router_lan_rest_base(site: SiteRouterSite) -> String {
+  concat("http://", site_router_lan_host(site: site) as String)
+}
+
+data site_router_01: SiteRouterSite = SiteRouterSite {
+  router: gunbc.fleet.fleet_asset_identity.router_01,
+  lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1), prefix: 24 },
+}
+
+data site_routers: std.types.List<SiteRouterSite> = [site_router_01]
+
+fn site_router_lans_overlap(a: SiteRouterSite, b: SiteRouterSite) -> Bool {
+  extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: a.lan, b: b.lan)
+}
+
+fn site_router_lan_overlaps(site: SiteRouterSite, sites: std.types.List<SiteRouterSite>) -> std.types.List<product.placement_supply.PhysicalAssetIdentity> {
+  map(
+    filter(sites, s => (s.router as String) != (site.router as String) && site_router_lans_overlap(a: site, b: s)),
+    s => s.router,
+  )
+}

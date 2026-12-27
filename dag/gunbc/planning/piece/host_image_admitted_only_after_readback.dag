@@ -1,0 +1,17 @@
+module gunbc.planning.piece.host_image_admitted_only_after_readback
+
+
+data host_image_admission_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.host_image_admission_witness")
+
+data host_image_admitted_only_after_readback: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "host-image-admitted-only-after-readback"),
+  identity: gunbc.planning.piece.minted(s: "rn_55HKRG4E2N3YM17R9AZ065QSX2"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "The netboot edge serves a host image only once its bytes match the build receipt",
+  produces: [gunbc.planning.piece.creates(module_path: host_image_admission_witness_module)],
+  delivers: [],
+  needs: [gunbc.planning.piece.host_image_built_from_declared_manifest.host_image_built_from_declared_manifest.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: host_image_admission_witness_module),
+  ],
+}

@@ -1,0 +1,18 @@
+module gunbc.planning.piece.install_offer_withdrawn_on_every_exit
+
+
+data install_offer_withdrawn_on_every_exit_site_pxe_edge_offer_withdrawal_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.fleet.site_pxe_edge_offer_withdrawal")
+data install_offer_withdrawn_on_every_exit_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.install_offer_withdrawal_witness")
+
+data install_offer_withdrawn_on_every_exit: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "install-offer-withdrawn-on-every-exit"),
+  identity: gunbc.planning.piece.minted(s: "rn_C8STEQDX3SRBZ7G2B1SYMA2FV6"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Every install exit withdraws its offer, tags and seed, verified from the client",
+  produces: [gunbc.planning.piece.creates(module_path: install_offer_withdrawn_on_every_exit_site_pxe_edge_offer_withdrawal_module), gunbc.planning.piece.creates(module_path: install_offer_withdrawn_on_every_exit_witness_module)],
+  delivers: [],
+  needs: [gunbc.planning.piece.edge_concurrent_install_offers.edge_concurrent_install_offers.id, gunbc.planning.piece.install_attempt_observed_and_resumable.install_attempt_observed_and_resumable.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: install_offer_withdrawn_on_every_exit_witness_module),
+  ],
+}

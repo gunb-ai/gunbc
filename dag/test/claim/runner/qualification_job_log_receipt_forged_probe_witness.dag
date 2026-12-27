@@ -1,35 +1,20 @@
 module test.claim.runner.qualification_job_log_receipt_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-// THE FORGED JOB-LOG RECEIPT ROUTES, ENROLLED AS EXECUTED REDS (gunbc.design_argument::guarantee_ladder: a state unrepresentable
-// in the accepted corpus is still representable as source handed to the compiler, and the refusal
-// is the enrollable evidence). test.probe.qualification_job_log_receipt_forged_probe writes the
-// sealed receipt from invented readings and calls its one minter from outside the collect stage;
-// each must refuse at its own subject. Counts are scoped to class AND subject, and a control source
-// that only NAMES the module and calls its open decoder must refuse at neither, so the refusals are
-// attributable to the forgeries rather than to importing the module at all. The pattern is
-// test.claim.runner.jit_deregistration_forged_probe_witness's.
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
+fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
 }
 
-fn probe() -> CompileDiagnosticCensus {
+fn probe() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   census_of(source: filesystem_read(path: "dag/test/probe/qualification_job_log_receipt_forged_probe.dag").content)
 }
 
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
+fn blocking(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
   match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
       rows
         |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
         |> fold(init: 0, f: (acc, r) => acc + r.count)
@@ -53,9 +38,6 @@ test fn the_receipt_minter_refuses_a_caller_other_than_the_collect_stage() -> Bo
   blocking(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "job_log_standing") >= 1
 }
 
-// THE COLLECTOR'S READS ARE REACHABLE ONLY THROUGH ITS READ PLAN. collect_qualification_instruments_under
-// takes no job or run id -- they are the sealed collection's -- and admits only the checked entry, so a
-// caller holding a genuine collection cannot read it under another installation's token.
 test fn the_reads_refuse_a_caller_other_than_the_checked_entry() -> Bool {
   blocking(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "collect_qualification_instruments_under") >= 1
 }

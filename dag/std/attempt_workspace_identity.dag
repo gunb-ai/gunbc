@@ -1,0 +1,281 @@
+module std.attempt_workspace_identity
+
+
+type WorkspaceAttempt sole_constructor {
+  subject: std.types.NonEmptyStr
+}
+
+type WorkspaceKey sole_constructor {
+  attempt: WorkspaceAttempt
+  slot: std.types.NonEmptyStr
+}
+
+type WorkspaceInvocation sole_constructor {
+  key: WorkspaceKey
+  nonce: std.types.NonEmptyStr
+}
+
+type WorkspaceCandidate sole_constructor {
+  key: WorkspaceKey
+  revision: std.types.NonEmptyStr
+}
+
+type ReusableComputationKey sole_constructor {
+  subject: std.types.NonEmptyStr
+  digest: std.content_hash.ContentHash
+}
+
+type IdentitySpellingCause
+  = IdentitySpellingEmpty
+  | IdentitySpellingHostile
+
+type WorkspaceAttemptDerivation
+  = WorkspaceAttemptAdmitted { attempt: WorkspaceAttempt }
+  | WorkspaceAttemptRefused { subject: String, cause: IdentitySpellingCause }
+
+type WorkspaceKeyDerivation
+  = WorkspaceKeyAdmitted { key: WorkspaceKey }
+  | WorkspaceKeyRefused { slot: String, cause: IdentitySpellingCause }
+
+type WorkspaceInvocationDerivation
+  = WorkspaceInvocationAdmitted { invocation: WorkspaceInvocation }
+  | WorkspaceInvocationRefused { nonce: String, cause: IdentitySpellingCause }
+
+type WorkspaceCandidateDerivation
+  = WorkspaceCandidateAdmitted { candidate: WorkspaceCandidate }
+  | WorkspaceCandidateRefused { revision: String, cause: IdentitySpellingCause }
+
+type ReusableComputationKeyDerivation
+  = ReusableComputationKeyAdmitted { key: ReusableComputationKey }
+  | ReusableComputationKeyRefused { subject: String, cause: IdentitySpellingCause }
+
+fn identity_spelling_cause(spelling: String) -> IdentitySpellingCause? {
+  if spelling == "" {
+    Present { value: IdentitySpellingEmpty }
+  } else if !std.types.path_segment_is_safe(raw: spelling) {
+    Present { value: IdentitySpellingHostile }
+  } else {
+    none
+  }
+}
+
+fn workspace_attempt_of(subject: String) -> WorkspaceAttemptDerivation {
+  match identity_spelling_cause(spelling: subject) {
+    Present { value: cause } => WorkspaceAttemptRefused { subject: subject, cause: cause }
+    Absent => WorkspaceAttemptAdmitted { attempt: WorkspaceAttempt { subject: subject as std.types.NonEmptyStr } }
+  }
+}
+
+fn workspace_key_of(attempt: WorkspaceAttempt, slot: String) -> WorkspaceKeyDerivation {
+  match identity_spelling_cause(spelling: slot) {
+    Present { value: cause } => WorkspaceKeyRefused { slot: slot, cause: cause }
+    Absent => WorkspaceKeyAdmitted { key: WorkspaceKey { attempt: attempt, slot: slot as std.types.NonEmptyStr } }
+  }
+}
+
+fn workspace_key_spelling(key: WorkspaceKey) -> std.types.NonEmptyStr {
+  let subject = key.attempt.subject as String
+  let slot = key.slot as String
+  join(
+    ["A", to_string(length(subject)), ":", subject, "S", to_string(length(slot)), ":", slot],
+    ""
+  ) as std.types.NonEmptyStr
+}
+
+fn workspace_key_split(spelling: String) -> WorkspaceKeyParts? {
+  match read_key_marker(cps: std.coercion.unicode_scalar_unfold(s: spelling as String), marker: code_point(c: "A")) {
+    Absent => none
+    Present { value: after_subject } =>
+      match read_key_field(cps: after_subject.rest) {
+        Absent => none
+        Present { value: subject_part } =>
+          match read_key_marker(cps: subject_part.rest, marker: code_point(c: "S")) {
+            Absent => none
+            Present { value: after_slot } =>
+              match read_key_field(cps: after_slot.rest) {
+                Absent => none
+                Present { value: slot_part } =>
+                  if count(slot_part.rest) > 0 {
+                    none
+                  } else {
+                    Present { value: WorkspaceKeyParts { subject: subject_part.value, slot: slot_part.value } }
+                  }
+              }
+          }
+      }
+  }
+}
+
+type WorkspaceKeyParts {
+  subject: std.types.NonEmptyStr
+  slot: std.types.NonEmptyStr
+}
+
+type KeyFieldRead {
+  value: std.types.NonEmptyStr
+  rest: std.types.List<Int>
+}
+
+type KeyMarkerRead {
+  rest: std.types.List<Int>
+}
+
+fn read_key_marker(cps: std.types.List<Int>, marker: Int) -> KeyMarkerRead? {
+  match cps {
+    Empty => none
+    Cons { head: c, tail: rest } => if c == marker { Present { value: KeyMarkerRead { rest: rest } } } else { none }
+  }
+}
+
+fn read_key_field(cps: std.types.List<Int>) -> KeyFieldRead? {
+  match read_key_digits(cps: cps, acc: []) {
+    Absent => none
+    Present { value: digits } =>
+      match parse_int(s: std.coercion.unicode_scalar_fold(xs: reverse(digits.digits))) {
+        Absent => none
+        Present { value: n } => if n < 1 { none } else { take_key_text(rest: digits.after_digits, remaining: n, acc: []) }
+      }
+  }
+}
+
+type KeyDigitsRead {
+  digits: std.types.List<Int>
+  after_digits: std.types.List<Int>
+}
+
+fn read_key_digits(cps: std.types.List<Int>, acc: std.types.List<Int>) -> KeyDigitsRead? {
+  match cps {
+    Empty => none
+    Cons { head: c, tail: rest } =>
+      if c == code_point(c: ":") {
+        Present { value: KeyDigitsRead { digits: acc, after_digits: rest } }
+      } else if c >= code_point(c: "0") && c <= code_point(c: "9") {
+        read_key_digits(cps: rest, acc: Cons { head: c, tail: acc })
+      } else {
+        none
+      }
+  }
+}
+
+fn take_key_text(rest: std.types.List<Int>, remaining: Int, acc: std.types.List<Int>) -> KeyFieldRead? {
+  if remaining == 0 {
+    Present { value: KeyFieldRead { value: std.coercion.unicode_scalar_fold(xs: reverse(acc)) as std.types.NonEmptyStr, rest: rest } }
+  } else {
+    match rest {
+      Empty => none
+      Cons { head: c, tail: tail } => take_key_text(rest: tail, remaining: remaining - 1, acc: Cons { head: c, tail: acc })
+    }
+  }
+}
+
+fn workspace_invocation_of(key: WorkspaceKey, nonce: String) -> WorkspaceInvocationDerivation {
+  match identity_spelling_cause(spelling: nonce) {
+    Present { value: cause } => WorkspaceInvocationRefused { nonce: nonce, cause: cause }
+    Absent => WorkspaceInvocationAdmitted { invocation: WorkspaceInvocation { key: key, nonce: nonce as std.types.NonEmptyStr } }
+  }
+}
+
+fn workspace_candidate_of(key: WorkspaceKey, revision: String) -> WorkspaceCandidateDerivation {
+  match identity_spelling_cause(spelling: revision) {
+    Present { value: cause } => WorkspaceCandidateRefused { revision: revision, cause: cause }
+    Absent => WorkspaceCandidateAdmitted { candidate: WorkspaceCandidate { key: key, revision: revision as std.types.NonEmptyStr } }
+  }
+}
+
+fn reusable_computation_key_of(subject: String, digest: std.content_hash.ContentHash) -> ReusableComputationKeyDerivation {
+  match identity_spelling_cause(spelling: subject) {
+    Present { value: cause } => ReusableComputationKeyRefused { subject: subject, cause: cause }
+    Absent => ReusableComputationKeyAdmitted { key: ReusableComputationKey { subject: subject as std.types.NonEmptyStr, digest: digest } }
+  }
+}
+
+fn workspace_attempt_subject(attempt: WorkspaceAttempt) -> std.types.NonEmptyStr { attempt.subject }
+fn workspace_key_attempt(key: WorkspaceKey) -> WorkspaceAttempt { key.attempt }
+fn workspace_key_slot(key: WorkspaceKey) -> std.types.NonEmptyStr { key.slot }
+fn workspace_invocation_key(invocation: WorkspaceInvocation) -> WorkspaceKey { invocation.key }
+fn workspace_invocation_nonce(invocation: WorkspaceInvocation) -> std.types.NonEmptyStr { invocation.nonce }
+fn workspace_candidate_key(candidate: WorkspaceCandidate) -> WorkspaceKey { candidate.key }
+fn workspace_candidate_revision(candidate: WorkspaceCandidate) -> std.types.NonEmptyStr { candidate.revision }
+fn reusable_computation_key_subject(key: ReusableComputationKey) -> std.types.NonEmptyStr { key.subject }
+fn reusable_computation_key_digest(key: ReusableComputationKey) -> std.content_hash.ContentHash { key.digest }
+
+fn workspace_invocation_name(invocation: WorkspaceInvocation) -> std.types.NonEmptyStr {
+  let nonce = invocation.nonce as String
+  join(
+    [workspace_key_spelling(key: invocation.key) as String, ".i", to_string(length(nonce)), ":", nonce],
+    ""
+  ) as std.types.NonEmptyStr
+}
+
+fn workspace_candidate_eq(left: WorkspaceCandidate, right: WorkspaceCandidate) -> Bool {
+  (workspace_key_spelling(key: left.key) as String) == (workspace_key_spelling(key: right.key) as String)
+    && (left.revision as String) == (right.revision as String)
+}
+
+fn reusable_computation_key_eq(left: ReusableComputationKey, right: ReusableComputationKey) -> Bool {
+  (left.subject as String) == (right.subject as String)
+    && (std.content_hash.serialize_content_hash(hash: left.digest) as String) == (std.content_hash.serialize_content_hash(hash: right.digest) as String)
+}
+
+fn workspace_fence_scope() -> std.durable_fence.FenceScope {
+  "std.checkpointed_workspace" as std.durable_fence.FenceScope
+}
+
+fn workspace_fence_resource(key: WorkspaceKey) -> std.durable_fence.FenceResource {
+  (workspace_key_spelling(key: key) as String) as std.durable_fence.FenceResource
+}
+
+type WorkspaceWriter sole_constructor {
+  key: WorkspaceKey
+  fence: std.durable_fence.Fence
+}
+
+type WorkspaceWriterDerivation
+  = WorkspaceWriterAdmitted { writer: WorkspaceWriter }
+  | WorkspaceWriterSubjectRefused { subject: String, cause: IdentitySpellingCause }
+  | WorkspaceWriterSlotRefused { slot: String, cause: IdentitySpellingCause }
+  | WorkspaceWriterGenerationRefused { generation: Int }
+
+fn workspace_writer_of(key: WorkspaceKey, generation: Int) -> WorkspaceWriterDerivation {
+  match std.durable_compare_and_set.cas_generation(n: generation) {
+    Absent => WorkspaceWriterGenerationRefused { generation: generation }
+    Present { value: g } => WorkspaceWriterAdmitted { writer: workspace_writer_of_generation(key: key, generation: g) }
+  }
+}
+
+fn workspace_writer_of_generation(key: WorkspaceKey, generation: std.durable_compare_and_set.CasGeneration) -> WorkspaceWriter {
+  WorkspaceWriter {
+    key: key,
+    fence: std.durable_fence.Fence {
+      counter_scope: workspace_fence_scope(),
+      resource: workspace_fence_resource(key: key),
+      generation: generation,
+    },
+  }
+}
+
+fn workspace_writer_key(writer: WorkspaceWriter) -> WorkspaceKey { writer.key }
+fn workspace_writer_fence(writer: WorkspaceWriter) -> std.durable_fence.Fence { writer.fence }
+
+fn workspace_writer_generation(writer: WorkspaceWriter) -> Int {
+  std.durable_fence.fence_generation_count(fence: writer.fence)
+}
+
+fn workspace_writer_of_spelling(subject: String, slot: String, generation: Int) -> WorkspaceWriterDerivation {
+  match workspace_attempt_of(subject: subject) {
+    WorkspaceAttemptRefused { subject: s0, cause: c } => WorkspaceWriterSubjectRefused { subject: s0, cause: c }
+    WorkspaceAttemptAdmitted { attempt: a } =>
+      match workspace_key_of(attempt: a, slot: slot) {
+        WorkspaceKeyRefused { slot: s1, cause: c1 } => WorkspaceWriterSlotRefused { slot: s1, cause: c1 }
+        WorkspaceKeyAdmitted { key: k } => workspace_writer_of(key: k, generation: generation)
+      }
+  }
+}
+
+fn workspace_fence_admits_successor(current: std.durable_fence.Fence, presented: std.durable_fence.Fence) -> Bool {
+  match std.durable_compare_and_set.cas_generation_successor(g: current.generation) {
+    std.durable_compare_and_set.CasSuccessorExhausted { head: _ } => false
+    std.durable_compare_and_set.CasSuccessorGeneration { generation: n } =>
+      std.durable_fence.fence_admits_current(current: std.durable_fence.Fence { counter_scope: current.counter_scope, resource: current.resource, generation: n }, presented: presented)
+  }
+}

@@ -1,47 +1,11 @@
 module gunbc.instruments.layout_migration_map
 
-import std.types { Bool, Int, List, String, Map }
-import std.optional { Absent, Optional, Present }
-import std.algebra { empty_map, map_insert, map_lookup }
-import v2.compiler.source_authority {
-  ascii_case_fold,
-  ModuleFileDerived,
-  ModuleFileNotNamed,
-  ModuleNameDerived,
-  ModuleNameUnderivable,
-  SourceStorageLayout,
-  module_file,
-  module_name_for_file
-}
-import v2.cli.repository_layout {
-  repository_module_file_of_path,
-  repository_path_of_module_file
-}
 
-// THE MOVE-AND-RENAME MAP (gunbc.plans.source_layout_authority (deleted 2026-11-08), Appendix B), COMPUTED. Given each
-// governed module's file and the `module` line it carries, derive where the storage rule puts it
-// and what to do about every file that is elsewhere. The rule itself is source_authority
-// module_file and the path-to-name inverse is module_name_for_file; this module owns only the
-// DISPOSITION of a misplaced file, which is the plan's ruling, not the rule.
-//
-// The map is a construction input. It is derived from the tree it runs on and never committed, so
-// "re-runnable" means regenerated on whatever base the branch is merged onto. Nothing here names a
-// real module: the namespaces the operator ruled name-wins are a data argument, so the generator's
-// own source is untouched by the sweep it performs.
 type MigrationSite {
   path: String
   module: String
 }
 
-// Which of the plan's procedures placed a file. AlreadyPlaced is a file the rule already puts where
-// it is. SameFolderRename (A) renames the file to the rule's name in its own folder. MoveDown (B)
-// moves a file into a folder below its own. FolderEntersName (C) keeps the file and renames the
-// module, because the folder carries structure the name lacks (R6). MoveUp (C-up) is the x/x.dag
-// case where the folder only repeats the module's own name. PathWins and NameWins are the two
-// outcomes for a file on a different branch altogether: the module takes the path's name, or the
-// file moves to the name's path (the namespaces the operator ruled name-wins). RetiredSuffix is a
-// module whose last segment ended in the retired test-file suffix: the module drops it and the file
-// follows the shortened name by the rule.
 type MoveCategory
   = AlreadyPlaced
   | SameFolderRename
@@ -77,10 +41,10 @@ type SitePlacement
   = SitePlaced { change: ModuleMove }
   | SiteUnplaceable { site: MigrationSite, cause: String }
 
-fn last_of(items: List<String>) -> String {
+fn last_of(items: std.types.List<String>) -> String {
   match items |> skip(count(items) - 1) |> first {
-    Present { value: item } => item
-    Absent => ""
+    std.optional.Present { value: item } => item
+    std.optional.Absent => ""
   }
 }
 
@@ -106,31 +70,27 @@ fn is_below(deeper: String, shallower: String) -> Bool {
   deeper.starts_with(prefix: concat(shallower, "/"))
 }
 
-// The repository path the rule gives a module, or the cause it has none.
 type RulePath
   = RulePathDerived { path: String }
   | RulePathUnderivable { cause: String }
 
-fn rule_path_of(layout: SourceStorageLayout, module: String) -> RulePath {
-  match module_file(layout: layout, name: module) {
-    ModuleFileDerived { file: file } => RulePathDerived { path: repository_path_of_module_file(file: file) }
-    ModuleNameUnderivable { name: _, cause: cause } => RulePathUnderivable { cause: cause }
+fn rule_path_of(layout: v2.compiler.source_authority.SourceStorageLayout, module: String) -> RulePath {
+  match v2.compiler.source_authority.module_file(layout: layout, name: module) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => RulePathDerived { path: v2.cli.repository_layout.repository_path_of_module_file(file: file) }
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: cause } => RulePathUnderivable { cause: cause }
   }
 }
 
-// The module name a repository path implies, accepted only when the rule maps that name back to
-// the same path. A path the rule cannot reach (a stem with a dot, a path under no governed tree)
-// has no name; it is refused rather than normalised.
 type PathName
   = PathNamed { module: String }
   | PathUnnamed { cause: String }
 
-fn path_name_of(layout: SourceStorageLayout, path: String) -> PathName {
-  match repository_module_file_of_path(path: path) {
-    Absent => PathUnnamed { cause: "the path lies under no governed tree" }
-    Present { value: file } => match module_name_for_file(layout: layout, file: file) {
-      ModuleFileNotNamed { file: _, cause: cause } => PathUnnamed { cause: cause }
-      ModuleNameDerived { name: name } => match rule_path_of(layout: layout, module: name) {
+fn path_name_of(layout: v2.compiler.source_authority.SourceStorageLayout, path: String) -> PathName {
+  match v2.cli.repository_layout.repository_module_file_of_path(path: path) {
+    std.optional.Absent => PathUnnamed { cause: "the path lies under no governed tree" }
+    std.optional.Present { value: file } => match v2.compiler.source_authority.module_name_for_file(layout: layout, file: file) {
+      v2.compiler.source_authority.ModuleFileNotNamed { file: _, cause: cause } => PathUnnamed { cause: cause }
+      v2.compiler.source_authority.ModuleNameDerived { name: name } => match rule_path_of(layout: layout, module: name) {
         RulePathUnderivable { cause: cause } => PathUnnamed { cause: cause }
         RulePathDerived { path: back } => {
           if back == path { PathNamed { module: name } }
@@ -145,7 +105,7 @@ fn namespace_contains(namespace: String, module: String) -> Bool {
   module == namespace || module.starts_with(prefix: concat(namespace, "."))
 }
 
-fn name_wins_for(name_wins_namespaces: List<String>, module: String) -> Bool {
+fn name_wins_for(name_wins_namespaces: std.types.List<String>, module: String) -> Bool {
   count(name_wins_namespaces |> filter(ns => namespace_contains(namespace: ns, module: module))) > 0
 }
 
@@ -153,18 +113,13 @@ fn placed(site: MigrationSite, new_path: String, new_module: String, category: M
   SitePlaced { change: ModuleMove { old_path: site.path, new_path: new_path, old_module: site.module, new_module: new_module, category: category } }
 }
 
-fn renamed_by_path(layout: SourceStorageLayout, site: MigrationSite, category: MoveCategory) -> SitePlacement {
+fn renamed_by_path(layout: v2.compiler.source_authority.SourceStorageLayout, site: MigrationSite, category: MoveCategory) -> SitePlacement {
   match path_name_of(layout: layout, path: site.path) {
     PathNamed { module: name } => placed(site: site, new_path: site.path, new_module: name, category: category)
     PathUnnamed { cause: cause } => SiteUnplaceable { site: site, cause: cause }
   }
 }
 
-// THE RETIRED SUFFIX IS NOT PART OF A NAME. A test is a declaration with the authored `test`
-// marker, and a file's name carries no status, so the old test-file suffix on the last segment of a
-// module name is a convention's residue and the sweep drops it (operator ruling, this cutover). The
-// shortened name is then placed by the rule like any other, and a name that the shortening makes
-// equal to another module's is the ordinary module collision, which stops the sweep for a decision.
 fn retired_test_suffix() -> String {
   "_test"
 }
@@ -179,11 +134,7 @@ fn without_retired_suffix(module: String) -> String {
   }
 }
 
-// ONE SITE, PLACED. The cases are the plan's procedure in order: already at the rule's position;
-// same folder (A); the rule's folder below the file's (B); the file's folder below the rule's (C,
-// or C-up when the folder only repeats the module's name); otherwise a different branch, decided
-// by namespace.
-fn place_named(layout: SourceStorageLayout, name_wins_namespaces: List<String>, site: MigrationSite) -> SitePlacement {
+fn place_named(layout: v2.compiler.source_authority.SourceStorageLayout, name_wins_namespaces: std.types.List<String>, site: MigrationSite) -> SitePlacement {
   match rule_path_of(layout: layout, module: site.module) {
     RulePathUnderivable { cause: cause } => SiteUnplaceable { site: site, cause: cause }
     RulePathDerived { path: target } => {
@@ -212,27 +163,19 @@ fn place_named(layout: SourceStorageLayout, name_wins_namespaces: List<String>, 
   }
 }
 
-// A MODULE WHOSE SHORTENED NAME IS ANOTHER MODULE'S takes the name the operator decided for it, and
-// its file takes the rule's position for that name. A decision is a typed row, never a guess: a
-// module the retired suffix collides on stops the sweep until a row names it.
 type SuffixDecision {
   module: String
   takes: String
 }
 
-fn place_decided(layout: SourceStorageLayout, site: MigrationSite, takes: String) -> SitePlacement {
+fn place_decided(layout: v2.compiler.source_authority.SourceStorageLayout, site: MigrationSite, takes: String) -> SitePlacement {
   match rule_path_of(layout: layout, module: takes) {
     RulePathUnderivable { cause: cause } => SiteUnplaceable { site: site, cause: cause }
     RulePathDerived { path: path } => SitePlaced { change: ModuleMove { old_path: site.path, new_path: path, old_module: site.module, new_module: takes, category: RetiredSuffix {} } }
   }
 }
 
-// A SITE'S NAME IS ITS MODULE WITHOUT THE RETIRED SUFFIX. The shortened name is placed by the rule;
-// when the placement takes the name from the file's path and the file's stem still carries the
-// suffix, that implied name is shortened the same way and the file takes the rule's position for
-// it, so a file's stem and its name end the same way. A module that only lost the suffix is
-// category E whatever the file then does, since the shortening is what moved it.
-fn place_shortened(layout: SourceStorageLayout, name_wins_namespaces: List<String>, site: MigrationSite) -> SitePlacement {
+fn place_shortened(layout: v2.compiler.source_authority.SourceStorageLayout, name_wins_namespaces: std.types.List<String>, site: MigrationSite) -> SitePlacement {
   let shortened = without_retired_suffix(module: site.module)
   match place_named(layout: layout, name_wins_namespaces: name_wins_namespaces, site: MigrationSite { path: site.path, module: shortened }) {
     SiteUnplaceable { site: _, cause: cause } => SiteUnplaceable { site: site, cause: cause }
@@ -252,20 +195,19 @@ fn place_shortened(layout: SourceStorageLayout, name_wins_namespaces: List<Strin
   }
 }
 
-fn place_site(layout: SourceStorageLayout, name_wins_namespaces: List<String>, decisions: List<SuffixDecision>, site: MigrationSite) -> SitePlacement {
+fn place_site(layout: v2.compiler.source_authority.SourceStorageLayout, name_wins_namespaces: std.types.List<String>, decisions: std.types.List<SuffixDecision>, site: MigrationSite) -> SitePlacement {
   match decisions |> filter(d => d.module == site.module) |> first {
-    Present { value: decision } => place_decided(layout: layout, site: site, takes: decision.takes)
-    Absent => place_shortened(layout: layout, name_wins_namespaces: name_wins_namespaces, site: site)
+    std.optional.Present { value: decision } => place_decided(layout: layout, site: site, takes: decision.takes)
+    std.optional.Absent => place_shortened(layout: layout, name_wins_namespaces: name_wins_namespaces, site: site)
   }
 }
 
-// ---- refusals that need the whole population ----------------------------------------------------
 type MigrationRefusal
   = SiteRefused { path: String, module: String, cause: String }
-  | TargetCollision { new_path: String, sources: List<String> }
-  | ModuleCollision { new_module: String, sources: List<String> }
+  | TargetCollision { new_path: String, sources: std.types.List<String> }
+  | ModuleCollision { new_module: String, sources: std.types.List<String> }
   | TargetOccupied { new_path: String, source: String }
-  | CaseFoldCollision { kind: String, names: List<String> }
+  | CaseFoldCollision { kind: String, names: std.types.List<String> }
   | InstrumentNotInFolder { module: String, path: String }
   | DecisionUnused { module: String }
 
@@ -289,8 +231,8 @@ fn migration_refusal_line(refusal: MigrationRefusal) -> String {
 }
 
 type MigrationPlan
-  = MigrationPlanned { changes: List<ModuleMove> }
-  | MigrationPlanRefused { refusals: List<MigrationRefusal> }
+  = MigrationPlanned { changes: std.types.List<ModuleMove> }
+  | MigrationPlanRefused { refusals: std.types.List<MigrationRefusal> }
 
 type Keyed {
   key: String
@@ -299,42 +241,39 @@ type Keyed {
 
 type Collision {
   key: String
-  members: List<String>
+  members: std.types.List<String>
 }
 
-fn members_of(index: Map<String, List<String>>, key: String) -> List<String> {
-  match map_lookup(m: index, key: key) {
-    Present { value: members } => members
-    Absent => []
+fn members_of(index: std.types.Map<String, std.types.List<String>>, key: String) -> std.types.List<String> {
+  match std.algebra.map_lookup(m: index, key: key) {
+    std.optional.Present { value: members } => members
+    std.optional.Absent => []
   }
 }
 
-fn index_by_key(rows: List<Keyed>) -> Map<String, List<String>> {
-  fold(rows, init: empty_map(), f: (index, row) => map_insert(m: index, key: row.key, value: list_push(members_of(index: index, key: row.key), row.member)))
+fn index_by_key(rows: std.types.List<Keyed>) -> std.types.Map<String, std.types.List<String>> {
+  fold(rows, init: std.algebra.empty_map(), f: (index, row) => std.algebra.map_insert(m: index, key: row.key, value: list_push(members_of(index: index, key: row.key), row.member)))
 }
 
-fn sorted_distinct(values: List<String>) -> List<String> {
+fn sorted_distinct(values: std.types.List<String>) -> std.types.List<String> {
   values |> sort_by(v => v) |> fold(init: [], f: fn(acc, v) {
     if count(acc) > 0 && last_of(items: acc) == v { acc } else { list_push(acc, v) }
   })
 }
 
-// Every key two or more members share, in key order, with its members in member order.
-fn collisions_by_key(rows: List<Keyed>) -> List<Collision> {
+fn collisions_by_key(rows: std.types.List<Keyed>) -> std.types.List<Collision> {
   let index = index_by_key(rows: rows)
   sorted_distinct(values: rows |> map(r => r.key))
     |> filter(key => count(members_of(index: index, key: key)) > 1)
     |> map(key => Collision { key: key, members: members_of(index: index, key: key) |> sort_by(m => m) })
 }
 
-// Groups of distinct names that are equal once folded: what a case-insensitive filesystem would
-// turn into silent overwriting.
-fn case_fold_groups(names: List<String>) -> List<List<String>> {
-  collisions_by_key(rows: sorted_distinct(values: names) |> map(n => Keyed { key: ascii_case_fold(s: n), member: n }))
+fn case_fold_groups(names: std.types.List<String>) -> std.types.List<std.types.List<String>> {
+  collisions_by_key(rows: sorted_distinct(values: names) |> map(n => Keyed { key: v2.compiler.source_authority.ascii_case_fold(s: n), member: n }))
     |> map(c => c.members)
 }
 
-fn placed_changes(placements: List<SitePlacement>) -> List<ModuleMove> {
+fn placed_changes(placements: std.types.List<SitePlacement>) -> std.types.List<ModuleMove> {
   fold(placements, init: [], f: fn(acc, p) {
     match p {
       SitePlaced { change: change } => list_push(acc, change)
@@ -343,7 +282,7 @@ fn placed_changes(placements: List<SitePlacement>) -> List<ModuleMove> {
   })
 }
 
-fn unplaceable_refusals(placements: List<SitePlacement>) -> List<MigrationRefusal> {
+fn unplaceable_refusals(placements: std.types.List<SitePlacement>) -> std.types.List<MigrationRefusal> {
   fold(placements, init: [], f: fn(acc, p) {
     match p {
       SitePlaced { change: _ } => acc
@@ -352,43 +291,43 @@ fn unplaceable_refusals(placements: List<SitePlacement>) -> List<MigrationRefusa
   })
 }
 
-fn instrument_violations(instrument_namespace: String, instrument_folder: String, sites: List<MigrationSite>) -> List<MigrationRefusal> {
+fn instrument_violations(instrument_namespace: String, instrument_folder: String, sites: std.types.List<MigrationSite>) -> std.types.List<MigrationRefusal> {
   sites
     |> filter(s => namespace_contains(namespace: instrument_namespace, module: s.module) && !s.path.starts_with(prefix: concat(instrument_folder, "/")))
     |> map(s => InstrumentNotInFolder { module: s.module, path: s.path })
 }
 
-fn unused_decision_refusals(decisions: List<SuffixDecision>, sites: List<MigrationSite>) -> List<MigrationRefusal> {
+fn unused_decision_refusals(decisions: std.types.List<SuffixDecision>, sites: std.types.List<MigrationSite>) -> std.types.List<MigrationRefusal> {
   decisions
     |> filter(d => count(sites |> filter(s => s.module == d.module)) == 0)
     |> map(d => DecisionUnused { module: d.module })
 }
 
-fn occupied_target_refusals(changes: List<ModuleMove>, occupied: List<String>) -> List<MigrationRefusal> {
-  let occupied_index = fold(occupied, init: empty_map(), f: (index, path) => map_insert(m: index, key: path, value: true))
-  let leaving = fold(changes, init: empty_map(), f: (index, change) => map_insert(m: index, key: change.old_path, value: true))
+fn occupied_target_refusals(changes: std.types.List<ModuleMove>, occupied: std.types.List<String>) -> std.types.List<MigrationRefusal> {
+  let occupied_index = fold(occupied, init: std.algebra.empty_map(), f: (index, path) => std.algebra.map_insert(m: index, key: path, value: true))
+  let leaving = fold(changes, init: std.algebra.empty_map(), f: (index, change) => std.algebra.map_insert(m: index, key: change.old_path, value: true))
   changes
     |> filter(c => c.new_path != c.old_path)
     |> filter(fn(c) {
-      match map_lookup(m: occupied_index, key: c.new_path) {
-        Present { value: _ } => match map_lookup(m: leaving, key: c.new_path) {
-          Present { value: _ } => false
-          Absent => true
+      match std.algebra.map_lookup(m: occupied_index, key: c.new_path) {
+        std.optional.Present { value: _ } => match std.algebra.map_lookup(m: leaving, key: c.new_path) {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
         }
-        Absent => false
+        std.optional.Absent => false
       }
     })
     |> map(c => TargetOccupied { new_path: c.new_path, source: c.old_path })
 }
 
 fn plan_refusals(
-  placements: List<SitePlacement>,
-  sites: List<MigrationSite>,
-  occupied: List<String>,
-  decisions: List<SuffixDecision>,
+  placements: std.types.List<SitePlacement>,
+  sites: std.types.List<MigrationSite>,
+  occupied: std.types.List<String>,
+  decisions: std.types.List<SuffixDecision>,
   instrument_namespace: String,
   instrument_folder: String
-) -> List<MigrationRefusal> {
+) -> std.types.List<MigrationRefusal> {
   let all_changes = placed_changes(placements: placements)
   let by_target = collisions_by_key(rows: all_changes |> map(c => Keyed { key: c.new_path, member: c.old_path }))
     |> map(c => TargetCollision { new_path: c.key, sources: c.members })
@@ -413,18 +352,14 @@ fn plan_refusals(
   )
 }
 
-// THE PLAN. `occupied` is every file path in the inventory (modules and not), so a target that
-// exists but is no module is refused, and a target that is another module's old path is allowed
-// only because that module is moving away. Placement is all-or-nothing: any refusal withholds the
-// whole plan, and the changes are returned in old-path order.
 fn plan_migration(
-  layout: SourceStorageLayout,
-  name_wins_namespaces: List<String>,
-  decisions: List<SuffixDecision>,
+  layout: v2.compiler.source_authority.SourceStorageLayout,
+  name_wins_namespaces: std.types.List<String>,
+  decisions: std.types.List<SuffixDecision>,
   instrument_namespace: String,
   instrument_folder: String,
-  sites: List<MigrationSite>,
-  occupied: List<String>
+  sites: std.types.List<MigrationSite>,
+  occupied: std.types.List<String>
 ) -> MigrationPlan {
   let placements = sites |> map(site => place_site(layout: layout, name_wins_namespaces: name_wins_namespaces, decisions: decisions, site: site))
   let refusals = plan_refusals(placements: placements, sites: sites, occupied: occupied, decisions: decisions, instrument_namespace: instrument_namespace, instrument_folder: instrument_folder)
@@ -439,21 +374,18 @@ fn plan_migration(
   }
 }
 
-// ---- derived views of a plan ---------------------------------------------------------------------
-fn plan_module_renames(changes: List<ModuleMove>) -> List<ModuleMove> {
+fn plan_module_renames(changes: std.types.List<ModuleMove>) -> std.types.List<ModuleMove> {
   changes |> filter(c => c.old_module != c.new_module)
 }
 
-fn plan_file_moves(changes: List<ModuleMove>) -> List<ModuleMove> {
+fn plan_file_moves(changes: std.types.List<ModuleMove>) -> std.types.List<ModuleMove> {
   changes |> filter(c => c.old_path != c.new_path)
 }
 
-fn plan_category_count(changes: List<ModuleMove>, label: String) -> Int {
+fn plan_category_count(changes: std.types.List<ModuleMove>, label: String) -> Int {
   count(changes |> filter(c => move_category_label(category: c.category) == label))
 }
 
-// One line per change, in old-path order: the form the plan is diffed in against any independent
-// derivation.
 fn plan_digest_line(change: ModuleMove) -> String {
   join([change.old_path, change.new_path, change.new_module, move_category_label(category: change.category)], "\t")
 }

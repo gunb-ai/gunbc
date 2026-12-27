@@ -1,0 +1,26 @@
+module gunbc.integration_concern.seed_vs_native_prelude_bound_constructor_binds_in_interpreter_refuses_in_native
+
+
+data seed_vs_native_prelude_bound_constructor_binds_in_interpreter_refuses_in_native: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "seed_vs_native_prelude_bound_constructor_binds_in_interpreter_refuses_in_native",
+  kind: gunbc.integration_concern.SuspectedFork {
+    authorities: gunbc.integration_concern.seed_vs_native_prelude_bound_constructor_authorities,
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Present"),
+    tail: [std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Absent")],
+  },
+  question: "Is a bare Optional constructor (Present / Absent) in a module that never imports std.optional a legal reference? The interpreter prelude binds both names so the bare spelling resolves, while the native claim universe refuses it with an unbound-symbol diagnostic. The same source has two answers depending on which route compiles it.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: gunbc.integration_concern.prelude_bound_constructor_base_revision,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.resolve", decl_name: "unbound_symbol_diagnostic") },
+        tail: [gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity") }],
+      },
+      account: "Seen on the PR #17683 native lane: primitive_projection_row_for_primitive constructs a bare Present { value: row }, and the native claim run refuses at prepare with resolve_reason_unbound_symbol on that Present, while the interpreter route (the seed compile and the run verb) resolves the identical source. The fix is the full path at the use site with zero imports (stern-ant ruling C); this row records the fork the ruling works around.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

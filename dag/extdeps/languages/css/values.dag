@@ -1,40 +1,24 @@
 module extdeps.languages.css.values
 
-import std.types { Int, String, Bool, List }
-import std.decimal { ExactDecimal, exact_decimal_wire }
-import std.optional { Optional, Absent, Present }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/css-values-4"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.css.values",
       decl_name: "CssLength",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
-
-// Cited upstream: W3C CSS Values and Units Module Level 4. A <length> is a magnitude PLUS a unit
-// (gunbc.design_argument::how_to_work Distance Units): px an absolute unit, rem and ch font-relative units — so a length
-// literal like "4px" is a SERIALIZATION of that structure (gunbc.design_argument::minimize_redundancy, decompress the
-// string), never the stored fact. The zero-length rule (section 6.2: for a zero length the unit
-// identifier is optional) is why css_length_wire renders a zero magnitude as bare "0" regardless of
-// unit — grounded spec behavior, not a special case, and the reason authored "0" round-trips
-// byte-exact. <percentage> (gunbc.design_argument::fail_closed) rides the same wire for the register's dimension needs.
-// Forward reading (parsing a CSS value through these rows) is the NAMED later direction (
-// gunbc.design_argument::closed_grounded_substrate, one grammar both ways), not built here.
 
 type CssLengthUnit
   = Px
@@ -76,18 +60,12 @@ fn css_ch(n: Int) -> CssLength {
   CssLength { n: n, unit: Ch }
 }
 
-data css_font_family_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data css_font_family_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/css-fonts-4/#font-family-prop"
   }
 }
-
-// Cited upstream: W3C CSS Fonts Module Level 4, font-family property. A font-family value is a LIST
-// of families: quoted <family-name> strings (NamedFamily, e.g. 'Noto Sans') and bare
-// <generic-family> keywords (GenericFamily: serif/sans-serif/monospace/cursive/fantasy/system-ui),
-// joined by ", ". The stringly "'Noto Sans', system-ui, sans-serif" is the serialization of this
-// list, decompressed here (gunbc.design_argument::minimize_redundancy).
 
 type CssGenericFamily
   = GenericSerif
@@ -114,8 +92,6 @@ type CssFontFamily
   = NamedFamily { name: String }
   | GenericFamily { kind: CssGenericFamily }
 
-// A <family-name> may be written as a string with either quote (css-syntax-3 §4.3.5 string tokens);
-// the quote is the one parameter of the spelling. The served stylesheet uses double quotes.
 type CssStringQuote = SingleQuote | DoubleQuote
 
 fn css_string_quote_char(q: CssStringQuote) -> String {
@@ -133,19 +109,13 @@ fn css_font_family_wire(f: CssFontFamily, quote: CssStringQuote) -> String {
 }
 
 type CssFontStack {
-  families: List<CssFontFamily>
+  families: std.types.List<CssFontFamily>
 }
 
 fn css_font_stack_wire(s: CssFontStack, quote: CssStringQuote) -> String {
   join(map(s.families, f => css_font_family_wire(f: f, quote: quote)), ", ")
 }
 
-// <var> = var( <custom-property-name> , <declaration-value>? ) — CSS Values and Units Level 4
-// §3.10. The custom-property side of the reference is modelled here rather than in
-// extdeps.languages.css.properties, because this module already owns the value grammar the
-// reference substitutes into (§7.1 css-variables-1 puts the substitution where a <value> may
-// appear); properties.dag owns the DECLARATION (CustomProperty), which is the other side of the
-// same fact and already has its own arm. One place knows what a var reference looks like.
 type CssVarRef {
   name: String
 }
@@ -154,26 +124,17 @@ fn css_var_ref_wire(v: CssVarRef) -> String {
   join(["var(--", v.name, ")"], "")
 }
 
-// A <number> with a fractional part (CSS Values and Units Level 4 section 4.1) is carried as an Int of
-// thousandths, so the magnitude stays exact; its wire is css_number_wire (std.decimal.exact_decimal_wire over
-// css_number_fraction_digits places) (the shortest decimal: 0.4, 0.85, 56). A fraction needing more
-// than three places is not representable and is a different Int, never a rounded one.
 data css_number_fraction_digits: Int = 3
 
-// The shortest signed decimal of a thousandths magnitude (std.decimal.exact_decimal_wire: the sign is split
-// off before the digits, which fixed_point_trimmed_wire's non-negative domain does not do).
 fn css_number_wire(milli: Int) -> String {
-  exact_decimal_wire(d: ExactDecimal { units: milli, fraction_digits: css_number_fraction_digits })
+  std.decimal.exact_decimal_wire(d: std.decimal.ExactDecimal { units: milli, fraction_digits: css_number_fraction_digits })
 }
 
-// A length whose magnitude may be fractional (0.4rem). css_length_wire keeps the Int-valued form.
 type CssDecimalLength {
   milli: Int
   unit: CssLengthUnit
 }
 
-// CSS Values 4 section 5.1: a zero <length> may drop its unit, and the served sheet writes bare 0 for
-// zero lengths. A percentage is not a <length>, so 0% keeps its unit.
 fn css_zero_drops_unit(u: CssLengthUnit) -> String {
   match u {
     Px => "0"
@@ -193,9 +154,6 @@ fn css_decimal_length_wire(l: CssDecimalLength) -> String {
   }
 }
 
-// <hsl()> / <hsla()> (CSS Color Level 4 §7, legacy comma syntax). A component is a literal
-// percentage, a bare number, or a var() reference: `hsl(var(--hue-moss), var(--accent-sat), 48%)`
-// is how a hue family is parameterized once and reused. Alpha present selects the hsla() spelling.
 type CssColorComponent
   = ComponentVar { reference: CssVarRef }
   | ComponentPercent { n: Int }
@@ -213,7 +171,7 @@ type CssHsl {
   hue: CssColorComponent
   saturation: CssColorComponent
   lightness: CssColorComponent
-  alpha_milli: Optional<Int>
+  alpha_milli: std.optional.Optional<Int>
 }
 
 fn css_hsl_wire(c: CssHsl) -> String {
@@ -223,7 +181,7 @@ fn css_hsl_wire(c: CssHsl) -> String {
     css_color_component_wire(c: c.lightness),
   ]
   match c.alpha_milli {
-    Absent => join(["hsl(", join(channels, ", "), ")"], "")
-    Present { value: a } => join(["hsla(", join(concat(channels, [css_number_wire(milli: a)]), ", "), ")"], "")
+    std.optional.Absent => join(["hsl(", join(channels, ", "), ")"], "")
+    std.optional.Present { value: a } => join(["hsla(", join(concat(channels, [css_number_wire(milli: a)]), ", "), ")"], "")
   }
 }

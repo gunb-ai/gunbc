@@ -1,0 +1,38 @@
+module gunbc.roadmap.roadmap_observation_index
+
+
+fn index_node_rows<T>(rows: std.types.List<T>, node: fn(T) -> String) -> std.types.Map<String, std.types.List<T>> {
+  let empty: std.types.Map<String, std.types.List<T>> = std.algebra.empty_map()
+  fold(rows, init: empty, f: fn(acc, row) {
+    let key = node(row)
+    match std.algebra.map_lookup(m: acc, key: key) {
+      Present { value: prior } => std.algebra.map_insert(m: acc, key: key, value: concat(prior, [row]))
+      Absent => std.algebra.map_insert(m: acc, key: key, value: [row])
+    }
+  })
+}
+
+fn indexed_node_rows<T>(index: std.types.Map<String, std.types.List<T>>, node_id: String) -> std.types.List<T> {
+  match std.algebra.map_lookup(m: index, key: node_id) {
+    Present { value: rows } => rows
+    Absent => []
+  }
+}
+
+type StandingIndex
+  = StandingsIndexed { rows: std.types.Map<String, std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow>> }
+  | StandingIndexUnobserved { reason: String }
+
+fn index_standings(standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings) -> StandingIndex {
+  match standings {
+    gunbc.roadmap.roadmap_event_log.StandingsObserved { rows } => StandingsIndexed { rows: index_node_rows(rows: rows, node: r => r.identity as String) }
+    gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason } => StandingIndexUnobserved { reason: reason }
+  }
+}
+
+fn indexed_standings_for_node(index: StandingIndex, identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
+  match index {
+    StandingsIndexed { rows } => gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: indexed_node_rows(index: rows, node_id: identity as String) }
+    StandingIndexUnobserved { reason } => gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: reason }
+  }
+}

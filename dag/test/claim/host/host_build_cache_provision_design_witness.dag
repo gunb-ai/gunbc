@@ -1,416 +1,304 @@
 module test.claim.host.host_build_cache_provision_design_witness
 
-import extdeps.cache.github_actions { gha_actions_cache_id }
-import extdeps.cache.sccache {
-  Riscv64,
-  Wasm32,
-  X86_64,
-  sccache_local_id,
-  sccache_release_0_15_0,
-  sccache_release_arch_token,
-  sccache_release_digest,
-}
-import extdeps.container.oci.types { Aarch64 }
-import gunbc.build_cache.build_cache_instance {
-  DesiredRunnerSlot,
-  RetiredRunnerSlot,
-  RunnerSlotIdentity,
-  ServerManagedUnitOwned,
-  ServerRunnerOwned,
-  ci_cache_instance,
-}
-import gunbc.build_cache.build_cache_provision_verdict {
-  BuildCacheDaemonObservation,
-  BuildCacheProvisionConverged,
-  BuildCacheProvisionRefused,
-  DaemonAbsent,
-  DaemonPathShadowed,
-  DaemonStatsOk,
-  DaemonUnsupervised,
-  RefusalCatalogUnknown,
-  RefusalDaemonAbsent,
-  RefusalDaemonMisconfigured,
-  RefusalDaemonUnresponsive,
-  RefusalDaemonUnsupervised,
-  RefusalPathShadowed,
-  RefusalPlacementUnknown,
-  RefusalPrivilegeDenied,
-  RefusalServerRunnerOwned,
-  build_cache_provision_gate_accepts,
-  daemon_absent_refuses_fail_closed,
-  managed_compile_pool_slice_fixture,
-  misconfigured_matches_cited_fragment,
-  provision_build_cache_absorbing_fallback_widen_sketch,
-  provision_build_cache_verdict,
-  stats_ok_lazy_spawned_refuses,
-  stats_ok_placement_unknown_refuses,
-  stats_ok_unit_owned_converges,
-}
-import gunbc.host.build_cache_daemon_ensure { build_cache_fragment_probe, build_cache_matched_stats_fragment, build_cache_two_fragment_capture }
-import gunbc.host.host_build_cache_catalog_gate {
-  ProvisionBuildCacheCatalogRealizable,
-  ProvisionBuildCacheCatalogRefused,
-  provision_build_cache_catalog_gate_verdict,
-  provision_build_cache_unknown_catalog_fixture,
-}
-import gunbc.host.host_build_cache_provision { provision_build_cache_default_effect, provision_build_cache_routes_through_host_effect_apply }
-import gunbc.host.host_effect_realize {
-  build_cache_classifier_covers_every_cited_fragment,
-  build_cache_ensure_ops_rendered,
-  build_cache_install_is_cited_not_package_manager,
-  build_cache_provision_read_back_fails_closed,
-  provision_build_cache_arch_unknown_intent_fixture,
-  provision_build_cache_host_arch,
-  provision_build_cache_witness_intent,
-  realize_provision_build_cache,
-}
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String }
-import gunbc.host.host_effect { EnsureBuildCacheInstance }
-import std.optional { Absent, Present }
-import std.realization_reconcile { NotConverged }
-import std.upsert_decision { Converged }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-// The name said `_in_shell` because the property was asserted on the read-back's script text. It is now
-// asserted on the typed read-back's outcomes, which is the stronger claim: a non-zero exit, a read that
-// could not run, and a read that answered are three different inputs, and only the third may converge.
 test fn design_witness_read_back_fails_closed_on_typed_read_back() -> Bool {
-  build_cache_provision_read_back_fails_closed()
+  gunbc.host.host_effect_realize.build_cache_provision_read_back_fails_closed()
 }
 
 test fn design_witness_unknown_catalog_refuses_at_gate() -> Bool {
-  match provision_build_cache_catalog_gate_verdict(
-    catalog_id: provision_build_cache_unknown_catalog_fixture,
+  match gunbc.host.host_build_cache_catalog_gate.provision_build_cache_catalog_gate_verdict(
+    catalog_id: gunbc.host.host_build_cache_catalog_gate.provision_build_cache_unknown_catalog_fixture,
   ) {
-    ProvisionBuildCacheCatalogRefused { reason: _ } => true
-    ProvisionBuildCacheCatalogRealizable => false
+    gunbc.host.host_build_cache_catalog_gate.ProvisionBuildCacheCatalogRefused { reason: _ } => true
+    gunbc.host.host_build_cache_catalog_gate.ProvisionBuildCacheCatalogRealizable => false
   }
 }
 
 test fn design_witness_known_non_sccache_catalog_refuses_at_gate() -> Bool {
-  match provision_build_cache_catalog_gate_verdict(catalog_id: gha_actions_cache_id) {
-    ProvisionBuildCacheCatalogRefused { reason: reason } =>
-      string_contains(s: reason as String, pattern: "not yet realized")
-    ProvisionBuildCacheCatalogRealizable => false
+  match gunbc.host.host_build_cache_catalog_gate.provision_build_cache_catalog_gate_verdict(catalog_id: extdeps.cache.github_actions.gha_actions_cache_id) {
+    gunbc.host.host_build_cache_catalog_gate.ProvisionBuildCacheCatalogRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "not yet realized")
+    gunbc.host.host_build_cache_catalog_gate.ProvisionBuildCacheCatalogRealizable => false
   }
 }
 
 test fn design_witness_known_non_sccache_catalog_refuses_at_verdict() -> Bool {
-  match provision_build_cache_verdict(
-    catalog_id: gha_actions_cache_id,
-    observed: DaemonStatsOk {
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+    catalog_id: extdeps.cache.github_actions.gha_actions_cache_id,
+    observed: (gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
       stats_line: "compile_requests=1",
-      placement: ServerManagedUnitOwned { unit: managed_compile_pool_slice_fixture },
-    },
+      placement: (gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: gunbc.build_cache.build_cache_provision_verdict.managed_compile_pool_slice_fixture }),
+    }),
   ) {
-    BuildCacheProvisionRefused { cause: RefusalCatalogUnknown, reason: reason } =>
-      string_contains(s: reason as String, pattern: "not yet realized")
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalDaemonAbsent, reason: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalDaemonUnresponsive, reason: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalDaemonMisconfigured, reason: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalPrivilegeDenied, reason: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalPathShadowed, reason: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalDaemonUnsupervised, reason: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalServerRunnerOwned, reason: _ } => false
-    BuildCacheProvisionRefused { cause: RefusalPlacementUnknown, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalCatalogUnknown, reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "not yet realized")
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalDaemonAbsent, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalDaemonUnresponsive, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalDaemonMisconfigured, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalPrivilegeDenied, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalPathShadowed, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalDaemonUnsupervised, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalServerRunnerOwned, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalPlacementUnknown, reason: _ } => false
   }
 }
 
 test fn design_witness_sccache_catalog_passes_gate() -> Bool {
-  match provision_build_cache_catalog_gate_verdict(catalog_id: sccache_local_id) {
-    ProvisionBuildCacheCatalogRealizable => true
-    ProvisionBuildCacheCatalogRefused { reason: _ } => false
+  match gunbc.host.host_build_cache_catalog_gate.provision_build_cache_catalog_gate_verdict(catalog_id: extdeps.cache.sccache.sccache_local_id) {
+    gunbc.host.host_build_cache_catalog_gate.ProvisionBuildCacheCatalogRealizable => true
+    gunbc.host.host_build_cache_catalog_gate.ProvisionBuildCacheCatalogRefused { reason: _ } => false
   }
 }
 
 test fn design_witness_routes_through_host_effect_apply() -> Bool {
-  provision_build_cache_routes_through_host_effect_apply()
+  gunbc.host.host_build_cache_provision.provision_build_cache_routes_through_host_effect_apply()
 }
 
 test fn design_witness_default_effect_pins_sccache_catalog() -> Bool {
-  match provision_build_cache_default_effect(host: "srv1") {
-    EnsureBuildCacheInstance { desired: instance } => instance.implementation == sccache_local_id
+  match gunbc.host.host_build_cache_provision.provision_build_cache_default_effect(host: "srv1") {
+    gunbc.host.host_effect.EnsureBuildCacheInstance { desired: instance } => instance.implementation == extdeps.cache.sccache.sccache_local_id
     _ => false
   }
 }
 
 test fn design_witness_absent_daemon_fail_closed() -> Bool {
-  daemon_absent_refuses_fail_closed()
+  gunbc.build_cache.build_cache_provision_verdict.daemon_absent_refuses_fail_closed()
 }
 
 test fn design_witness_authority_gate_accepts_absent_refusal() -> Bool {
-  build_cache_provision_gate_accepts(
-    catalog_id: sccache_local_id,
-    verdict: provision_build_cache_verdict(
-      catalog_id: sccache_local_id,
-      observed: DaemonAbsent,
+  gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
+    verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      observed: gunbc.build_cache.build_cache_provision_verdict.DaemonAbsent,
     ),
-    observed: DaemonAbsent,
+    observed: gunbc.build_cache.build_cache_provision_verdict.DaemonAbsent,
   )
 }
 
 test fn design_witness_cited_fatal_error_fragment() -> Bool {
-  misconfigured_matches_cited_fragment()
+  gunbc.build_cache.build_cache_provision_verdict.misconfigured_matches_cited_fragment()
 }
 
 test fn design_witness_converged_not_refused_on_ok_stats() -> Bool {
-  match provision_build_cache_verdict(
-    catalog_id: sccache_local_id,
-    observed: DaemonStatsOk {
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
+    observed: (gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
       stats_line: "compile_requests=42",
-      placement: ServerManagedUnitOwned { unit: managed_compile_pool_slice_fixture },
-    },
+      placement: (gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: gunbc.build_cache.build_cache_provision_verdict.managed_compile_pool_slice_fixture }),
+    }),
   ) {
-    BuildCacheProvisionConverged { catalog_id: id, stats_line: _ } => id == sccache_local_id
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: id, stats_line: _ } => id == extdeps.cache.sccache.sccache_local_id
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
   }
 }
 
 test fn design_witness_stats_ok_lazy_spawned_refuses() -> Bool {
-  stats_ok_lazy_spawned_refuses()
+  gunbc.build_cache.build_cache_provision_verdict.stats_ok_lazy_spawned_refuses()
 }
 
 test fn design_witness_stats_ok_active_slot_runner_owned_refuses() -> Bool {
-  match provision_build_cache_verdict(
-    catalog_id: sccache_local_id,
-    observed: DaemonStatsOk {
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
+    observed: (gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
       stats_line: "compile_requests=42",
-      placement: ServerRunnerOwned {
-        slot: RunnerSlotIdentity { host: "srv1", slot_index: 2 },
-        lifecycle: DesiredRunnerSlot,
-      },
-    },
+      placement: (gunbc.build_cache.build_cache_instance.ServerRunnerOwned {
+        slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 2 }),
+        lifecycle: gunbc.build_cache.build_cache_instance.DesiredRunnerSlot,
+      }),
+    }),
   ) {
-    BuildCacheProvisionRefused { cause: RefusalServerRunnerOwned, reason: _ } => true
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalServerRunnerOwned, reason: _ } => true
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
   }
 }
 
 test fn design_witness_stats_ok_placement_unknown_refuses() -> Bool {
-  stats_ok_placement_unknown_refuses()
+  gunbc.build_cache.build_cache_provision_verdict.stats_ok_placement_unknown_refuses()
 }
 
 test fn design_witness_stats_ok_unit_owned_converges() -> Bool {
-  stats_ok_unit_owned_converges()
+  gunbc.build_cache.build_cache_provision_verdict.stats_ok_unit_owned_converges()
 }
 
 fn witness_widen_sketch_fabricates_converged_on_lazy_spawned() -> Bool {
-  match provision_build_cache_absorbing_fallback_widen_sketch(
-    catalog_id: sccache_local_id,
-    observed: DaemonStatsOk {
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
+    observed: (gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
       stats_line: "compile_requests=42",
-      placement: ServerRunnerOwned { slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot },
-    },
+      placement: (gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }), lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot }),
+    }),
   ) {
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
   }
 }
 
 test fn witness_red_control_widen_on_lazy_spawned_rejected_by_gate() -> Bool {
   witness_widen_sketch_fabricates_converged_on_lazy_spawned()
-    && !build_cache_provision_gate_accepts(
-      catalog_id: sccache_local_id,
-      verdict: provision_build_cache_absorbing_fallback_widen_sketch(
-        catalog_id: sccache_local_id,
-        observed: DaemonStatsOk {
+    && !gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+        catalog_id: extdeps.cache.sccache.sccache_local_id,
+        observed: gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
           stats_line: "compile_requests=42",
-          placement: ServerRunnerOwned { slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot },
+          placement: gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot },
         },
       ),
-      observed: DaemonStatsOk {
+      observed: gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
         stats_line: "compile_requests=42",
-        placement: ServerRunnerOwned { slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot },
+        placement: gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot },
       },
     )
-    && build_cache_provision_gate_accepts(
-      catalog_id: sccache_local_id,
-      verdict: provision_build_cache_verdict(
-        catalog_id: sccache_local_id,
-        observed: DaemonStatsOk {
+    && gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+        catalog_id: extdeps.cache.sccache.sccache_local_id,
+        observed: gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
           stats_line: "compile_requests=42",
-          placement: ServerRunnerOwned { slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot },
+          placement: gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot },
         },
       ),
-      observed: DaemonStatsOk {
+      observed: gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk {
         stats_line: "compile_requests=42",
-        placement: ServerRunnerOwned { slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot },
+        placement: gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot },
       },
     )
 }
 
 fn witness_widen_sketch_fabricates_converged_on_absent() -> Bool {
-  match provision_build_cache_absorbing_fallback_widen_sketch(
-    catalog_id: sccache_local_id,
-    observed: DaemonAbsent,
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
+    observed: gunbc.build_cache.build_cache_provision_verdict.DaemonAbsent,
   ) {
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
   }
 }
 
 test fn witness_red_control_widen_on_absent_rejected_by_gate() -> Bool {
   witness_widen_sketch_fabricates_converged_on_absent()
-    && !build_cache_provision_gate_accepts(
-      catalog_id: sccache_local_id,
-      verdict: provision_build_cache_absorbing_fallback_widen_sketch(
-        catalog_id: sccache_local_id,
-        observed: DaemonAbsent,
+    && !gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+        catalog_id: extdeps.cache.sccache.sccache_local_id,
+        observed: gunbc.build_cache.build_cache_provision_verdict.DaemonAbsent,
       ),
-      observed: DaemonAbsent,
+      observed: gunbc.build_cache.build_cache_provision_verdict.DaemonAbsent,
     )
 }
 
-fn path_shadow_observation_fixture() -> BuildCacheDaemonObservation {
-  DaemonPathShadowed { resolved: "/usr/bin/sccache", expected: "/usr/local/bin/sccache" }
+fn path_shadow_observation_fixture() -> gunbc.build_cache.build_cache_provision_verdict.BuildCacheDaemonObservation {
+  gunbc.build_cache.build_cache_provision_verdict.DaemonPathShadowed { resolved: "/usr/bin/sccache", expected: "/usr/local/bin/sccache" }
 }
 
 test fn design_witness_path_shadow_refuses_fail_closed() -> Bool {
-  match provision_build_cache_verdict(
-    catalog_id: sccache_local_id,
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
     observed: path_shadow_observation_fixture(),
   ) {
-    BuildCacheProvisionRefused { cause: RefusalPathShadowed, reason: reason } =>
-      string_contains(s: reason as String, pattern: "/usr/bin/sccache")
-        && string_contains(s: reason as String, pattern: "/usr/local/bin/sccache")
-        && string_contains(s: reason as String, pattern: "Fail-closed")
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalPathShadowed, reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "/usr/bin/sccache")
+        && std.algebra.string_contains(s: reason as String, pattern: "/usr/local/bin/sccache")
+        && std.algebra.string_contains(s: reason as String, pattern: "Fail-closed")
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
   }
 }
 
 test fn design_witness_red_control_widen_on_path_shadow_rejected_by_gate() -> Bool {
-  match provision_build_cache_absorbing_fallback_widen_sketch(
-    catalog_id: sccache_local_id,
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
     observed: path_shadow_observation_fixture(),
   ) {
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
-  } && !build_cache_provision_gate_accepts(
-      catalog_id: sccache_local_id,
-      verdict: provision_build_cache_absorbing_fallback_widen_sketch(
-        catalog_id: sccache_local_id,
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
+  } && !gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+        catalog_id: extdeps.cache.sccache.sccache_local_id,
         observed: path_shadow_observation_fixture(),
       ),
       observed: path_shadow_observation_fixture(),
     )
-    && build_cache_provision_gate_accepts(
-      catalog_id: sccache_local_id,
-      verdict: provision_build_cache_verdict(
-        catalog_id: sccache_local_id,
+    && gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+        catalog_id: extdeps.cache.sccache.sccache_local_id,
         observed: path_shadow_observation_fixture(),
       ),
       observed: path_shadow_observation_fixture(),
     )
 }
 
-// THE PATH-AUTHORITY AND SUPERVISION OBSERVATIONS ARE NOT THE BUILD-CACHE ENSURE'S TO MAKE. Both belong to
-// other authorities: endpoint path state to gunbc.build_cache.build_cache_endpoint_observe (which the
-// realize path already runs as the PRE-flight), and unit supervision to whoever claims a systemd unit -- and
-// neither question can be answered from inside the ensure, because `--show-stats` answers "does something
-// answer this socket", never "who set it up". The retired script printed both kinds of receipt into its own
-// stdout, where a later phase could grep them and read them as evidence; the typed route has no stdout for a
-// phase to lie into, so the claim is now that no such PROBE is even derived.
-//
-// ASSERTED NON-VACUOUSLY, because a `!string_contains` claim is worth nothing if the string simply exists
-// nowhere: each claim first requires text the ensure DOES derive, and the requirement is anchored on the
-// legs the renderer must be looking at, not on text that merely happens to occur somewhere. The
-// path-authority claim anchors on the digest read (a leg the ensure derives precisely because it installs
-// something it has to identify), the supervision claim on the unit reload (a leg it derives precisely
-// because it writes a unit). Both are asserted over the install-needing host, which is the host whose plan
-// is longest, so a probe hidden in a leg only that host exercises still surfaces.
-//
-// The anchor choice is the substance of the guard. An earlier draft of the first claim anchored on
-// `--show-stats`, which is the OBSERVE and READ-BACK command and is not an ensure operation at all -- a
-// non-vacuity guard that can never be satisfied is not a guard, it is a permanently red claim, and it
-// would have been deleted as flaky with its refusal unnoticed.
 test fn design_witness_path_authority_probe_not_derived_by_the_ensure() -> Bool {
   let ops = build_cache_ensure_ops_under_witness()
-  string_contains(s: ops, pattern: "sha256sum")
-    && !string_contains(s: ops, pattern: "path_authority=SHADOWED")
-    && !string_contains(s: ops, pattern: "command -v sccache")
+  std.algebra.string_contains(s: ops, pattern: "sha256sum")
+    && !std.algebra.string_contains(s: ops, pattern: "path_authority=SHADOWED")
+    && !std.algebra.string_contains(s: ops, pattern: "command -v sccache")
 }
 
 test fn design_witness_supervision_probe_not_derived_by_the_ensure() -> Bool {
   let ops = build_cache_ensure_ops_under_witness()
-  string_contains(s: ops, pattern: "daemon-reload")
-    && !string_contains(s: ops, pattern: "is-active")
-    && !string_contains(s: ops, pattern: "pgrep")
+  std.algebra.string_contains(s: ops, pattern: "daemon-reload")
+    && !std.algebra.string_contains(s: ops, pattern: "is-active")
+    && !std.algebra.string_contains(s: ops, pattern: "pgrep")
 }
 
-// THE ENSURE'S DERIVED OPERATIONS, RENDERED FOR READING. The same builder the production oracles use, called
-// with the sccache release's own boundary values and BOTH legs requested (install + unit + restart), so a
-// probe hidden in a leg the witness did not ask for still shows up. The newline join is what stops an
-// assertion matching across two words of one argv.
 fn build_cache_ensure_ops_under_witness() -> String {
-  build_cache_ensure_ops_rendered(
-    instance: ci_cache_instance(host: "srv1"),
-    arch_token: "aarch64" as NonEmptyStr,
-    digest: sccache_release_0_15_0.digest_aarch64,
+  gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
+    instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
+    arch_token: "aarch64" as std.types.NonEmptyStr,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
     install_needed: true,
   )
 }
 
 test fn design_witness_install_is_cited_not_package_manager() -> Bool {
-  build_cache_install_is_cited_not_package_manager()
+  gunbc.host.host_effect_realize.build_cache_install_is_cited_not_package_manager()
 }
 
-// The unit-body-specific construction checks formerly here (execstart-matches-install-path,
-// foreground-supervised, daemon-runs-until-stopped, plus the RED-control unit_self_exiting_sketch
-// fixture reproducing #7206's self-exiting unit) are DROPPED, not relocated, per the A5 grain swap
-// (ProvisionBuildCache -> EnsureBuildCacheInstance): they asserted properties of
-// gunbc.host_build_cache_provision_script's hand-rolled build_cache_systemd_user_unit_body, which
-// no longer exists. The same properties are now independently regression-tested against the real
-// render, gunbc.build_cache.build_cache_unit render_build_cache_unit, in test.claim.build_cache_ensure
-// (witness_the_rendered_unit_is_foreground_supervised,
-// witness_the_generated_unit_reproduces_the_captured_environment) — asserted against a live srv1
-// capture (2026-08-01) rather than a hand-authored sketch, which is a stronger oracle than this
-// file's own string-matching RED control ever was. The incident history (#7206, srv3 2026-07-25,
-// Duration 10min 8.215s status 0) is preserved in gunbc.build_cache.build_cache_unit's own
-// foreground_supervision_note, not duplicated here a second time.
-
-fn unsupervised_observation_fixture() -> BuildCacheDaemonObservation {
-  DaemonUnsupervised { unit: "sccache.service", unit_state: "inactive (dead)" }
+fn unsupervised_observation_fixture() -> gunbc.build_cache.build_cache_provision_verdict.BuildCacheDaemonObservation {
+  gunbc.build_cache.build_cache_provision_verdict.DaemonUnsupervised { unit: "sccache.service", unit_state: "inactive (dead)" }
 }
 
 test fn design_witness_unsupervised_refuses_fail_closed() -> Bool {
-  match provision_build_cache_verdict(
-    catalog_id: sccache_local_id,
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
     observed: unsupervised_observation_fixture(),
   ) {
-    BuildCacheProvisionRefused { cause: RefusalDaemonUnsupervised, reason: reason } =>
-      string_contains(s: reason as String, pattern: "sccache.service")
-        && string_contains(s: reason as String, pattern: "inactive (dead)")
-        && string_contains(s: reason as String, pattern: "Fail-closed")
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: gunbc.build_cache.build_cache_provision_verdict.RefusalDaemonUnsupervised, reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "sccache.service")
+        && std.algebra.string_contains(s: reason as String, pattern: "inactive (dead)")
+        && std.algebra.string_contains(s: reason as String, pattern: "Fail-closed")
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
   }
 }
 
 test fn design_witness_red_control_widen_on_unsupervised_rejected_by_gate() -> Bool {
-  match provision_build_cache_absorbing_fallback_widen_sketch(
-    catalog_id: sccache_local_id,
+  match gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+    catalog_id: extdeps.cache.sccache.sccache_local_id,
     observed: unsupervised_observation_fixture(),
   ) {
-    BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
-    BuildCacheProvisionRefused { cause: _, reason: _ } => false
-  } && !build_cache_provision_gate_accepts(
-      catalog_id: sccache_local_id,
-      verdict: provision_build_cache_absorbing_fallback_widen_sketch(
-        catalog_id: sccache_local_id,
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => true
+    gunbc.build_cache.build_cache_provision_verdict.BuildCacheProvisionRefused { cause: _, reason: _ } => false
+  } && !gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_absorbing_fallback_widen_sketch(
+        catalog_id: extdeps.cache.sccache.sccache_local_id,
         observed: unsupervised_observation_fixture(),
       ),
       observed: unsupervised_observation_fixture(),
     )
-    && build_cache_provision_gate_accepts(
-      catalog_id: sccache_local_id,
-      verdict: provision_build_cache_verdict(
-        catalog_id: sccache_local_id,
+    && gunbc.build_cache.build_cache_provision_verdict.build_cache_provision_gate_accepts(
+      catalog_id: extdeps.cache.sccache.sccache_local_id,
+      verdict: gunbc.build_cache.build_cache_provision_verdict.provision_build_cache_verdict(
+        catalog_id: extdeps.cache.sccache.sccache_local_id,
         observed: unsupervised_observation_fixture(),
       ),
       observed: unsupervised_observation_fixture(),
@@ -418,101 +306,74 @@ test fn design_witness_red_control_widen_on_unsupervised_rejected_by_gate() -> B
 }
 
 test fn design_witness_classifier_covers_every_cited_fragment() -> Bool {
-  build_cache_classifier_covers_every_cited_fragment()
+  gunbc.host.host_effect_realize.build_cache_classifier_covers_every_cited_fragment()
 }
 
-// FIRST MATCH WINS, OVER THE ROW IN ORDER -- the property the old claim asserted by grepping the emitted
-// script for `for frag in` and the absence of `elif`. That assertion was about SHAPE and could be satisfied
-// by an unrolled chain that happened to lack the word `elif`; the typed route has no emitted script to
-// grep, so what is left to assert is the behaviour, which is what the shape was ever for.
-//
-// With a capture containing BOTH cited fragments, the scan must return the FIRST. Last-match, any-match, or
-// a chain built in a different order all fail here, and a row reordered without its consumers would fail
-// too. What this claim can NOT discriminate is a hand-unrolled chain in the same order -- it behaves
-// identically, so no behavioural claim could tell them apart; the thing that made unrolling a real risk was
-// fragments living somewhere other than the cited row, and build_cache_classifier_covers_every_cited_fragment
-// is the claim that catches that.
 test fn design_witness_classifier_is_a_fold_not_an_unrolled_chain() -> Bool {
-  // THE SUBJECT MATTER COMES FROM THE MODULE UNDER TEST, not from a list assembled here. The fragments a
-  // classifier is claimed to scan are the classifier's own data, so the module that owns the classifier hands
-  // them over; a claim that built its own fragment list would be testing its own copy as much as the
-  // classifier.
-  //
-  // WHY THIS IS A FOLD AND NOT AN INDEX: the first cut of this claim reached the two fragments through
-  // `get(xs:, index:)`, which type-checks and then fails at run time — `get` is an algebra FIELD (a receiver
-  // plus a positional Int), not a named-parameter function. The claim came back UNOBSERVED, which is the
-  // verdict a claim that never actually ran receives, and it sat looking enrolled for the whole time. A
-  // permanently-unobserved claim is worse than a red one: red gets read, unobserved gets counted.
-  let probe = build_cache_fragment_probe()
+  let probe = gunbc.host.build_cache_daemon_ensure.build_cache_fragment_probe()
   match probe.first {
-    Absent => false
-    Present { value: a } =>
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
       match probe.second {
-        Absent => false
-        Present { value: b } =>
-          match build_cache_matched_stats_fragment(capture: build_cache_two_fragment_capture(first: a, second: b)) {
-            // THE FIRST MATCH WINS, which is the property under test: a fold that keeps the earliest fragment
-            // rather than the latest. Were the classifier an unrolled chain that tested fragments in reverse,
-            // this would return the second and refuse here.
-            Present { value: got } => got == a
-            Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: b } =>
+          match gunbc.host.build_cache_daemon_ensure.build_cache_matched_stats_fragment(capture: gunbc.host.build_cache_daemon_ensure.build_cache_two_fragment_capture(first: a, second: b)) {
+            std.optional.Present { value: got } => got == a
+            std.optional.Absent => false
           }
       }
   }
 }
 
-// THE FIRST TWO CITED FRAGMENTS, AS A PAIR, taken by INDEX so the claim cannot pass by hard-coding a
-// fragment that happens to be first today. Absent when the row is shorter than two, which the caller fails
-
 test fn design_witness_release_arch_token_is_fail_closed() -> Bool {
-  match sccache_release_arch_token(arch: Aarch64) {
-    Present { value: token } => token as String == "aarch64"
-    Absent => false
-  } && match sccache_release_arch_token(arch: X86_64) {
-    Present { value: token } => token as String == "x86_64"
-    Absent => false
-  } && match sccache_release_arch_token(arch: Riscv64) {
-    Absent => true
-    Present { value: _ } => false
-  } && match sccache_release_arch_token(arch: Wasm32) {
-    Absent => true
-    Present { value: _ } => false
+  match extdeps.cache.sccache.sccache_release_arch_token(arch: extdeps.toolchain.types.Aarch64) {
+    std.optional.Present { value: token } => token as String == "aarch64"
+    std.optional.Absent => false
+  } && match extdeps.cache.sccache.sccache_release_arch_token(arch: extdeps.toolchain.types.X86_64) {
+    std.optional.Present { value: token } => token as String == "x86_64"
+    std.optional.Absent => false
+  } && match extdeps.cache.sccache.sccache_release_arch_token(arch: extdeps.toolchain.types.Riscv64) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  } && match extdeps.cache.sccache.sccache_release_arch_token(arch: extdeps.toolchain.types.Wasm32) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn design_witness_release_digest_is_fail_closed() -> Bool {
-  match sccache_release_digest(rel: sccache_release_0_15_0, arch: Aarch64) {
-    Present { value: d } => d == sccache_release_0_15_0.digest_aarch64
-    Absent => false
-  } && match sccache_release_digest(rel: sccache_release_0_15_0, arch: X86_64) {
-    Present { value: d } => d == sccache_release_0_15_0.digest_x86_64
-    Absent => false
-  } && match sccache_release_digest(rel: sccache_release_0_15_0, arch: Riscv64) {
-    Absent => true
-    Present { value: _ } => false
+  match extdeps.cache.sccache.sccache_release_digest(rel: extdeps.cache.sccache.sccache_release_0_15_0, arch: extdeps.toolchain.types.Aarch64) {
+    std.optional.Present { value: d } => d == extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64
+    std.optional.Absent => false
+  } && match extdeps.cache.sccache.sccache_release_digest(rel: extdeps.cache.sccache.sccache_release_0_15_0, arch: extdeps.toolchain.types.X86_64) {
+    std.optional.Present { value: d } => d == extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64
+    std.optional.Absent => false
+  } && match extdeps.cache.sccache.sccache_release_digest(rel: extdeps.cache.sccache.sccache_release_0_15_0, arch: extdeps.toolchain.types.Riscv64) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn design_witness_arch_unknown_host_refuses_realization() -> Bool {
-  match realize_provision_build_cache(
-    effect_intent: provision_build_cache_arch_unknown_intent_fixture(),
+  match gunbc.host.host_effect_realize.realize_provision_build_cache(
+    effect_intent: gunbc.host.host_effect_realize.provision_build_cache_arch_unknown_intent_fixture(),
   ) {
-    NotConverged { reason: why, applied: _ } =>
-      string_contains(s: why, pattern: "cannot derive a target architecture")
-        && string_contains(s: why, pattern: "no default arch")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
+      std.algebra.string_contains(s: why, pattern: "cannot derive a target architecture")
+        && std.algebra.string_contains(s: why, pattern: "no default arch")
+    std.upsert_decision.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn design_witness_known_arch_host_does_not_refuse_for_arch() -> Bool {
-  match provision_build_cache_host_arch(
-    effect_intent: provision_build_cache_witness_intent(),
+  match gunbc.host.host_effect_realize.provision_build_cache_host_arch(
+    effect_intent: gunbc.host.host_effect_realize.provision_build_cache_witness_intent(),
   ) {
-    Present { value: arch } =>
-      match sccache_release_arch_token(arch: arch) {
-        Present { value: token } => token as String == "aarch64"
-        Absent => false
+    std.optional.Present { value: arch } =>
+      match extdeps.cache.sccache.sccache_release_arch_token(arch: arch) {
+        std.optional.Present { value: token } => token as String == "aarch64"
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }

@@ -1,74 +1,48 @@
 module extdeps.cooling.types
 
-import extdeps.board_authority { BoardAuthorityRef }
-import std.types { NonEmptyStr, Int, Bool, List }
-import std.measure { Watt, watt, RackUnit, Celsius, RevolutionsPerMinute, MillikelvinPerWatt }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding }
-import extdeps.fans.types { FanCatalogRow }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.cpu.types { CpuSocket }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Computer_cooling"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cooling.types",
       decl_name: "CpuCoolerCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-// supported_motherboards is grounded on the board authority reference (extdeps.board_authority), not a bare string: a
-// cooler's supported-board population is the same board identities the fleet already binds, so
-// comparison must not route through label spelling. It was List<NonEmptyStr> carrying
-// "ALTRAD8UD-1L2T", matching neither the board authority arm nor the catalog model_label "ASRock
-// Rack ALTRAD8UD-1L2T" — a String leaf hiding a named part, decomposed at its first consumer,
-// product.cooling_qualification.
 type CpuCoolerCatalogRow {
-  model: NonEmptyStr
-  manufacturer: Vendor<Hardware>
-  socket: CpuSocket
+  model: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  socket: extdeps.cpu.types.CpuSocket
   active_passive_switchable: Bool
-  minimum_rack_units: RackUnit
-  max_design_power: Watt
-  supported_motherboards: List<BoardAuthorityRef>
+  minimum_rack_units: std.measure.RackUnit
+  max_design_power: std.measure.Watt
+  supported_motherboards: std.types.List<extdeps.board_authority.BoardAuthorityRef>
 }
 
-// ONE POINT OF A COOLER'S PUBLISHED THERMAL-RESISTANCE CURVE: at this fan speed, the cooler holds a rise of
-// `resistance` per watt carried. Dynatron prints these as "Thermal Resistance (C/W) vs. Fan Speed"; the curve is
-// the cooler's upstream fact, and how it is extended between and beyond its points is a product law
-// (product.cooler_heat_rejection), never a field here.
 type CoolerResistancePoint {
-  fan_speed: RevolutionsPerMinute
-  resistance: MillikelvinPerWatt
+  fan_speed: std.measure.RevolutionsPerMinute
+  resistance: std.measure.MillikelvinPerWatt
 }
 
-// THE AMBIENT THE CURVE WAS MEASURED AT, when the sheet says. The A26 and A38 sheets label their axis "at 35 C
-// ambient temperature"; the A50 sheet prints the same kind of curve with no ambient, and an unstated ambient is
-// its own arm rather than an assumed 35.
 type CoolerResistanceAmbient
-  = CoolerAmbientStated { ambient: Celsius }
+  = CoolerAmbientStated { ambient: std.measure.Celsius }
   | CoolerAmbientUnstated
 
-// A COOLER'S PUBLISHED RESISTANCE CURVE, with the fan it was measured with. The fan is its own upstream subject
-// (extdeps.fans.types), so the curve names the fan row rather than restating its speeds: the speed the curve's
-// slowest and fastest points sit at is the curve's, and the fan's floor and maximum are the fan row's.
 type CoolerPublishedResistanceCurve {
   cooler: CpuCoolerCatalogRow
-  fan: FanCatalogRow
+  fan: extdeps.fans.types.FanCatalogRow
   ambient: CoolerResistanceAmbient
-  points: List<CoolerResistancePoint>
-  standing: CitedFigureStanding
+  points: std.types.List<CoolerResistancePoint>
+  standing: extdeps.external_authority.CitedFigureStanding
 }

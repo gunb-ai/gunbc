@@ -1,64 +1,21 @@
 module gunbc.deployed_tree_remote
 
-import std.types { String, NonEmptyStr, FilePath, Int, Bool }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.git {
-  GitRemoteName,
-  GitRemoteUrlAt,
-  GitRemoteUrlMember,
-  GitRemoteUrlObservation,
-  GitRemoteUrlObserved,
-  GitRemoteUrlAbsent,
-  GitRemoteUrlRepositoryUnusable,
-  GitRemoteUrlReadRefused,
-  git_remote_url_observation_of,
-  git_remote_url_config_key,
-}
-import extdeps.github.github { github_https_clone_url }
-import gunbc.repository { gunbc_repository }
 
-// WHY A DEPLOYED TREE NEEDS A REMOTE AT ALL, since it never fetches.
-//
-// `gunbc.fleet.origin_main_revision_observe` reads origin/main with `git ls-remote origin`, a network
-// call THROUGH A CONFIGURED REMOTE. The belt makes that observation every tick, so a deployed tree
-// with no remote cannot answer it and the belt refuses -- spawn and reap withheld, every roadmap
-// node rendering a fault. Measured on srv1 2026-08-18: `/opt/gunbc-green/gunbc` carried no
-// `.git/config` at all, while `/opt/gunbc/gunbc` carried a working one because it predates the
-// sync whitelist and was cloned by hand.
-//
-// THE REMOTE IS ABSENT BY DESIGN, NOT BY ACCIDENT, which is why it is written rather than synced.
-// `live_deploy.emit` `tree_sync_git_whitelist_note` excludes `.git/config` from the tree sync
-// because a blanket sync was once found carrying a live Actions extraheader token into the service
-// tree. That exclusion is correct and untouched here. The whitelist's reasoning enumerated the
-// belt's SPAWN path -- `git worktree add` resolves origin/main from refs/remotes/origin/*, which do
-// sync and need no configured remote -- and the observation path was never checked against it. So
-// the deploy produced a tree structurally incapable of an observation the belt makes every sixty
-// seconds.
-//
-// Writing one derived key cannot reintroduce the leak the whitelist closed: the value is projected
-// from `gunbc_repository` through `github_https_clone_url`, a public HTTPS URL that is a function
-// of owner and name. Nothing upstream of it is a secret, and no file is copied from the runner.
+data deployed_tree_remote_name: extdeps.git.GitRemoteName = "origin" as extdeps.git.GitRemoteName
 
-data deployed_tree_remote_name: GitRemoteName = "origin" as GitRemoteName
-
-// NO FETCH REFSPEC IS WRITTEN, DELIBERATELY. `ls-remote` needs the URL alone, and
-// `live_deploy.emit` `emit_artifact_upsert` records in its annotation that this host performs no
-// fetch -- its
-// remote-tracking refs arrive through the additive .git sync, which is their authority. A refspec
-// would advertise a fetch that must not happen, and a fetch here would overwrite exactly those refs.
-fn deployed_tree_remote_desired(repository_path: FilePath) -> GitRemoteUrlMember {
-  GitRemoteUrlMember {
-    at: GitRemoteUrlAt { repository_path: repository_path, name: deployed_tree_remote_name },
-    url: github_https_clone_url(repo: gunbc_repository),
+fn deployed_tree_remote_desired(repository_path: std.types.FilePath) -> extdeps.git.GitRemoteUrlMember {
+  extdeps.git.GitRemoteUrlMember {
+    at: extdeps.git.GitRemoteUrlAt { repository_path: repository_path, name: deployed_tree_remote_name },
+    url: extdeps.github.github.github_https_clone_url(repo: gunbc.repository.gunbc_repository),
   }
 }
 
-fn observe_deployed_tree_remote(at: GitRemoteUrlAt) -> GitRemoteUrlObservation {
-  let result = git.Core.RemoteUrlIn(
+fn observe_deployed_tree_remote(at: extdeps.git.GitRemoteUrlAt) -> extdeps.git.GitRemoteUrlObservation {
+  let result = extdeps.git.git.Core.RemoteUrlIn(
     repository_path: at.repository_path as String,
     remote: at.name as String,
   )
-  git_remote_url_observation_of(
+  extdeps.git.git_remote_url_observation_of(
     at: at,
     exit_code: result.exit_code,
     stderr: result.stderr,
@@ -66,26 +23,21 @@ fn observe_deployed_tree_remote(at: GitRemoteUrlAt) -> GitRemoteUrlObservation {
   )
 }
 
-// A ZERO EXIT FROM THE SETTER IS NOT CONVERGENCE. `git config` answering 0 says the command was
-// accepted, not that the repository now holds the value -- and this module exists because a
-// plausible-looking success masked a tree that could not answer. So `Converged` is reachable only
-// through an INDEPENDENT read-back whose observed URL equals the desired one exactly. Every other
-// path is a distinct, located refusal rather than a shrug.
 type DeployedTreeRemoteOutcome
-  = RemoteAlreadyConverged { member: GitRemoteUrlMember }
-  | RemoteConverged { member: GitRemoteUrlMember, previous: GitRemoteUrlObservation }
-  | RemoteSetRefused { at: GitRemoteUrlAt, stderr: String }
-  | RemoteReadBackAbsent { at: GitRemoteUrlAt }
-  | RemoteReadBackMismatched { at: GitRemoteUrlAt, expected: NonEmptyStr, observed: NonEmptyStr }
-  | RemoteReadBackRefused { at: GitRemoteUrlAt, exit_code: Int, stderr: String }
-  | RemoteRepositoryUnusable { at: GitRemoteUrlAt, exit_code: Int, stderr: String }
+  = RemoteAlreadyConverged { member: extdeps.git.GitRemoteUrlMember }
+  | RemoteConverged { member: extdeps.git.GitRemoteUrlMember, previous: extdeps.git.GitRemoteUrlObservation }
+  | RemoteSetRefused { at: extdeps.git.GitRemoteUrlAt, stderr: String }
+  | RemoteReadBackAbsent { at: extdeps.git.GitRemoteUrlAt }
+  | RemoteReadBackMismatched { at: extdeps.git.GitRemoteUrlAt, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | RemoteReadBackRefused { at: extdeps.git.GitRemoteUrlAt, exit_code: Int, stderr: String }
+  | RemoteRepositoryUnusable { at: extdeps.git.GitRemoteUrlAt, exit_code: Int, stderr: String }
 
 fn deployed_tree_remote_read_back(
-  desired: GitRemoteUrlMember,
-  previous: GitRemoteUrlObservation,
+  desired: extdeps.git.GitRemoteUrlMember,
+  previous: extdeps.git.GitRemoteUrlObservation,
 ) -> DeployedTreeRemoteOutcome {
   match observe_deployed_tree_remote(at: desired.at) {
-    GitRemoteUrlObserved { member: observed } => {
+    extdeps.git.GitRemoteUrlObserved { member: observed } => {
       let seen = observed.url as String
       let want = desired.url as String
       if seen == want {
@@ -98,21 +50,21 @@ fn deployed_tree_remote_read_back(
         }
       }
     }
-    GitRemoteUrlAbsent { at: at } => RemoteReadBackAbsent { at: at }
-    GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlAbsent { at: at } => RemoteReadBackAbsent { at: at }
+    extdeps.git.GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
       RemoteRepositoryUnusable { at: at, exit_code: c, stderr: e }
-    GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
       RemoteReadBackRefused { at: at, exit_code: c, stderr: e }
   }
 }
 
 fn deployed_tree_remote_write(
-  desired: GitRemoteUrlMember,
-  previous: GitRemoteUrlObservation,
+  desired: extdeps.git.GitRemoteUrlMember,
+  previous: extdeps.git.GitRemoteUrlObservation,
 ) -> DeployedTreeRemoteOutcome {
-  let set = git.Core.ConfigLocalSetInRepo(
+  let set = extdeps.git.git.Core.ConfigLocalSetInRepo(
     repo: desired.at.repository_path,
-    key: git_remote_url_config_key(name: desired.at.name) as String,
+    key: extdeps.git.git_remote_url_config_key(name: desired.at.name) as String,
     value: desired.url as String,
   )
   if set.success {
@@ -122,15 +74,11 @@ fn deployed_tree_remote_write(
   }
 }
 
-// NO WRITE HAPPENS AGAINST STATE THAT WAS NOT OBSERVED. An unusable repository and a refused read
-// return without touching anything: rendering either as "the remote is simply absent" would be the
-// empty-observation narrow -- a read that could not answer, reported as the answer -- and would
-// license a config write into a path the planner never established was a repository.
-fn ensure_deployed_tree_remote(repository_path: FilePath) -> DeployedTreeRemoteOutcome {
+fn ensure_deployed_tree_remote(repository_path: std.types.FilePath) -> DeployedTreeRemoteOutcome {
   let desired = deployed_tree_remote_desired(repository_path: repository_path)
   let observed = observe_deployed_tree_remote(at: desired.at)
   match observed {
-    GitRemoteUrlObserved { member: current } => {
+    extdeps.git.GitRemoteUrlObserved { member: current } => {
       let seen = current.url as String
       let want = desired.url as String
       if seen == want {
@@ -139,10 +87,10 @@ fn ensure_deployed_tree_remote(repository_path: FilePath) -> DeployedTreeRemoteO
         deployed_tree_remote_write(desired: desired, previous: observed)
       }
     }
-    GitRemoteUrlAbsent { at: _ } => deployed_tree_remote_write(desired: desired, previous: observed)
-    GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlAbsent { at: _ } => deployed_tree_remote_write(desired: desired, previous: observed)
+    extdeps.git.GitRemoteUrlRepositoryUnusable { at: at, exit_code: c, stderr: e } =>
       RemoteRepositoryUnusable { at: at, exit_code: c, stderr: e }
-    GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
+    extdeps.git.GitRemoteUrlReadRefused { at: at, exit_code: c, stderr: e } =>
       RemoteReadBackRefused { at: at, exit_code: c, stderr: e }
   }
 }
@@ -169,38 +117,25 @@ fn deployed_tree_remote_outcome_text(outcome: DeployedTreeRemoteOutcome) -> Stri
   }
 }
 
-fn deployed_tree_remote_exit(outcome: DeployedTreeRemoteOutcome) -> ProcessExit {
+fn deployed_tree_remote_exit(outcome: DeployedTreeRemoteOutcome) -> std.process.ProcessExit {
   match outcome {
-    RemoteAlreadyConverged { member: _ } => ExitSuccess
-    RemoteConverged { member: _, previous: _ } => ExitSuccess
+    RemoteAlreadyConverged { member: _ } => std.process.ExitSuccess
+    RemoteConverged { member: _, previous: _ } => std.process.ExitSuccess
     RemoteSetRefused { at: _, stderr: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteReadBackAbsent { at: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteReadBackMismatched { at: _, expected: _, observed: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteReadBackRefused { at: _, exit_code: _, stderr: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
     RemoteRepositoryUnusable { at: _, exit_code: _, stderr: _ } =>
-      ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
+      std.process.ExitFailure { code: 1, reason: deployed_tree_remote_outcome_text(outcome: outcome) }
   }
 }
 
-// THE UNIT'S ENTRY. The repository path is supplied by the caller rather than derived from an
-// instance roster, because the executor is a unit belonging to ONE instance whose ExecStart
-// already names the tree it converges -- deriving it here would re-answer a question the unit is
-// the authority for, and get it wrong on a host running two slots.
-//
-// CORRECTED 2026-08-19: this said the executor is "the tree-sync unit". It is not, and the
-// difference is why a separate member exists. Tree-sync is started inside the GunbcSourceTree
-// step, FIRST in deployment_owned_steps while ServeBinary is second, so on a fresh instance the
-// gunbc binary this entry needs does not exist yet and the leg would red the first deploy of every
-// new slot. The executor is the dedicated DeployedTreeRemoteUnit (live_deploy.spec
-// deployment_tree_remote_unit_name), ordered third so the binary is a precondition the membership
-// itself establishes. The argument above survives -- the caller still knows its own tree -- but
-// the sentence named the wrong caller.
-fn ensure_deployed_tree_remote_wet(repository_path: String) -> ProcessExit {
+fn ensure_deployed_tree_remote_wet(repository_path: String) -> std.process.ProcessExit {
   deployed_tree_remote_exit(
-    outcome: ensure_deployed_tree_remote(repository_path: repository_path as FilePath),
+    outcome: ensure_deployed_tree_remote(repository_path: repository_path as std.types.FilePath),
   )
 }

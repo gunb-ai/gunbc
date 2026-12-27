@@ -1,0 +1,142 @@
+module test.claim.emit.workspace_final_files_render_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data subject_source: String =
+  "module wff_subject\nimport std.types { Int }\nfn wff_subject(x: Int) -> Int { x }\n"
+
+fn subject_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(subject_source))
+}
+
+test data w_standalone_renders_the_crate_root: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(subject_fixture(), ["src/lib.rs"])
+
+test data w_standalone_renders_the_population_manifest: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(subject_fixture(), ["src/emitted_population.rs"])
+
+test data w_module_body_is_rendered: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(subject_fixture(), "src/wff_subject.rs", ["pub fn wff_subject"], [])
+
+test fn placement_supersedes_the_crate_root() -> Bool {
+  match v1.compiler.emitted_workspace.emitted_file_placement(file: (v1.std.core.TextFile { path: v1.compiler.emitted_workspace.emitted_workspace_crate_root_path(), content: "" })) {
+    v1.compiler.emitted_workspace.PlacedSuperseded => true
+    _ => false
+  }
+}
+
+test fn placement_supersedes_the_population_manifest() -> Bool {
+  match v1.compiler.emitted_workspace.emitted_file_placement(file: (v1.std.core.TextFile { path: v1.compiler.emit_rust.emitted_population_manifest_path(), content: "" })) {
+    v1.compiler.emitted_workspace.PlacedSuperseded => true
+    _ => false
+  }
+}
+
+fn chain_basenames() -> std.types.List<String> { ["fx_a", "fx_b", "fx_c", "v1_rt"] }
+
+fn chain_edges() -> std.types.List<gunbc.rust_emitted_edge.EmittedEdge> {
+  concat(
+    ["fx_a", "fx_b", "fx_c"] |> flat_map(m => gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: m)),
+    [
+      gunbc.rust_emitted_edge.declared_import_edge(from: "fx_a", to_module: "fx_b"),
+      gunbc.rust_emitted_edge.declared_import_edge(from: "fx_b", to_module: "fx_c"),
+      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "fx_a", to_module: "fx_b"),
+      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "fx_b", to_module: "fx_c")
+    ]
+  )
+}
+
+fn omitted_basenames() -> std.types.List<String> { ["fx_a", "fx_b", "v1_rt"] }
+
+fn omitted_edges() -> std.types.List<gunbc.rust_emitted_edge.EmittedEdge> {
+  concat(
+    ["fx_a", "fx_b"] |> flat_map(m => gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: m)),
+    [
+      gunbc.rust_emitted_edge.declared_import_edge(from: "fx_a", to_module: "fx_b"),
+      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "fx_a", to_module: "fx_b")
+    ]
+  )
+}
+
+fn prelude_only_edges() -> std.types.List<gunbc.rust_emitted_edge.EmittedEdge> {
+  ["fx_a", "fx_b", "fx_c"] |> flat_map(m => gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: m))
+}
+
+fn row_digest(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> String {
+  rows
+    |> map(r =>
+      concat(
+        r.crate_dir,
+        ":",
+        (r.modules |> join(separator: ",")),
+        ":",
+        (r.reexport_packages |> join(separator: ","))
+      )
+    )
+    |> join(separator: "|")
+}
+
+test fn omitting_a_placed_module_changes_the_workspace() -> Bool {
+  match gunbc.emitted_crate_workspace.emitted_workspace_plan_from_emission(
+    emitted_basenames: chain_basenames(),
+    edges: chain_edges(),
+    target_crate_count: 3
+  ) {
+    gunbc.emitted_crate_workspace.EmittedWorkspacePlanned { plan: full } =>
+      match gunbc.emitted_crate_workspace.emitted_workspace_plan_from_emission(
+        emitted_basenames: omitted_basenames(),
+        edges: omitted_edges(),
+        target_crate_count: 3
+      ) {
+        gunbc.emitted_crate_workspace.EmittedWorkspacePlanned { plan: fewer } => row_digest(full.rows) != row_digest(fewer.rows)
+        gunbc.emitted_crate_workspace.EmittedWorkspaceRefused { cause: _ } => false
+      }
+    gunbc.emitted_crate_workspace.EmittedWorkspaceRefused { cause: _ } => false
+  }
+}
+
+test fn changing_the_dependency_list_changes_the_workspace() -> Bool {
+  match gunbc.emitted_crate_workspace.emitted_workspace_plan_from_emission(
+    emitted_basenames: chain_basenames(),
+    edges: chain_edges(),
+    target_crate_count: 3
+  ) {
+    gunbc.emitted_crate_workspace.EmittedWorkspacePlanned { plan: with_deps } =>
+      match gunbc.emitted_crate_workspace.emitted_workspace_plan_from_emission(
+        emitted_basenames: chain_basenames(),
+        edges: prelude_only_edges(),
+        target_crate_count: 3
+      ) {
+        gunbc.emitted_crate_workspace.EmittedWorkspacePlanned { plan: without_deps } =>
+          row_digest(with_deps.rows) != row_digest(without_deps.rows)
+        gunbc.emitted_crate_workspace.EmittedWorkspaceRefused { cause: _ } => false
+      }
+    gunbc.emitted_crate_workspace.EmittedWorkspaceRefused { cause: _ } => false
+  }
+}
+
+test fn an_unplaceable_emitted_path_is_refused() -> Bool {
+  match v1.compiler.emitted_workspace.emitted_workspace_realization_of(
+    files: [(v1.std.core.TextFile { path: "weird/thing/no_place.rs", content: "x" })],
+    edges: [],
+    rust_crate: (gunbc.rust_emitted_crate.EmittedRustCrate {
+      crate_name: "fx",
+      demand: (gunbc.rust_emitted_crate.EmittedCrateDependencyDemand { renders_clap_cli: false, renders_async_services: false })
+    }),
+    bin_name: "fx"
+  ) {
+    v1.compiler.emitted_workspace.EmittedWorkspaceRealizationRefused { cause: v1.compiler.emitted_workspace.EmittedWorkspaceFileUnplaced { path: _ } } => true
+    _ => false
+  }
+}
+
+test fn the_plan_projection_points_at_this_witness() -> Bool {
+  let ops = gunbc.planning.plan_as_roadmap.validations_of(p: gunbc.planning.piece.ci_workspace_final_files.ci_workspace_final_files)
+  count(ops) == 1 && all(ops, op => match op {
+    gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry, function } =>
+      (entry as String) == "dag/test/claim/emit/workspace_final_files_render_witness.dag"
+        && (function as String) == "all"
+    _ => false
+  })
+}

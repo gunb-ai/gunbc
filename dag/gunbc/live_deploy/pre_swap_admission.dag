@@ -1,92 +1,5 @@
 module gunbc.live_deploy.pre_swap_admission
 
-import std.types { String, Bool, Int, NonEmptyStr, GitRef, List }
-import std.algebra { trim, string_contains }
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Present, Absent }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { content_hash_tagged_structural, content_hash_atom }
-import gunbc.live_deploy.desired {
-  DesiredDeployment,
-  selected_deployment_spec,
-  desired_deployment_roster,
-  instance_id_text,
-}
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_serve_source_roots }
-import gunbc.live_deploy.emit {
-  live_deploy_ingress_argv_segments,
-  live_deploy_ingress_limit_argv_segments,
-  live_deploy_serve_unit_ingress_args,
-  ingress_limit_ms,
-}
-import gunbc.http_ingress {
-  HttpIngressListener,
-  HttpIngressUnixSocket,
-  http_ingress_unix_socket_mode,
-  http_ingress_binding_arguments,
-}
-import gunbc.instruments.host_prelude { witness_bin_release_path }
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.actions_run_binding {
-  json_required_string_member,
-  JsonStringMemberFound,
-  JsonStringMemberRefused,
-}
-import gunbc.fleet.fleet_converge_receipt {
-  receipt_int_member,
-  ReceiptIntFound,
-  ReceiptIntRefused,
-}
-import extdeps.gunbc
-import extdeps.shell
-import extdeps.git
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.sha256sum {
-  sha256sum_file_digest_via_shell,
-  Sha256FileDigest,
-  Sha256FileDigestUnavailable,
-}
-import extdeps.languages.json.emit { JsonValue, json_kv, json_string, json_object, json_array, JsonArray, JsonString, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_field, JsonFieldRead, FieldRead,
-}
-import extdeps.git.inspect {
-  merge_base_outcome,
-  MergeBaseOutcome,
-  MergeBaseReported,
-  NoCommonAncestor,
-  MergeBaseRefused,
-}
-
-// PRE-MUTATION ADMISSION FOR A LIVE SWAP. Two observed holes, one decision, used by the CI
-// transaction, the operator-local converge deploy, and the desired-instance apply. Nothing here
-// mutates a host; a refusal is the only answer a wet caller may act on besides proceed.
-//
-// (1) SERVE-ENTRY COMPILE. A revision whose server did not compile (a source annotation inside a
-// fn body) was installed; the new process crash-looped; deploy learned this only at readiness.
-// The candidate's declared serve entry file (DeploymentServiceConfig.serve_entry, the same
-// path ExecStart binds) is compiled before any apply fold runs. The path is a spec fact, not
-// a reverse lookup of a module name (gunbc.design_argument::single_authority: paths follow names; this does not invent a
-// second path-to-name table).
-//
-// THE COMPILE IS THE CANDIDATE COMPILER'S OWN, OVER THE SERVE ROUTE'S CLOSURE. The candidate's
-// gunbc compiles the entry under deployment_serve_source_roots (the roots ExecStart passes to
-// `serve`) to the dag target, and its exit status is the verdict. An earlier cut fed the file's
-// text to the compile_dag_diagnostic_census builtin, whose declared scope is a synthetic
-// single-module source on the Rust render target and which states it says nothing about the
-// interpreter's disposition of the same program, so it refused real candidates whose serve entry
-// compiles clean. What this
-// still cannot see is a failure of `serve` itself after its compile (a bind, a listener); that
-// stays with readiness after the swap.
-//
-// (2) TARGET-BOUND BRANCH. Operator 2026-10-09 let an empty --candidate-branch admit any nonempty
-// checkout (fleet_converge_deploy_branch_admits). Operator 2026-10-13 (gunbc.design_ruling
-// production_is_main_only_lab_admits_integration) narrows that: each DesiredDeployment row
-// carries the one NonEmptyStr branch it admits. There is no class default. Since 2026-11-22 every row
-// admits main: the lab's integration branch is retired (gunbc.design_ruling
-// lab_tracks_main_lab_dev_retired_2026_11_22), and the lab's row reads main from its instance.
-// The CLI flag check remains a second, optional equality; it does not widen the row.
 
 type TargetBranchAdmission
   = TargetBranchAdmitted
@@ -94,16 +7,16 @@ type TargetBranchAdmission
 
 type ServeEntryCompileVerdict
   = ServeEntryCompileAdmitted
-  | ServeEntryCompileBlocked { blocking: Int, diagnostics: List<String> }
+  | ServeEntryCompileBlocked { blocking: Int, diagnostics: std.types.List<String> }
   | ServeEntryCompileUnobserved { detail: String }
 
 type PreSwapAdmission
   = PreSwapAdmitted
   | PreSwapRefused { reason: String }
 
-fn target_branch_admission(admitted: NonEmptyStr, observed: String) -> TargetBranchAdmission {
-  let required = trim(s: admitted as String)
-  let seen = trim(s: observed)
+fn target_branch_admission(admitted: std.types.NonEmptyStr, observed: String) -> TargetBranchAdmission {
+  let required = std.algebra.trim(s: admitted as String)
+  let seen = std.algebra.trim(s: observed)
   if seen != "" && seen == required {
     TargetBranchAdmitted
   } else {
@@ -119,9 +32,6 @@ fn target_branch_admission(admitted: NonEmptyStr, observed: String) -> TargetBra
   }
 }
 
-// The verdict is the compiler's own: exit 0 admits whatever it printed; a nonzero exit with error
-// lines is blocked and carries them; a nonzero exit with none (the binary missing, a spawn
-// failure) is unobserved, never admitted.
 fn serve_entry_compile_verdict_of(exit_success: Bool, exit_code: Int, stderr: String) -> ServeEntryCompileVerdict {
   let errors = filter(split(s: stderr, sep: "\n"), l => starts_with(s: l, prefix: "error"))
   if exit_success {
@@ -131,210 +41,64 @@ fn serve_entry_compile_verdict_of(exit_success: Bool, exit_code: Int, stderr: St
   } else {
     ServeEntryCompileUnobserved { detail: join([
       "the serve-entry compile exited ",
-      int_to_decimal_string(value: exit_code),
+      std.integer.int_to_decimal_string(value: exit_code),
       " with no error line",
     ], "") }
   }
 }
 
-// A refusal names what blocked it: the compiler's first eight error lines, then how many it left out.
 data serve_entry_blocking_lines_shown: Int = 8
 
-fn serve_entry_blocking_summary(diagnostics: List<String>) -> String {
+fn serve_entry_blocking_summary(diagnostics: std.types.List<String>) -> String {
   let shown = diagnostics.take(n: serve_entry_blocking_lines_shown)
   let hidden = count(diagnostics) - count(shown)
   if hidden > 0 {
-    join([join(shown, "; "), "; and ", int_to_decimal_string(value: hidden), " more"], "")
+    join([join(shown, "; "), "; and ", std.integer.int_to_decimal_string(value: hidden), " more"], "")
   } else {
     join(shown, "; ")
   }
 }
 
-fn serve_entry_compile_args(roots: List<String>, entry: String, out_dir: String) -> List<String> {
+fn serve_entry_compile_args(roots: std.types.List<String>, entry: String, out_dir: String) -> std.types.List<String> {
   concat(
     concat(["compile"], fold(roots, init: [], f: (acc, r) => concat(acc, ["--source-root", r]))),
     ["--entry", entry, "--output-dir", out_dir, "--target", "dag"],
   )
 }
 
-fn observe_serve_entry_compile_clean(repo_root: String, bin_path: String, roots: List<String>, entry: String) -> ServeEntryCompileVerdict {
-  let path = trim(s: entry)
+fn observe_serve_entry_compile_clean(repo_root: String, bin_path: String, roots: std.types.List<String>, entry: String) -> ServeEntryCompileVerdict {
+  let path = std.algebra.trim(s: entry)
   if path == "" {
     ServeEntryCompileUnobserved { detail: "serve entry path is empty" }
   } else {
-    let tmp = shell.Mktemp.Dir()
+    let tmp = extdeps.shell.shell.Mktemp.Dir()
     if !tmp.success {
       ServeEntryCompileUnobserved { detail: "no scratch directory for the serve-entry compile output" }
     } else {
-      let run = gunbc.WitnessBin.Run(
+      let run = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: repo_root,
         bin_path: bin_path,
         args: serve_entry_compile_args(roots: roots, entry: path, out_dir: concat(tmp.path as String, "/out")),
-        expect: OutcomeIsData,
+        expect: gunbc.output_policy.OutcomeIsData,
       )
-      let _ = shell.Remove.RecursiveForce(path: tmp.path)
+      let _ = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
       serve_entry_compile_verdict_of(exit_success: run.success, exit_code: run.exit_code, stderr: run.stderr)
     }
   }
 }
 
-// ── SERVED-COMMAND VERDICT (node demand-serve-entry-compile-time) ──────────────────────────────
-// THE PLAN ROUTE RUNS THE SERVED COMMAND ITSELF. The fleet-converge serve_entry_verdict step is the
-// red control's subject; it admitted a release by compiling the WHOLE entry closure to the dag target
-// and reading the exit -- checking MORE than the served run checks (a second, stronger answer to the
-// same question) and paying the whole-closure resolve+type floor (~1607 s / 45 min) for it, while the
-// emitted program was deleted unread. Serve IS `gunbc run` on the binding, and gunbc run typechecks
-// only what its entry REACHES (gunbc_run_checks_only_what_its_entry_reaches). So the justified verdict
-// is to RUN THE SERVED COMMAND -- `gunbc run` with the prod unit's OWN ingress identity (the same
-// handler, binding function and budgets the ExecStart binds, via live_deploy_serve_unit_ingress_args
-// and http_ingress_binding_arguments, so the handler cannot drift from the one the release will serve)
-// -- on an UNBINDABLE listener whose PARENT DIRECTORY does not exist, and read the refusal:
-//   * reached the bind stage (resolve+type+realize of the REACH all clean, then a clean bind refusal)
-//     => admitted;
-//   * a compile/type error BEFORE bind (an `error` line, no bind refusal) => blocked;
-//   * anything else (a refusal short of bind, e.g. an un-realized --arg handler before PR #16507; or a
-//     clean exit, which the absent-parent listener makes impossible) => unobserved, FAILING CLOSED --
-//     a compile/type/realization refusal must NEVER be read as reached-bind.
-// SEMANTICS CHANGE, STATED PLAINLY: the verdict no longer typechecks the whole entry closure; it
-// typechecks EXACTLY what `gunbc run` on the served command reaches -- the same scope the release will
-// actually execute. A type error OUTSIDE the served handler's reach no longer refuses the release; one
-// INSIDE it still does. This is the whole cost of the ~1607 s floor and it was never checked by serve.
-//
-// THE LISTENER: a well-formed unix socket path whose PARENT DIRECTORY is absent, under a fresh temp
-// dir the verdict creates. Opening its lock file fails ENOENT at EVERY privilege level (a root or
-// CAP_NET_BIND_SERVICE process could bind a low tcp port and would then be OPENING a real port, so a
-// loopback tcp port is not acceptable here); and it opens no port. Being well-formed, it passes the
-// ingress listener VALIDATION and fails only at bind_listener's lock open -- which is what proves the
-// run got past evaluate/realize to the bind step.
-//
-// STATED RESIDUAL (manager-accepted framing, made SOUND): reached-bind is keyed on the ingress host's
-// typed `REFUSED: ingress binding:` prefix (gunbc.http_ingress http_ingress_host, the startup() Err),
-// NOT a dedicated exit code -- and that prefix is printed for MANY refusals that are NOT the bind
-// stage: a missing declared read-fold, the served handler not yet realized (the pre-#16507 case:
-// `runtime-keyed reads not realized ... roadmap_serve_handle`), a fact-plan refusal, a
-// listener-validation refusal. Keying on the prefix ALONE would fail OPEN and admit a release whose
-// handler never loaded. Only bind_listener names the listener PATH (lock_socket_path / bind_unix embed
-// it: "could not open the socket's lock <path>.lock: ...", "failed to bind unix socket <path>: ...").
-// The probe listener's path is unique to the verdict's own scratch dir, so the discriminator is: a
-// `REFUSED: ingress binding:` line that ALSO contains the probe socket path. That is satisfied only by
-// a genuine bind-stage failure and FAILS CLOSED on every pre-bind refusal, none of which carries the
-// probe path. Condition-2 reds in the witness pin: a compile/type error is Blocked, and a
-// `REFUSED: ingress binding:` WITHOUT the probe path (the realization refusal) is NOT admitted.
-
-fn serve_entry_probe_socket_path(tmp_dir: String) -> String {
-  join([tmp_dir, "/absent/serve.sock"], "")
-}
-
-fn serve_entry_bind_probe_listener(socket_path: String) -> HttpIngressListener {
-  HttpIngressUnixSocket { path: socket_path as NonEmptyStr, mode: http_ingress_unix_socket_mode }
-}
-
-fn serve_entry_reached_bind(stderr: String, socket_path: String) -> Bool {
-  let marked = filter(
-    split(s: stderr, sep: "\n"),
-    l => starts_with(s: trim(s: l), prefix: "REFUSED: ingress binding:") && string_contains(s: l, pattern: socket_path),
-  )
-  count(marked) > 0
-}
-
-fn serve_command_verdict_of(exit_success: Bool, exit_code: Int, stderr: String, socket_path: String) -> ServeEntryCompileVerdict {
-  let errors = filter(split(s: stderr, sep: "\n"), l => starts_with(s: l, prefix: "error"))
-  if serve_entry_reached_bind(stderr: stderr, socket_path: socket_path) {
-    ServeEntryCompileAdmitted
-  } else if exit_success {
-    ServeEntryCompileUnobserved { detail: "the served command returned cleanly without a bind refusal; the verdict expects a clean bind refusal on the absent-parent unix listener, not a clean run" }
-  } else if count(errors) > 0 {
-    ServeEntryCompileBlocked { blocking: count(errors), diagnostics: errors }
-  } else {
-    ServeEntryCompileUnobserved { detail: join([
-      "the served command exited ",
-      int_to_decimal_string(value: exit_code),
-      " with no bind refusal and no error line (a refusal short of the bind stage, e.g. an un-realized --arg handler or an unloaded read-fold)",
-    ], "") }
-  }
-}
-
-fn serve_entry_run_args(
-  roots: List<String>, entry: String, binding_function: String, handler: String,
-  listener: HttpIngressListener, release_revision: String, cpu_limit_ms: Int?, wall_limit_ms: Int?,
-) -> List<String> {
-  concat(
-    concat(["run"], fold(roots, init: [], f: (acc, r) => concat(acc, ["--source-root", r]))),
-    concat(
-      ["--entry", entry, "--function", binding_function],
-      http_ingress_binding_arguments(
-        handler: handler, listener: listener, release_revision: release_revision,
-        cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
-      ),
-    ),
-  )
-}
-
-// The plan route's observation: run the served command to a clean bind refusal. `stderr_sink`, when
-// non-empty, receives the child's verbatim stderr -- which carries the served command's OWN
-// [pre-entry] phase receipt (gunbc run prints it; it is the after-half evidence of this node) and the
-// `REFUSED: ingress binding:` terminal line. Surfacing it is required because gunbc.WitnessBin.Run
-// captures child stderr into run.stderr and nothing else echoes it.
-fn observe_served_command_reaches_bind(
-  repo_root: String, bin_path: String, roots: List<String>, spec: DeploymentSpec,
-  release_revision: String, stderr_sink: String,
-) -> ServeEntryCompileVerdict {
-  let svc = spec.service
-  let path = trim(s: svc.serve_entry as String)
-  if path == "" {
-    ServeEntryCompileUnobserved { detail: "serve entry path is empty" }
-  } else {
-    let tmp = shell.Mktemp.Dir()
-    if !tmp.success {
-      ServeEntryCompileUnobserved { detail: "no scratch directory for the served-command bind probe" }
-    } else {
-      let socket_path = serve_entry_probe_socket_path(tmp_dir: tmp.path as String)
-      let args = live_deploy_serve_unit_ingress_args(service: svc)
-      let run = gunbc.WitnessBin.Run(
-        workdir: repo_root,
-        bin_path: bin_path,
-        args: serve_entry_run_args(
-          roots: roots,
-          entry: path,
-          binding_function: args.binding_function as String,
-          handler: args.handler as String,
-          listener: serve_entry_bind_probe_listener(socket_path: socket_path),
-          release_revision: release_revision,
-          cpu_limit_ms: ingress_limit_ms(limit: svc.serve_cpu_limit),
-          wall_limit_ms: ingress_limit_ms(limit: svc.serve_wall_limit),
-        ),
-        expect: OutcomeIsData,
-      )
-      if stderr_sink != "" {
-        let _ = Filesystem.Write(path: stderr_sink, content: run.stderr)
-      }
-      let _ = shell.Remove.RecursiveForce(path: tmp.path)
-      serve_command_verdict_of(exit_success: run.success, exit_code: run.exit_code, stderr: run.stderr, socket_path: socket_path)
-    }
-  }
-}
-
-// The candidate checkout's HEAD hex. Same read the detached-HEAD admission uses; recorded in the
-// plan's serve-entry verdict so the swap can bind the verdict to the revision it admits.
 fn observe_checkout_head_hex() -> String {
-  trim(s: git.Inspect.HeadCommit(expect: OutcomeIsData).sha as String)
+  std.algebra.trim(s: extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.OutcomeIsData).sha as String)
 }
 
-// Named checkout as git reports it. A detached HEAD is the literal "HEAD"; provenance for that
-// case is checkout_branch_for_admission (merge-base of HEAD and refs/remotes/origin/<B>), never
-// GITHUB_REF_NAME. An environment variable that names a CI event is not proof of a commit's
-// ancestry (gunbc.design_argument::fail_closed). Operator-local and CI share this function; neither reads GITHUB_*.
 fn observe_checkout_branch() -> String {
-  trim(s: git.Core.CurrentBranch().branch)
+  std.algebra.trim(s: extdeps.git.git.Core.CurrentBranch().branch)
 }
 
-fn origin_tracking_ref(branch: NonEmptyStr) -> GitRef {
-  join(["refs/remotes/origin/", branch as String], "") as GitRef
+fn origin_tracking_ref(branch: std.types.NonEmptyStr) -> std.types.GitRef {
+  join(["refs/remotes/origin/", branch as String], "") as std.types.GitRef
 }
 
-// Detached HEAD is on admitted branch B iff git's merge-base of HEAD and
-// refs/remotes/origin/<B> equals HEAD (HEAD is reachable from B's origin ref).
-// Exit 0 / 1 / 128 stay typed through merge_base_outcome; none of them admits.
 type CheckoutBranchForAdmission
   = CheckoutNamedBranch { branch: String }
   | DetachedHeadOnAdmittedBranch { head: String, branch: String }
@@ -342,14 +106,14 @@ type CheckoutBranchForAdmission
 
 fn detached_head_on_admitted_branch(
   head: String,
-  admitted: NonEmptyStr,
-  outcome: MergeBaseOutcome,
+  admitted: std.types.NonEmptyStr,
+  outcome: extdeps.git.inspect.MergeBaseOutcome,
 ) -> CheckoutBranchForAdmission {
-  let h = trim(s: head)
+  let h = std.algebra.trim(s: head)
   let b = admitted as String
   match outcome {
-    MergeBaseReported { base_hex } => {
-      let base = trim(s: base_hex)
+    extdeps.git.inspect.MergeBaseReported { base_hex } => {
+      let base = std.algebra.trim(s: base_hex)
       if h != "" && base == h {
         DetachedHeadOnAdmittedBranch { head: h, branch: b }
       } else {
@@ -368,7 +132,7 @@ fn detached_head_on_admitted_branch(
         }
       }
     }
-    NoCommonAncestor =>
+    extdeps.git.inspect.NoCommonAncestor =>
       DetachedHeadNotOnAdmittedBranch {
         head: h,
         branch: b,
@@ -380,7 +144,7 @@ fn detached_head_on_admitted_branch(
           " share no merge base",
         ], ""),
       }
-    MergeBaseRefused { exit_code, stderr } =>
+    extdeps.git.inspect.MergeBaseRefused { exit_code, stderr } =>
       DetachedHeadNotOnAdmittedBranch {
         head: h,
         branch: b,
@@ -390,9 +154,9 @@ fn detached_head_on_admitted_branch(
           "' and ",
           origin_tracking_ref(branch: admitted) as String,
           " refused (exit ",
-          int_to_decimal_string(value: exit_code),
+          std.integer.int_to_decimal_string(value: exit_code),
           "): ",
-          trim(s: stderr),
+          std.algebra.trim(s: stderr),
         ], ""),
       }
   }
@@ -400,11 +164,11 @@ fn detached_head_on_admitted_branch(
 
 fn checkout_branch_for_admission(
   named: String,
-  admitted: NonEmptyStr,
+  admitted: std.types.NonEmptyStr,
   head: String,
-  outcome: MergeBaseOutcome,
+  outcome: extdeps.git.inspect.MergeBaseOutcome,
 ) -> CheckoutBranchForAdmission {
-  let seen = trim(s: named)
+  let seen = std.algebra.trim(s: named)
   if seen != "" && seen != "HEAD" {
     CheckoutNamedBranch { branch: seen }
   } else {
@@ -412,32 +176,32 @@ fn checkout_branch_for_admission(
   }
 }
 
-fn observe_detached_merge_base(admitted: NonEmptyStr) -> MergeBaseOutcome {
-  let root = git.Inspect.Toplevel()
-  let probe = git.Inspect.MergeBase(
-    repository_path: trim(s: root.path as String),
-    left: "HEAD" as GitRef,
+fn observe_detached_merge_base(admitted: std.types.NonEmptyStr) -> extdeps.git.inspect.MergeBaseOutcome {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  let probe = extdeps.git.inspect.git.Inspect.MergeBase(
+    repository_path: std.algebra.trim(s: root.path as String),
+    left: "HEAD" as std.types.GitRef,
     right: origin_tracking_ref(branch: admitted),
-    expect: OutcomeIsData,
+    expect: gunbc.output_policy.OutcomeIsData,
   )
-  merge_base_outcome(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr)
+  extdeps.git.inspect.merge_base_outcome(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr)
 }
 
-fn observe_checkout_for_admission(admitted: NonEmptyStr) -> CheckoutBranchForAdmission {
+fn observe_checkout_for_admission(admitted: std.types.NonEmptyStr) -> CheckoutBranchForAdmission {
   let named = observe_checkout_branch()
   if named != "" && named != "HEAD" {
     checkout_branch_for_admission(
       named: named,
       admitted: admitted,
       head: "",
-      outcome: NoCommonAncestor,
+      outcome: extdeps.git.inspect.NoCommonAncestor,
     )
   } else {
-    let head = git.Inspect.HeadCommit(expect: OutcomeIsData)
+    let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.OutcomeIsData)
     checkout_branch_for_admission(
       named: named,
       admitted: admitted,
-      head: trim(s: head.sha as String),
+      head: std.algebra.trim(s: head.sha as String),
       outcome: observe_detached_merge_base(admitted: admitted),
     )
   }
@@ -445,7 +209,7 @@ fn observe_checkout_for_admission(admitted: NonEmptyStr) -> CheckoutBranchForAdm
 
 fn pre_swap_from_checkout(
   standing: CheckoutBranchForAdmission,
-  admitted: NonEmptyStr,
+  admitted: std.types.NonEmptyStr,
   compile: ServeEntryCompileVerdict,
 ) -> PreSwapAdmission {
   match standing {
@@ -459,7 +223,7 @@ fn pre_swap_from_checkout(
 }
 
 fn live_deploy_pre_swap_admission(
-  admitted: NonEmptyStr,
+  admitted: std.types.NonEmptyStr,
   observed_branch: String,
   compile: ServeEntryCompileVerdict,
 ) -> PreSwapAdmission {
@@ -472,7 +236,7 @@ fn live_deploy_pre_swap_admission(
           PreSwapRefused {
             reason: join([
               "live_deploy: ServeEntryCompileBlocked — the candidate serve entry has ",
-              int_to_decimal_string(value: blocking),
+              std.integer.int_to_decimal_string(value: blocking),
               " blocking diagnostic(s): ",
               serve_entry_blocking_summary(diagnostics: diagnostics),
               "; nothing was mutated",
@@ -490,17 +254,7 @@ fn live_deploy_pre_swap_admission(
   }
 }
 
-// THE SWAP CONSUMES THE PLAN'S SERVE-ENTRY VERDICT BY IDENTITY, ALWAYS. There is one arm: the verdict
-// document under `verdict_dir`, read for this row's own address and admitted only when its source
-// revision, entry, argv digest and release-binary digest equal the candidate's. A missing document
-// refuses; nothing here compiles the serve entry. The cold serve-entry compile arm and the plan-pointer
-// predicate that chose it are deleted (gunbc.design_argument::single_authority, replacement migration):
-// the only route that took the cold arm was the operator-local deploy, which is deleted with it, and its
-// successor (gunbc.live_deploy.apply live_deploy_local_plan) records the same verdict document the CI
-// plan job records, into the directory it then hands the apply. The verdict directory is a parameter
-// because the two routes keep their plan artifacts in different places; the document and its identity
-// are one.
-fn live_deploy_pre_swap_for_deployment(deployment: DesiredDeployment, verdict_dir: String) -> PreSwapAdmission {
+fn live_deploy_pre_swap_for_deployment(deployment: gunbc.live_deploy.desired.DesiredDeployment, verdict_dir: String) -> PreSwapAdmission {
   pre_swap_from_checkout(
     standing: observe_checkout_for_admission(admitted: deployment.admitted_branch),
     admitted: deployment.admitted_branch,
@@ -508,33 +262,6 @@ fn live_deploy_pre_swap_for_deployment(deployment: DesiredDeployment, verdict_di
   )
 }
 
-// ---------------------------------------------------------------------------
-// THE PLAN'S SERVE-ENTRY VERDICT, CONSUMED BY IDENTITY (prod gap 1, failure b).
-//
-// THE OLD CUT compiled the candidate's serve entry cold, inside the swap transaction, under
-// pre_swap_admission: resolve_entry_graph_inclusive over the full closure took 614964 ms and the
-// step still exited 1 (job 117824998335). The compile is a plan-time fact — it belongs where the
-// plan is made and the fold is expected to be paid — and the swap must consume that verdict by
-// IDENTITY rather than re-derive it. The identity is the four things the swap actually admits:
-// the source revision, the serve entry path, the serve argv (the ExecStart command text the
-// unit binds, digested through the same fragment builders the emit uses), and the release binary
-// that the swap promotes — the checkout's own target/release/gunbc, digested by sha256sum.
-//
-// THERE IS NO COLD-RESOLVE FALLBACK. A missing, unreadable, or foreign-identity verdict is a
-// refusal, never a licence to re-compile here: paying the fold in the swap "just in case" is the
-// gunbc.design_argument::fail_closed absorbing widen that made this step both slow and untestable. The producer entry below
-// runs in the plan job (after the plan step, before the artifact upload), so every uploaded
-// plan artifact carries its verdict; a deploy whose pointer run predates this rule refuses by
-// name and the operator re-runs the plan.
-// ---------------------------------------------------------------------------
-
-// THE DOCUMENT IS v2 AND IT IS A ROW SET. v1 carried ONE record -- the prod-role row -- which is
-// exactly why a lab row inside a CI transaction had no verdict to consume (the producer gap this PR
-// closes). v2 carries one row per plan-covered roster row, each addressed by (subject_host,
-// instance_id), so the swap selects ITS row rather than trusting the document to be about it.
-// THE SCHEMA CUT IS ONE MOTION: the producer and every consumer moved together, there is no
-// dual-read and no v1 fallback, and a plan artifact written under v1 read by this consumer refuses
-// with the typed schema mismatch below -- the expected behaviour across the cutover.
 data serve_entry_verdict_schema: String = "live-deploy-serve-entry-verdict/v2"
 
 fn serve_entry_verdict_path(verdict_dir: String) -> String {
@@ -549,13 +276,6 @@ type ServeEntryVerdictConsumption
   | ConsumedRosterForeignRow { subject_host: String, instance_id: String }
   | ConsumedIdentityMismatch { field: String, expected: String, seen: String }
 
-// THE PLAN PUBLISHES AND THE SWAP CONSUMES: one product. ServeEntryCompileVerdict is the sole
-// authority for the compile outcome and is CARRIED unchanged -- never re-spelled arm-for-arm
-// (gunbc.design_argument::minimize_redundancy: minting a fresh authority for a concept that already exists is a failed
-// decomposition; the old parallel three-arm copy lost the diagnostics list on the round trip).
-// The row is ADDRESSED by the two things only the roster knows (which host, which instance) and
-// BOUND by the four identity fields the swap re-checks, so a verdict about another row's bytes is
-// named as foreign rather than laundered into this row's compile answer.
 type ServeEntryVerdictRecord {
   subject_host: String,
   instance_id: String,
@@ -566,123 +286,90 @@ type ServeEntryVerdictRecord {
   compile: ServeEntryCompileVerdict,
 }
 
-// THE DOCUMENT, DECODED WHOLE. The schema is its own typed arm rather than an Undecoded detail,
-// because "a v1 plan artifact is being read by a v2 swap" is a different fact from "this text is
-// not a verdict" and the operator's repair differs: one is re-run the plan, the other is a bug.
 type ServeEntryVerdictDocumentDecode
-  = ServeEntryVerdictDocumentDecoded { rows: List<ServeEntryVerdictRecord> }
+  = ServeEntryVerdictDocumentDecoded { rows: std.types.List<ServeEntryVerdictRecord> }
   | ServeEntryVerdictSchemaMismatch { expected: String, seen: String }
   | ServeEntryVerdictUndecoded { detail: String }
 
-// THE ROW'S ADDRESS, spelled the same way on both sides of the plan-to-swap contract: the document's
-// members and the roster row's own fields go through this one function, so no second spelling can
-// drift (gunbc.design_argument::single_authority).
 fn serve_entry_verdict_row_address(subject_host: String, instance_id: String) -> String {
-  join([trim(s: subject_host), ":", trim(s: instance_id)], "")
+  join([std.algebra.trim(s: subject_host), ":", std.algebra.trim(s: instance_id)], "")
 }
 
-fn serve_entry_verdict_row_address_of(row: DesiredDeployment) -> String {
+fn serve_entry_verdict_row_address_of(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
   serve_entry_verdict_row_address(
     subject_host: row.target.host.identity as String,
-    instance_id: instance_id_text(id: row.instance.instance_id),
+    instance_id: gunbc.live_deploy.desired.instance_id_text(id: row.instance.instance_id),
   )
 }
 
-// THE VERDICT'S ARGUMENT DIGEST TEXT. The handler, listener and binding function come from the
-// unit's own producer (gunbc.live_deploy.emit live_deploy_serve_unit_ingress_args) and the argv
-// text from the segments the ExecStart weaves around the binary and --release-revision
-// (live_deploy_ingress_argv_segments / live_deploy_ingress_limit_argv_segments). Neither the
-// choice of listener nor the flag text is worked out twice, so the identity binding cannot drift
-// from the text the unit actually binds (gunbc.design_argument::single_authority).
-fn serve_entry_argv_identity_text(spec: DeploymentSpec) -> String {
-  let svc = spec.service
-  let args = live_deploy_serve_unit_ingress_args(service: svc)
-  join(concat(
-    live_deploy_ingress_argv_segments(
-      entry: svc.serve_entry,
-      binding_function: args.binding_function,
-      handler: args.handler,
-      listener: args.listener,
-    ),
-    live_deploy_ingress_limit_argv_segments(cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit),
-  ), "")
+fn serve_entry_argv_identity_text(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
+  gunbc.live_deploy.emit.ingress_binding_argument_text(
+    arguments: gunbc.live_deploy.served_ingress.served_ingress_identity_arguments(ingress: gunbc.live_deploy.served_ingress.dashboard_serve_ingress(spec: spec)),
+  )
 }
 
 fn serve_entry_argv_digest_of_text(text: String) -> String {
-  content_hash_tagged_structural(
-    tag: "live-deploy-serve-argv-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: text as NonEmptyStr),
+  std.content_hash.content_hash_tagged_structural(
+    tag: "live-deploy-serve-argv-v1" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: text as std.types.NonEmptyStr),
   ).digest as String
 }
 
-fn serve_entry_argv_digest(spec: DeploymentSpec) -> String {
+fn serve_entry_argv_digest(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
   serve_entry_argv_digest_of_text(text: serve_entry_argv_identity_text(spec: spec))
 }
 
-// ONE ROW, AS JSON: the address members, the four identity members, then the carried compile arms.
-// The compile members are the SAME members v1 wrote, unchanged -- the cut is the row set around
-// them, not a re-spelling of the verdict.
-fn serve_entry_verdict_row_json(record: ServeEntryVerdictRecord) -> JsonValue {
+fn serve_entry_verdict_row_json(record: ServeEntryVerdictRecord) -> extdeps.languages.json.emit.JsonValue {
   let address_members = [
-    json_kv(key: "subject_host", value: json_string(s: record.subject_host)),
-    json_kv(key: "instance_id", value: json_string(s: record.instance_id)),
+    extdeps.languages.json.emit.json_kv(key: "subject_host", value: extdeps.languages.json.emit.json_string(s: record.subject_host)),
+    extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: record.instance_id)),
   ]
   let identity_members = [
-    json_kv(key: "source_revision", value: json_string(s: record.source_revision)),
-    json_kv(key: "entry", value: json_string(s: record.entry)),
-    json_kv(key: "argv_digest", value: json_string(s: record.argv_digest)),
-    json_kv(key: "compiler_bin_sha256_hex", value: json_string(s: record.compiler_bin_sha256_hex)),
+    extdeps.languages.json.emit.json_kv(key: "source_revision", value: extdeps.languages.json.emit.json_string(s: record.source_revision)),
+    extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: record.entry)),
+    extdeps.languages.json.emit.json_kv(key: "argv_digest", value: extdeps.languages.json.emit.json_string(s: record.argv_digest)),
+    extdeps.languages.json.emit.json_kv(key: "compiler_bin_sha256_hex", value: extdeps.languages.json.emit.json_string(s: record.compiler_bin_sha256_hex)),
   ]
   let compile_members = match record.compile {
     ServeEntryCompileAdmitted => [
-      json_kv(key: "compile_arm", value: json_string(s: "admitted")),
+      extdeps.languages.json.emit.json_kv(key: "compile_arm", value: extdeps.languages.json.emit.json_string(s: "admitted")),
     ]
     ServeEntryCompileBlocked { blocking, diagnostics } => [
-      json_kv(key: "compile_arm", value: json_string(s: "blocked")),
-      json_kv(key: "compile_blocking", value: json_string(s: int_to_decimal_string(value: blocking))),
-      json_kv(key: "compile_diagnostics", value: json_array(elements: map(diagnostics, d => json_string(s: d)))),
+      extdeps.languages.json.emit.json_kv(key: "compile_arm", value: extdeps.languages.json.emit.json_string(s: "blocked")),
+      extdeps.languages.json.emit.json_kv(key: "compile_blocking", value: extdeps.languages.json.emit.json_string(s: std.integer.int_to_decimal_string(value: blocking))),
+      extdeps.languages.json.emit.json_kv(key: "compile_diagnostics", value: extdeps.languages.json.emit.json_array(elements: map(diagnostics, d => extdeps.languages.json.emit.json_string(s: d)))),
     ]
     ServeEntryCompileUnobserved { detail } => [
-      json_kv(key: "compile_arm", value: json_string(s: "unobserved")),
-      json_kv(key: "compile_detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "compile_arm", value: extdeps.languages.json.emit.json_string(s: "unobserved")),
+      extdeps.languages.json.emit.json_kv(key: "compile_detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
   }
-  json_object(members: concat(concat(address_members, identity_members), compile_members))
+  extdeps.languages.json.emit.json_object(members: concat(concat(address_members, identity_members), compile_members))
 }
 
-// THE DOCUMENT THE PLAN WRITES AND THE SWAP READS: the schema and the rows, in the one file beside
-// the plan artifact (serve_entry_verdict_path). One file, one document, one writer.
-fn serve_entry_verdict_document_json(rows: List<ServeEntryVerdictRecord>) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: serve_entry_verdict_schema)),
-    json_kv(key: "rows", value: json_array(elements: map(rows, r => serve_entry_verdict_row_json(record: r)))),
+fn serve_entry_verdict_document_json(rows: std.types.List<ServeEntryVerdictRecord>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: serve_entry_verdict_schema)),
+    extdeps.languages.json.emit.json_kv(key: "rows", value: extdeps.languages.json.emit.json_array(elements: map(rows, r => serve_entry_verdict_row_json(record: r)))),
   ])
 }
 
-// THE DIAGNOSTICS LIST, READ BACK ELEMENT BY ELEMENT. The plan's observation produced a LIST of
-// diagnostics and the swap must see the same list -- joining them into one text member on write
-// and splitting on read would be a lossy second spelling of the same fact.
 type ServeEntryVerdictDiagnostics
-  = DiagnosticsRead { diagnostics: List<String> }
+  = DiagnosticsRead { diagnostics: std.types.List<String> }
   | DiagnosticsRefused { reason: String }
 
-fn serve_entry_verdict_diagnostic_list(elements: List<JsonValue>) -> ServeEntryVerdictDiagnostics {
-  fold(elements, init: DiagnosticsRead { diagnostics: [] as List<String> }, f: (acc, e) =>
+fn serve_entry_verdict_diagnostic_list(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> ServeEntryVerdictDiagnostics {
+  fold(elements, init: DiagnosticsRead { diagnostics: [] as std.types.List<String> }, f: (acc, e) =>
     match acc {
       DiagnosticsRefused { reason } => DiagnosticsRefused { reason: reason }
       DiagnosticsRead { diagnostics } =>
         match e {
-          JsonString { value } => DiagnosticsRead { diagnostics: concat(diagnostics, [value]) }
+          extdeps.languages.json.emit.JsonString { value } => DiagnosticsRead { diagnostics: concat(diagnostics, [value]) }
           _ => DiagnosticsRefused { reason: "a compile diagnostics entry is not a string" }
         }
     })
 }
 
-// ONE ROW, READ MEMBER BY MEMBER. Every member is REQUIRED: a row that omits its address, its
-// entry, or a blocked arm's diagnostics list is not a weaker verdict -- it is an unreadable one, and
-// the swap refuses rather than inventing the missing fact (gunbc.design_argument::fail_closed). The
-// compile arm is decoded by the one helper below and CARRIED into the record once; v1 spelled the
-// record three times, once per arm, which is the copy that lost a field on the round trip.
 type ServeEntryVerdictRowDecode
   = RowDecoded { record: ServeEntryVerdictRecord }
   | RowUndecoded { detail: String }
@@ -691,15 +378,15 @@ type ServeEntryVerdictCompileDecode
   = CompileDecoded { compile: ServeEntryCompileVerdict }
   | CompileUndecoded { detail: String }
 
-fn serve_entry_verdict_compile_decode(arm: String, doc: JsonValue) -> ServeEntryVerdictCompileDecode {
+fn serve_entry_verdict_compile_decode(arm: String, doc: extdeps.languages.json.emit.JsonValue) -> ServeEntryVerdictCompileDecode {
   if arm == "admitted" {
     CompileDecoded { compile: ServeEntryCompileAdmitted }
   } else if arm == "blocked" {
-    match receipt_int_member(doc: doc, key: "compile_blocking") {
-      ReceiptIntRefused { reason } => CompileUndecoded { detail: reason }
-      ReceiptIntFound { value: blocking } =>
-        match json_field(obj: doc, key: "compile_diagnostics") {
-          FieldRead { value: JsonArray { elements } } =>
+    match gunbc.fleet.fleet_converge_receipt.receipt_int_member(doc: doc, key: "compile_blocking") {
+      gunbc.fleet.fleet_converge_receipt.ReceiptIntRefused { reason } => CompileUndecoded { detail: reason }
+      gunbc.fleet.fleet_converge_receipt.ReceiptIntFound { value: blocking } =>
+        match extdeps.languages.json.parse.json_field(obj: doc, key: "compile_diagnostics") {
+          extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonArray { elements } } =>
             match serve_entry_verdict_diagnostic_list(elements: elements) {
               DiagnosticsRead { diagnostics } =>
                 CompileDecoded { compile: ServeEntryCompileBlocked { blocking: blocking, diagnostics: diagnostics } }
@@ -709,9 +396,9 @@ fn serve_entry_verdict_compile_decode(arm: String, doc: JsonValue) -> ServeEntry
         }
     }
   } else if arm == "unobserved" {
-    match json_required_string_member(doc: doc, key: "compile_detail") {
-      JsonStringMemberRefused { reason } => CompileUndecoded { detail: reason }
-      JsonStringMemberFound { value: detail } =>
+    match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "compile_detail") {
+      gunbc.actions_run_binding.JsonStringMemberRefused { reason } => CompileUndecoded { detail: reason }
+      gunbc.actions_run_binding.JsonStringMemberFound { value: detail } =>
         CompileDecoded { compile: ServeEntryCompileUnobserved { detail: detail } }
     }
   } else {
@@ -721,28 +408,28 @@ fn serve_entry_verdict_compile_decode(arm: String, doc: JsonValue) -> ServeEntry
   }
 }
 
-fn serve_entry_verdict_row_decode(doc: JsonValue) -> ServeEntryVerdictRowDecode {
-  match json_required_string_member(doc: doc, key: "subject_host") {
-    JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row subject_host is ", reason], "") }
-    JsonStringMemberFound { value: subject_host } =>
-      match json_required_string_member(doc: doc, key: "instance_id") {
-        JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row instance_id is ", reason], "") }
-        JsonStringMemberFound { value: instance_id } =>
-          match json_required_string_member(doc: doc, key: "source_revision") {
-            JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-            JsonStringMemberFound { value: source_revision } =>
-              match json_required_string_member(doc: doc, key: "entry") {
-                JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                JsonStringMemberFound { value: entry } =>
-                  match json_required_string_member(doc: doc, key: "argv_digest") {
-                    JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                    JsonStringMemberFound { value: argv_digest } =>
-                      match json_required_string_member(doc: doc, key: "compiler_bin_sha256_hex") {
-                        JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                        JsonStringMemberFound { value: compiler_bin_sha256_hex } =>
-                          match json_required_string_member(doc: doc, key: "compile_arm") {
-                            JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                            JsonStringMemberFound { value: arm } =>
+fn serve_entry_verdict_row_decode(doc: extdeps.languages.json.emit.JsonValue) -> ServeEntryVerdictRowDecode {
+  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "subject_host") {
+    gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row subject_host is ", reason], "") }
+    gunbc.actions_run_binding.JsonStringMemberFound { value: subject_host } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "instance_id") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row instance_id is ", reason], "") }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: instance_id } =>
+          match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "source_revision") {
+            gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+            gunbc.actions_run_binding.JsonStringMemberFound { value: source_revision } =>
+              match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "entry") {
+                gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                gunbc.actions_run_binding.JsonStringMemberFound { value: entry } =>
+                  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "argv_digest") {
+                    gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                    gunbc.actions_run_binding.JsonStringMemberFound { value: argv_digest } =>
+                      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "compiler_bin_sha256_hex") {
+                        gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                        gunbc.actions_run_binding.JsonStringMemberFound { value: compiler_bin_sha256_hex } =>
+                          match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "compile_arm") {
+                            gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                            gunbc.actions_run_binding.JsonStringMemberFound { value: arm } =>
                               match serve_entry_verdict_compile_decode(arm: arm, doc: doc) {
                                 CompileUndecoded { detail } => RowUndecoded { detail: detail }
                                 CompileDecoded { compile } =>
@@ -767,25 +454,22 @@ fn serve_entry_verdict_row_decode(doc: JsonValue) -> ServeEntryVerdictRowDecode 
   }
 }
 
-// THE DOCUMENT, DECODED WHOLE. The rows fold stops at the first unreadable row and keeps the FIRST
-// named refusal -- a document half-read is not a verdict set, and a partial fold that dropped the
-// bad row would hand the swap a set the plan never claimed to publish.
 fn serve_entry_verdict_document_decode(raw: String) -> ServeEntryVerdictDocumentDecode {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap } =>
-      ServeEntryVerdictUndecoded { detail: join(["verdict document is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_required_string_member(doc: doc, key: "schema") {
-        JsonStringMemberRefused { reason } => ServeEntryVerdictUndecoded { detail: reason }
-        JsonStringMemberFound { value: schema } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      ServeEntryVerdictUndecoded { detail: join(["verdict document is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "schema") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason } => ServeEntryVerdictUndecoded { detail: reason }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: schema } =>
           if schema != serve_entry_verdict_schema {
             ServeEntryVerdictSchemaMismatch { expected: serve_entry_verdict_schema, seen: schema }
           } else {
-            match json_field(obj: doc, key: "rows") {
-              FieldRead { value: JsonArray { elements } } =>
+            match extdeps.languages.json.parse.json_field(obj: doc, key: "rows") {
+              extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonArray { elements } } =>
                 fold(
                   elements,
-                  init: ServeEntryVerdictDocumentDecoded { rows: [] as List<ServeEntryVerdictRecord> },
+                  init: ServeEntryVerdictDocumentDecoded { rows: [] as std.types.List<ServeEntryVerdictRecord> },
                   f: (acc, e) => match acc {
                     ServeEntryVerdictSchemaMismatch { expected, seen } =>
                       ServeEntryVerdictSchemaMismatch { expected: expected, seen: seen }
@@ -819,9 +503,6 @@ type ServeEntryVerdictIdentity
   = IdentityChecked
   | IdentityMismatched { field: String, expected: String, seen: String }
 
-// The four things the swap admits, checked one at a time and named at the first mismatch. The
-// check is ordered revision, entry, argv, binary so a witness that flips exactly one field sees
-// exactly one name.
 fn serve_entry_verdict_identity_check(
   source_revision: String,
   entry: String,
@@ -845,16 +526,12 @@ fn serve_entry_verdict_identity_check(
   }
 }
 
-// THE ROW THE SWAP NEEDS, chosen from the plan's row set by the address the roster gave it. There
-// is no fallback to "the only row", "the first row", or "the prod-role row": the swap's deployment
-// names ONE (subject_host, instance_id) and that address is the whole selection. A duplicate address
-// is refused at decode, so at most one row can match here.
 type ServeEntryVerdictRowSelect
   = RowSelected { record: ServeEntryVerdictRecord }
   | RowMissing { subject_host: String, instance_id: String }
 
 fn serve_entry_verdict_row_select(
-  rows: List<ServeEntryVerdictRecord>,
+  rows: std.types.List<ServeEntryVerdictRecord>,
   subject_host: String,
   instance_id: String,
 ) -> ServeEntryVerdictRowSelect {
@@ -874,18 +551,13 @@ fn serve_entry_verdict_row_select(
   )
 }
 
-// THE DOCUMENT CANNOT CARRY A ROW THE ROSTER DOES NOT KNOW. A row whose (subject_host, instance_id)
-// matches no row of gunbc.live_deploy.desired desired_deployment_roster is not skipped: a stranger
-// that is merely ignored is how a verdict for a machine this transaction may not touch ends up in
-// the set the swap reads from. Checked over the WHOLE document, before any selection, so a document
-// that mixes the swap's own row with a foreign one refuses rather than being read partially.
 type ServeEntryVerdictRosterAdmission
   = RosterRowsAdmitted
   | RosterRowForeign { subject_host: String, instance_id: String }
 
 fn serve_entry_verdict_roster_admission(
-  rows: List<ServeEntryVerdictRecord>,
-  roster: List<DesiredDeployment>,
+  rows: std.types.List<ServeEntryVerdictRecord>,
+  roster: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>,
 ) -> ServeEntryVerdictRosterAdmission {
   fold(
     rows,
@@ -907,10 +579,6 @@ fn serve_entry_verdict_roster_admission(
   )
 }
 
-// THE IDENTITY CHECK RUNS ONCE, ON THE PRODUCT -- not once per arm, and only ever on the row that
-// was selected. The four facts name the exact bytes the swap will promote; the compile verdict is
-// CARRIED, never interrogated here. A blocked or unobserved verdict still passes identity first --
-// a verdict about someone else's bytes must be named as such, not laundered into a compile answer.
 fn admit_plan_serve_entry_record(
   record: ServeEntryVerdictRecord,
   expected_source_revision: String,
@@ -934,13 +602,9 @@ fn admit_plan_serve_entry_record(
   }
 }
 
-// THE SWAP'S ADMISSION, OVER THE PLAN'S ROW SET: document integrity first (no row the roster does
-// not name), then the swap's OWN row by address, then the four-key identity check on that row. The
-// order is load-bearing: a foreign row and an absent row are different repairs, and neither may be
-// reached by way of a fallback that reads someone else's verdict.
 fn admit_plan_serve_entry_verdict(
-  rows: List<ServeEntryVerdictRecord>,
-  roster: List<DesiredDeployment>,
+  rows: std.types.List<ServeEntryVerdictRecord>,
+  roster: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>,
   subject_host: String,
   instance_id: String,
   expected_source_revision: String,
@@ -993,14 +657,10 @@ fn serve_entry_verdict_as_compile_verdict(consumption: ServeEntryVerdictConsumpt
   }
 }
 
-// THE SWAP'S QUESTION, ANSWERED FROM THE PLAN. Reads the plan artifact's row set, digests the
-// release binary the swap itself would promote, and admits only when THIS deployment's row is in
-// the document, the roster knows every row in it, and the four identity keys match that row.
-// No branch of this function compiles anything: that is the whole point.
-fn observe_plan_serve_entry_verdict(deployment: DesiredDeployment, verdict_dir: String) -> ServeEntryCompileVerdict {
-  let spec = selected_deployment_spec(row: deployment)
+fn observe_plan_serve_entry_verdict(deployment: gunbc.live_deploy.desired.DesiredDeployment, verdict_dir: String) -> ServeEntryCompileVerdict {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: deployment)
   let path = serve_entry_verdict_path(verdict_dir: verdict_dir)
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success {
     serve_entry_verdict_as_compile_verdict(
       consumption: ConsumedAbsent { detail: join(["could not read ", path, ": ", read.error], "") },
@@ -1014,22 +674,22 @@ fn observe_plan_serve_entry_verdict(deployment: DesiredDeployment, verdict_dir: 
       ServeEntryVerdictUndecoded { detail } =>
         serve_entry_verdict_as_compile_verdict(consumption: ConsumedAbsent { detail: detail })
       ServeEntryVerdictDocumentDecoded { rows } => {
-        let root = git.Inspect.Toplevel()
-        let bin = witness_bin_release_path(root: root.path as String, bin_name: "gunbc")
-        match sha256sum_file_digest_via_shell(path: bin as NonEmptyStr) {
-          Sha256FileDigestUnavailable { path: wanted, reason } =>
+        let root = extdeps.git.inspect.git.Inspect.Toplevel()
+        let bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path as String, bin_name: "gunbc")
+        match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: bin as std.types.NonEmptyStr) {
+          extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: wanted, reason } =>
             serve_entry_verdict_as_compile_verdict(
               consumption: ConsumedAbsent {
                 detail: join(["the release binary the swap admits (", wanted as String, ") has no readable digest: ", reason], ""),
               },
             )
-          Sha256FileDigest { digest } =>
+          extdeps.tools.sha256sum.Sha256FileDigest { digest } =>
             serve_entry_verdict_as_compile_verdict(
               consumption: admit_plan_serve_entry_verdict(
                 rows: rows,
-                roster: desired_deployment_roster(),
+                roster: gunbc.live_deploy.desired.desired_deployment_roster(),
                 subject_host: deployment.target.host.identity as String,
-                instance_id: instance_id_text(id: deployment.instance.instance_id),
+                instance_id: gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id),
                 expected_source_revision: observe_checkout_head_hex(),
                 expected_entry: spec.service.serve_entry as String,
                 expected_argv_digest: serve_entry_argv_digest(spec: spec),
@@ -1046,11 +706,6 @@ type ServeEntryVerdictDirAdmission
   = ServeEntryVerdictDirWritable
   | ServeEntryVerdictDirRefused { dir: String, reason: String }
 
-// THE VERDICT'S DESTINATION IS ADMITTED BEFORE THE WITNESS RUNS. The served-command witness costs
-// minutes; a destination that cannot take the verdict used to be discovered only at the final write,
-// after the witness had completed (pull/16891#issuecomment-7103879443). The probe outcome is read
-// from the same directory the verdict is written to (the caller's verdict_dir), so no second
-// location is decided here.
 fn serve_entry_verdict_dir_admission(dir: String, probe_success: Bool, probe_error: String) -> ServeEntryVerdictDirAdmission {
   if probe_success {
     ServeEntryVerdictDirWritable
@@ -1065,10 +720,10 @@ fn serve_entry_verdict_dir_refusal_text(dir: String, reason: String) -> String {
 
 fn probe_serve_entry_verdict_dir(verdict_dir: String) -> ServeEntryVerdictDirAdmission {
   let probe_path = join([verdict_dir, "/.serve_entry_verdict.probe"], "")
-  let probe = Filesystem.Write(path: probe_path, content: "")
+  let probe = extdeps.filesystem.filesystem_io.Filesystem.Write(path: probe_path, content: "")
   let admission = serve_entry_verdict_dir_admission(dir: verdict_dir, probe_success: probe.success, probe_error: probe.error)
   if probe.success {
-    let _ = Filesystem.Delete(path: probe_path)
+    let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: probe_path)
     admission
   } else {
     admission

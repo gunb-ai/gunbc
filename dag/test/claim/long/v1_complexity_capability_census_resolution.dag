@@ -1,12 +1,174 @@
 module test.claim.long.v1_complexity_capability_census_resolution
 
-import v2.lens.complexity { complexity_variables_admits, complexity_variables_vacuous_validation }
-import v2.std.refinement { VacuousValidation, vacuous_admits_marker }
-import std.types { String, Bool }
-
-data w_admission_predicate_is_vacuous_note: String = "CENSUS FINDING, moved here from the fast lane because its imports were measurably expensive (see closure_cost_note in the fast-lane companion: this control's v2.lens closure cost an unrelated witness ~1.1s of its 5s budget). The control itself is unchanged and strengthened from the original: asserting that complexity_variables_admits EXISTS establishes nothing, since a real implementation satisfies that too. This uses the tree's own typed admission — v2.lens.complexity declares complexity_variables_vacuous_validation as a VacuousValidation carrying vacuous_admits_marker, which IS the module stating its predicate admits everything — and executes the predicate beside it. Synthesizing a rejected input is not available as a control precisely because the predicate rejects nothing; that is the finding."
 
 test fn census_complexity_admission_predicate_is_vacuous_by_execution() -> Bool {
-  complexity_variables_admits(xs: []) &&
-  complexity_variables_vacuous_validation.vacuous == vacuous_admits_marker
+  v2.lens.complexity.complexity_variables_admits(xs: []) &&
+  v2.lens.complexity.complexity_variables_vacuous_validation.vacuous == v2.std.refinement.vacuous_admits_marker
+}
+
+
+
+fn v1cx_symbol_of(text: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: text)
+}
+
+fn v1cx_node_of(lexeme: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v1cx_symbol_of(text: lexeme) } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
+  }
+}
+
+type V1cxHomeFeed {
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>,
+  unread: std.types.List<String>,
+}
+
+fn v1cx_home_feed(home: String) -> V1cxHomeFeed {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => V1cxHomeFeed { facts: [], modules: [], unread: [home] }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: _ } => V1cxHomeFeed { facts: [], modules: [], unread: [h] }
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, root: root, imported: _, bindings: _ } =>
+          V1cxHomeFeed {
+            facts: fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
+              let n = v2.std.node.symbol_lexeme(sym: b.name)
+              concat(acc, [v2.std.decl_index.DeclFact {
+                qualified_name: concat(h, ".", n),
+                name: n,
+                kind: v2.compiler.module_file_read.declaration_authored_kind(declaration: b.declaration),
+                node: b.declaration,
+                rel_path: f,
+              }])
+            }),
+            modules: [v2.lens.module_graph.ModuleDeclarationFact { module: h, path: f }],
+            unread: []
+          }
+      }
+  }
+}
+
+fn v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow) -> std.decl_ref.DeclarationRef? {
+  gunbc.v1.v1_complexity_capability_census.capability_cited_carrier(c: row)
+}
+
+fn v1cx_cited_homes(refs: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<String> {
+  fold(refs, init: [], f: fn(acc, r) {
+    if any(xs: acc, predicate: fn(h) { h == r.module_path }) {
+      acc
+    } else {
+      concat(acc, [r.module_path])
+    }
+  })
+}
+
+fn v1cx_carrier_refs() -> std.types.List<std.decl_ref.DeclarationRef> {
+  fold(
+    [v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.asymptotic_class_and_dominance), v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.call_graph_and_scc)],
+    init: [],
+    f: fn(acc, r) {
+      match r {
+        std.optional.Present { value: ref } => concat(acc, [ref])
+        std.optional.Absent => acc
+      }
+    }
+  )
+}
+
+test fn census_resolved_identity_carries_observed_path() -> Bool {
+  let carriers = [v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.asymptotic_class_and_dominance), v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.call_graph_and_scc)]
+  let refs = v1cx_carrier_refs()
+  if length(xs: refs) != 2 {
+    false
+  } else {
+    let feed = v1cx_feed_for(homes: v1cx_cited_homes(refs: refs))
+    if !feed.ok {
+      false
+    } else {
+      match carriers {
+        Cons {
+          head: std.optional.Present { value: asymptotic },
+          tail: Cons { head: std.optional.Present { value: scc }, tail: _ },
+        } =>
+          match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: asymptotic, facts: feed.facts, modules: feed.modules) {
+            v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: id_a } =>
+              match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: scc, facts: feed.facts, modules: feed.modules) {
+                v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: id_b } =>
+                  id_a.name == "asymptotic_class_of_cost"
+                    && string_contains(s: id_a.rel_path, pattern: "lens/cost.dag")
+                    && id_b.name == "graph_multi_node_scc_members"
+                    && string_contains(s: id_b.rel_path, pattern: "graph.dag")
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+    }
+  }
+}
+
+type V1cxFeed {
+  ok: Bool,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>,
+}
+
+fn v1cx_feed_for(homes: std.types.List<String>) -> V1cxFeed {
+  fold(homes, init: V1cxFeed { ok: true, facts: [], modules: [] }, f: fn(acc, h) {
+    let r = v1cx_home_feed(home: h)
+    V1cxFeed {
+      ok: acc.ok && length(xs: r.unread) == 0,
+      facts: concat(acc.facts, r.facts),
+      modules: concat(acc.modules, r.modules),
+    }
+  })
+}
+
+test fn census_shared_substrate_carrier_resolves() -> Bool {
+  let cost_fact = v2.std.decl_index.DeclFact {
+    qualified_name: "v2.lens.cost.asymptotic_class_of_cost",
+    name: "asymptotic_class_of_cost",
+    kind: v2.std.decl_index.FnItem,
+    node: v1cx_node_of(lexeme: "asymptotic_class_of_cost"),
+    rel_path: "src/v2/lens/cost.dag",
+  }
+  let graph_fact = v2.std.decl_index.DeclFact {
+    qualified_name: "std.graph.graph_multi_node_scc_members",
+    name: "graph_multi_node_scc_members",
+    kind: v2.std.decl_index.FnItem,
+    node: v1cx_node_of(lexeme: "graph_multi_node_scc_members"),
+    rel_path: "dag/std/graph.dag",
+  }
+  let modules = [
+    v2.lens.module_graph.ModuleDeclarationFact { module: "v2.lens.cost", path: "src/v2/lens/cost.dag" },
+    v2.lens.module_graph.ModuleDeclarationFact { module: "std.graph", path: "dag/std/graph.dag" },
+  ]
+  let cost_ref = std.decl_ref.decl_ref(module_path: "v2.lens.cost", decl_name: "asymptotic_class_of_cost")
+  let graph_ref = std.decl_ref.decl_ref(module_path: "std.graph", decl_name: "graph_multi_node_scc_members")
+  match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: graph_ref, facts: [cost_fact, graph_fact], modules: modules) {
+    v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: id } =>
+      id.name == "graph_multi_node_scc_members"
+        && string_contains(s: id.rel_path, pattern: "graph.dag")
+        && (
+          match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: cost_ref, facts: [graph_fact], modules: modules) {
+            v2.std.decl_ref_resolution_host.DeclarationRefDeclarationAbsent { reference: _ } => true
+            _ => false
+          }
+        )
+        && (
+          match v2.std.decl_ref_resolution_host.resolve_declaration_ref(
+            ref: graph_ref,
+            facts: [cost_fact, graph_fact],
+            modules: [(v2.lens.module_graph.ModuleDeclarationFact { module: "v2.lens.cost", path: "src/v2/lens/cost.dag" })]
+          ) {
+            v2.std.decl_ref_resolution_host.DeclarationRefModuleAbsent { reference: _ } => true
+            _ => false
+          }
+        )
+    _ => false
+  }
 }

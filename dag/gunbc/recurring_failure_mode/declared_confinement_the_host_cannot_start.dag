@@ -1,13 +1,9 @@
 module gunbc.recurring_failure_mode.declared_confinement_the_host_cannot_start
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { AtCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 
-data declared_confinement_the_host_cannot_start: RecurringFailureMode = RecurringFailureMode {
-  identity: "declared_confinement_the_host_cannot_start" as NonEmptyStr,
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: AtCeiling { rung: MechanicallyPreventable, ceiling_reason: "mechanically preventable." as NonEmptyStr } },
+data declared_confinement_the_host_cannot_start: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "declared_confinement_the_host_cannot_start" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.AtCeiling { rung: gunbc.guarantee_rung.MechanicallyPreventable, ceiling_reason: "mechanically preventable." as std.types.NonEmptyStr } },
 
   receipts: [
     "**A workload declares a confinement mode that its host cannot build, and nothing reads that before the workload is selected, so the first observation of the deficit is the workload's own failure.** INVALID STATE: a selection admits a run whose declared execution environment -- here Cursor's sandbox, which gunbc.cursor_harness_credential cursor_worker_turn_run declares as CursorSandboxEnabled so that --force is not unconfined -- cannot be constructed on the host the run is placed on. The run fails closed, which is right, but only AFTER selection: the attempt, its receipt-qualified credential snapshot, its launch and its child are all spent to learn a host fact that a free read answers without a provider call.",
@@ -18,11 +14,11 @@ data declared_confinement_the_host_cannot_start: RecurringFailureMode = Recurrin
     "WHAT DOES NOT CLIMB IT: an AppArmor profile attached to a user-writable, self-updating path (Cursor's own cursor-sandbox-apparmor package attaches to /home/*/.local/share/cursor-agent/versions/*/cursorsandbox, and on AppArmor 4 ships with `userns,` commented out), which would authorize whatever program later occupies the glob; lifting kernel.apparmor_restrict_unprivileged_userns host-wide; and CursorSandboxDisabled, which makes --force unconfined.",
   ],
   evidence: [
-    DeclarationRef { module_path: "extdeps.llm.cursor_cli", decl_name: "cursor_sandbox_preflight_command", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.cursor_harness_credential", decl_name: "cursor_sandbox_preflight_reading", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.cursor_harness_credential", decl_name: "cursor_sandbox_discriminating_preflight_command", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.cursor_harness_credential", decl_name: "cursor_worker_turn_run", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.worker_turn_standing", decl_name: "cursor_standing_from_sandbox_refusal", field: WholeDeclaration },
-    DeclarationRef { module_path: "extdeps.linux.apparmor_userns", decl_name: "apparmor_restrict_unprivileged_userns_sysctl_name", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "extdeps.llm.cursor_cli", decl_name: "cursor_sandbox_preflight_command", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.cursor_harness_credential", decl_name: "cursor_sandbox_preflight_reading", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.cursor_harness_credential", decl_name: "cursor_sandbox_discriminating_preflight_command", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.cursor_harness_credential", decl_name: "cursor_worker_turn_run", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.worker_turn_standing", decl_name: "cursor_standing_from_sandbox_refusal", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "extdeps.linux.apparmor_userns", decl_name: "apparmor_restrict_unprivileged_userns_sysctl_name", field: std.decl_ref.WholeDeclaration },
   ],
 }

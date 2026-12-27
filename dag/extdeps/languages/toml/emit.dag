@@ -1,44 +1,15 @@
 module extdeps.languages.toml.emit
-import std.optional { Absent, Optional, Present }
-import std.types { Bool, String, List, Int }
-import std.algebra { list_head, skip, list_at_optional }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.toml.types { TomlValue, TomlKeyValue, TomlEntry, TomlTable, TomlDocument, TomlString, TomlInteger, TomlBool, TomlArray, TomlInlineTable }
-import std.host_text { chars }
-import std.integer { int_to_decimal_string }
 
 
 
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "toml.io/en/v1.0.0"
   }
 }
 
-// THE ONLY PLACE TOML PUNCTUATION IS SPELLED. Every consumer builds a document of typed nodes and
-// hands it here; the quotes, brackets, `=`, `#` and newlines exist once, in this fold, so a
-// consumer cannot get the medium subtly wrong and no second rendering can disagree with this one.
-
-// ESCAPING IS TOTAL OVER THE INPUT DOMAIN, because the model admits any `String` and a serializer
-// that renders only the characters it expected is one that emits INVALID TOML from a value the
-// type system accepted. Three classes, all required by the spec:
-//
-//   1. the backslash and the quote, replaced in THAT ORDER -- doing the quote first would
-//      re-escape the backslashes that escaping the quote just introduced, turning `"` into `\\"`,
-//      which parses as a backslash followed by a terminator rather than as a quote;
-//   2. the control characters with a short escape -- backspace, tab, newline, form feed, carriage
-//      return -- each of which would otherwise end or corrupt a single-line basic string;
-//   3. every remaining C0 control AND U+007F (DELETE), emitted as `\uXXXX`, which is the spec's
-//      only other admitted form for them. DEL is the boundary the obvious `point < 32` test
-//      misses: it sits ABOVE the C0 block and the spec names it explicitly.
-//
-// The alternative contract -- narrow the constructors so unrenderable content cannot be built --
-// was available and is not what this takes: a key or a value here comes from data this repository
-// does not always own, so refusing at construction would move the failure to every call site
-// rather than removing it.
 fn toml_escape_basic_string(s: String) -> String {
   toml_escape_controls_except(s: toml_escape_short_forms(s: s), kept: -1)
 }
@@ -62,23 +33,18 @@ fn toml_escape_short_forms(s: String) -> String {
   ) |> replace(from: "\r", to: "\\r")
 }
 
-data toml_hex_digits: List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
+data toml_hex_digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
 
 fn toml_hex_nibble(n: Int) -> String {
-  match list_at_optional(xs: toml_hex_digits, index: n) {
-    Present { value: d } => d
-    Absent => "0"
+  match std.algebra.list_at_optional(xs: toml_hex_digits, index: n) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "0"
   }
 }
 
-// A C0 control with no short form is `\u00XX`. The two nibbles are read off the code point rather
-// than formatted, because there is no hex formatter in the substrate and inventing one here would
-// be a second numeric authority for four bits. Each control spells ITSELF as a text literal,
-// so the escaper is a string rewrite over these rows and never asks an Int computed at
-// run time to be a Char (gunbc.recurring_failure_mode char_brand_admits_any_int).
 type TomlControlRow { point: Int, spelled: String }
 
-data toml_control_rows: List<TomlControlRow> = [
+data toml_control_rows: std.types.List<TomlControlRow> = [
   TomlControlRow { point: 0, spelled: "\u{0}" },
   TomlControlRow { point: 1, spelled: "\u{1}" },
   TomlControlRow { point: 2, spelled: "\u{2}" },
@@ -123,11 +89,6 @@ fn toml_escape_controls_except(s: String, kept: Int) -> String {
     })
 }
 
-// A KEY IS RENDERED BARE ONLY WHEN THE SPEC ADMITS IT BARE. TOML restricts bare keys to ASCII
-// letters, digits, underscore and dash; anything else is a QUOTED key, and the difference is not
-// cosmetic -- `a.b` written bare is a dotted path naming a nested table, so a caller asking for a
-// key literally spelled `a.b` would silently get a different document. Quoting is therefore the
-// construction that preserves the caller's meaning, not a fallback.
 fn toml_char_is_bare_key(p: Int) -> Bool {
   ((p >= 97) && (p <= 122))
     || ((p >= 65) && (p <= 90))
@@ -137,7 +98,7 @@ fn toml_char_is_bare_key(p: Int) -> Bool {
 }
 
 fn toml_key_is_bare(key: String) -> Bool {
-  let cs = chars(text: key)
+  let cs = std.host_text.chars(text: key)
   ((cs |> count) > 0) && ((cs |> filter(p => !toml_char_is_bare_key(p: p)) |> count) == 0)
 }
 
@@ -149,39 +110,23 @@ fn toml_render_key(key: String) -> String {
   }
 }
 
-fn toml_render_value(v: TomlValue) -> String {
+fn toml_render_value(v: extdeps.languages.toml.types.TomlValue) -> String {
   match v {
-    TomlString { value } => concat("\"", concat(toml_escape_basic_string(s: value), "\""))
-    TomlInteger { value } => int_to_decimal_string(value: value)
-    TomlBool { value } => if value { "true" } else { "false" }
-    TomlArray { elements } =>
+    extdeps.languages.toml.types.TomlString { value } => concat("\"", concat(toml_escape_basic_string(s: value), "\""))
+    extdeps.languages.toml.types.TomlInteger { value } => std.integer.int_to_decimal_string(value: value)
+    extdeps.languages.toml.types.TomlBool { value } => if value { "true" } else { "false" }
+    extdeps.languages.toml.types.TomlArray { elements } =>
       concat("[", concat(elements |> map(toml_render_value) |> join(separator: ", "), "]"))
-    TomlInlineTable { entries } =>
+    extdeps.languages.toml.types.TomlInlineTable { entries } =>
       concat("{ ", concat(entries |> map(toml_render_pair) |> join(separator: ", "), " }"))
   }
 }
 
-fn toml_render_pair(kv: TomlKeyValue) -> String {
+fn toml_render_pair(kv: extdeps.languages.toml.types.TomlKeyValue) -> String {
   concat(toml_render_key(key: kv.key), concat(" = ", toml_render_value(v: kv.value)))
 }
 
-// A COMMENT LINE IS ONE LINE, AND ITS CONTENT IS SANITIZED. Two separate hazards live here, and a
-// renderer that handles one still emits invalid or dangerous output for the other.
-//
-//   NEWLINES: a comment carrying one would be prefixed ONCE, leaving its second line unprefixed
-//   and therefore LIVE TOML -- a note silently becoming a key. Every line gets its own `#`.
-//
-//   CONTROLS: TOML admits only TAB among the control characters inside a comment; the rest of C0
-//   and U+007F are prohibited outright -- including a standalone CR, which is NOT a newline. A comment cannot carry escape sequences -- its content is
-//   raw -- so a prohibited character is rendered as its `\uXXXX` TEXT, which is valid comment
-//   content and preserves what the author wrote rather than deleting it silently.
-// ONLY THE CRLF PAIR IS A NEWLINE. TOML defines a newline as LF or CRLF, so the PAIR normalizes to
-// one line break -- but a STANDALONE CR is not a line break, it is a prohibited control inside
-// comment content, and deleting it would silently drop authored content while this module claims
-// to preserve it. Normalizing the pair first and letting any surviving CR fall through to
-// `toml_comment_char` is what makes the two cases different: `one\r\ntwo` becomes two comment
-// lines, `one\rtwo` becomes one line carrying literal `\u000D`.
-fn toml_comment_lines(text: String) -> List<String> {
+fn toml_comment_lines(text: String) -> std.types.List<String> {
   split(s: replace(s: text, from: "\r\n", to: "\n"), delimiter: "\n")
     |> map(line => toml_escape_controls_except(s: line, kept: 9))
 }
@@ -190,35 +135,30 @@ fn toml_render_comment(text: String) -> String {
   toml_comment_lines(text: text) |> map(line => concat("# ", concat(line, "\n"))) |> join(separator: "")
 }
 
-// A TRAILING COMMENT TAKES THE SAME ROUTE AS EVERY OTHER COMMENT, which is the whole point of this
-// function existing rather than the entry renderer appending `"  # "` to the raw string. Appending
-// it raw left the ONE comment position that follows a value on the same line able to carry a
-// newline -- and its second line then rendered as an actual assignment. The first line stays
-// beside the value; every continuation becomes its own comment line.
 fn toml_render_trailing_comment(text: String) -> String {
   let lines = toml_comment_lines(text: text)
-  match list_head(xs: lines) {
-    Present { value: first } =>
+  match std.algebra.list_head(xs: lines) {
+    std.optional.Present { value: first } =>
       concat(
         concat("  # ", concat(first, "\n")),
-        skip(xs: lines, n: 1) |> map(line => concat("# ", concat(line, "\n"))) |> join(separator: "")
+        std.algebra.skip(xs: lines, n: 1) |> map(line => concat("# ", concat(line, "\n"))) |> join(separator: "")
       )
-    Absent => "\n"
+    std.optional.Absent => "\n"
   }
 }
 
-fn toml_render_comments(texts: List<String>) -> String {
+fn toml_render_comments(texts: std.types.List<String>) -> String {
   texts |> map(toml_render_comment) |> join(separator: "")
 }
 
-fn toml_render_entry(e: TomlEntry) -> String {
+fn toml_render_entry(e: extdeps.languages.toml.types.TomlEntry) -> String {
   concat(
     toml_render_comments(texts: e.leading_comments),
     concat(
       toml_render_pair(kv: e.pair),
       match e.trailing_comment {
-        Present { value: c } => toml_render_trailing_comment(text: c)
-        Absent => "\n"
+        std.optional.Present { value: c } => toml_render_trailing_comment(text: c)
+        std.optional.Absent => "\n"
       }
     )
   )
@@ -226,12 +166,12 @@ fn toml_render_entry(e: TomlEntry) -> String {
 
 fn toml_render_table_header(name: String?) -> String {
   match name {
-    Present { value: n } => concat("[", concat(toml_render_key(key: n), "]\n"))
-    Absent => ""
+    std.optional.Present { value: n } => concat("[", concat(toml_render_key(key: n), "]\n"))
+    std.optional.Absent => ""
   }
 }
 
-fn toml_render_table(t: TomlTable) -> String {
+fn toml_render_table(t: extdeps.languages.toml.types.TomlTable) -> String {
   concat(
     toml_render_comments(texts: t.leading_comments),
     concat(
@@ -241,14 +181,7 @@ fn toml_render_table(t: TomlTable) -> String {
   )
 }
 
-// Tables are separated by one blank line, which is the conventional shape of every committed TOML
-// file in this repository. The separator is BETWEEN tables rather than after each one, so the
-// document ends with exactly one newline -- the trailing-blank-line difference is a real byte
-// difference that a drift gate would report forever.
-// The preamble is separated from the first table by a blank line, the same separator tables take
-// between themselves -- and it is emitted only when there IS a preamble, so a document without one
-// does not open on an empty line.
-fn serialize_toml(doc: TomlDocument) -> String {
+fn serialize_toml(doc: extdeps.languages.toml.types.TomlDocument) -> String {
   concat(
     concat(
       toml_render_comments(texts: doc.preamble_comments),

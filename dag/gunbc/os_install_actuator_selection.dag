@@ -1,29 +1,6 @@
 module gunbc.os_install_actuator_selection
 
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.optional { Present, Absent }
 
-import gunbc.fleet.fleet_intent { srv1_host, srv2_host, ComputeHost }
-import gunbc.fleet.fleet_intent_network {
-  srv3_bmc_endpoint,
-  operator_lan_segment,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import product.network_topology {
-  HostLan,
-  BmcManagement,
-  network_reachability,
-  Lan,
-}
-import product.host_identity { HostIdentity }
-import extdeps.bmc.os_install_actuator_toolchain {
-  ActuatorToolchainRequirement,
-  os_install_actuator_toolchain_requirement,
-  actuator_toolchain_requirement_is_complete,
-}
-import extdeps.boards.asrock_rack { asrock_srv3_live_bmc_host }
-import std.types { List, NonEmptyStr, Bool, Int, String }
 
 type OsInstallActuatorRequirementKind
   = BmcNetworkReach
@@ -37,31 +14,39 @@ type OsInstallActuatorReachFacts {
 }
 
 type OsInstallActuatorTieBreakPolicy
-  = OperatorHostPreference { order: List<HostIdentity> }
+  = OperatorHostPreference { order: std.types.List<product.host_identity.HostIdentity> }
   | LeastLoadedHost
 
 type OsInstallActuatorSelection
-  = ActuatorSelected { host: ComputeHost }
+  = ActuatorSelected { host: gunbc.fleet.fleet_intent.ComputeHost }
   | ActuatorUnsatisfiable { reason: String }
 
-data os_install_actuator_requirement_kinds: List<OsInstallActuatorRequirementKind> = [
+data os_install_actuator_requirement_kinds: std.types.List<OsInstallActuatorRequirementKind> = [
   BmcNetworkReach,
   ActuatorToolchainGrant,
   InstallMediaArtifactRealizable,
   InstallWindowAvailability,
 ]
 
-data srv3_os_install_actuator_candidate_hosts: List<ComputeHost> = [srv1_host, srv2_host]
+data srv3_os_install_actuator_candidate_hosts: std.types.List<gunbc.fleet.fleet_intent.ComputeHost> = [gunbc.fleet.fleet_intent.srv1_host, gunbc.fleet.fleet_intent.srv2_host]
 
-data srv3_install_target_bmc_address: NonEmptyStr = asrock_srv3_live_bmc_host
+fn is_install_actuator_subject(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.subject {
+    product.network_topology.EndpointHost { host: target } => target == host
+    product.network_topology.EndpointAsset { asset: _ } => false
+    product.network_topology.EndpointSubjectUnregistered => false
+  }
+}
+
+data srv3_install_target_bmc_address: std.types.NonEmptyStr = extdeps.boards.asrock_rack.asrock_srv3_live_bmc_host
 
 type ActuatorToolchainHostObservation {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   satisfied: Bool
 }
 
 data srv1_actuator_toolchain_observation: ActuatorToolchainHostObservation = ActuatorToolchainHostObservation {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   satisfied: true,
 }
 
@@ -69,16 +54,16 @@ data srv1_install_window_load: Int = 13
 data srv2_install_window_load: Int = 13
 
 data srv2_actuator_toolchain_observation: ActuatorToolchainHostObservation = ActuatorToolchainHostObservation {
-  host: operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   satisfied: true,
 }
 
-data srv3_os_install_actuator_per_host_observation_forks_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data srv3_os_install_actuator_per_host_observation_forks_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.os_install_actuator_selection",
     decl_name: "OsInstallActuatorReachFacts",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -88,21 +73,21 @@ data live_srv3_actuator_reach_facts: OsInstallActuatorReachFacts = OsInstallActu
 }
 
 data srv3_os_install_actuator_tie_break_policy: OsInstallActuatorTieBreakPolicy = OperatorHostPreference {
-  order: [operator_host_srv1, operator_host_srv2],
+  order: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9],
 }
 
-fn host_identity_is_actuator_candidate(identity: HostIdentity) -> Bool {
-  identity == operator_host_srv1 || identity == operator_host_srv2
+fn host_identity_is_actuator_candidate(identity: product.host_identity.HostIdentity) -> Bool {
+  identity == gunbc.fleet.fleet_host_identity.operator_host_dc8318 || identity == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
 }
 
-fn host_identity_on_operator_lan(identity: HostIdentity) -> Bool {
+fn host_identity_on_operator_lan(identity: product.host_identity.HostIdentity) -> Bool {
   host_identity_is_actuator_candidate(identity: identity)
 }
 
-fn reach_fact_for_host(facts: OsInstallActuatorReachFacts, identity: HostIdentity) -> Bool {
-  if identity == operator_host_srv1 {
+fn reach_fact_for_host(facts: OsInstallActuatorReachFacts, identity: product.host_identity.HostIdentity) -> Bool {
+  if identity == gunbc.fleet.fleet_host_identity.operator_host_dc8318 {
     facts.srv1_reaches_target_bmc
-  } else if identity == operator_host_srv2 {
+  } else if identity == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 {
     facts.srv2_reaches_target_bmc
   } else {
     false
@@ -110,83 +95,83 @@ fn reach_fact_for_host(facts: OsInstallActuatorReachFacts, identity: HostIdentit
 }
 
 fn os_install_actuator_requirement_bmc_network_reach(
-  candidate: ComputeHost,
+  candidate: gunbc.fleet.fleet_intent.ComputeHost,
   facts: OsInstallActuatorReachFacts,
 ) -> Bool {
   host_identity_on_operator_lan(identity: candidate.identity)
     && reach_fact_for_host(facts: facts, identity: candidate.identity)
-    && network_reachability(from: HostLan, to: BmcManagement)
-    && srv3_bmc_endpoint.address == srv3_install_target_bmc_address
-    && srv3_bmc_endpoint.locality == Lan
-    && operator_lan_segment.locality == Lan
+    && product.network_topology.network_reachability(from: product.network_topology.HostLan, to: product.network_topology.BmcManagement)
+    && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.address == srv3_install_target_bmc_address
+    && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.locality == product.network_topology.Lan
+    && gunbc.fleet.fleet_intent_network.operator_lan_segment.locality == product.network_topology.Lan
 }
 
 fn optional_actuator_toolchain_observation_when_matching(
   row: ActuatorToolchainHostObservation,
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
 ) -> ActuatorToolchainHostObservation? {
   if row.host == host {
-    Present { value: row }
+    std.optional.Present { value: row }
   } else {
     none
   }
 }
 
 fn actuator_toolchain_observation_for_host(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
 ) -> ActuatorToolchainHostObservation? {
   fold(
     [srv1_actuator_toolchain_observation, srv2_actuator_toolchain_observation],
     init: none,
     f: (acc, row) => {
       match acc {
-        Present { value: _ } => acc
-        Absent => optional_actuator_toolchain_observation_when_matching(row: row, host: host)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => optional_actuator_toolchain_observation_when_matching(row: row, host: host)
       }
     },
   )
 }
 
 fn actuator_host_satisfies_toolchain_requirement(
-  host: HostIdentity,
-  requirement: ActuatorToolchainRequirement,
+  host: product.host_identity.HostIdentity,
+  requirement: extdeps.bmc.os_install_actuator_toolchain.ActuatorToolchainRequirement,
 ) -> Bool {
   match actuator_toolchain_observation_for_host(host: host) {
-    Present { value: row } =>
+    std.optional.Present { value: row } =>
       row.satisfied
-        && actuator_toolchain_requirement_is_complete(requirement: requirement)
-    Absent => false
+        && extdeps.bmc.os_install_actuator_toolchain.actuator_toolchain_requirement_is_complete(requirement: requirement)
+    std.optional.Absent => false
   }
 }
 
-fn os_install_actuator_requirement_toolchain_grant(candidate: ComputeHost) -> Bool {
+fn os_install_actuator_requirement_toolchain_grant(candidate: gunbc.fleet.fleet_intent.ComputeHost) -> Bool {
   actuator_host_satisfies_toolchain_requirement(
     host: candidate.identity,
-    requirement: os_install_actuator_toolchain_requirement,
+    requirement: extdeps.bmc.os_install_actuator_toolchain.os_install_actuator_toolchain_requirement,
   )
 }
 
-fn os_install_actuator_requirement_install_media_realizable(candidate: ComputeHost) -> Bool {
+fn os_install_actuator_requirement_install_media_realizable(candidate: gunbc.fleet.fleet_intent.ComputeHost) -> Bool {
   host_identity_is_actuator_candidate(identity: candidate.identity)
 }
 
-fn install_window_load_for_host(identity: HostIdentity) -> Int {
-  if identity == operator_host_srv1 {
+fn install_window_load_for_host(identity: product.host_identity.HostIdentity) -> Int {
+  if identity == gunbc.fleet.fleet_host_identity.operator_host_dc8318 {
     srv1_install_window_load
-  } else if identity == operator_host_srv2 {
+  } else if identity == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 {
     srv2_install_window_load
   } else {
     0
   }
 }
 
-fn os_install_actuator_requirement_install_window_availability(candidate: ComputeHost) -> Bool {
+fn os_install_actuator_requirement_install_window_availability(candidate: gunbc.fleet.fleet_intent.ComputeHost) -> Bool {
   install_window_load_for_host(identity: candidate.identity) >= 0
 }
 
 fn os_install_actuator_requirement_satisfied(
   kind: OsInstallActuatorRequirementKind,
-  candidate: ComputeHost,
+  candidate: gunbc.fleet.fleet_intent.ComputeHost,
   reach_facts: OsInstallActuatorReachFacts,
 ) -> Bool {
   match kind {
@@ -204,7 +189,7 @@ fn os_install_actuator_requirement_satisfied(
 fn accumulate_os_install_actuator_requirement_satisfaction(
   acc: Bool,
   kind: OsInstallActuatorRequirementKind,
-  candidate: ComputeHost,
+  candidate: gunbc.fleet.fleet_intent.ComputeHost,
   reach_facts: OsInstallActuatorReachFacts,
 ) -> Bool {
   acc && os_install_actuator_requirement_satisfied(
@@ -215,7 +200,7 @@ fn accumulate_os_install_actuator_requirement_satisfaction(
 }
 
 fn host_satisfies_os_install_actuator_requirements(
-  candidate: ComputeHost,
+  candidate: gunbc.fleet.fleet_intent.ComputeHost,
   reach_facts: OsInstallActuatorReachFacts,
 ) -> Bool {
   fold(
@@ -231,34 +216,34 @@ fn host_satisfies_os_install_actuator_requirements(
 }
 
 fn optional_compute_host_when_identity_matches(
-  host: ComputeHost,
-  identity: HostIdentity,
-) -> ComputeHost? {
+  host: gunbc.fleet.fleet_intent.ComputeHost,
+  identity: product.host_identity.HostIdentity,
+) -> gunbc.fleet.fleet_intent.ComputeHost? {
   if host.identity == identity {
-    Present { value: host }
+    std.optional.Present { value: host }
   } else {
     none
   }
 }
 
-fn find_host_by_identity(hosts: List<ComputeHost>, identity: HostIdentity) -> ComputeHost? {
+fn find_host_by_identity(hosts: std.types.List<gunbc.fleet.fleet_intent.ComputeHost>, identity: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_intent.ComputeHost? {
   fold(
     hosts,
     init: none,
     f: (acc, host) => {
       match acc {
-        Present { value: _ } => acc
-        Absent => optional_compute_host_when_identity_matches(host: host, identity: identity)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => optional_compute_host_when_identity_matches(host: host, identity: identity)
       }
     },
   )
 }
 
 fn accumulate_satisfying_actuator_hosts(
-  acc: List<ComputeHost>,
-  candidate: ComputeHost,
+  acc: std.types.List<gunbc.fleet.fleet_intent.ComputeHost>,
+  candidate: gunbc.fleet.fleet_intent.ComputeHost,
   reach_facts: OsInstallActuatorReachFacts,
-) -> List<ComputeHost> {
+) -> std.types.List<gunbc.fleet.fleet_intent.ComputeHost> {
   if host_satisfies_os_install_actuator_requirements(candidate: candidate, reach_facts: reach_facts) {
     concat(acc, [candidate])
   } else {
@@ -267,9 +252,9 @@ fn accumulate_satisfying_actuator_hosts(
 }
 
 fn satisfying_os_install_actuator_hosts(
-  candidates: List<ComputeHost>,
+  candidates: std.types.List<gunbc.fleet.fleet_intent.ComputeHost>,
   reach_facts: OsInstallActuatorReachFacts,
-) -> List<ComputeHost> {
+) -> std.types.List<gunbc.fleet.fleet_intent.ComputeHost> {
   fold(
     candidates,
     init: [],
@@ -282,46 +267,46 @@ fn satisfying_os_install_actuator_hosts(
 }
 
 fn select_by_operator_host_preference(
-  satisfying: List<ComputeHost>,
-  order: List<HostIdentity>,
-) -> ComputeHost? {
+  satisfying: std.types.List<gunbc.fleet.fleet_intent.ComputeHost>,
+  order: std.types.List<product.host_identity.HostIdentity>,
+) -> gunbc.fleet.fleet_intent.ComputeHost? {
   fold(
     order,
     init: none,
     f: (acc, preferred_id) => {
       match acc {
-        Present { value: _ } => acc
-        Absent => find_host_by_identity(hosts: satisfying, identity: preferred_id)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => find_host_by_identity(hosts: satisfying, identity: preferred_id)
       }
     },
   )
 }
 
-fn prefer_least_loaded_actuator_host(current: ComputeHost, candidate: ComputeHost) -> ComputeHost? {
+fn prefer_least_loaded_actuator_host(current: gunbc.fleet.fleet_intent.ComputeHost, candidate: gunbc.fleet.fleet_intent.ComputeHost) -> gunbc.fleet.fleet_intent.ComputeHost? {
   if install_window_load_for_host(identity: candidate.identity) < install_window_load_for_host(identity: current.identity) {
-    Present { value: candidate }
+    std.optional.Present { value: candidate }
   } else {
-    Present { value: current }
+    std.optional.Present { value: current }
   }
 }
 
-fn select_by_least_loaded_host(satisfying: List<ComputeHost>) -> ComputeHost? {
+fn select_by_least_loaded_host(satisfying: std.types.List<gunbc.fleet.fleet_intent.ComputeHost>) -> gunbc.fleet.fleet_intent.ComputeHost? {
   fold(
     satisfying,
     init: none,
     f: (acc, host) => {
       match acc {
-        Absent => Present { value: host }
-        Present { value: current } => prefer_least_loaded_actuator_host(current: current, candidate: host)
+        std.optional.Absent => std.optional.Present { value: host }
+        std.optional.Present { value: current } => prefer_least_loaded_actuator_host(current: current, candidate: host)
       }
     },
   )
 }
 
 fn apply_os_install_actuator_tie_break(
-  satisfying: List<ComputeHost>,
+  satisfying: std.types.List<gunbc.fleet.fleet_intent.ComputeHost>,
   policy: OsInstallActuatorTieBreakPolicy,
-) -> ComputeHost? {
+) -> gunbc.fleet.fleet_intent.ComputeHost? {
   match policy {
     OperatorHostPreference { order: order } =>
       select_by_operator_host_preference(satisfying: satisfying, order: order)
@@ -331,7 +316,7 @@ fn apply_os_install_actuator_tie_break(
 }
 
 fn select_os_install_actuator_host(
-  candidates: List<ComputeHost>,
+  candidates: std.types.List<gunbc.fleet.fleet_intent.ComputeHost>,
   reach_facts: OsInstallActuatorReachFacts,
   tie_break: OsInstallActuatorTieBreakPolicy,
 ) -> OsInstallActuatorSelection {
@@ -345,8 +330,8 @@ fn select_os_install_actuator_host(
     }
   } else {
     match apply_os_install_actuator_tie_break(satisfying: satisfying, policy: tie_break) {
-      Present { value: host } => ActuatorSelected { host: host }
-      Absent =>
+      std.optional.Present { value: host } => ActuatorSelected { host: host }
+      std.optional.Absent =>
         ActuatorUnsatisfiable {
           reason: "tie-break policy failed to select among satisfying actuator hosts",
         }
@@ -369,26 +354,26 @@ fn srv3_os_install_actuator_selection_is_selected_on_live_fleet() -> Bool {
 
 fn srv3_os_install_actuator_host_is_derived_srv1() -> Bool {
   match srv3_os_install_actuator_selection {
-    ActuatorSelected { host: h } => h == srv1_host
+    ActuatorSelected { host: h } => h == gunbc.fleet.fleet_intent.srv1_host
     ActuatorUnsatisfiable { reason: _ } => false
   }
 }
 
 fn srv3_os_install_actuator_host_selected_because_requirements_and_policy() -> Bool {
   host_satisfies_os_install_actuator_requirements(
-    candidate: srv1_host,
+    candidate: gunbc.fleet.fleet_intent.srv1_host,
     reach_facts: live_srv3_actuator_reach_facts,
   )
     && host_satisfies_os_install_actuator_requirements(
-      candidate: srv2_host,
+      candidate: gunbc.fleet.fleet_intent.srv2_host,
       reach_facts: live_srv3_actuator_reach_facts,
     )
     && srv1_install_window_load == srv2_install_window_load
     && match srv3_os_install_actuator_tie_break_policy {
       OperatorHostPreference { order: order } =>
         match order.first() {
-          Present { value: host } => host == operator_host_srv1
-          Absent => false
+          std.optional.Present { value: host } => host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
+          std.optional.Absent => false
         }
       LeastLoadedHost => false
     }
@@ -405,7 +390,7 @@ fn srv3_os_install_actuator_host_failover_fixture_selects_srv2() -> Bool {
     reach_facts: failover_reach,
     tie_break: srv3_os_install_actuator_tie_break_policy,
   ) {
-    ActuatorSelected { host: h } => h == srv2_host
+    ActuatorSelected { host: h } => h == gunbc.fleet.fleet_intent.srv2_host
     ActuatorUnsatisfiable { reason: _ } => false
   }
 }

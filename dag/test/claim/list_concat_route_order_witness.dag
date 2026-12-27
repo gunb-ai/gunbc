@@ -1,0 +1,38 @@
+module test.claim.list_concat_route_order_witness
+
+
+fn pushed_upto(i: Int, n: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
+  if i >= n {
+    acc
+  } else {
+    pushed_upto(i: i + 1, n: n, acc: std.algebra.list_push(xs: acc, item: i))
+  }
+}
+
+fn appended_upto(i: Int, n: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
+  if i >= n {
+    acc
+  } else {
+    appended_upto(i: i + 1, n: n, acc: append(acc, items: [i]))
+  }
+}
+
+fn members_from(lo: Int, hi: Int) -> std.types.List<Int> {
+  pushed_upto(i: lo, n: hi, acc: [])
+}
+
+test fn an_accumulator_appended_one_member_at_a_time_keeps_its_order() -> Bool {
+  appended_upto(i: 0, n: 300, acc: []) == members_from(lo: 0, hi: 300)
+}
+
+test fn a_right_side_moved_member_by_member_keeps_its_order() -> Bool {
+  std.algebra.list_append(left: members_from(lo: 0, hi: 150), right: members_from(lo: 150, hi: 300)) == members_from(lo: 0, hi: 300)
+}
+
+test fn a_short_left_side_joined_onto_a_long_right_side_keeps_its_order() -> Bool {
+  std.algebra.list_append(left: [0, 1, 2], right: members_from(lo: 3, hi: 300)) == members_from(lo: 0, hi: 300)
+}
+
+test fn the_operator_spelling_joins_in_order() -> Bool {
+  (members_from(lo: 0, hi: 200) + [200, 201]) == members_from(lo: 0, hi: 202)
+}

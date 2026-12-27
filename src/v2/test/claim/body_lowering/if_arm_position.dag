@@ -1,49 +1,21 @@
 module v2.test.claim.body_lowering.if_arm_position
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { fold_list }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.integer { Int }
-import v2.std.language_model { LanguageModel }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, node_subtree_nodes, symbol_lexeme }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-// AN if's ARMS ARE READ AT THEIR OWN SLOTS OF THE if_expr ROW. The subject is
-// v2.compiler.body_lowering_fold body_lower_if_row_arms_optional, the one reader both arm readers
-// project from. The else reader it replaced searched the if's capture and recursed into the left
-// subtree first, so for an if nested in the THEN arm it answered the nested if's else as the outer
-// if's else: the outer else was dropped, the nested else lowered twice, and normalize ACCEPTED the
-// module (gunbc.recurring_failure_mode else_arm_lowered_as_an_if_nested_inside_it, capture side).
-//
-// THE MEASURE IS AN ATOM COUNT OVER THE NORMALIZED TREE, because the defect is silent: each marker is a
-// parameter (one atom in the domain) plus one atom per use, so a marker used once counts 2 when its arm
-// was kept exactly once. THE REDS under the searching reader: the outer else's marker counts 1 (dropped)
-// and the nested else's counts 3 (lowered twice); and a function value in that nested else refused as
-// normalize_reason_minted_occurrence_duplicated, the only form in which the defect was ever loud.
-// CONTROLS, TRUE UNDER BOTH: a flat if and a real else-if chain keep every arm once.
-//
-// The stages are the native route's own, tokenize -> parse -> normalize, and nothing above them.
-data iap_cached_lm: LanguageModel = dag_language_model()
+data iap_cached_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
-fn iap_normalized_root(src: String) -> Optional<Node> {
+fn iap_normalized_root(src: String) -> std.optional.Optional<v2.std.node.Node> {
   let lm = iap_cached_lm
-  match tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: a, diagnostics: _ } =>
-          match normalize(parse_tree: a.tree) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: tree, diagnostics: _ } => Present { value: tree.root }
+  match v2.compiler.tokenize.tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: a.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: tree.root }
           }
       }
   }
@@ -51,34 +23,33 @@ fn iap_normalized_root(src: String) -> Optional<Node> {
 
 fn iap_normalize_outcome(src: String) -> String {
   let lm = iap_cached_lm
-  match tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-        Accepted { value: a, diagnostics: _ } =>
-          match normalize(parse_tree: a.tree) {
-            Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-            Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+  match v2.compiler.tokenize.tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: a.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
           }
       }
   }
 }
 
-fn iap_count(root: Node, name: String) -> Int {
-  fold_list(xs: node_subtree_nodes(root: root), empty: 0, cons: fn(acc, n) {
-    match node_atom_identity_optional(node: n) {
-      Present { value: id } => if symbol_lexeme(sym: id) == name { acc + 1 } else { acc }
-      Absent => acc
+fn iap_count(root: v2.std.node.Node, name: String) -> Int {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: root), empty: 0, cons: fn(acc, n) {
+    match v2.std.grammar.node_atom_identity_optional(node: n) {
+      std.optional.Present { value: id } => if v2.std.node.symbol_lexeme(sym: id) == name { acc + 1 } else { acc }
+      std.optional.Absent => acc
     }
   })
 }
 
-// Every marker kept exactly once: its parameter atom plus its one use.
 fn iap_each_arm_kept_once(src: String) -> Bool {
   match iap_normalized_root(src: src) {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       (iap_count(root: root, name: "zzz_then") == 2)
         && (iap_count(root: root, name: "zzz_inner_else") == 2)
         && (iap_count(root: root, name: "zzz_outer_else") == 2)
@@ -93,9 +64,6 @@ data src_lambda_in_nested_else: String = "module m.t\nfn g(p: Int) -> Bool {\n  
 
 data src_fn_literal_in_nested_else: String = "module m.t\nfn g(p: Int) -> Bool {\n  p > 3\n}\nfn h(w: fn(Int) -> Bool) -> Int {\n  0\n}\nfn t(b: Bool, c: Bool) -> Int {\n  if b {\n    if c {\n      2\n    } else {\n      h(w: fn(p) { g(p: p) })\n    }\n  } else {\n    0\n  }\n}\n"
 
-// ONE PRODUCER FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share. Each verdict
-// pays a full tokenize -> parse -> normalize of its own source, and the four claims would otherwise
-// pay all four per claim frame; the stored value is four Bools (no Node, no closure), so it is portable.
 type IapVerdicts {
   nested_in_then_keeps_outer_else: Bool,
   function_value_in_nested_else_lowers: Bool,

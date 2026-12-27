@@ -34,7 +34,7 @@
 //!     emits the named type; it guards against a fix that only handles the spelling path.
 
 use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::RenderTarget;
+use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
 
 use crate::helpers::workspace_root;
 
@@ -47,7 +47,13 @@ fn emit_client() -> String {
         "src/v2".to_string(),
         "fixtures/kernel_spelling_alias".to_string(),
     ];
-    let run = compile_entry_emission(&roots, PROBE_ENTRY, true, RenderTarget::Rust);
+    let run = compile_entry_emission(
+        &roots,
+        PROBE_ENTRY,
+        true,
+        RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
+    );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
             "the probe entry must reach emission; disposition: {}",
@@ -155,6 +161,7 @@ fn emit_text_pair() -> (String, String) {
         "fixtures/kernel_spelling_alias/fx_text_client.dag",
         true,
         RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
     );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
@@ -267,6 +274,7 @@ fn emit_alias() -> String {
         "fixtures/kernel_spelling_alias/fx_alias.dag",
         true,
         RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
     );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(

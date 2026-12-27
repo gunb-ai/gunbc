@@ -1,89 +1,26 @@
 module gunbc.auth.managed_host_boot_federation
 
-import std.types { Bool, List, Map, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail, WifProvider, wif_provider_resource, wif_pool_resource }
-import extdeps.cloud.gcp.iam { IamCondition, role_secretmanager_secret_accessor }
-import extdeps.cloud.gcp.secret_ref { SecretRef, gcp_version_resource_by_number }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number, github_wif_issuer_uri, federated_service_account_member }
-import gunbc.auth.gcp_secret_access { SecretAccessGrant }
-import gunbc.auth.oidc_claim_pins { OidcClaimPin, OidcPresentedClaim, claim_pins_attribute_condition, claim_pins_admit, fleet_converge_job_claim_pins }
-import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_privkey_secret }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.machine_intake.bmc_secure { BmcSecured, BmcSecureRefused }
-import gunbc.host.managed_host {
-  ManagedHost, OrdinaryMember, MemberUnderDeclaredDrop, ManagedHostMembership,
-  managed_host_memberships, managed_membership_for,
-}
-import gunbc.host.bmc_control_binding {
-  BmcControlStanding, BmcControlBound, BmcControlAccessUnobserved, BmcControlNotSecured, BmcControlEndpointMismatch,
-  bmc_control_binding,
-}
-import gunbc.machine_intake.subject { MachineIntakeSubject }
-import gunbc.rung_drop { RungDrop }
 
-// ── THE BOOT'S FEDERATION IS POLICY FOR THE PAIR (MANAGED HOST, BOOT), NOT HOST IDENTITY ───────
-// (docs/plans/managed-host-untangle.md, cut 4c; operator ruling (b), 2026-10-03.) A boot of a
-// managed host is a recurring automated effect, so gunbc.auth.privileged_effect_registry derives
-// FederatedScopedGrant for it: the run's own workload identity, holding one cell per secret it reads,
-// with no human per run, scoped to ONE job -- this repository, the fleet-converge workflow file at
-// reviewed main, a workflow_dispatch on main, and the job's GitHub environment -- never repo-wide.
-// None of the ids below is a field of gunbc.host.managed_host ManagedHost: a second operation on the same
-// host federates through its own pool, and the same host under another policy is a different pair.
-//
-// WHY A DEDICATED POOL, NOT gunbc.auth.github_gcp_federation github_wif_provider. That pool's one
-// provider admits every job in the repository, and a WIF principal is POOL-scoped: a binding scoped
-// to the boot job's subject inside the repo pool is reachable by any provider or claim path in that
-// pool that can produce the subject. gunbc#10887 is the receipt (a heal job reached an App key that
-// way), which is why gunbc.auth.heal_publisher_federation has its own pool; this inhabits that
-// precedent: one pool per pair with one provider whose attribute condition is the whole membership
-// rule, and one service account reachable only from that pool.
-//
-// THE JOB IS PINNED BY THE ENVIRONMENT CLAIM. OIDC tokens carry no job id; the one job-grain claim
-// GitHub asserts is `environment`, present only for a job that declares one. The honest residue: any
-// job in that branch's fleet-converge.yml that declared the same environment would also be admitted.
-// Operator 2026-10-10: this privileged boot identity is equality-pinned at main; a session-branch
-// dispatch cannot impersonate it. THE RUNNER IS NOT PINNED: the boot runs on the hold store host's
-// self-hosted runner, so `runner_environment == 'github-hosted'` would refuse it. Pull-request code
-// stays off it because event_name is workflow_dispatch and workflow_ref is the reviewed main file.
-
-// THE LIVE NAMES OF ONE PAIR'S FEDERATION, which ruling (b) keeps byte-identical: they exist in GCP
-// and GitHub today, and a renamed id is a different pool, account, environment or cell to
-// reconcile_gcp_policy. The cell title prefix and description are the strings the cells were
-// PROVISIONED with, so they are policy values of the pair too, not derived from any one job name.
 type BootFederationNames {
-  pool_id: NonEmptyStr
-  pool_display_name: NonEmptyStr
-  provider_id: NonEmptyStr
-  service_account_id: NonEmptyStr
-  service_account: ServiceAccountEmail
-  service_account_display_name: NonEmptyStr
-  environment: NonEmptyStr
+  pool_id: std.types.NonEmptyStr
+  pool_display_name: std.types.NonEmptyStr
+  provider_id: std.types.NonEmptyStr
+  service_account_id: std.types.NonEmptyStr
+  service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+  service_account_display_name: std.types.NonEmptyStr
+  environment: std.types.NonEmptyStr
   cell_title_prefix: String
   cell_description: String
 }
 
-// ONE PROVISIONED BOOT-FEDERATION PAIR: the host and the names it federates under. A row is the unit
-// of provisioning, so a second managed host comes online by ADDING A ROW here -- never by a new branch
-// in a name function. The names are the pair's provisioned values (they exist in GCP and GitHub and a
-// renamed id is a different object), not a function of any job.
 type BootFederationRow sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   names: BootFederationNames
 }
 
-// THE BINDING TABLE: which managed hosts have a provisioned boot federation, and under which names.
-// Mt. Collins unit 1 is the one pair provisioned in GCP and GitHub (pool created 2026-09-24). Any
-// other host is unprovisioned and the admission below refuses it; a row here is added only by
-// provisioning the pair, never to make a host bootable. Names are READ FROM THE ROWS (PXEB 2b: the
-// run-scoped federation is row-derived, not mtcollins1-only); the binding is no longer an
-// `== operator_host_mtcollins1` special case sitting in code, so a second host needs no code change --
-// only its provisioned row. The pool display name stays under the 32-character ceiling
-// createWorkloadIdentityPool enforces (measured on the heal pool).
-data boot_federation_rows: List<BootFederationRow> = [
+data boot_federation_rows: std.types.List<BootFederationRow> = [
   BootFederationRow {
-    host: operator_host_mtcollins1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     names: BootFederationNames {
       pool_id: "github-mtcollins1-boot",
       pool_display_name: "Mt. Collins boot (one job)",
@@ -98,58 +35,53 @@ data boot_federation_rows: List<BootFederationRow> = [
   },
 ]
 
-fn boot_federation_names(host: HostIdentity) -> BootFederationNames? {
+fn boot_federation_names(host: product.host_identity.HostIdentity) -> BootFederationNames? {
   fold(
     boot_federation_rows,
     init: none,
     f: (acc, row) => match acc {
-      // First row for the host wins; a second row naming the same host is never consulted.
-      Present { value: _ } => acc
-      Absent =>
-        if host_identity_eq(a: row.host, b: host) { Present { value: row.names } } else { none }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if product.host_identity.host_identity_eq(a: row.host, b: host) { std.optional.Present { value: row.names } } else { none }
     },
   )
 }
 
-// THE ADMITTED FEDERATION, and the only value a boot's effects take: the provisioner, the IAM
-// converge target, the workflow job's WIF step and environment, and the census's workload identity
-// all read it. sole_constructor, so admit_boot_federation is its only mint and no module can pair one
-// host with another pair's pool or hand an effect a federation that skipped the admission.
 type ManagedHostBootFederation sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   names: BootFederationNames
-  claim_pins: List<OidcClaimPin>
-  secret_grants: List<SecretAccessGrant>
+  claim_pins: std.types.List<gunbc.auth.oidc_claim_pins.OidcClaimPin>
+  secret_grants: std.types.List<gunbc.auth.gcp_secret_access.SecretAccessGrant>
 }
 
 type BootFederationUnprovisionedCause
   = BootFederationHostNotManaged
-  | BootFederationHostUnbound { standing: BmcControlStanding }
+  | BootFederationHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlStanding }
   | BootFederationNoPolicy
 
 type ManagedHostBootFederationStanding
   = BootFederationProvisioned { federation: ManagedHostBootFederation }
   | BootFederationProvisionedUnderDeclaredDrop {
       federation: ManagedHostBootFederation
-      drop: RungDrop
-      standing_subject: MachineIntakeSubject
-      current_subject: MachineIntakeSubject
+      drop: gunbc.rung_drop.RungDrop
+      standing_subject: gunbc.machine_intake.subject.MachineIntakeSubject
+      current_subject: gunbc.machine_intake.subject.MachineIntakeSubject
     }
-  | BootFederationUnprovisioned { host: HostIdentity, cause: BootFederationUnprovisionedCause }
+  | BootFederationUnprovisioned { host: product.host_identity.HostIdentity, cause: BootFederationUnprovisionedCause }
 
 fn provisioned_federation_of(s: ManagedHostBootFederationStanding) -> ManagedHostBootFederation? {
   match s {
-    BootFederationProvisioned { federation: f } => Present { value: f }
+    BootFederationProvisioned { federation: f } => std.optional.Present { value: f }
     BootFederationProvisionedUnderDeclaredDrop { federation: f, drop: _, standing_subject: _, current_subject: _ } =>
-      Present { value: f }
+      std.optional.Present { value: f }
     BootFederationUnprovisioned { host: _, cause: _ } => none
   }
 }
 
-fn boot_federation_standing_of(m: ManagedHostMembership) -> ManagedHostBootFederationStanding {
+fn boot_federation_standing_of(m: gunbc.host.managed_host.ManagedHostMembership) -> ManagedHostBootFederationStanding {
   match m {
-    OrdinaryMember { host: h } => admit_boot_federation(host: h)
-    MemberUnderDeclaredDrop { drop: d, standing_subject: standing, current_subject: current, host: h } =>
+    gunbc.host.managed_host.OrdinaryMember { host: h } => admit_boot_federation(host: h)
+    gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: d, standing_subject: standing, current_subject: current, host: h } =>
       match admit_boot_federation(host: h) {
         BootFederationUnprovisioned { host: u, cause: c } => BootFederationUnprovisioned { host: u, cause: c }
         BootFederationProvisioned { federation: f } =>
@@ -170,121 +102,106 @@ fn boot_federation_standing_of(m: ManagedHostMembership) -> ManagedHostBootFeder
   }
 }
 
-// THE PAIR'S ADMISSION INCLUDES ITS POLICY, and its cells are the ROW's values. The BMC credential
-// cell is the version the row's secure standing published (gunbc.machine_intake.bmc_secure
-// ManagedCredentialReference secret), read through the bound control route so it is never a secured
-// account beside some other controller's access; the fleet key cell is the census medium readback
-// on the store host, which runs over fleet ssh. The approval submission MAC key is NOT a cell: the
-// boot no longer signs an approval filing. Each cell is conditioned on its one version resource, so a
-// rotation is refused until the pin and the cell move together.
-fn admit_boot_federation(host: ManagedHost) -> ManagedHostBootFederationStanding {
-  match bmc_control_binding(observed: host.access, secured: host.secure) {
-    BmcControlBound { route: _ } =>
+fn admit_boot_federation(host: gunbc.host.managed_host.ManagedHost) -> ManagedHostBootFederationStanding {
+  match gunbc.host.bmc_control_binding.bmc_control_binding(observed: host.access, secured: host.secure) {
+    gunbc.host.bmc_control_binding.BmcControlBound { route: _ } =>
       match host.secure.outcome {
-        BmcSecureRefused { cause: c } =>
-          BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: BmcControlNotSecured { cause: c } } }
-        BmcSecured { endpoint: _, reference: r, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
+        gunbc.machine_intake.bmc_secure.BmcSecureRefused { cause: c } =>
+          BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } } }
+        gunbc.machine_intake.bmc_secure.BmcSecured { endpoint: _, reference: r, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
           match boot_federation_names(host: host.host) {
-            Absent => BootFederationUnprovisioned { host: host.host, cause: BootFederationNoPolicy }
-            Present { value: n } =>
+            std.optional.Absent => BootFederationUnprovisioned { host: host.host, cause: BootFederationNoPolicy }
+            std.optional.Present { value: n } =>
               BootFederationProvisioned { federation: ManagedHostBootFederation {
                 host: host.host,
                 names: n,
-                claim_pins: fleet_converge_job_claim_pins(environment: n.environment),
+                claim_pins: gunbc.auth.oidc_claim_pins.fleet_converge_job_claim_pins(environment: n.environment),
                 secret_grants: [
                   pinned_version_accessor_grant_for(title_prefix: n.cell_title_prefix, description: n.cell_description, target: r.secret),
-                  pinned_version_accessor_grant_for(title_prefix: n.cell_title_prefix, description: n.cell_description, target: fleet_automation_ssh_privkey_secret),
+                  pinned_version_accessor_grant_for(title_prefix: n.cell_title_prefix, description: n.cell_description, target: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_privkey_secret),
                 ],
               } }
           }
       }
-    BmcControlAccessUnobserved { endpoint: e } =>
-      BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: BmcControlAccessUnobserved { endpoint: e } } }
-    BmcControlNotSecured { cause: c } =>
-      BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: BmcControlNotSecured { cause: c } } }
-    BmcControlEndpointMismatch { observed: o, secured: s } =>
-      BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: BmcControlEndpointMismatch { observed: o, secured: s } } }
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } =>
+      BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } } }
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } =>
+      BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } } }
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: o, secured: s } =>
+      BootFederationUnprovisioned { host: host.host, cause: BootFederationHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: o, secured: s } } }
   }
 }
 
-// THE STANDING FOR ONE HOST NAME: a host that is not a managed host is unprovisioned by that cause,
-// never booted with defaults.
-fn boot_federation_for(host: HostIdentity) -> ManagedHostBootFederationStanding {
-  match managed_membership_for(host: host) {
-    Absent => BootFederationUnprovisioned { host: host, cause: BootFederationHostNotManaged }
-    Present { value: m } => boot_federation_standing_of(m: m)
+fn boot_federation_for(host: product.host_identity.HostIdentity) -> ManagedHostBootFederationStanding {
+  match gunbc.host.managed_host.managed_membership_for(host: host) {
+    std.optional.Absent => BootFederationUnprovisioned { host: host, cause: BootFederationHostNotManaged }
+    std.optional.Present { value: m } => boot_federation_standing_of(m: m)
   }
 }
 
-// EVERY PROVISIONED PAIR, in managed-host order: the population gunbc.auth.gcp_iam_converge converges
-// as targets. An unprovisioned host is a non-member, not a loss -- it has no pool to converge.
-fn provisioned_boot_federations() -> List<ManagedHostBootFederation> {
+fn provisioned_boot_federations() -> std.types.List<ManagedHostBootFederation> {
   fold(
-    managed_host_memberships(),
+    gunbc.host.managed_host.managed_host_memberships(),
     init: [],
     f: (acc, m) => {
       match provisioned_federation_of(s: boot_federation_standing_of(m: m)) {
-        Present { value: f } => concat(acc, [f])
-        Absent => acc
+        std.optional.Present { value: f } => concat(acc, [f])
+        std.optional.Absent => acc
       }
     },
   )
 }
 
-data boot_federation_wif_attribute_mapping: Map<String, String> = {
+data boot_federation_wif_attribute_mapping: std.types.Map<String, String> = {
   "google.subject": "assertion.sub",
   "attribute.repository_id": "assertion.repository_id",
   "attribute.workflow_ref": "assertion.workflow_ref"
 }
 
-// The pin list and both of its projections are gunbc.auth.oidc_claim_pins's.
 fn boot_federation_attribute_condition(f: ManagedHostBootFederation) -> String {
-  claim_pins_attribute_condition(pins: f.claim_pins)
+  gunbc.auth.oidc_claim_pins.claim_pins_attribute_condition(pins: f.claim_pins)
 }
 
-fn boot_federation_claims_admitted(f: ManagedHostBootFederation, claims: List<OidcPresentedClaim>) -> Bool {
-  claim_pins_admit(pins: f.claim_pins, claims: claims)
+fn boot_federation_claims_admitted(f: ManagedHostBootFederation, claims: std.types.List<gunbc.auth.oidc_claim_pins.OidcPresentedClaim>) -> Bool {
+  gunbc.auth.oidc_claim_pins.claim_pins_admit(pins: f.claim_pins, claims: claims)
 }
 
-fn boot_federation_wif_provider(f: ManagedHostBootFederation) -> WifProvider {
-  WifProvider {
+fn boot_federation_wif_provider(f: ManagedHostBootFederation) -> extdeps.cloud.gcp.gcp.WifProvider {
+  extdeps.cloud.gcp.gcp.WifProvider {
     name: f.names.provider_id
     pool: f.names.pool_id
-    issuer_uri: github_wif_issuer_uri
-    attribute_mapping: Present { value: boot_federation_wif_attribute_mapping }
-    attribute_condition: Present { value: boot_federation_attribute_condition(f: f) }
+    issuer_uri: gunbc.auth.github_gcp_federation.github_wif_issuer_uri
+    attribute_mapping: std.optional.Present { value: boot_federation_wif_attribute_mapping }
+    attribute_condition: std.optional.Present { value: boot_federation_attribute_condition(f: f) }
   }
 }
 
 fn boot_federation_provider_resource(f: ManagedHostBootFederation) -> String {
-  wif_provider_resource(project_number: fleet_secrets_project_number, provider: boot_federation_wif_provider(f: f))
+  extdeps.cloud.gcp.gcp.wif_provider_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, provider: boot_federation_wif_provider(f: f))
 }
 
-// Who may impersonate the service account: every identity in the dedicated pool, which is exactly
-// the identities the one provider's condition admitted.
 fn boot_federation_principal_set(f: ManagedHostBootFederation) -> String {
   join([
     "principalSet://iam.googleapis.com/",
-    wif_pool_resource(project_number: fleet_secrets_project_number, pool_id: f.names.pool_id as String),
+    extdeps.cloud.gcp.gcp.wif_pool_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, pool_id: f.names.pool_id as String),
     "/*"
   ], "")
 }
 
 fn boot_federation_service_account_member(f: ManagedHostBootFederation) -> String {
-  federated_service_account_member(email: f.names.service_account)
+  gunbc.auth.github_gcp_federation.federated_service_account_member(email: f.names.service_account)
 }
 
-// ONE PINNED-VERSION CELL CONSTRUCTION for every dedicated job: gunbc.auth.gcp_iam_converge pins its
-// own version the same way under its own prefix and description.
-fn pinned_version_accessor_grant_for(title_prefix: String, description: String, target: SecretRef) -> SecretAccessGrant {
-  let resource = gcp_version_resource_by_number(project_number: fleet_secrets_project_number, secret: target.secret, version: target.version)
-  SecretAccessGrant {
+fn pinned_version_accessor_grant_for(title_prefix: String, description: String, target: extdeps.cloud.gcp.secret_ref.SecretRef) -> gunbc.auth.gcp_secret_access.SecretAccessGrant {
+  let resource = extdeps.cloud.gcp.secret_ref.gcp_version_resource_by_number(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, secret: target.secret, version: target.version)
+  gunbc.auth.gcp_secret_access.SecretAccessGrant {
     target: target,
-    role: role_secretmanager_secret_accessor,
-    condition: Present { value: IamCondition {
-      title: join([title_prefix, " pinned ", target.secret as String, " v", target.version as String], ""),
+    role: extdeps.cloud.gcp.iam.role_secretmanager_secret_accessor,
+    condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+      title: std.optional.Present { value: join([title_prefix, " pinned ", target.secret as String, " v", target.version as String], "") },
+      location: none,
       expression: join(["resource.name == \"", resource, "\""], ""),
-      description: Present { value: description },
+      description: std.optional.Present { value: description },
     } },
   }
 }

@@ -1,49 +1,28 @@
 module v2.test.claim.parse.authored_gap_attachment
 
-import extdeps.languages.dag.syntax { strip_line_comment_delimiter }
-import std.source_annotation {
-  AnnotationScope,
-  FileScope,
-  OccurrenceScope,
-  ErasedSourceRegion,
-  SourceAnnotationDebt,
-  source_annotation_graph_rows
-}
-import std.coercion { unicode_scalar_unfold }
-import std.types { List }
-import v2.compiler.parse { parse_artifact_span_index, AuthoredParseArtifact, parse_module_authored, authored_parse_annotations, authored_parse_semantic }
-import v2.compiler.tokenize { lex_walk_artifact }
-import v2.extdeps.languages.dag { dag_lex_rules }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.host_text { chars }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// ROADMAP NODE parse-comment-gap-attachment-v2: the v2 parser attaches comments by the SAME gap rule
-// as v1 (std.source_annotation attach_annotations), over a roster of its grammar productions. Each
-// control lexes and parses real .dag source through the production lexer and grammar, and resolves
-// the row's scope and neighbours to the SOURCE TEXT of their recorded extents.
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data gap_source: String = "// banner above the header\nmodule zqx.vgap\n\nfn zqx_f(a: Int, b: Int) -> Int \{\n  let x = zqx_g(\n    a,\n    // between the arguments\n    b\n  )\n  // between the statements\n  x\n\}\n\nfn zqx_g(p: Int, q: Int) -> Int \{\n  p\n\}\n// after the last item\n"
 
-fn authored(source: String) -> Optional<AuthoredParseArtifact> {
-  let lm = dag_language_model()
-  match lex_walk_artifact(source: chars(text: source), file: ^zqx_vgap, rules: dag_lex_rules()) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: artifact, diagnostics: _ } =>
-      match parse_module_authored(artifact: artifact, grammar: lm.grammar, annotation_text: fn(t) { strip_line_comment_delimiter(lexeme: t) }) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: a, diagnostics: _ } => optional_present(value: a)
+fn authored(source: String) -> Optional<v2.compiler.parse.AuthoredParseArtifact> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.lex_walk_artifact(source: std.host_text.chars(text: source), file: ^zqx_vgap, rules: v2.extdeps.languages.dag.dag_lex_rules()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module_authored(artifact: artifact, grammar: lm.grammar, annotation_text: fn(t) { extdeps.languages.dag.syntax.strip_line_comment_delimiter(lexeme: t) }) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => std.optional.optional_present(value: a)
       }
   }
 }
 
-fn scope_text(a: AuthoredParseArtifact, source: String, scope: AnnotationScope) -> String {
+fn scope_text(a: v2.compiler.parse.AuthoredParseArtifact, source: String, scope: std.source_annotation.AnnotationScope) -> String {
   match scope {
-    FileScope => "<file>"
-    ErasedSourceRegion { extent: e } => substring(s: source, start: e.start, end: e.end)
-    OccurrenceScope { occurrence: id } =>
-      match span_index_extent(index: parse_artifact_span_index(artifact: authored_parse_semantic(artifact: a)), id: id) {
+    std.source_annotation.FileScope => "<file>"
+    std.source_annotation.ErasedSourceRegion { extent: e } => substring(s: source, start: e.start, end: e.end)
+    std.source_annotation.OccurrenceScope { occurrence: id } =>
+      match v2.std.provenance.span_index_extent(index: v2.compiler.parse.parse_artifact_span_index(artifact: v2.compiler.parse.authored_parse_semantic(artifact: a)), id: id) {
         Present { value: recorded } =>
           match recorded {
             SourceExtentKnown { locus: l } =>
@@ -62,48 +41,47 @@ fn scope_text(a: AuthoredParseArtifact, source: String, scope: AnnotationScope) 
   }
 }
 
-fn optional_scope_text(a: AuthoredParseArtifact, source: String, scope: Optional<AnnotationScope>) -> String {
+fn optional_scope_text(a: v2.compiler.parse.AuthoredParseArtifact, source: String, scope: Optional<std.source_annotation.AnnotationScope>) -> String {
   match scope {
     Present { value: s } => scope_text(a: a, source: source, scope: s)
     Absent => "<none>"
   }
 }
 
-fn row_text(row: SourceAnnotationDebt) -> String {
-  unicode_scalar_unfold(s: row.text)
+fn row_text(row: std.source_annotation.SourceAnnotationDebt) -> String {
+  row.text
 }
 
-fn row_with_text(rows: List<SourceAnnotationDebt>, text: String) -> Optional<SourceAnnotationDebt> {
-  fold_list(xs: rows, empty: optional_absent(), cons: fn(found, row) {
+fn row_with_text(rows: std.types.List<std.source_annotation.SourceAnnotationDebt>, text: String) -> Optional<std.source_annotation.SourceAnnotationDebt> {
+  std.algebra.fold_list(xs: rows, empty: std.optional.optional_absent(), cons: fn(found, row) {
     match found {
       Present { value: _ } => found
-      Absent => if row_text(row: row) == text { optional_present(value: row) } else { found }
+      Absent => if row_text(row: row) == text { std.optional.optional_present(value: row) } else { found }
     }
   })
 }
 
-fn row_texts(rows: List<SourceAnnotationDebt>) -> List<String> {
-  fold_list(xs: rows, empty: [], cons: fn(acc, row) { list_snoc_item(xs: acc, item: row_text(row: row)) })
+fn row_texts(rows: std.types.List<std.source_annotation.SourceAnnotationDebt>) -> std.types.List<String> {
+  std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: row_text(row: row)) })
 }
 
-fn row_scope(row: SourceAnnotationDebt) -> AnnotationScope {
+fn row_scope(row: std.source_annotation.SourceAnnotationDebt) -> std.source_annotation.AnnotationScope {
   row.gap.scope
 }
 
-fn row_before(row: SourceAnnotationDebt) -> Optional<AnnotationScope> {
+fn row_before(row: std.source_annotation.SourceAnnotationDebt) -> Optional<std.source_annotation.AnnotationScope> {
   row.gap.before
 }
 
-fn row_after(row: SourceAnnotationDebt) -> Optional<AnnotationScope> {
+fn row_after(row: std.source_annotation.SourceAnnotationDebt) -> Optional<std.source_annotation.AnnotationScope> {
   row.gap.after
 }
 
-// [scope, before, after] of the row carrying `text`, as source text.
-fn gap_texts(source: String, text: String) -> List<String> {
+fn gap_texts(source: String, text: String) -> std.types.List<String> {
   match authored(source: source) {
     Absent => ["<no parse>"]
     Present { value: a } =>
-      match row_with_text(rows: source_annotation_graph_rows(graph: authored_parse_annotations(artifact: a)), text: text) {
+      match row_with_text(rows: std.source_annotation.source_annotation_graph_rows(graph: v2.compiler.parse.authored_parse_annotations(artifact: a)), text: text) {
         Absent => ["<no row>"]
         Present { value: row } =>
           [scope_text(a: a, source: source, scope: row_scope(row: row)), optional_scope_text(a: a, source: source, scope: row_before(row: row)), optional_scope_text(a: a, source: source, scope: row_after(row: row))]
@@ -111,20 +89,17 @@ fn gap_texts(source: String, text: String) -> List<String> {
   }
 }
 
-fn nth_text(xs: List<String>, i: Int) -> String {
-  match list_at_optional(xs: xs, index: i) {
+fn nth_text(xs: std.types.List<String>, i: Int) -> String {
+  match std.algebra.list_at_optional(xs: xs, index: i) {
     Present { value: t } => t
     Absent => "<missing>"
   }
 }
 
-// BETWEEN TWO ARGUMENTS the scope is the call and the neighbours are the two argument productions.
 test fn an_argument_comment_lands_between_the_arguments_holds() -> Bool {
   gap_texts(source: gap_source, text: "between the arguments") == ["zqx_g(\n    a,\n    // between the arguments\n    b\n  )", "a", "b"]
 }
 
-// BETWEEN TWO STATEMENTS of zqx_f: the neighbours are the two statements, never zqx_g, the next
-// declaration a proximity rule would hand the comment to.
 test fn a_body_comment_lands_between_its_statements_holds() -> Bool {
   let g = gap_texts(source: gap_source, text: "between the statements")
   nth_text(xs: g, i: 1) == "let x = zqx_g(\n    a,\n    // between the arguments\n    b\n  )" && nth_text(xs: g, i: 2) == "x"
@@ -137,24 +112,19 @@ test fn file_scope_holds_the_banner_and_the_epilogue_holds() -> Bool {
     && nth_text(xs: epilogue, i: 0) == "<file>" && nth_text(xs: epilogue, i: 2) == "<none>"
 }
 
-// THE ADJACENCY BITS THE v2 WALK NOW OBSERVES group consecutive lines into one block and split on a
-// blank line, through the same fold.
 data block_source: String = "module zqx.vblk\n\n// one\n// two\n\n// three\ndata zqx_d: Int = 1\n"
 
 test fn the_walk_observes_block_adjacency_holds() -> Bool {
   match authored(source: block_source) {
     Absent => false
-    Present { value: a } => row_texts(rows: source_annotation_graph_rows(graph: authored_parse_annotations(artifact: a))) == ["one\ntwo", "three"]
+    Present { value: a } => row_texts(rows: std.source_annotation.source_annotation_graph_rows(graph: v2.compiler.parse.authored_parse_annotations(artifact: a))) == ["one\ntwo", "three"]
   }
 }
 
 
-// A NESTED INFIX OPERAND IS A REGION. In `1 + 2 * 3` the product `2 * 3` is an infix application no
-// production wraps; a comment in front of it has the whole product after it, not its first operand.
 data infix_source: String = "module zqx.vinf\n\ndata zqx_e: Int = 1 +\n  // before the product\n  2 * 3\n"
 
 test fn a_nested_infix_operand_is_a_neighbour_holds() -> Bool {
   let g = gap_texts(source: infix_source, text: "before the product")
   nth_text(xs: g, i: 1) == "1" && nth_text(xs: g, i: 2) == "2 * 3"
 }
-

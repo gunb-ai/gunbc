@@ -1,190 +1,98 @@
 module gunbc.roadmap.roadmap_event_carrier
 
-import std.types { String, Int, Bool, List, NonEmptyStr, FilePath, GitRef }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemFileObservation,
-  FilesystemFileRead,
-  FilesystemFileAbsent,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  FilesystemReadOutcome,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome,
-}
-import gunbc.filesystem_file_observe { filesystem_file_observation_of_path }
-import std.algebra { trim }
-import std.content_hash { content_hash_of_value, content_hash_atom, content_hash_tagged_structural, lower_hex_16 }
-import std.durable_compare_and_set { CasGeneration, CasReadableSlot, CasReadableAbsent, CasReadablePresent, CasSlotVersion, ExpectSlotAbsent, ExpectSlotGeneration, cas_expectation_admits }
-import gunbc.roadmap.roadmap_event_log {
-  roadmap_event_chain, roadmap_event_admitted_after,
-  EventPrincipal, AttemptResultOutcome, RoadmapResultBinding, roadmap_result_returned_event,
-  RoadmapResultAdmission, ResultAdmitted, ResultAlreadyOnLog, ResultNotAdmitted, roadmap_bound_result_admission,
-  RoadmapEventKind, ResultReturned, Retired,
-}
-import gunbc.roadmap.roadmap_attempt_request_record {
-  AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
-  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
-  attempt_request_binding_read_for_instance,
-}
-import extdeps.shell
-import gunbc.roadmap.roadmap_event_log { roadmap_event_heads, roadmap_history_unordered_reason, roadmap_issue_state }
-import gunbc.output_policy { OutcomeIsData }
-import extdeps.gunbc
-import extdeps.git {
-  shape_git_fetch_remote_argv, shape_git_reset_hard_argv, shape_git_worktree_add_branch_argv,
-  shape_git_worktree_add_detached_argv, shape_git_checkout_orphan_args, shape_git_commit_allow_empty_args,
-  shape_git_add_path_args, shape_git_commit_message_args, shape_git_ls_remote_heads_args,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv2_dashboard_preview_id, dashboard_instance_shared_directory, dashboard_instance_child }
-import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_path }
-import gunbc.roadmap.roadmap_event_carrier_directory { roadmap_events_worktree_child, roadmap_event_carrier_directory }
-import gunbc.roadmap.roadmap_execution_contract {
-  GitWorkspaceCapability, AttemptStateDirectoryCapability, dispatch_capability_program,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventEnvelope, RoadmapEventId, roadmap_event_envelope, roadmap_event_wire_text,
-  RoadmapEventDecode, RoadmapEventDecoded, RoadmapEventUndecodable, roadmap_event_decode,
-  NodeStandingRow, RoadmapStandings, StandingsObserved, StandingsUnobserved, roadmap_node_standing,
-}
-import std.host_text { chars }
-import extdeps.tools.env { env_absolute_program }
 
-// The issue command boundary is carrier-independent. This Git realization publishes the issue
-// revision and operation receipt together with an exact remote-ref compare-and-swap. Each read
-// or append owns a private snapshot; fetching cannot reset another request's index or precondition.
-// A failed read remains a refusal. Publication conflicts never rebase a stale issue command.
-// Operation retries bind issue, principal, payload and original precondition, and recover the
-// committed event before checking the current revision. Timestamps are result data, not identity.
-data roadmap_events_branch: NonEmptyStr = "roadmap-events" as NonEmptyStr
+data roadmap_events_branch: std.types.NonEmptyStr = "roadmap-events" as std.types.NonEmptyStr
 data roadmap_events_remote: String = "origin"
 data roadmap_events_dir_segment: String = "events"
+data roadmap_operations_dir_segment: String = "operations"
 
-// THE CARRIER LAYOUT (the instance/service): a persistent worktree, created by roadmap_event_carrier_ensure,
-// which attaches the shared branch (`git worktree add <worktree> <branch>`) and is REUSED across reads -- that
-// persistence is the service's point, so repeated reads stay cheap, and the anchor is intentional and never
-// closed. Its every function reads layout.worktree directly.
-//
-// There used to be a second, SCOPED DETACHED layout for the CI deploy launcher, which read origin's branch
-// into a short-lived detached snapshot under the runner's own principal so the candidate, the readiness gate
-// and the launch receipt could render the served surface over the event log. Since the operator ruling of
-// 2026-11-26 the served surface is a fact of (interpreter, tree) and renders over no carrier
-// (gunbc.roadmap.roadmap_site_surface_observe roadmap_site_tree_surface_bundle), so the launcher reads no log
-// and that layout, its read arm and its scratch lifecycle were deleted with their last consumer.
 type RoadmapEventCarrierLayout {
-  repo_root: FilePath
-  worktree: FilePath
+  repo_root: std.types.FilePath
+  worktree: std.types.FilePath
   git_program: String
   directory_program: String
   remote: String
 }
 
 
-// Built from the instance the way the dispatch actuator builds attempt roots: the repository, the
-// instance root the worktree hangs under, and the host's git and directory (install) realizations.
-// THE TIP OF THE DURABLE BRANCH, AS THE REMOTE STATES IT, in a hex sha. The recorder's
-// durable store is one git branch, and a checkout of it on the operator's machine is a
-// MIRROR: it reads empty while 85 commits sit on the branch (measured 2026-11-23, when a
-// lane read /opt/gunbc/roadmap-events -- pinned at 02c95a06 -- and concluded the recorder
-// had never recorded anything). So a reader is told the tip the REMOTE states, not what a
-// local mirror happens to hold. Absent means the remote would not say, and the words say
-// to read it yourself; this never claims a tip it could not read.
 fn roadmap_event_branch_tip(layout: RoadmapEventCarrierLayout) -> Optional<String> {
   match carrier_exec(
     layout: layout,
     workdir: layout.worktree as String,
-    args: shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)
+    args: extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)
   ) {
     CarrierExecFailed { exit_code: _, stderr: _ } => none
     CarrierExecOk { stdout: out } => {
-      let line = match filter(xs: split(s: trim(s: out), delimiter: "\n"),
+      let line = match filter(xs: split(s: std.algebra.trim(s: out), delimiter: "\n"),
                               predicate: l => l != "").first() {
         Absent => ""
         Present { value: l } => l
       }
-      let sha = trim(s: match split(s: line, delimiter: "\t").first() {
+      let sha = std.algebra.trim(s: match split(s: line, delimiter: "\t").first() {
         Absent => ""
         Present { value: v } => v
       })
-      // Absent, not none: this if is the tail of a match arm, where a bare `none` resolves to Product(Unit)
-      // and the reader calls the arms incompatible. The constructor spells the type the arm must have.
       if sha == "" { Absent } else { Present { value: sha } }
     }
   }
 }
 
-fn roadmap_event_carrier_layout_for_instance(instance: HostDashboardInstance) -> RoadmapEventCarrierLayout {
+fn roadmap_event_carrier_layout_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> RoadmapEventCarrierLayout {
   RoadmapEventCarrierLayout {
-    remote: if instance.instance_id == srv2_dashboard_preview_id { concat(instance.instance_root as String, "/ui-preview-events.git") } else { roadmap_events_remote },
+    remote: if instance.instance_id == gunbc.roadmap.roadmap_dashboard_instance.srv2_dashboard_preview_id { concat(instance.instance_root as String, "/ui-preview-events.git") } else { roadmap_events_remote },
     repo_root: instance.repo_root,
-    worktree: owned_directory_path(t: roadmap_event_carrier_directory(instance: instance)),
-    git_program: dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability),
-    directory_program: dispatch_capability_program(environment: instance.execution_environment, cap: AttemptStateDirectoryCapability),
+    worktree: gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_event_carrier_directory.roadmap_event_carrier_directory(instance: instance)),
+    git_program: gunbc.roadmap.roadmap_execution_contract.dispatch_capability_program(environment: instance.execution_environment, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability),
+    directory_program: gunbc.roadmap.roadmap_execution_contract.dispatch_capability_program(environment: instance.execution_environment, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability),
   }
 }
 
-fn roadmap_event_carrier_layout(repo_root: FilePath, instance_root: FilePath, git_program: String, directory_program: String) -> RoadmapEventCarrierLayout {
+fn roadmap_event_carrier_layout(repo_root: std.types.FilePath, instance_root: std.types.FilePath, git_program: String, directory_program: String) -> RoadmapEventCarrierLayout {
   RoadmapEventCarrierLayout {
     remote: roadmap_events_remote,
     repo_root: repo_root,
-    worktree: dashboard_instance_child(root: instance_root, child: roadmap_events_worktree_child),
+    worktree: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance_root, child: gunbc.roadmap.roadmap_event_carrier_directory.roadmap_events_worktree_child),
     git_program: git_program,
     directory_program: directory_program,
   }
 }
 
-fn roadmap_event_node_dir(layout: RoadmapEventCarrierLayout, node: RoadmapNodeId) -> String {
-  join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", node as String], "")
+fn roadmap_event_identity_dir(layout: RoadmapEventCarrierLayout, identity: gunbc.planning.piece.MintedIdentity) -> String {
+  join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", identity as String], "")
 }
 
-fn roadmap_event_file_relative(node: RoadmapNodeId, id: RoadmapEventId) -> String {
-  join([roadmap_events_dir_segment, "/", node as String, "/", id as String, ".json"], "")
+fn roadmap_operation_identity_dir(layout: RoadmapEventCarrierLayout, identity: gunbc.planning.piece.MintedIdentity) -> String {
+  join([layout.worktree as String, "/", roadmap_operations_dir_segment, "/", identity as String], "")
+}
+
+fn roadmap_event_file_relative(identity: gunbc.planning.piece.MintedIdentity, id: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> String {
+  join([roadmap_events_dir_segment, "/", identity as String, "/", id as String, ".json"], "")
 }
 
 fn roadmap_event_push_refspec() -> String {
   join([roadmap_events_branch as String, ":", roadmap_events_branch as String], "")
 }
 
-fn roadmap_event_commit_message(env: RoadmapEventEnvelope) -> String {
-  join(["roadmap event ", env.id as String, " on ", env.event.node as String], "")
+fn roadmap_event_commit_message(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> String {
+  join(["roadmap event ", env.id as String, " on ", env.event.identity as String], "")
 }
 
-// WHERE A PUBLISHED EVENT WENT — the durable destination, named by the append that produced it. The
-// recorder's only durable store is one git branch (roadmap_events_branch on the instance's events remote);
-// until now nothing the append said named it, so an operator reading the tool could not tell a push from a
-// staging-tree write, and a lane read a stale CHECKOUT of that branch and reported the recorder broken when
-// its own mirror was behind (2026-11-23, session royal-newt-240's retracted defect report, which my
-// manager endorsed as a fair ask). ONE fn states it, at the moment the push is confirmed: the commit it
-// pushed, the ref it pushed to, the remote it pushed them to. An append that could not name its commit
-// still says Absent rather than guessing one — a sha is read from git, never composed here.
 type EventPublication {
-  remote: NonEmptyStr
-  ref_name: NonEmptyStr
-  commit: NonEmptyStr
+  remote: std.types.NonEmptyStr
+  ref_name: std.types.NonEmptyStr
+  commit: std.types.NonEmptyStr
 }
 
-// THE PUBLISH STATE IS THREE THINGS, NOT TWO. An append that never pushed, an append whose push landed and
-// whose commit was read back, and an append whose push LANDED BUT WHOSE COMMIT COULD NOT BE READ BACK are three
-// different facts. Folding the third into the first (an Optional's Absent) let a publication failure masquerade as
-// an absence — the exact silent degradation DESIGN.md's fail_closed rules out ("every degradation is typed, located
-// and countable"). The unread arm carries the exit code and stderr of the failed readback so the degradation is
-// countable at the append itself, not discovered later by a reader who assumed silence meant success.
 type EventPublishState
   = Unpublished
   | Published { publication: EventPublication }
   | PublishedCoordinateUnread { exit_code: Int, stderr: String }
 
 type RoadmapEventAppend
-  = EventAppended { id: RoadmapEventId, published_as: EventPublishState }
-  | EventAlreadyPresent { id: RoadmapEventId }
-  | EventAppendRefused { id: RoadmapEventId, step: String, reason: String }
+  = EventAppended { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, published_as: EventPublishState }
+  | EventAlreadyPresent { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
+  | EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, step: String, reason: String }
 
-// THE PUBLICATION STATE IS COUNTABLE IN WORDS, not just typed. A consumer (or a witness) that needs to tell the
-// three states apart reads them through here, so "published", "unpublished" and "pushed-but-the-commit-was-unread"
-// each have one canonical sentence and the unread arm's exit code and stderr are surfaced rather than swallowed.
 fn roadmap_event_publish_state_report(state: EventPublishState) -> String {
   match state {
     Unpublished => "unpublished"
@@ -195,15 +103,13 @@ fn roadmap_event_publish_state_report(state: EventPublishState) -> String {
 }
 
 type RoadmapEventsRead
-  = EventsRead { node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope> }
-  | EventsReadRefused { node: RoadmapNodeId, step: String, reason: String }
+  = EventsRead { identity: gunbc.planning.piece.MintedIdentity, envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> }
+  | EventsReadRefused { identity: gunbc.planning.piece.MintedIdentity, step: String, reason: String }
 
 type CarrierExec
   = CarrierExecOk { stdout: String }
   | CarrierExecFailed { exit_code: Int, stderr: String }
 
-// Did a carrier host command exit zero? Used only for advisory cleanup reporting -- the close's VERDICT comes from
-// re-observed end state, never from these exit codes.
 fn carrier_exec_succeeded(e: CarrierExec) -> Bool {
   match e {
     CarrierExecOk { stdout: _ } => true
@@ -211,30 +117,23 @@ fn carrier_exec_succeeded(e: CarrierExec) -> Bool {
   }
 }
 
-fn carrier_exec(layout: RoadmapEventCarrierLayout, workdir: String, args: List<String>) -> CarrierExec {
+fn carrier_exec(layout: RoadmapEventCarrierLayout, workdir: String, args: std.types.List<String>) -> CarrierExec {
   carrier_exec_program(program: layout.git_program, workdir: workdir, args: args)
 }
 
-fn carrier_exec_program(program: String, workdir: String, args: List<String>) -> CarrierExec {
-  let r = gunbc.WitnessBin.Run(workdir: workdir as FilePath, bin_path: program as FilePath, args: args, expect: OutcomeIsData)
+fn carrier_exec_program(program: String, workdir: String, args: std.types.List<String>) -> CarrierExec {
+  let r = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: workdir as std.types.FilePath, bin_path: program as std.types.FilePath, args: args, expect: gunbc.output_policy.OutcomeIsData)
   if r.success { CarrierExecOk { stdout: r.stdout } } else { CarrierExecFailed { exit_code: r.exit_code, stderr: r.stderr } }
 }
 
-// ENSURE THE WORKTREE. Present: nothing to do. Absent and the remote has the branch: check it out.
-// Absent and the remote has no branch yet: create the orphan branch with one empty commit and push
-// it, so the FIRST event has a parent tree to land in. Each step that fails is named.
 type CarrierEnsure = CarrierReady | CarrierEnsureRefused { step: String, reason: String }
 
-// A LISTED DIRECTORY IS NOT A WORKTREE. The deployment ensures the worktree's directory empty and owned
-// (roadmap_event_carrier_directory), so presence alone stopped meaning "checked out": an empty
-// directory is checked out into (git worktree add accepts an empty existing directory), a directory
-// holding the worktree's `.git` link is ready, and anything else is refused rather than overwritten.
-fn roadmap_event_worktree_entries(listing: String) -> List<String> {
+fn roadmap_event_worktree_entries(listing: String) -> std.types.List<String> {
   filter(xs: split(s: listing, delimiter: "\n"), predicate: e => e != "")
 }
 
 fn roadmap_event_carrier_ensure(layout: RoadmapEventCarrierLayout) -> CarrierEnsure {
-  let probe = Filesystem.List(path: layout.worktree as String)
+  let probe = extdeps.filesystem.filesystem_io.Filesystem.List(path: layout.worktree as String)
   let entries = if probe.success { roadmap_event_worktree_entries(listing: probe.entries) } else { [] }
   if probe.success && any(entries, e => e == ".git") {
     CarrierReady
@@ -244,23 +143,23 @@ fn roadmap_event_carrier_ensure(layout: RoadmapEventCarrierLayout) -> CarrierEns
       reason: join([layout.worktree as String, " exists, is not empty and holds no .git link; it is never overwritten"], ""),
     }
   } else {
-    match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)) {
+    match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)) {
       CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "ls-remote", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
       CarrierExecOk { stdout } =>
-        if trim(stdout) != "" {
+        if std.algebra.trim(stdout) != "" {
           match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: ["fetch", layout.remote, join([roadmap_events_branch as String, ":", roadmap_events_branch as String], "")]) {
             CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "fetch-branch", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
             CarrierExecOk { stdout: _ } =>
-              match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: shape_git_worktree_add_branch_argv(path: layout.worktree, branch: roadmap_events_branch)) {
+              match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: extdeps.git.shape_git_worktree_add_branch_argv(path: layout.worktree, branch: roadmap_events_branch)) {
                 CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "worktree-add", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
                 CarrierExecOk { stdout: _ } => CarrierReady
               }
           }
         } else {
-          match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: shape_git_worktree_add_detached_argv(path: layout.worktree, commit: "HEAD" as GitRef)) {
+          match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: extdeps.git.shape_git_worktree_add_detached_argv(path: layout.worktree, commit: "HEAD" as std.types.GitRef)) {
             CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "worktree-add-detached", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
             CarrierExecOk { stdout: _ } =>
-              match carrier_exec(layout: layout, workdir: layout.worktree as String, args: shape_git_checkout_orphan_args(branch: roadmap_events_branch)) {
+              match carrier_exec(layout: layout, workdir: layout.worktree as String, args: extdeps.git.shape_git_checkout_orphan_args(branch: roadmap_events_branch)) {
                 CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "checkout-orphan", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
                 CarrierExecOk { stdout: _ } =>
                   match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["rm", "-rfq", "--cached", "--ignore-unmatch", "."]) {
@@ -269,7 +168,7 @@ fn roadmap_event_carrier_ensure(layout: RoadmapEventCarrierLayout) -> CarrierEns
                       match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["clean", "-fdq"]) {
                         CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "orphan-clean", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
                         CarrierExecOk { stdout: _ } =>
-                          match carrier_exec(layout: layout, workdir: layout.worktree as String, args: shape_git_commit_allow_empty_args(message: "roadmap events: root")) {
+                          match carrier_exec(layout: layout, workdir: layout.worktree as String, args: extdeps.git.shape_git_commit_allow_empty_args(message: "roadmap events: root")) {
                             CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "root-commit", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
                             CarrierExecOk { stdout: _ } =>
                               match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["push", "-q", layout.remote, roadmap_event_push_refspec()]) {
@@ -286,9 +185,6 @@ fn roadmap_event_carrier_ensure(layout: RoadmapEventCarrierLayout) -> CarrierEns
   }
 }
 
-// SYNC TO THE REMOTE'S BRANCH HEAD before reading or appending: fetch, then reset the worktree hard
-// to the remote branch. Local state that was never pushed is discarded here on purpose -- an event
-// that failed to publish is not part of the shared log, and the append reports that refusal itself.
 fn roadmap_event_carrier_sync(layout: RoadmapEventCarrierLayout) -> CarrierEnsure {
   match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["fetch", "-q", layout.remote, roadmap_events_branch as String]) {
     CarrierExecFailed { exit_code, stderr } => CarrierEnsureRefused { step: "fetch", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
@@ -300,84 +196,26 @@ fn roadmap_event_carrier_sync(layout: RoadmapEventCarrierLayout) -> CarrierEnsur
   }
 }
 
-// EVERY OPERATION OWNS ITS SNAPSHOT, AND THE SNAPSHOT IS ITS OWN REPOSITORY. A concurrent read cannot
-// reset a writer's index or FETCH_HEAD. The remote publication is conditional on the EXACT fetched
-// commit, not merely fast-forward. The issue-parent decision and operation receipt are made inside
-// that same immutable snapshot.
-//
-// WHY A REPOSITORY AND NOT A WORKTREE OF THE SHARED ONE (2026-12-06, srv1 prod). The snapshot used to
-// be `git worktree add --detach --no-checkout <snapshot> HEAD` in the instance's shared source
-// repository -- the one that also holds dispatch and compute worktrees and the long-lived event
-// worktree. `git worktree add` writes the new registration's HEAD as the null object id before a
-// child `git update-ref` sets the real one (git builtin/worktree.c add_worktree, "This is to keep
-// resolve_ref() happy"), and `git fetch`'s connectivity check walks `rev-list --not --all`, which
-// includes EVERY registered worktree's HEAD (git connected.c check_connected). So any fetch in that
-// repository that ran inside another reader's add window failed, and a reader killed inside the window
-// left a registration that failed every fetch in the repository until it was removed -- the daily page
-// and /standings.json refused with `fatal: bad object worktrees/gunbc-roadmap-event-snapshot.<..>/HEAD
-// ... did not send all necessary objects`, and an unrelated dispatch fetch would have refused the same
-// way. A snapshot that registers nothing in the shared repository cannot break another operation's
-// fetch, and one that is abandoned is a directory under /tmp and nothing else.
-//
-// WHAT THE SNAPSHOT BORROWS FROM THE SHARED REPOSITORY, AND HOW. Exactly what a worktree borrowed,
-// minus the registration: its CONFIGURATION, by `include.path` of the shared common directory's own
-// config file -- one authority, referenced and never copied, so the remote the layout names resolves
-// to the same URL with the same rewriting, and the commit identity the deployment installs in that
-// repository's local config signs the event commit as before -- and its OBJECTS, through git's
-// alternates (objects/info/alternates naming the shared object directory), so history the shared
-// repository already holds is not transferred again. Alternates are read-only from the snapshot's
-// side: what the snapshot fetches and commits lands in its own object directory, and no maintenance
-// the snapshot runs can prune or repack the shared one. The snapshot's own refs, HEAD, index and
-// FETCH_HEAD are its own, which is the isolation the per-operation snapshot exists for.
-//
-// A SNAPSHOT'S PATH SAYS WHOSE IT IS. Every private snapshot of one carrier layout is created at
-// stem, then a fixed-width structural digest of the layout's complete long-lived worktree path,
-// then a dot, then mktemp's suffix. The worktree path is per instance, so the namespace is per
-// instance. The digest is over the whole path and has one width, so two worktree paths that differ
-// anywhere have different namespaces, no namespace is a prefix of another, and an instance root of
-// any length costs the same one filename component. A directory left under /tmp is therefore
-// attributable to the instance that made it.
 data roadmap_event_snapshot_stem: String = "/tmp/gunbc-roadmap-event-snapshot."
 data roadmap_event_snapshot_placeholder: String = "XXXXXXXXXX"
 
 fn roadmap_event_snapshot_namespace(layout: RoadmapEventCarrierLayout) -> String {
   join([
     roadmap_event_snapshot_stem,
-    content_hash_tagged_structural(tag: "roadmap-event-snapshot-namespace" as NonEmptyStr, payload: content_hash_atom(value: layout.worktree as String as NonEmptyStr)).digest as String,
+    std.content_hash.content_hash_tagged_structural(tag: "roadmap-event-snapshot-namespace" as std.types.NonEmptyStr, payload: std.content_hash.content_hash_atom(value: layout.worktree as String as std.types.NonEmptyStr)).digest as String,
     ".",
   ], "")
 }
 
-fn roadmap_event_snapshot_template(layout: RoadmapEventCarrierLayout) -> FilePath {
-  concat(roadmap_event_snapshot_namespace(layout: layout), roadmap_event_snapshot_placeholder) as FilePath
+fn roadmap_event_snapshot_template(layout: RoadmapEventCarrierLayout) -> std.types.FilePath {
+  concat(roadmap_event_snapshot_namespace(layout: layout), roadmap_event_snapshot_placeholder) as std.types.FilePath
 }
 
-// THE SUFFIX mktemp APPENDS, derived from the single authority `roadmap_event_snapshot_placeholder` (its
-// width is the template's run of X's, its alphabet mktemp's), so this cannot drift from the template the
-// carrier hands `shell.Mktemp.DirWithTemplate`.
 fn is_snapshot_suffix_segment(segment: String) -> Bool {
   string_length(s: segment) == string_length(s: roadmap_event_snapshot_placeholder)
     && all((segment |> chars), cp => (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122))
 }
 
-// THE SHAPE EVERY PRIVATE EVENT SNAPSHOT IS CREATED AT, WHATEVER INSTANCE CREATED IT. The stem, then the
-// namespace's lower-hex structural digest -- width and alphabet owned by `std.content_hash::lower_hex_16`,
-// the same predicate that walls `Fnv1a64Structural.digest` (this module states no width of its own) -- a
-// dot, then mktemp's placeholder-width alnum suffix. A path that merely BEGINS with the stem, or whose
-// digest or suffix is off, is not a snapshot.
-//
-// ITS ONE CONSUMER IS THE CONVERGENCE TRANSITION GUARD
-// (gunbc.live_deploy.repository_convergence convergence_is_transient_worktree), and what it recognizes
-// there is a worktree REGISTERED at this shape. This carrier registers none any more; the population the
-// exemption still covers is the worktrees a carrier from before the private-repository snapshot
-// registers while it keeps running through the deploy that replaces it (serve answers requests during
-// the repository transition), and any registration such a carrier leaked. The exemption is deleted when
-// no deployed instance runs a carrier that registers snapshot worktrees.
-//
-// STATED RESIDUAL: a path is exempted from the transition guard by this SHAPE ALONE, so a local principal
-// that already has git on the host could register a durable worktree at a snapshot-shaped path to keep it
-// out of the guard. Every actor able to do that can already drive git on these hosts, so this shape check
-// is a guard against serve's ordinary churn, not a security boundary against a hostile local principal.
 fn roadmap_event_snapshot_path_is_private(path: String) -> Bool {
   if !starts_with(s: path, prefix: roadmap_event_snapshot_stem) {
     false
@@ -395,7 +233,7 @@ fn roadmap_event_snapshot_path_is_private(path: String) -> Bool {
         Present { value: digest } => match segments.get(1) {
           Absent => false
           Present { value: suffix } =>
-            lower_hex_16(value: digest) && is_snapshot_suffix_segment(segment: suffix)
+            std.content_hash.lower_hex_16(value: digest) && is_snapshot_suffix_segment(segment: suffix)
         }
       }
     }
@@ -404,8 +242,6 @@ fn roadmap_event_snapshot_path_is_private(path: String) -> Bool {
 
 type CarrierSnapshot = CarrierSnapshotReady { layout: RoadmapEventCarrierLayout } | CarrierSnapshotRefused { reason: String }
 
-// THE SNAPSHOT REPOSITORY'S THREE STEPS, each refused by name: `git init` in the minted directory, the
-// alternates file naming the shared object directory, and the include of the shared configuration.
 type SnapshotRepositoryInit
   = SnapshotRepositoryReady
   | SnapshotRepositoryRefused { step: String, reason: String }
@@ -415,7 +251,7 @@ fn roadmap_event_snapshot_repository_init(snapshot: RoadmapEventCarrierLayout, c
   match carrier_exec(layout: snapshot, workdir: directory, args: ["init", "-q"]) {
     CarrierExecFailed { exit_code, stderr } => SnapshotRepositoryRefused { step: "init", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
     CarrierExecOk { stdout: _ } => {
-      let alternates = Filesystem.Write(path: concat(directory, "/.git/objects/info/alternates"), content: concat(common_dir, "/objects\n"))
+      let alternates = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(directory, "/.git/objects/info/alternates"), content: concat(common_dir, "/objects\n"))
       if !alternates.success { SnapshotRepositoryRefused { step: "alternates", reason: alternates.error } }
       else {
         match carrier_exec(layout: snapshot, workdir: directory, args: ["config", "include.path", concat(common_dir, "/config")]) {
@@ -427,9 +263,6 @@ fn roadmap_event_snapshot_repository_init(snapshot: RoadmapEventCarrierLayout, c
   }
 }
 
-// THE SHARED REPOSITORY'S COMMON DIRECTORY, ABSOLUTE, as git states it -- the directory whose config
-// and objects a worktree of it shares, whether repo_root is that repository's primary checkout or a
-// linked worktree of it. An answer of nothing names no directory, and is refused rather than read as one.
 type SnapshotCommonDir
   = SnapshotCommonDirRead { path: String }
   | SnapshotCommonDirRefused { reason: String }
@@ -438,8 +271,8 @@ fn roadmap_event_snapshot_common_dir(layout: RoadmapEventCarrierLayout) -> Snaps
   match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: ["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
     CarrierExecFailed { exit_code, stderr } => SnapshotCommonDirRefused { reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
     CarrierExecOk { stdout } =>
-      if trim(s: stdout) == "" { SnapshotCommonDirRefused { reason: "rev-parse --git-common-dir answered nothing" } }
-      else { SnapshotCommonDirRead { path: trim(s: stdout) } }
+      if std.algebra.trim(s: stdout) == "" { SnapshotCommonDirRefused { reason: "rev-parse --git-common-dir answered nothing" } }
+      else { SnapshotCommonDirRead { path: std.algebra.trim(s: stdout) } }
   }
 }
 
@@ -450,15 +283,13 @@ fn roadmap_event_private_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierS
       match roadmap_event_snapshot_common_dir(layout: layout) {
         SnapshotCommonDirRefused { reason } => CarrierSnapshotRefused { reason: concat("common-dir: ", reason) }
         SnapshotCommonDirRead { path: common_dir } => {
-          let temporary = shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
+          let temporary = extdeps.shell.shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
           if !temporary.success { CarrierSnapshotRefused { reason: "cannot create private event snapshot" } }
           else {
             let snapshot = RoadmapEventCarrierLayout {
-              remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as FilePath, git_program: layout.git_program, directory_program: layout.directory_program }
+              remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as std.types.FilePath, git_program: layout.git_program, directory_program: layout.directory_program }
             match roadmap_event_snapshot_repository_init(snapshot: snapshot, common_dir: common_dir) {
               SnapshotRepositoryReady => CarrierSnapshotReady { layout: snapshot }
-              // A snapshot that could not be completed is removed before the refusal is answered, and a
-              // removal that failed is stated after the refusal's own reason, never in place of it.
               SnapshotRepositoryRefused { step, reason } => CarrierSnapshotRefused {
                 reason: carrier_report_with_snapshot_close(text: join([step, ": ", reason], ""), close: roadmap_event_snapshot_close(layout: snapshot)) }
             }
@@ -468,25 +299,11 @@ fn roadmap_event_private_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierS
   }
 }
 
-// WHAT BECAME OF THE OPERATION'S PRIVATE SNAPSHOT. Not opened is an operation refused before a
-// snapshot existed, so there was nothing to remove. Closed is the snapshot directory removed. Close
-// failed is a snapshot directory the operation left behind (the field keeps the layout's name for it,
-// `worktree`), named with what the removal answered. It is a fact beside the operation's result and
-// never a rewrite of it: an event that was published stays published whether or not its scratch
-// directory could be removed. A directory left behind is registered nowhere, so it costs disk and
-// nothing else: no other operation reads it.
-// A failed REMOVAL COMMAND (`SnapshotCloseFailed`) carries the command's own exit code and stderr: the host
-// answered, the answer was failure, and there is a status to quote. (A second failure kind, a close whose clean
-// end state could not be ESTABLISHED, belonged to the CI launcher's scoped detached read and was deleted with it
-// on 2026-11-26; the attached read's close is the removal command alone.)
 type CarrierSnapshotClose
   = SnapshotNotOpened
   | SnapshotClosed
-  | SnapshotCloseFailed { worktree: FilePath, exit_code: Int, stderr: String }
+  | SnapshotCloseFailed { worktree: std.types.FilePath, exit_code: Int, stderr: String }
 
-// EVERY SNAPSHOT-OWNING OPERATION ANSWERS WITH BOTH: its own result, unchanged, and the standing of
-// the snapshot it owned. The caller is the one that has a surface for a leaked worktree, so the
-// standing travels to it as a value; no carrier operation decides it is unimportant.
 type CarrierClosed<T> {
   result: T
   close: CarrierSnapshotClose
@@ -499,25 +316,22 @@ fn carrier_snapshot_close_of(layout: RoadmapEventCarrierLayout, removal: Carrier
   }
 }
 
-// The sentence a caller with a text surface states, and none when there is nothing to state.
 fn carrier_snapshot_close_failure(close: CarrierSnapshotClose) -> String? {
   match close {
     SnapshotNotOpened => none
     SnapshotClosed => none
     SnapshotCloseFailed { worktree, exit_code, stderr } =>
-      Present { value: join(["roadmap event snapshot ", worktree as String, " was not removed (exit ", to_string(value: exit_code), "): ", trim(stderr)], "") }
+      Present { value: join(["roadmap event snapshot ", worktree as String, " was not removed (exit ", to_string(value: exit_code), "): ", std.algebra.trim(stderr)], "") }
   }
 }
 
-fn carrier_snapshot_close_failures(closes: List<CarrierSnapshotClose>) -> List<String> {
+fn carrier_snapshot_close_failures(closes: std.types.List<CarrierSnapshotClose>) -> std.types.List<String> {
   fold(closes, init: [], f: (acc, c) => match carrier_snapshot_close_failure(close: c) {
     Present { value: line } => concat(acc, [line])
     Absent => acc
   })
 }
 
-// A REPORT IS A TEXT SURFACE, so a leaked snapshot is stated on it after the report's own answer,
-// which is left exactly as it was.
 fn carrier_report_with_snapshot_close(text: String, close: CarrierSnapshotClose) -> String {
   match carrier_snapshot_close_failure(close: close) {
     Absent => text
@@ -525,27 +339,31 @@ fn carrier_report_with_snapshot_close(text: String, close: CarrierSnapshotClose)
   }
 }
 
-// THE CLOSE REMOVES THE SNAPSHOT'S DIRECTORY, which is the whole snapshot: it is registered nowhere, so
-// there is nothing else to unregister. `rm -rf` does not follow the alternates file, which is a path
-// written in a file, so the shared object directory it names is never reached by the removal.
 fn roadmap_event_snapshot_close(layout: RoadmapEventCarrierLayout) -> CarrierSnapshotClose {
   carrier_snapshot_close_of(layout: layout, removal: carrier_exec_program(
-    program: env_absolute_program().invocation as String,
+    program: extdeps.tools.env.env_absolute_program().invocation as String,
     workdir: layout.repo_root as String,
     args: ["rm", "-rf", "--", layout.worktree as String]))
 }
 
-// THE CLOSE IS TAKEN INSIDE A MATCH ON THE OPERATION'S OWN RESULT, in every snapshot-owning
-// operation below. The removal is therefore a dependency of the answer (the answer carries its
-// standing) and the operation's result is a dependency of the removal (the arm that removes exists
-// only once the result does), so the snapshot is removed after the operation and before the answer,
-// by construction and not by the order two independent bindings happen to be written in.
-fn roadmap_event_append(layout: RoadmapEventCarrierLayout, event: RoadmapEvent, operation: String = "") -> CarrierClosed<RoadmapEventAppend> {
-  if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
-    CarrierClosed { result: EventAppendRefused { id: roadmap_event_envelope(e: event).id, step: "operation-invalid", reason: "operation identity must be 1–128 URL-safe ASCII characters" }, close: SnapshotNotOpened }
+fn piece_reserved_kind(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> Bool {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => true
+    gunbc.roadmap.roadmap_event_log.Released => true
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => true
+    _ => false
+  }
+}
+
+fn roadmap_event_append(layout: RoadmapEventCarrierLayout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, operation: String = "") -> CarrierClosed<RoadmapEventAppend> {
+  if gunbc.roadmap.piece_switch.enabled && piece_reserved_kind(kind: event.kind) {
+    CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "piece-authority", reason: "automatic acceptance owns starts and verdicts" }, close: SnapshotNotOpened }
+  } else if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
+    CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "operation-invalid", reason: "operation identity must be 1–128 URL-safe ASCII characters" }, close: SnapshotNotOpened }
   } else {
     match roadmap_event_private_snapshot(layout: layout) {
-      CarrierSnapshotRefused { reason } => CarrierClosed { result: EventAppendRefused { id: roadmap_event_envelope(e: event).id, step: "snapshot", reason: reason }, close: SnapshotNotOpened }
+      CarrierSnapshotRefused { reason } => CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "snapshot", reason: reason }, close: SnapshotNotOpened }
       CarrierSnapshotReady { layout: private } =>
         match roadmap_event_append_private(layout: private, event: event, operation: operation) {
           EventAppended { id, published_as } => CarrierClosed { result: EventAppended { id: id, published_as: published_as }, close: roadmap_event_snapshot_close(layout: private) }
@@ -561,64 +379,131 @@ fn roadmap_operation_identity_valid(operation: String) -> Bool {
     && all(operation |> chars, cp => (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 45 || cp == 95)
 }
 
-fn roadmap_event_operation_path(event: RoadmapEvent, operation: String) -> String {
-  join(["operations/", event.node as String, "/", operation, ".json"], "")
+fn roadmap_event_operation_path(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, operation: String) -> String {
+  join([roadmap_operations_dir_segment, "/", event.identity as String, "/", operation, ".json"], "")
 }
 
-// THE KEY BINDS THE COMMAND, NEVER THE PRECONDITION. A command is its node, its principal, and its
-// payload — and the payload IS the kind: every field of the fact rides inside the kind's own variant, so
-// kind equality is payload equality and a used key can never authorize a different fact.
-//
-// The parent is deliberately NOT part of the command's identity. A retry whose read of the world moved
-// on — the migration resuming after an interruption, where the head is now the event the first attempt
-// committed — is the SAME command and must answer with the first attempt's committed outcome. Binding the
-// key to the parent made that retry a fresh command and refused it `operation-conflict`, so a half-finished
-// migration could not be finished by replaying it. Witnessed by `issue_command_acceptance_wet`, in
-// test.manual.issue_command_wet, which commits an acceptance, lets an unrelated act move the head, and
-// requires the FIRST event's own id back from the replay; the pairing of that replay with
-// a_retried_acceptance_is_the_same_operation_and_the_same_command_because_the_guess_is_not_a_fact, in
-// test.claim.roadmap.roadmap_acceptance_evidence_witness, is what pins it. What a used key
-// still cannot do is carry another payload: that comparison is the one below, and it refuses.
-fn roadmap_event_same_command(a: RoadmapEvent, b: RoadmapEvent) -> Bool {
-  a.node == b.node && a.author == b.author && a.kind == b.kind
+fn roadmap_event_same_command(a: gunbc.roadmap.roadmap_event_log.RoadmapEvent, b: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {
+  a.identity == b.identity && a.author == b.author && a.kind == b.kind
 }
 
-// The operation receipt is observed, not read-and-kind-matched: the old flow branched on the
-// host error's error_kind string ("not_found"), which breaks on every host phrasing. The
-// observation authority establishes absence from the listing, so a missing receipt is an
-// established fact (proceed with the append), a listed-but-unreadable receipt is a refusal that
-// says whether the operation already ran is UNKNOWN, and a readable receipt decodes.
 fn roadmap_event_append_after_no_operation_receipt(
   layout: RoadmapEventCarrierLayout,
-  event: RoadmapEvent,
-  env: RoadmapEventEnvelope,
+  event: gunbc.roadmap.roadmap_event_log.RoadmapEvent,
+  env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope,
   operation: String,
   receipt_path: String,
   expected_commit: String,
 ) -> RoadmapEventAppend {
-  match roadmap_events_read_synced(layout: layout, node: event.node) {
-    EventsReadRefused { node: _, step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
-    EventsRead { node: _, envelopes } => if any(envelopes, existing => existing.id == env.id) { EventAlreadyPresent { id: env.id } }
-      else if !roadmap_event_admitted_after(envs: envelopes, event: event) {
-        // THE REFUSAL NAMES WHAT WAS REFUSED. One sentence for every kind the log will not admit would
-        // tell an operator migrating a retirement that a RESULT was refused (gunbc.design_argument::
-        // fail_closed: a failure arm refuses, and what it says is part of refusing).
+  match roadmap_events_read_synced(layout: layout, identity: event.identity) {
+    EventsReadRefused { identity: _, step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
+    EventsRead { identity: _, envelopes } => if any(envelopes, existing => existing.id == env.id) { EventAlreadyPresent { id: env.id } }
+      else if !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: envelopes, event: event) {
         match event.kind {
-          ResultReturned { attempt: _, claim: _, outcome: _ } =>
+          gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: _, claim: _, outcome: _ } =>
             EventAppendRefused { id: env.id, step: "result-requires-binding", reason: "a result is written only through the bound result append, which builds it from the attempt's own binding; the generic append does not admit one" }
-          Retired { reason: _ } =>
+          gunbc.roadmap.roadmap_event_log.Retired { reason: _ } =>
             EventAppendRefused { id: env.id, step: "not-admitted", reason: "the node is already terminal on this log, so a second retirement names no change; what the plan shows is the first retirement's reason" }
           _ =>
             EventAppendRefused { id: env.id, step: "not-admitted", reason: "this event kind is not admitted after what the node's history already holds" }
         }
-      } else if !roadmap_event_parent_admitted(event: event, envelopes: envelopes) {
-        EventAppendRefused { id: env.id, step: "revision-conflict", reason: "expected issue revision does not match the committed issue head" }
-      } else { roadmap_event_publish_private(layout: layout, env: env, operation: operation, receipt_path: receipt_path, expected_commit: expected_commit) }
+      } else if gunbc.roadmap.roadmap_event_log.roadmap_event_kind_is_claimed(kind: event.kind) {
+        let admission = gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: envelopes)
+        match admission {
+          gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => roadmap_event_publish_if_parent_admitted(
+            layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
+            expected_commit: expected_commit, envelopes: envelopes)
+          gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } =>
+            EventAppendRefused { id: env.id, step: gunbc.roadmap.roadmap_event_log.re_claim_append_step(admission: admission), reason: gunbc.roadmap.roadmap_event_log.re_claim_append_refusal_text(admission: admission) }
+          gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason: _ } =>
+            EventAppendRefused { id: env.id, step: gunbc.roadmap.roadmap_event_log.re_claim_append_step(admission: admission), reason: gunbc.roadmap.roadmap_event_log.re_claim_append_refusal_text(admission: admission) }
+        }
+      } else { roadmap_event_publish_if_parent_admitted(
+          layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
+          expected_commit: expected_commit, envelopes: envelopes) }
   }
 }
 
-fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: RoadmapEvent, operation: String) -> RoadmapEventAppend {
-  let env = roadmap_event_envelope(e: event)
+type RoadmapEventOperationPrior
+  = OperationPriorRan { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, committed: gunbc.roadmap.roadmap_event_log.RoadmapEvent }
+  | OperationPriorOtherCommand { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, committed: gunbc.roadmap.roadmap_event_log.RoadmapEvent }
+  | OperationPriorNotRan
+  | OperationPriorRefused { step: String, reason: String }
+
+fn roadmap_event_operation_status(
+  layout: RoadmapEventCarrierLayout,
+  event: gunbc.roadmap.roadmap_event_log.RoadmapEvent,
+  operation: String,
+) -> CarrierClosed<RoadmapEventOperationPrior> {
+  if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
+    CarrierClosed {
+      result: OperationPriorRefused {
+        step: "operation-invalid",
+        reason: "operation identity must be 1-128 URL-safe ASCII characters",
+      },
+      close: SnapshotNotOpened,
+    }
+  } else {
+    match roadmap_event_private_snapshot(layout: layout) {
+      CarrierSnapshotRefused { reason } =>
+        CarrierClosed { result: OperationPriorRefused { step: "snapshot", reason: reason }, close: SnapshotNotOpened }
+      CarrierSnapshotReady { layout: private } =>
+        match roadmap_event_carrier_sync(layout: private) {
+          CarrierEnsureRefused { step: step, reason: reason } =>
+            CarrierClosed { result: OperationPriorRefused { step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
+          CarrierReady => match roadmap_event_operation_prior(layout: private, event: event, operation: operation) {
+            OperationPriorRan { id: id, committed: committed } =>
+              CarrierClosed { result: OperationPriorRan { id: id, committed: committed }, close: roadmap_event_snapshot_close(layout: private) }
+            OperationPriorOtherCommand { id: id, committed: committed } =>
+              CarrierClosed { result: OperationPriorOtherCommand { id: id, committed: committed }, close: roadmap_event_snapshot_close(layout: private) }
+            OperationPriorNotRan =>
+              CarrierClosed { result: OperationPriorNotRan, close: roadmap_event_snapshot_close(layout: private) }
+            OperationPriorRefused { step: step, reason: reason } =>
+              CarrierClosed { result: OperationPriorRefused { step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
+          }
+        }
+    }
+  }
+}
+
+fn roadmap_event_operation_prior(
+  layout: RoadmapEventCarrierLayout,
+  event: gunbc.roadmap.roadmap_event_log.RoadmapEvent,
+  operation: String,
+) -> RoadmapEventOperationPrior {
+  let receipt_path = roadmap_event_operation_path(event: event, operation: operation)
+  match gunbc.filesystem_file_observe.filesystem_file_observation_of_path(path: concat(layout.worktree as String, concat("/", receipt_path))) {
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
+      match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: content) {
+        gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason } => OperationPriorRefused { step: "operation-read", reason: reason }
+        gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: previous } =>
+          match extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(layout.worktree as String, concat("/", roadmap_event_file_relative(identity: previous.event.identity, id: previous.id)))) {
+            read => match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+              extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
+                OperationPriorRefused { step: "operation-read", reason: join(["the committed event at this operation's address could not be read, so whether the operation already ran is unknown: ", error], "") }
+              extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: committed_text } =>
+                if committed_text != content {
+                  OperationPriorRefused { step: "operation-read", reason: "operation receipt has no matching committed event" }
+                } else if roadmap_event_same_command(a: previous.event, b: event) {
+                  OperationPriorRan { id: previous.id, committed: previous.event }
+                } else {
+                  OperationPriorOtherCommand { id: previous.id, committed: previous.event }
+                }
+            }
+          }
+      }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => OperationPriorNotRan
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } =>
+      OperationPriorRefused { step: "operation-read", reason: join(["the operation receipt could not be observed, so whether the operation already ran is unknown: ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } =>
+      OperationPriorRefused { step: "operation-read", reason: join(["the operation receipt observation is self-contradictory, so whether the operation already ran is unknown: ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } =>
+      OperationPriorRefused { step: "operation-read", reason: join(["the operation receipt path was refused before any filesystem call ran: ", cause], "") }
+  }
+}
+
+fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, operation: String) -> RoadmapEventAppend {
+  let env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event)
   match roadmap_event_carrier_sync(layout: layout) {
     CarrierEnsureRefused { step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
     CarrierReady => match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["rev-parse", "HEAD"]) {
@@ -632,38 +517,23 @@ fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: Roadma
             env: env,
             operation: operation,
             receipt_path: receipt_path,
-            expected_commit: trim(revision),
+            expected_commit: std.algebra.trim(revision),
           )
         } else {
-          match filesystem_file_observation_of_path(path: concat(layout.worktree as String, concat("/", receipt_path))) {
-            FilesystemFileRead { path: _, content } =>
-              match roadmap_event_decode(text: content) {
-                RoadmapEventUndecodable { reason } => EventAppendRefused { id: env.id, step: "operation-read", reason: reason }
-                RoadmapEventDecoded { envelope: previous } => if roadmap_event_same_command(a: previous.event, b: event) {
-                  let committed = Filesystem.Read(path: concat(layout.worktree as String, concat("/", roadmap_event_file_relative(node: previous.event.node, id: previous.id))))
-                  match filesystem_read_outcome(content: committed.content, success: committed.success, error: committed.error) {
-                    FilesystemReadRefused { error } =>
-                      EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the committed event at this operation's address could not be read, so whether the operation already ran is unknown: ", error], "") }
-                    FilesystemReadSucceeded { content: committed_text } => if committed_text == content { EventAlreadyPresent { id: previous.id } }
-                      else { EventAppendRefused { id: env.id, step: "operation-read", reason: "operation receipt has no matching committed event" } }
-                  }
-                } else { EventAppendRefused { id: env.id, step: "operation-conflict", reason: "operation identity already belongs to another issue/principal/payload/precondition" } }
-              }
-            FilesystemFileAbsent(_) =>
+          match roadmap_event_operation_prior(layout: layout, event: event, operation: operation) {
+            OperationPriorRan { id: prior_id, committed: _ } => EventAlreadyPresent { id: prior_id }
+            OperationPriorOtherCommand { id: _, committed: _ } =>
+              EventAppendRefused { id: env.id, step: "operation-conflict", reason: "operation identity already belongs to another issue/principal/payload/precondition" }
+            OperationPriorRefused { step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
+            OperationPriorNotRan =>
               roadmap_event_append_after_no_operation_receipt(
                 layout: layout,
                 event: event,
                 env: env,
                 operation: operation,
                 receipt_path: receipt_path,
-                expected_commit: trim(revision),
+                expected_commit: std.algebra.trim(revision),
               )
-            FilesystemFileIndeterminate { cause } =>
-              EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the operation receipt could not be observed, so whether the operation already ran is unknown: ", cause], "") }
-            FilesystemFileObservationsDisagree { path: _, cause } =>
-              EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the operation receipt observation is self-contradictory, so whether the operation already ran is unknown: ", cause], "") }
-            FilesystemFileSubjectRefused { directory: _, name: _, cause } =>
-              EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the operation receipt path was refused before any filesystem call ran: ", cause], "") }
           }
         }
       }
@@ -671,62 +541,71 @@ fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: Roadma
   }
 }
 
-fn roadmap_event_parent_admitted(event: RoadmapEvent, envelopes: List<RoadmapEventEnvelope>) -> Bool {
-  match roadmap_history_unordered_reason(envs: envelopes) {
+fn roadmap_event_publish_if_parent_admitted(
+  layout: RoadmapEventCarrierLayout,
+  event: gunbc.roadmap.roadmap_event_log.RoadmapEvent,
+  env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope,
+  operation: String,
+  receipt_path: String,
+  expected_commit: String,
+  envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+) -> RoadmapEventAppend {
+  if !roadmap_event_parent_admitted(event: event, envelopes: envelopes) {
+    EventAppendRefused { id: env.id, step: "revision-conflict", reason: "expected issue revision does not match the committed issue head" }
+  } else { roadmap_event_publish_private(layout: layout, env: env, operation: operation, receipt_path: receipt_path, expected_commit: expected_commit) }
+}
+
+fn roadmap_event_parent_admitted(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_history_unordered_reason(envs: envelopes) {
     Present { value: _ } => false
     Absent =>
-      if any(envelopes, e => e.event.node != event.node) { false }
+      if any(envelopes, e => e.event.identity != event.identity) { false }
       else {
-        let readable = match roadmap_event_heads(envs: envelopes).first() {
-          Absent => CasReadableAbsent
-          Present { value: head } => CasReadablePresent { version: CasSlotVersion {
-            generation: count(envelopes), content: content_hash_of_value(value: head.id as NonEmptyStr), value: head.id } }
+        let readable = match gunbc.roadmap.roadmap_event_log.roadmap_event_heads(envs: envelopes).first() {
+          Absent => std.durable_compare_and_set.CasReadableAbsent
+          Present { value: head } => std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
+            generation: count(envelopes), content: std.content_hash.content_hash_of_value(value: head.id as std.types.NonEmptyStr), value: head.id } }
         }
         match event.parent {
-          Absent => cas_expectation_admits(expected: ExpectSlotAbsent, readable: readable)
+          Absent => std.durable_compare_and_set.cas_expectation_admits(expected: std.durable_compare_and_set.ExpectSlotAbsent, readable: readable)
           Present { value: expected } => match filter(envelopes, e => e.id == expected).first() {
             Absent => false
-            Present { value: previous } => cas_expectation_admits(expected: ExpectSlotGeneration {
-              generation: count(roadmap_event_chain(envs: envelopes, head: previous, budget: count(envelopes))) }, readable: readable)
+            Present { value: previous } => std.durable_compare_and_set.cas_expectation_admits(expected: std.durable_compare_and_set.ExpectSlotGeneration {
+              generation: count(gunbc.roadmap.roadmap_event_log.roadmap_event_chain(envs: envelopes, head: previous, budget: count(envelopes))) }, readable: readable)
           }
         }
       }
   }
 }
 
-fn roadmap_event_publish_private(layout: RoadmapEventCarrierLayout, env: RoadmapEventEnvelope,
+fn roadmap_event_publish_private(layout: RoadmapEventCarrierLayout, env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope,
   operation: String, receipt_path: String, expected_commit: String) -> RoadmapEventAppend {
-  let rel = roadmap_event_file_relative(node: env.event.node, id: env.id)
+  let rel = roadmap_event_file_relative(identity: env.event.identity, id: env.id)
   match carrier_exec_program(program: layout.directory_program, workdir: layout.worktree as String,
-    args: ["-d", roadmap_event_node_dir(layout: layout, node: env.event.node), concat(layout.worktree as String, concat("/operations/", env.event.node as String))]) {
+    args: ["-d", roadmap_event_identity_dir(layout: layout, identity: env.event.identity), roadmap_operation_identity_dir(layout: layout, identity: env.event.identity)]) {
     CarrierExecFailed { exit_code: _, stderr } => EventAppendRefused { id: env.id, step: "mkdir", reason: stderr }
     CarrierExecOk { stdout: _ } => {
-      let written = Filesystem.Write(path: concat(layout.worktree as String, concat("/", rel)), content: roadmap_event_wire_text(env: env))
-      let recorded = if operation == "" { written.success } else { Filesystem.Write(path: concat(layout.worktree as String, concat("/", receipt_path)), content: roadmap_event_wire_text(env: env)).success }
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(layout.worktree as String, concat("/", rel)), content: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: env))
+      let recorded = if operation == "" { written.success } else { extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(layout.worktree as String, concat("/", receipt_path)), content: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: env)).success }
       if !written.success || !recorded { EventAppendRefused { id: env.id, step: "write", reason: "event or operation receipt write refused" } }
       else { match carrier_exec(layout: layout, workdir: layout.worktree as String, args: concat(["add", "--", rel], if operation == "" { [] } else { [receipt_path] })) {
         CarrierExecFailed { exit_code: _, stderr } => EventAppendRefused { id: env.id, step: "add", reason: stderr }
-        CarrierExecOk { stdout: _ } => match carrier_exec(layout: layout, workdir: layout.worktree as String, args: shape_git_commit_message_args(message: roadmap_event_commit_message(env: env))) {
+        CarrierExecOk { stdout: _ } => match carrier_exec(layout: layout, workdir: layout.worktree as String, args: extdeps.git.shape_git_commit_message_args(message: roadmap_event_commit_message(env: env))) {
           CarrierExecFailed { exit_code: _, stderr } => EventAppendRefused { id: env.id, step: "commit", reason: stderr }
           CarrierExecOk { stdout: _ } => match carrier_exec(layout: layout, workdir: layout.worktree as String,
             args: ["push", "-q", concat("--force-with-lease=refs/heads/roadmap-events:", expected_commit), layout.remote, "HEAD:refs/heads/roadmap-events"]) {
             CarrierExecFailed { exit_code: _, stderr } => match carrier_exec(layout: layout, workdir: layout.worktree as String,
-              args: shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)) {
+              args: extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)) {
               CarrierExecOk { stdout: current } => EventAppendRefused { id: env.id,
-                step: if trim(current) != "" && !starts_with(s: current, prefix: concat(expected_commit, "\t")) { "revision-conflict" } else { "publication-refused" },
+                step: if std.algebra.trim(current) != "" && !starts_with(s: current, prefix: concat(expected_commit, "\t")) { "revision-conflict" } else { "publication-refused" },
                 reason: concat("conditional publication refused; retry using the same operation identity: ", stderr) }
               CarrierExecFailed { exit_code: _, stderr: _ } => EventAppendRefused { id: env.id, step: "publication-refused", reason: stderr }
             }
             CarrierExecOk { stdout: _ } => match carrier_exec(layout: layout, workdir: layout.worktree as String,
               args: ["rev-parse", "HEAD"]) {
-              // THE COMMIT THAT JUST LANDED, read from git itself — the same HEAD the push above carried. If
-              // git will not say, the push STILL landed and the append says so on its own typed arm —
-              // PublishedCoordinateUnread, carrying the failed readback's exit code and stderr. It is NOT folded
-              // into Unpublished: "pushed but the coordinate is unread" and "never pushed" are different facts, and
-              // collapsing them is the silent degradation fail_closed forbids. Inventing a commit would be worse.
               CarrierExecOk { stdout: sha } => EventAppended { id: env.id, published_as: Published { publication: EventPublication {
-                remote: layout.remote as NonEmptyStr, ref_name: roadmap_events_branch as NonEmptyStr,
-                commit: trim(s: sha) as NonEmptyStr } } }
+                remote: layout.remote as std.types.NonEmptyStr, ref_name: roadmap_events_branch as std.types.NonEmptyStr,
+                commit: std.algebra.trim(s: sha) as std.types.NonEmptyStr } } }
               CarrierExecFailed { exit_code: code, stderr: err } => EventAppended { id: env.id, published_as: PublishedCoordinateUnread { exit_code: code, stderr: err } }
             }
           }
@@ -736,104 +615,143 @@ fn roadmap_event_publish_private(layout: RoadmapEventCarrierLayout, env: Roadmap
   }
 }
 
-// ONE EVENT FILE AS READ, so the decode over a directory is a pure fold a witness can drive with
-// constructed reads (the hermetic floor routes no filesystem read), while the filesystem walk stays
-// in roadmap_events_decode_all.
 type EventFileRead
   = EventFileContent { content: String }
   | EventFileUnreadable { detail: String }
 
-fn roadmap_events_decode_all(node: RoadmapNodeId, dir: String, names: List<String>) -> RoadmapEventsRead {
+fn roadmap_events_decode_all(identity: gunbc.planning.piece.MintedIdentity, dir: String, names: std.types.List<String>) -> RoadmapEventsRead {
   let reads = map(filter(names, n => ends_with(s: n, suffix: ".json")), n => {
-    let r = Filesystem.Read(path: join([dir, "/", n], ""))
-    match filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
-      FilesystemReadSucceeded { content } => EventFileContent { content: content }
-      FilesystemReadRefused { error } => EventFileUnreadable { detail: error }
+    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([dir, "/", n], ""))
+    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => EventFileContent { content: content }
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => EventFileUnreadable { detail: error }
     }
   })
-  roadmap_events_decode_reads(node: node, reads: reads)
+  roadmap_events_decode_reads(identity: identity, reads: reads)
 }
 
-fn roadmap_events_decode_reads(node: RoadmapNodeId, reads: List<EventFileRead>) -> RoadmapEventsRead {
+fn roadmap_events_decode_reads(identity: gunbc.planning.piece.MintedIdentity, reads: std.types.List<EventFileRead>) -> RoadmapEventsRead {
   if any(reads, r => match r { EventFileUnreadable { detail: _ } => true  EventFileContent { content: _ } => false }) {
-    EventsReadRefused { node: node, step: "read", reason: join(fold(reads, init: [], f: (acc, r) => match r { EventFileUnreadable { detail } => concat(acc, [detail])  EventFileContent { content: _ } => acc }), "; ") }
+    EventsReadRefused { identity: identity, step: "read", reason: join(fold(reads, init: [], f: (acc, r) => match r { EventFileUnreadable { detail } => concat(acc, [detail])  EventFileContent { content: _ } => acc }), "; ") }
   } else {
-    let decoded = map(reads, r => match r { EventFileContent { content } => roadmap_event_decode(text: content)  EventFileUnreadable { detail } => RoadmapEventUndecodable { reason: detail } })
-    if any(decoded, d => match d { RoadmapEventUndecodable { reason: _ } => true  RoadmapEventDecoded { envelope: _ } => false }) {
-      EventsReadRefused { node: node, step: "decode", reason: join(fold(decoded, init: [], f: (acc, d) => match d { RoadmapEventUndecodable { reason } => concat(acc, [reason])  RoadmapEventDecoded { envelope: _ } => acc }), "; ") }
+    let decoded = map(reads, r => match r { EventFileContent { content } => gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: content)  EventFileUnreadable { detail } => gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: detail } })
+    if any(decoded, d => match d { gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => true  gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: _ } => false }) {
+      EventsReadRefused { identity: identity, step: "decode", reason: join(fold(decoded, init: [], f: (acc, d) => match d { gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason } => concat(acc, [reason])  gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: _ } => acc }), "; ") }
     } else {
-      EventsRead { node: node, envelopes: fold(decoded, init: [], f: (acc, d) => match d { RoadmapEventDecoded { envelope } => concat(acc, [envelope])  RoadmapEventUndecodable { reason: _ } => acc }) }
+      let envelopes = fold(decoded, init: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, f: (acc, d) => match d { gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope } => concat(acc, [envelope])  gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => acc })
+      let strangers = filter(envelopes, e => e.event.identity != identity)
+      if count(strangers) > 0 {
+        EventsReadRefused { identity: identity, step: "identity", reason: join(map(strangers, e => join(["event ", e.id as String, " carries identity ", e.event.identity as String, ", not the identity its directory names"], "")), "; ") }
+      } else {
+        EventsRead { identity: identity, envelopes: envelopes }
+      }
     }
   }
 }
 
-fn roadmap_events_read_private(layout: RoadmapEventCarrierLayout, node: RoadmapNodeId) -> RoadmapEventsRead {
+fn roadmap_events_read_private(layout: RoadmapEventCarrierLayout, identity: gunbc.planning.piece.MintedIdentity) -> RoadmapEventsRead {
   match roadmap_event_carrier_ensure(layout: layout) {
-    CarrierEnsureRefused { step, reason } => EventsReadRefused { node: node, step: join(["ensure/", step], ""), reason: reason }
+    CarrierEnsureRefused { step, reason } => EventsReadRefused { identity: identity, step: join(["ensure/", step], ""), reason: reason }
     CarrierReady =>
       match roadmap_event_carrier_sync(layout: layout) {
-        CarrierEnsureRefused { step, reason } => EventsReadRefused { node: node, step: join(["sync/", step], ""), reason: reason }
+        CarrierEnsureRefused { step, reason } => EventsReadRefused { identity: identity, step: join(["sync/", step], ""), reason: reason }
         CarrierReady => {
-          let dir = roadmap_event_node_dir(layout: layout, node: node)
-          let listing = Filesystem.List(path: dir)
-          if !listing.success && listing.error_kind != "not_found" { EventsReadRefused { node: node, step: "list", reason: listing.error } } else if !listing.success {
-            EventsRead { node: node, envelopes: [] }
+          let dir = roadmap_event_identity_dir(layout: layout, identity: identity)
+          let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+          if !listing.success && listing.error_kind != "not_found" { EventsReadRefused { identity: identity, step: "list", reason: listing.error } } else if !listing.success {
+            EventsRead { identity: identity, envelopes: [] }
           } else {
-            roadmap_events_decode_all(node: node, dir: dir, names: filter(split(s: listing.entries, delimiter: "\n"), n => trim(n) != ""))
+            roadmap_events_decode_all(identity: identity, dir: dir, names: filter(split(s: listing.entries, delimiter: "\n"), n => std.algebra.trim(n) != ""))
           }
         }
       }
   }
 }
 
-// EVERY NODE'S STANDING IN ONE SYNC: one fetch, then one fold per node directory. The belt's served
-// observation reads this on every tick so the board shows the log without a merge; a carrier that
-// cannot be reached is StandingsUnobserved with the step that failed, never an empty roster.
-fn roadmap_standing_rows_of_reads(reads: List<RoadmapEventsRead>) -> List<NodeStandingRow> {
+fn roadmap_standing_rows_of_reads(reads: std.types.List<RoadmapEventsRead>) -> std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow> {
   fold(reads, init: [], f: (acc, r) => match r {
-    EventsRead { node, envelopes } => { let state = roadmap_issue_state(envs: envelopes)
-      concat(acc, [NodeStandingRow { node_id: node as String, standing: state.standing, assignment: state.assignment }]) }
-    EventsReadRefused { node: _, step: _, reason: _ } => acc
+    EventsRead { identity, envelopes } => { let state = gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: envelopes)
+      concat(acc, [gunbc.roadmap.roadmap_event_log.NodeStandingRow { identity: identity, standing: state.standing, assignment: state.assignment }]) }
+    EventsReadRefused { identity: _, step: _, reason: _ } => acc
   })
 }
 
-fn roadmap_standings_read_private(layout: RoadmapEventCarrierLayout) -> RoadmapStandings {
+fn roadmap_standings_read_private(layout: RoadmapEventCarrierLayout) -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
   match roadmap_event_carrier_ensure(layout: layout) {
-    CarrierEnsureRefused { step, reason } => StandingsUnobserved { reason: join(["ensure/", step, ": ", reason], "") }
+    CarrierEnsureRefused { step, reason } => gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: join(["ensure/", step, ": ", reason], "") }
     CarrierReady =>
       match roadmap_event_carrier_sync(layout: layout) {
-        CarrierEnsureRefused { step, reason } => StandingsUnobserved { reason: join(["sync/", step, ": ", reason], "") }
+        CarrierEnsureRefused { step, reason } => gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: join(["sync/", step, ": ", reason], "") }
         CarrierReady => roadmap_standings_read_synced(layout: layout)
       }
   }
 }
 
-// The fold over every node directory of a worktree the caller already synced: one fold, read by
-// the standings above and by the standings at the log head below, so the two cannot disagree.
-fn roadmap_standings_read_synced(layout: RoadmapEventCarrierLayout) -> RoadmapStandings {
-  let root = join([layout.worktree as String, "/", roadmap_events_dir_segment], "")
-  let listing = Filesystem.List(path: root)
-  if !listing.success && listing.error_kind != "not_found" { StandingsUnobserved { reason: listing.error } } else if !listing.success {
-    StandingsObserved { rows: [] }
+type RoadmapNodeEventReads
+  = NodeEventsListed { reads: std.types.List<RoadmapEventsRead> }
+  | NodeEventsListRefused { reason: String }
+
+fn roadmap_node_events_in_dir(dir: String) -> RoadmapNodeEventReads {
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  if !listing.success && listing.error_kind != "not_found" {
+    NodeEventsListRefused { reason: listing.error }
+  } else if !listing.success {
+    NodeEventsListed { reads: [] }
   } else {
-    let nodes = filter(split(s: listing.entries, delimiter: "\n"), n => trim(n) != "")
-    let reads = map(nodes, n => roadmap_events_read_synced(layout: layout, node: trim(n) as NonEmptyStr as RoadmapNodeId))
-    match (filter(reads, r => match r { EventsReadRefused { node: _, step: _, reason: _ } => true  EventsRead { node: _, envelopes: _ } => false })).first() {
-      Present { value: EventsReadRefused { node, step, reason } } => StandingsUnobserved { reason: join(["node ", node as String, " ", step, ": ", reason], "") }
-      Present { value: EventsRead { node: _, envelopes: _ } } => StandingsObserved { rows: roadmap_standing_rows_of_reads(reads: reads) }
-      Absent => StandingsObserved { rows: roadmap_standing_rows_of_reads(reads: reads) }
-    }
+    let identities = filter(split(s: listing.entries, delimiter: "\n"), n => std.algebra.trim(n) != "")
+    NodeEventsListed { reads: map(identities, n => roadmap_events_read_identity_dir(
+      dir: join([dir, "/", std.algebra.trim(n)], ""), identity: std.algebra.trim(n) as gunbc.planning.piece.MintedIdentity,
+    )) }
   }
 }
 
-// EVERY NODE'S STANDING, AND THE LOG COMMIT IT WAS FOLDED AT. A reader that caches the standings
-// (the ctrl session dashboard, through /standings.json) needs to know WHICH log the answer is
-// about, so the head is read inside the same synced snapshot the fold reads -- after the fetch and
-// the hard reset to the remote branch, before the fold -- and never from a second read that could
-// have moved. A head that cannot be read refuses, located; it is never reported as an empty log.
+fn roadmap_node_events_synced(layout: RoadmapEventCarrierLayout) -> RoadmapNodeEventReads {
+  roadmap_node_events_in_dir(dir: join([layout.worktree as String, "/", roadmap_events_dir_segment], ""))
+}
+
+fn roadmap_standings_of_node_events(snapshot: RoadmapNodeEventReads) -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
+  match snapshot {
+    NodeEventsListRefused { reason } => gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: reason }
+    NodeEventsListed { reads } =>
+      match (filter(reads, r => match r { EventsReadRefused { identity: _, step: _, reason: _ } => true  EventsRead { identity: _, envelopes: _ } => false })).first() {
+        Present { value: EventsReadRefused { identity, step, reason } } => gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: join(["item ", identity as String, " ", step, ": ", reason], "") }
+        _ => gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: roadmap_standing_rows_of_reads(reads: reads) }
+      }
+  }
+}
+
+fn roadmap_standings_read_synced(layout: RoadmapEventCarrierLayout) -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
+  roadmap_standings_of_node_events(snapshot: roadmap_node_events_synced(layout: layout))
+}
+
 type RoadmapStandingsAtHead
-  = StandingsAtHead { head: NonEmptyStr, rows: List<NodeStandingRow> }
+  = StandingsAtHead { head: std.types.NonEmptyStr, rows: std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow> }
   | StandingsAtHeadUnobserved { step: String, reason: String }
+
+fn roadmap_snapshot_head(layout: RoadmapEventCarrierLayout) -> CarrierExec {
+  carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["rev-parse", "HEAD"])
+}
+
+fn roadmap_standings_at_snapshot_head(head: CarrierExec, snapshot: fn() -> RoadmapNodeEventReads) -> RoadmapStandingsAtHead {
+  match head {
+    CarrierExecFailed { exit_code, stderr } => StandingsAtHeadUnobserved { step: "head", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
+    CarrierExecOk { stdout } =>
+      if std.algebra.trim(stdout) == "" { StandingsAtHeadUnobserved { step: "head", reason: "rev-parse HEAD answered nothing" } }
+      else {
+        match roadmap_standings_of_node_events(snapshot: snapshot()) {
+          gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason } => StandingsAtHeadUnobserved { step: "fold", reason: reason }
+          gunbc.roadmap.roadmap_event_log.StandingsObserved { rows } => StandingsAtHead { head: std.algebra.trim(stdout) as std.types.NonEmptyStr, rows: rows }
+        }
+      }
+  }
+}
+
+fn roadmap_standings_at_head_read_synced(layout: RoadmapEventCarrierLayout) -> RoadmapStandingsAtHead {
+  roadmap_standings_at_snapshot_head(
+    head: roadmap_snapshot_head(layout: layout),
+    snapshot: fn() { roadmap_node_events_synced(layout: layout) },
+  )
+}
 
 fn roadmap_standings_at_head_read_private(layout: RoadmapEventCarrierLayout) -> RoadmapStandingsAtHead {
   match roadmap_event_carrier_ensure(layout: layout) {
@@ -841,18 +759,7 @@ fn roadmap_standings_at_head_read_private(layout: RoadmapEventCarrierLayout) -> 
     CarrierReady =>
       match roadmap_event_carrier_sync(layout: layout) {
         CarrierEnsureRefused { step, reason } => StandingsAtHeadUnobserved { step: join(["sync/", step], ""), reason: reason }
-        CarrierReady =>
-          match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["rev-parse", "HEAD"]) {
-            CarrierExecFailed { exit_code, stderr } => StandingsAtHeadUnobserved { step: "head", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
-            CarrierExecOk { stdout } =>
-              if trim(stdout) == "" { StandingsAtHeadUnobserved { step: "head", reason: "rev-parse HEAD answered nothing" } }
-              else {
-                match roadmap_standings_read_synced(layout: layout) {
-                  StandingsUnobserved { reason } => StandingsAtHeadUnobserved { step: "fold", reason: reason }
-                  StandingsObserved { rows } => StandingsAtHead { head: trim(stdout) as NonEmptyStr, rows: rows }
-                }
-              }
-          }
+        CarrierReady => roadmap_standings_at_head_read_synced(layout: layout)
       }
   }
 }
@@ -865,68 +772,52 @@ fn roadmap_standings_at_head_read(layout: RoadmapEventCarrierLayout) -> CarrierC
   }
 }
 
-// The per-node read without its own ensure and sync, for a caller that already synced.
-// THE SHARED DIRECTORY READER for one node's events, over a directory the caller names. The private
-// (synced-worktree) read and the committed-fixture read are the SAME walk and the SAME decode here
-// (gunbc.design_argument::single_authority): one parser, one decode path, so a fixture cannot drift
-// from the live route it stands in for. `dir` is that node's own directory.
-fn roadmap_events_read_node_dir(dir: String, node: RoadmapNodeId) -> RoadmapEventsRead {
-  let listing = Filesystem.List(path: dir)
-  if !listing.success && listing.error_kind != "not_found" { EventsReadRefused { node: node, step: "list", reason: listing.error } } else if !listing.success {
-    EventsRead { node: node, envelopes: [] }
+fn roadmap_events_read_identity_dir(dir: String, identity: gunbc.planning.piece.MintedIdentity) -> RoadmapEventsRead {
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  if !listing.success && listing.error_kind != "not_found" { EventsReadRefused { identity: identity, step: "list", reason: listing.error } } else if !listing.success {
+    EventsRead { identity: identity, envelopes: [] }
   } else {
-    roadmap_events_decode_all(node: node, dir: dir, names: filter(split(s: listing.entries, delimiter: "\n"), n => trim(n) != ""))
+    roadmap_events_decode_all(identity: identity, dir: dir, names: filter(split(s: listing.entries, delimiter: "\n"), n => std.algebra.trim(n) != ""))
   }
 }
 
-fn roadmap_events_read_synced(layout: RoadmapEventCarrierLayout, node: RoadmapNodeId) -> RoadmapEventsRead {
-  roadmap_events_read_node_dir(dir: roadmap_event_node_dir(layout: layout, node: node), node: node)
+fn roadmap_events_read_synced(layout: RoadmapEventCarrierLayout, identity: gunbc.planning.piece.MintedIdentity) -> RoadmapEventsRead {
+  roadmap_events_read_identity_dir(dir: roadmap_event_identity_dir(layout: layout, identity: identity), identity: identity)
 }
 
-// EVERY EVENT ACROSS EVERY NODE IN ONE SYNC — one fetch, then one read per node directory, the
-// envelopes concatenated (each envelope carries its own node). The assignment field's recently-used
-// derivation consumes this feed; a refusal on any node's read refuses the whole read, because one
-// damaged directory must never silently narrow the population.
 type RoadmapAllEventsRead
-  = AllEventsRead { envelopes: List<RoadmapEventEnvelope> }
+  = AllEventsRead { envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> }
   | AllEventsReadRefused { step: String, reason: String }
 
-// THE PURE COMPOSITION, so the witness drives it with constructed per-node reads: the first refusal
-// refuses the whole (named by node and step), else the envelopes concatenate in node order.
-fn roadmap_envelopes_of_reads(reads: List<RoadmapEventsRead>) -> List<RoadmapEventEnvelope> {
+fn roadmap_envelopes_of_reads(reads: std.types.List<RoadmapEventsRead>) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   fold(reads, init: [], f: (acc, r) => match r {
-    EventsRead { node: _, envelopes } => concat(acc, envelopes)
-    EventsReadRefused { node: _, step: _, reason: _ } => acc
+    EventsRead { identity: _, envelopes } => concat(acc, envelopes)
+    EventsReadRefused { identity: _, step: _, reason: _ } => acc
   })
 }
 
-fn roadmap_all_events_of_reads(reads: List<RoadmapEventsRead>) -> RoadmapAllEventsRead {
-  match (filter(reads, r => match r { EventsReadRefused { node: _, step: _, reason: _ } => true  EventsRead { node: _, envelopes: _ } => false })).first() {
-    Present { value: EventsReadRefused { node, step, reason } } =>
-      AllEventsReadRefused { step: join(["node ", node as String, " ", step], ""), reason: reason }
-    Present { value: EventsRead { node: _, envelopes: _ } } => AllEventsRead { envelopes: roadmap_envelopes_of_reads(reads: reads) }
+fn roadmap_all_events_of_reads(reads: std.types.List<RoadmapEventsRead>) -> RoadmapAllEventsRead {
+  match (filter(reads, r => match r { EventsReadRefused { identity: _, step: _, reason: _ } => true  EventsRead { identity: _, envelopes: _ } => false })).first() {
+    Present { value: EventsReadRefused { identity, step, reason } } =>
+      AllEventsReadRefused { step: join(["item ", identity as String, " ", step], ""), reason: reason }
+    Present { value: EventsRead { identity: _, envelopes: _ } } => AllEventsRead { envelopes: roadmap_envelopes_of_reads(reads: reads) }
     Absent => AllEventsRead { envelopes: roadmap_envelopes_of_reads(reads: reads) }
   }
 }
 
-// Every node's events from a worktree the caller already synced: the one walk both the all-events
-// read and the bound result append decide over.
-// THE SHARED DIRECTORY READER over a whole events directory (the dir holding one `<node>/` per node).
-// The private synced-worktree read and the committed-fixture read both call THIS, so the one parse and
-// the one decode are shared by the live and committed routes (single_authority). `dir` is the events
-// directory itself (the carrier's worktree + "/events" on the live route).
-fn roadmap_events_read_dir(dir: String) -> RoadmapAllEventsRead {
-  let listing = Filesystem.List(path: dir)
-  if !listing.success && listing.error_kind != "not_found" { AllEventsReadRefused { step: "list", reason: listing.error } } else if !listing.success {
-    AllEventsRead { envelopes: [] }
-  } else {
-    let nodes = filter(split(s: listing.entries, delimiter: "\n"), n => trim(n) != "")
-    roadmap_all_events_of_reads(map(nodes, n => roadmap_events_read_node_dir(dir: join([dir, "/", trim(n)], ""), node: trim(n) as NonEmptyStr as RoadmapNodeId)))
+fn roadmap_all_events_of_node_events(snapshot: RoadmapNodeEventReads) -> RoadmapAllEventsRead {
+  match snapshot {
+    NodeEventsListRefused { reason } => AllEventsReadRefused { step: "list", reason: reason }
+    NodeEventsListed { reads } => roadmap_all_events_of_reads(reads: reads)
   }
 }
 
+fn roadmap_events_read_dir(dir: String) -> RoadmapAllEventsRead {
+  roadmap_all_events_of_node_events(snapshot: roadmap_node_events_in_dir(dir: dir))
+}
+
 fn roadmap_events_read_all_synced(layout: RoadmapEventCarrierLayout) -> RoadmapAllEventsRead {
-  roadmap_events_read_dir(dir: join([layout.worktree as String, "/", roadmap_events_dir_segment], ""))
+  roadmap_all_events_of_node_events(snapshot: roadmap_node_events_synced(layout: layout))
 }
 
 fn roadmap_events_read_all_private(layout: RoadmapEventCarrierLayout) -> RoadmapAllEventsRead {
@@ -942,32 +833,28 @@ fn roadmap_events_read_all_private(layout: RoadmapEventCarrierLayout) -> Roadmap
   }
 }
 
-fn roadmap_events_read(layout: RoadmapEventCarrierLayout, node: RoadmapNodeId) -> CarrierClosed<RoadmapEventsRead> {
+fn roadmap_events_read(layout: RoadmapEventCarrierLayout, identity: gunbc.planning.piece.MintedIdentity) -> CarrierClosed<RoadmapEventsRead> {
   match roadmap_event_private_snapshot(layout: layout) {
-    CarrierSnapshotRefused { reason } => CarrierClosed { result: EventsReadRefused { node: node, step: "snapshot", reason: reason }, close: SnapshotNotOpened }
+    CarrierSnapshotRefused { reason } => CarrierClosed { result: EventsReadRefused { identity: identity, step: "snapshot", reason: reason }, close: SnapshotNotOpened }
     CarrierSnapshotReady { layout: private } =>
-      match roadmap_events_read_private(layout: private, node: node) {
-        EventsRead { node: read_node, envelopes } => CarrierClosed { result: EventsRead { node: read_node, envelopes: envelopes }, close: roadmap_event_snapshot_close(layout: private) }
-        EventsReadRefused { node: read_node, step, reason } => CarrierClosed { result: EventsReadRefused { node: read_node, step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
+      match roadmap_events_read_private(layout: private, identity: identity) {
+        EventsRead { identity: read_identity, envelopes } => CarrierClosed { result: EventsRead { identity: read_identity, envelopes: envelopes }, close: roadmap_event_snapshot_close(layout: private) }
+        EventsReadRefused { identity: read_identity, step, reason } => CarrierClosed { result: EventsReadRefused { identity: read_identity, step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
       }
   }
 }
 
-fn roadmap_standings_read(layout: RoadmapEventCarrierLayout) -> CarrierClosed<RoadmapStandings> {
+fn roadmap_standings_read(layout: RoadmapEventCarrierLayout) -> CarrierClosed<gunbc.roadmap.roadmap_event_log.RoadmapStandings> {
   match roadmap_event_private_snapshot(layout: layout) {
-    CarrierSnapshotRefused { reason } => CarrierClosed { result: StandingsUnobserved { reason: reason }, close: SnapshotNotOpened }
+    CarrierSnapshotRefused { reason } => CarrierClosed { result: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: reason }, close: SnapshotNotOpened }
     CarrierSnapshotReady { layout: private } =>
       match roadmap_standings_read_private(layout: private) {
-        StandingsObserved { rows } => CarrierClosed { result: StandingsObserved { rows: rows }, close: roadmap_event_snapshot_close(layout: private) }
-        StandingsUnobserved { reason } => CarrierClosed { result: StandingsUnobserved { reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
+        gunbc.roadmap.roadmap_event_log.StandingsObserved { rows } => CarrierClosed { result: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: rows }, close: roadmap_event_snapshot_close(layout: private) }
+        gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason } => CarrierClosed { result: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
       }
   }
 }
 
-// THE SINGLE CARRIER READ ENTRY POINT. Open a persistent branch-attached anchor worktree at layout.worktree via
-// ensure, take a private detached snapshot, read it, close the snapshot. The anchor is intentionally left open so
-// the service reuses it across reads cheaply -- sound for a stable service worktree, fatal for a reader whose
-// worktree path changes per read, which is why no such reader is admitted here.
 fn roadmap_events_read_all(layout: RoadmapEventCarrierLayout) -> CarrierClosed<RoadmapAllEventsRead> {
   match roadmap_event_private_snapshot(layout: layout) {
     CarrierSnapshotRefused { reason } => CarrierClosed { result: AllEventsReadRefused { step: "snapshot", reason: reason }, close: SnapshotNotOpened }
@@ -979,72 +866,79 @@ fn roadmap_events_read_all(layout: RoadmapEventCarrierLayout) -> CarrierClosed<R
   }
 }
 
-// ONE admitted snapshot read for the PROJECTION: standings AND the full envelope set from the SAME private
-// snapshot. A projection row carries standing, events, acceptance evidence and the in-flight set together; if
-// they are read from two separate snapshots a release landing between the reads yields a row that shows a
-// claim, a release event AND no held leaf -- three facts about three different heads glued into one row. One
-// snapshot makes them all the one head. Both loads use the very same _private entry points the standalone
-// readers use (roadmap_standings_read_private, roadmap_events_read_all_private) -- no second fold, no second
-// authority (single_authority); only the snapshot OPENING is shared here. The caller releases the snapshot
-// through the returned thunk exactly once, exactly as the two standalone readers do.
 type CarrierProjectionRead {
-  standings: RoadmapStandings
+  at_head: RoadmapStandingsAtHead
   events: RoadmapAllEventsRead
+}
+
+fn roadmap_projection_of_snapshot(head: CarrierExec, snapshot: RoadmapNodeEventReads) -> CarrierProjectionRead {
+  CarrierProjectionRead {
+    at_head: roadmap_standings_at_snapshot_head(head: head, snapshot: fn() { snapshot }),
+    events: roadmap_all_events_of_node_events(snapshot: snapshot),
+  }
+}
+
+fn roadmap_projection_read_synced(layout: RoadmapEventCarrierLayout) -> CarrierProjectionRead {
+  match roadmap_event_carrier_ensure(layout: layout) {
+    CarrierEnsureRefused { step, reason } => CarrierProjectionRead {
+      at_head: StandingsAtHeadUnobserved { step: join(["ensure/", step], ""), reason: reason },
+      events: AllEventsReadRefused { step: join(["ensure/", step], ""), reason: reason },
+    }
+    CarrierReady =>
+      match roadmap_event_carrier_sync(layout: layout) {
+        CarrierEnsureRefused { step, reason } => CarrierProjectionRead {
+          at_head: StandingsAtHeadUnobserved { step: join(["sync/", step], ""), reason: reason },
+          events: AllEventsReadRefused { step: join(["sync/", step], ""), reason: reason },
+        }
+        CarrierReady => {
+          let head = roadmap_snapshot_head(layout: layout)
+          let snapshot = roadmap_node_events_synced(layout: layout)
+          roadmap_projection_of_snapshot(head: head, snapshot: snapshot)
+        }
+      }
+  }
 }
 
 fn roadmap_projection_read_one_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierClosed<CarrierProjectionRead> {
   match roadmap_event_private_snapshot(layout: layout) {
     CarrierSnapshotRefused { reason } => CarrierClosed {
       result: CarrierProjectionRead {
-        standings: StandingsUnobserved { reason: reason },
+        at_head: StandingsAtHeadUnobserved { step: "snapshot", reason: reason },
         events: AllEventsReadRefused { step: "snapshot", reason: reason },
       },
       close: SnapshotNotOpened,
     }
     CarrierSnapshotReady { layout: private } => CarrierClosed {
-      result: CarrierProjectionRead {
-        standings: roadmap_standings_read_private(layout: private),
-        events: roadmap_events_read_all_private(layout: private),
-      },
+      result: roadmap_projection_read_synced(layout: private),
       close: roadmap_event_snapshot_close(layout: private),
     }
   }
 }
 
-// WHOSE RESULT THIS IS, DERIVED FROM THE ATTEMPT'S OWN RECORD AND NOTHING THE CALLER SAYS. Given the
-// issue and the attempt and what the attempt's create-only request record reads as, the identity a
-// result is written under is established or refused. Established carries the claim THE RECORD
-// names; there is no parameter through which a claim could be offered, so a result for attempt K
-// cannot be addressed to any claim but the one K recorded at launch. An attempt with no record, an
-// autonomous one, and a record that cannot be read have no claim to answer and refuse, each by
-// name.
 type RoadmapResultAuthority
-  = ResultAuthorityEstablished { binding: RoadmapResultBinding }
+  = ResultAuthorityEstablished { binding: gunbc.roadmap.roadmap_event_log.RoadmapResultBinding }
   | ResultAuthorityRefused { step: String, reason: String }
 
-fn roadmap_result_authority_of_record(node: RoadmapNodeId, attempt: String, record: AttemptRequestBindingRead) -> RoadmapResultAuthority {
+fn roadmap_result_authority_of_record(identity: gunbc.planning.piece.MintedIdentity, attempt: String, record: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingRead) -> RoadmapResultAuthority {
   if attempt == "" {
     ResultAuthorityRefused { step: "result-attempt", reason: "the attempt has no key, so no request record can be read for it" }
   } else {
     match record {
-      RequestBindingRead { binding: RequestClaimBound { claim } } =>
-        ResultAuthorityEstablished { binding: RoadmapResultBinding { node: node, attempt: attempt as NonEmptyStr, claim: claim } }
-      RequestBindingRead { binding: RequestAutonomous } =>
-        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of issue ", node as String, " was launched autonomously; it has no request to answer"], "") }
-      RequestBindingAbsent =>
-        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of issue ", node as String, " has no request record, so the claim a result must name is not established"], "") }
-      RequestBindingUnreadable { reason } =>
-        ResultAuthorityRefused { step: "result-binding", reason: join(["the request record of attempt ", attempt, " of issue ", node as String, " cannot be read: ", reason], "") }
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } =>
+        ResultAuthorityEstablished { binding: gunbc.roadmap.roadmap_event_log.RoadmapResultBinding { identity: identity, attempt: attempt as std.types.NonEmptyStr, claim: claim } }
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous } =>
+        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of ", identity as String, " was launched autonomously; it has no request to answer"], "") }
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent =>
+        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of ", identity as String, " has no request record, so the claim a result must name is not established"], "") }
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } =>
+        ResultAuthorityRefused { step: "result-binding", reason: join(["the request record of attempt ", attempt, " of ", identity as String, " cannot be read: ", reason], "") }
     }
   }
 }
 
-// WHAT THE BOUND APPEND ANSWERS. Its own type, because a refusal reached before the claim is derived
-// has no event to name: appended and already-present name the result event; refused names the step
-// and the reason.
 type RoadmapResultAppend
-  = ResultAppended { id: RoadmapEventId }
-  | ResultAppendAlreadyPresent { id: RoadmapEventId }
+  = ResultAppended { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
+  | ResultAppendAlreadyPresent { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
   | ResultAppendRefused { step: String, reason: String }
 
 fn roadmap_result_append_of(append: RoadmapEventAppend) -> RoadmapResultAppend {
@@ -1055,21 +949,11 @@ fn roadmap_result_append_of(append: RoadmapEventAppend) -> RoadmapResultAppend {
   }
 }
 
-// THE BOUND RESULT APPEND: the one way a ResultReturned reaches the log. The caller names the issue
-// and the attempt and supplies the outcome. It supplies neither an event nor a claim. Inside ONE
-// private snapshot the effect reads the attempt's own create-only request record and derives the
-// claim from it (roadmap_result_authority_of_record), reads the whole log,
-// roadmap_bound_result_admission decides over it (no result for the attempt on any other issue,
-// none that differs on this one, the claim a Claimed on this issue's history, a single head), the
-// event is built from that derived identity and chained on the head the snapshot read, and it is
-// published against that exact commit. A log that moved between the read and the publish is
-// refused by the same conditional push as any append. The snapshot is closed inside a match on the
-// append's own result, and its standing is answered beside that result (roadmap_event_append).
-fn roadmap_bound_result_append(instance: HostDashboardInstance, node: RoadmapNodeId, attempt: String, outcome: AttemptResultOutcome, author: EventPrincipal, recorded_at: String) -> CarrierClosed<RoadmapResultAppend> {
+fn roadmap_bound_result_append(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, identity: gunbc.planning.piece.MintedIdentity, attempt: String, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, author: gunbc.roadmap.roadmap_event_log.EventPrincipal, recorded_at: String) -> CarrierClosed<RoadmapResultAppend> {
   match roadmap_event_private_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)) {
     CarrierSnapshotRefused { reason } => CarrierClosed { result: ResultAppendRefused { step: "snapshot", reason: reason }, close: SnapshotNotOpened }
     CarrierSnapshotReady { layout: private } =>
-      match roadmap_bound_result_append_private(instance: instance, layout: private, node: node, attempt: attempt, outcome: outcome, author: author, recorded_at: recorded_at) {
+      match roadmap_bound_result_append_private(instance: instance, layout: private, identity: identity, attempt: attempt, outcome: outcome, author: author, recorded_at: recorded_at) {
         ResultAppended { id } => CarrierClosed { result: ResultAppended { id: id }, close: roadmap_event_snapshot_close(layout: private) }
         ResultAppendAlreadyPresent { id } => CarrierClosed { result: ResultAppendAlreadyPresent { id: id }, close: roadmap_event_snapshot_close(layout: private) }
         ResultAppendRefused { step, reason } => CarrierClosed { result: ResultAppendRefused { step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
@@ -1077,8 +961,8 @@ fn roadmap_bound_result_append(instance: HostDashboardInstance, node: RoadmapNod
   }
 }
 
-fn roadmap_bound_result_append_private(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, node: RoadmapNodeId, attempt: String, outcome: AttemptResultOutcome, author: EventPrincipal, recorded_at: String) -> RoadmapResultAppend {
-  match roadmap_result_authority_of_record(node: node, attempt: attempt, record: attempt_request_binding_read_for_instance(instance: instance, node_id: node, attempt_key: attempt)) {
+fn roadmap_bound_result_append_private(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: RoadmapEventCarrierLayout, identity: gunbc.planning.piece.MintedIdentity, attempt: String, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, author: gunbc.roadmap.roadmap_event_log.EventPrincipal, recorded_at: String) -> RoadmapResultAppend {
+  match roadmap_result_authority_of_record(identity: identity, attempt: attempt, record: gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: identity, attempt_key: attempt)) {
     ResultAuthorityRefused { step, reason } => ResultAppendRefused { step: step, reason: reason }
     ResultAuthorityEstablished { binding } =>
       match roadmap_event_carrier_sync(layout: layout) {
@@ -1089,16 +973,16 @@ fn roadmap_bound_result_append_private(instance: HostDashboardInstance, layout: 
             match roadmap_events_read_all_synced(layout: layout) {
               AllEventsReadRefused { step, reason } => ResultAppendRefused { step: step, reason: reason }
               AllEventsRead { envelopes } =>
-                match roadmap_bound_result_admission(envs: envelopes, binding: binding, outcome: outcome) {
-                  ResultNotAdmitted { step, reason } => ResultAppendRefused { step: step, reason: reason }
-                  ResultAlreadyOnLog { id } => ResultAppendAlreadyPresent { id: id }
-                  ResultAdmitted { parent } =>
+                match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: envelopes, binding: binding, outcome: outcome) {
+                  gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step, reason } => ResultAppendRefused { step: step, reason: reason }
+                  gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id } => ResultAppendAlreadyPresent { id: id }
+                  gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent } =>
                     roadmap_result_append_of(append: roadmap_event_publish_private(
                       layout: layout,
-                      env: roadmap_event_envelope(e: roadmap_result_returned_event(binding: binding, outcome: outcome, author: author, parent: parent, recorded_at: recorded_at)),
+                      env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.roadmap_result_returned_event(binding: binding, outcome: outcome, author: author, parent: parent, recorded_at: recorded_at)),
                       operation: "",
                       receipt_path: "",
-                      expected_commit: trim(revision),
+                      expected_commit: std.algebra.trim(revision),
                     ))
                 }
             }

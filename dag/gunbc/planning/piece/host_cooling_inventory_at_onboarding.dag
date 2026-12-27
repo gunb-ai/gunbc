@@ -1,0 +1,21 @@
+module gunbc.planning.piece.host_cooling_inventory_at_onboarding
+
+
+data host_cooling_inventory_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.host_cooling_inventory_witness")
+
+data host_cooling_inventory_at_onboarding: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "host-cooling-inventory-at-onboarding"),
+  identity: gunbc.planning.piece.minted(s: "rn_M7EM68RKJ5H48M1Q9E5Y0GEM86"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Onboarding records chassis, fans, airflow and per-slot DIMMs from one read",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_fan_wiring", decl_name: "FanHeaderWiring"),
+    gunbc.planning.piece.changes(module_path: "extdeps.memory.types", decl_name: "HostMemoryPopulation"),
+    gunbc.planning.piece.creates(module_path: host_cooling_inventory_witness_module),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.dimm_part_number_resolves_to_a_cited_catalog_row.dimm_part_number_resolves_to_a_cited_catalog_row.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: host_cooling_inventory_witness_module),
+  ],
+}

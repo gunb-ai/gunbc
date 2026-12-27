@@ -1,48 +1,36 @@
 module gunbc.auth.mtjade1_arrival_federation
 
-import std.types { NonEmptyStr }
-import gunbc.auth.arrival_federation_pair { mtjade1_arrival_federation_pair, arrival_principal_member }
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, ApiSurface, WorkloadIdentityBindable, WorkloadIdentityStanding,
-  MintsNoCredential, IrreversibleEffect, ReversibleByReapply,
-  NoBillingConsequence, StandingRulingUnderInterlock,
-}
-import std.human_intervention { DeviceOnce }
-import gunbc.auth.standing_operator_grant {
-  mtjade1_live_standing_grant, StandingArrivalArchive, StandingArrivalFirmwareQualification,
-  standing_ruling_with_arm_interlock,
+
+fn mtjade1_arrival_bindable_identity() -> gunbc.auth.authorization_pattern_selection.WorkloadIdentityStanding {
+  gunbc.auth.authorization_pattern_selection.WorkloadIdentityBindable { member: gunbc.auth.arrival_federation_pair.arrival_principal_member(pair: gunbc.auth.arrival_federation_pair.mtjade1_arrival_federation_pair) as std.types.NonEmptyStr }
 }
 
-fn mtjade1_arrival_bindable_identity() -> WorkloadIdentityStanding {
-  WorkloadIdentityBindable { member: arrival_principal_member(pair: mtjade1_arrival_federation_pair) as NonEmptyStr }
-}
-
-fn mtjade1_arrival_archive_effect() -> PrivilegedEffect {
-  PrivilegedEffect {
-    subject: "mtjade1 PriorLifeBoundary archive: content-addressed evidence of BMC carriers, cursor derived from the archive, nothing cleared" as NonEmptyStr,
-    frequency: DeviceOnce,
-    reversibility: ReversibleByReapply,
-    surface: ApiSurface,
+fn mtjade1_arrival_archive_effect() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: "mtjade1 PriorLifeBoundary archive: content-addressed evidence of BMC carriers, cursor derived from the archive, nothing cleared" as std.types.NonEmptyStr,
+    frequency: std.human_intervention.DeviceOnce,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
     workload_identity: mtjade1_arrival_bindable_identity(),
-    minted_reach: MintsNoCredential,
-    billing: NoBillingConsequence,
-    witness_discharge: StandingRulingUnderInterlock {
-      ruling: standing_ruling_with_arm_interlock(g: mtjade1_live_standing_grant, e: StandingArrivalArchive),
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.StandingRulingUnderInterlock {
+      ruling: gunbc.auth.standing_operator_grant.standing_ruling_with_arm_interlock(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, e: gunbc.auth.standing_operator_grant.StandingArrivalArchive),
     },
   }
 }
 
-fn mtjade1_arrival_firmware_qualification_effect() -> PrivilegedEffect {
-  PrivilegedEffect {
-    subject: "mtjade1 MegaRAC per-build operation qualification write under the arrival job principal" as NonEmptyStr,
-    frequency: DeviceOnce,
-    reversibility: IrreversibleEffect { what_is_lost: "a controller write at a firmware build is not undone by a reapply of a different build's evidence" as NonEmptyStr },
-    surface: ApiSurface,
+fn mtjade1_arrival_firmware_qualification_effect() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: "mtjade1 MegaRAC per-build operation qualification write under the arrival job principal" as std.types.NonEmptyStr,
+    frequency: std.human_intervention.DeviceOnce,
+    reversibility: gunbc.auth.authorization_pattern_selection.IrreversibleEffect { what_is_lost: "a controller write at a firmware build is not undone by a reapply of a different build's evidence" as std.types.NonEmptyStr },
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
     workload_identity: mtjade1_arrival_bindable_identity(),
-    minted_reach: MintsNoCredential,
-    billing: NoBillingConsequence,
-    witness_discharge: StandingRulingUnderInterlock {
-      ruling: standing_ruling_with_arm_interlock(g: mtjade1_live_standing_grant, e: StandingArrivalFirmwareQualification),
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.StandingRulingUnderInterlock {
+      ruling: gunbc.auth.standing_operator_grant.standing_ruling_with_arm_interlock(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, e: gunbc.auth.standing_operator_grant.StandingArrivalFirmwareQualification),
     },
   }
 }

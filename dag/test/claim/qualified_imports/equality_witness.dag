@@ -1,0 +1,36 @@
+module test.claim.qualified_imports.equality_witness
+
+fn equality_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)
+  )
+}
+
+test fn qualified_fields_keep_their_declared_comparisons() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: equality_fixture(source: "module qualified_fields\ntype Pair { tree: v2.std.node.Node, link: v2.std.node.Edge }\nfn same(a: Pair, b: Pair) -> Bool { a == b }\n"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn qualified_nodes_still_refuse_direct_equality() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: equality_fixture(source: "module qualified_root\nfn same(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool { a == b }\n"),
+    classes: ["EqualityOnInadmissibleType"],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    k: 1
+  )
+}
+
+test fn a_local_node_does_not_inherit_the_other_nodes_comparison_rule() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: equality_fixture(source: "module unrelated_node\ntype Node { value: Int }\ntype Carrier { local: Node, foreign: v2.std.node.Node }\nfn same(a: Node, b: Node) -> Bool { a == b }\nfn same_carrier(a: Carrier, b: Carrier) -> Bool { a == b }\n"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}

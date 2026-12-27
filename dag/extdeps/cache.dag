@@ -1,83 +1,40 @@
 module extdeps.cache
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-import extdeps.cache.buildbuddy { buildbuddy_cas_facts, buildbuddy_cas_id }
-import extdeps.cache.cargo { cargo_target_dir_facts, cargo_target_dir_id }
-import extdeps.cache.github_actions { gha_actions_cache_facts, gha_actions_cache_id }
-import extdeps.cache.rustup { rustup_toolchain_store_facts, rustup_toolchain_store_id }
-import extdeps.cache.sccache { sccache_local_facts, sccache_local_id }
-import extdeps.cache.types {
-  CacheInterfaceCatalogFacts,
-  CatalogBackendCacheKey,
-  CatalogProviderKey,
-  CatalogCachedArtifactReceipt,
-  catalog_inputs_considered,
-  catalog_has_vendor_only_key_inputs,
-  catalog_transport_encoding_collapsed_in_std_projection,
-  SccacheInternalHash,
-  CargoFingerprint,
-  SccacheInternalEncoding,
-  CargoFingerprintEncoding,
-  CatalogOpaqueStringEncoding,
-  CatalogCasContentEncoding,
-  CatalogOpaqueStringKey,
-  CatalogCasContentDigest,
-}
-import extdeps.realization.reconcile_in_process {
-  parse_cache_facts,
-  typed_module_cache_facts,
-  parse_cache_id,
-  typed_module_cache_id,
-}
-import gunbc.materialization_store_budgets { materialization_store_local_facts }
-import std.cache_identity { CacheInterfaceId }
-import std.cache_interface {
-  ArtifactIdentity,
-  ProducerReceipt,
-  CacheInterfaceFacts,
-  OpaqueStringEncoding,
-  CasContentEncoding,
-  NativeInternalEncoding,
-}
-import std.types { List }
-import std.content_hash { ContentHash }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/tree/main/dag/extdeps/cache"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cache",
       decl_name: "gha_actions_cache",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn cache_interface_facts_from_catalog(row: CacheInterfaceCatalogFacts) -> CacheInterfaceFacts {
-  CacheInterfaceFacts {
+fn cache_interface_facts_from_catalog(row: extdeps.cache.types.CacheInterfaceCatalogFacts) -> std.cache_interface.CacheInterfaceFacts {
+  std.cache_interface.CacheInterfaceFacts {
     identity: row.identity
     backing_surface: row.backing_surface
     transport_encoding: match row.transport_encoding {
-      CatalogOpaqueStringEncoding => OpaqueStringEncoding
-      CatalogCasContentEncoding => CasContentEncoding
-      SccacheInternalEncoding => NativeInternalEncoding
-      CargoFingerprintEncoding => CasContentEncoding
+      extdeps.cache.types.CatalogOpaqueStringEncoding => std.cache_interface.OpaqueStringEncoding
+      extdeps.cache.types.CatalogCasContentEncoding => std.cache_interface.CasContentEncoding
+      extdeps.cache.types.SccacheInternalEncoding => std.cache_interface.NativeInternalEncoding
+      extdeps.cache.types.CargoFingerprintEncoding => std.cache_interface.CasContentEncoding
     }
-    vendor_transport_encoding_collapsed: catalog_transport_encoding_collapsed_in_std_projection(encoding: row.transport_encoding)
+    vendor_transport_encoding_collapsed: extdeps.cache.types.catalog_transport_encoding_collapsed_in_std_projection(encoding: row.transport_encoding)
 
     key_derivation: {
-      vendor_only_key_inputs_omitted: catalog_has_vendor_only_key_inputs(inputs: catalog_inputs_considered(kd: row.key_derivation))
+      vendor_only_key_inputs_omitted: extdeps.cache.types.catalog_has_vendor_only_key_inputs(inputs: extdeps.cache.types.catalog_inputs_considered(kd: row.key_derivation))
       overwritable: row.key_derivation.overwritable
       prefix_fallback_allowed: row.key_derivation.prefix_fallback_allowed
       content_verified_on_read: row.key_derivation.content_verified_on_read
@@ -99,34 +56,34 @@ fn cache_interface_facts_from_catalog(row: CacheInterfaceCatalogFacts) -> CacheI
 }
 
 fn cache_key_projection_provider_key<T>(
-  artifact: ArtifactIdentity<T>,
-  backend: CacheInterfaceCatalogFacts,
-) -> CatalogProviderKey {
+  artifact: std.cache_interface.ArtifactIdentity<T>,
+  backend: extdeps.cache.types.CacheInterfaceCatalogFacts,
+) -> extdeps.cache.types.CatalogProviderKey {
   match backend.transport_encoding {
-    CatalogOpaqueStringEncoding => CatalogOpaqueStringKey { key: artifact.subject_digest }
-    SccacheInternalEncoding => SccacheInternalHash { digest: artifact.subject_digest }
-    CatalogCasContentEncoding => CatalogCasContentDigest { digest: artifact.subject_digest }
-    CargoFingerprintEncoding => CargoFingerprint { digest: artifact.subject_digest }
+    extdeps.cache.types.CatalogOpaqueStringEncoding => extdeps.cache.types.CatalogOpaqueStringKey { key: artifact.subject_digest }
+    extdeps.cache.types.SccacheInternalEncoding => extdeps.cache.types.SccacheInternalHash { digest: artifact.subject_digest }
+    extdeps.cache.types.CatalogCasContentEncoding => extdeps.cache.types.CatalogCasContentDigest { digest: artifact.subject_digest }
+    extdeps.cache.types.CargoFingerprintEncoding => extdeps.cache.types.CargoFingerprint { digest: artifact.subject_digest }
   }
 }
 
 fn cache_key_projection_transport<T>(
-  artifact: ArtifactIdentity<T>,
-  backend: CacheInterfaceCatalogFacts,
-) -> CatalogBackendCacheKey {
-  CatalogBackendCacheKey {
+  artifact: std.cache_interface.ArtifactIdentity<T>,
+  backend: extdeps.cache.types.CacheInterfaceCatalogFacts,
+) -> extdeps.cache.types.CatalogBackendCacheKey {
+  extdeps.cache.types.CatalogBackendCacheKey {
     store: backend.identity
     key: cache_key_projection_provider_key(artifact: artifact, backend: backend),
   }
 }
 
 fn cache_verified_hit_receipt<T>(
-  artifact: ArtifactIdentity<T>,
-  backend: CacheInterfaceCatalogFacts,
-  producer: ProducerReceipt<T>,
-  content_digest: ContentHash,
-) -> CatalogCachedArtifactReceipt<T> {
-  CatalogCachedArtifactReceipt {
+  artifact: std.cache_interface.ArtifactIdentity<T>,
+  backend: extdeps.cache.types.CacheInterfaceCatalogFacts,
+  producer: std.cache_interface.ProducerReceipt<T>,
+  content_digest: std.content_hash.ContentHash,
+) -> extdeps.cache.types.CatalogCachedArtifactReceipt<T> {
+  extdeps.cache.types.CatalogCachedArtifactReceipt {
     artifact: artifact
     backend_key: cache_key_projection_transport(artifact: artifact, backend: backend)
     producer: producer
@@ -134,36 +91,36 @@ fn cache_verified_hit_receipt<T>(
   }
 }
 
-data gha_actions_cache: CacheInterfaceCatalogFacts = gha_actions_cache_facts
-data sccache_local: CacheInterfaceCatalogFacts = sccache_local_facts
-data buildbuddy_cas: CacheInterfaceCatalogFacts = buildbuddy_cas_facts
-data cargo_target_dir: CacheInterfaceCatalogFacts = cargo_target_dir_facts
-data rustup_toolchain_store: CacheInterfaceCatalogFacts = rustup_toolchain_store_facts
+data gha_actions_cache: extdeps.cache.types.CacheInterfaceCatalogFacts = extdeps.cache.github_actions.gha_actions_cache_facts
+data sccache_local: extdeps.cache.types.CacheInterfaceCatalogFacts = extdeps.cache.sccache.sccache_local_facts
+data buildbuddy_cas: extdeps.cache.types.CacheInterfaceCatalogFacts = extdeps.cache.buildbuddy.buildbuddy_cas_facts
+data cargo_target_dir: extdeps.cache.types.CacheInterfaceCatalogFacts = extdeps.cache.cargo.cargo_target_dir_facts
+data rustup_toolchain_store: extdeps.cache.types.CacheInterfaceCatalogFacts = extdeps.cache.rustup.rustup_toolchain_store_facts
 
-data cache_catalog: List<CacheInterfaceCatalogFacts> = [
+data cache_catalog: std.types.List<extdeps.cache.types.CacheInterfaceCatalogFacts> = [
   gha_actions_cache,
   sccache_local,
   buildbuddy_cas,
   cargo_target_dir,
   rustup_toolchain_store,
-  parse_cache_facts,
-  typed_module_cache_facts,
-  materialization_store_local_facts,
+  extdeps.realization.reconcile_in_process.parse_cache_facts,
+  extdeps.realization.reconcile_in_process.typed_module_cache_facts,
+  gunbc.materialization_store_budgets.materialization_store_local_facts,
 ]
 
-data cache_catalog_rows: List<CacheInterfaceFacts> = cache_catalog
+data cache_catalog_rows: std.types.List<std.cache_interface.CacheInterfaceFacts> = cache_catalog
   |> map(row => cache_interface_facts_from_catalog(row: row))
 
-data sccache_local_projected: CacheInterfaceFacts = cache_interface_facts_from_catalog(sccache_local)
-data parse_cache_projected: CacheInterfaceFacts = cache_interface_facts_from_catalog(parse_cache_facts)
-data cargo_target_dir_projected: CacheInterfaceFacts = cache_interface_facts_from_catalog(cargo_target_dir)
+data sccache_local_projected: std.cache_interface.CacheInterfaceFacts = cache_interface_facts_from_catalog(sccache_local)
+data parse_cache_projected: std.cache_interface.CacheInterfaceFacts = cache_interface_facts_from_catalog(extdeps.realization.reconcile_in_process.parse_cache_facts)
+data cargo_target_dir_projected: std.cache_interface.CacheInterfaceFacts = cache_interface_facts_from_catalog(cargo_target_dir)
 
-data cache_layer_default_order: List<CacheInterfaceId> = [
-  parse_cache_id,
-  typed_module_cache_id,
-  cargo_target_dir_id,
-  sccache_local_id,
-  rustup_toolchain_store_id,
-  buildbuddy_cas_id,
-  gha_actions_cache_id,
+data cache_layer_default_order: std.types.List<std.cache_identity.CacheInterfaceId> = [
+  extdeps.realization.reconcile_in_process.parse_cache_id,
+  extdeps.realization.reconcile_in_process.typed_module_cache_id,
+  extdeps.cache.cargo.cargo_target_dir_id,
+  extdeps.cache.sccache.sccache_local_id,
+  extdeps.cache.rustup.rustup_toolchain_store_id,
+  extdeps.cache.buildbuddy.buildbuddy_cas_id,
+  extdeps.cache.github_actions.gha_actions_cache_id,
 ]

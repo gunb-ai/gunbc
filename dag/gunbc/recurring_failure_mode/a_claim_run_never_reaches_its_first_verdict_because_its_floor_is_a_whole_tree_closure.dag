@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.a_claim_run_never_reaches_its_first_verdict_because_its_floor_is_a_whole_tree_closure
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
 
-data a_claim_run_never_reaches_its_first_verdict_because_its_floor_is_a_whole_tree_closure: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_claim_run_never_reaches_its_first_verdict_because_its_floor_is_a_whole_tree_closure" as NonEmptyStr,
+data a_claim_run_never_reaches_its_first_verdict_because_its_floor_is_a_whole_tree_closure: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_claim_run_never_reaches_its_first_verdict_because_its_floor_is_a_whole_tree_closure" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: NoRungStated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.NoRungStated },
 
   receipts: [
     "**a claim run whose claim reads a derived roster stalls before it prints any verdict, and looks healthy while it does**. INVALID STATE: `gunbc run --claim-run --source-root dag --source-root src/v2 --entry src/v2/test/claim/derived_roster_seed_agreement.dag --function the_native_rung_drop_roster_agrees_with_the_seeds` is expected to print a verdict line per test fn and exit 0 or 1. Measured twice on two heads: it prints 65 lines -- the census header and the Filesystem.Read counter -- and then prints NOTHING for the remaining 33 and 35 minutes of two capped runs (cut at 64 and 65 minutes). No error, no cause line, no panic, no progress line. RSS holds at 13.8-14.4 GB at 99.9% CPU the whole time. A reader holding a wall clock cannot distinguish 'slow' from 'hung' without instrumenting the read counter and the RSS from outside the process, which is the only reason either observation exists.",

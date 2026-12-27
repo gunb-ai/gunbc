@@ -12,22 +12,11 @@ use self::PartitionR4ValidityVerdict::*;
 use self::ResolvePartitionOutcome::*;
 use self::ResolvePartitionRefusalCause::*;
 use self::Stage0PartitionCrateKind::*;
-use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::*;
-use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
-    EmittedCrateRootTarget, EmittedModuleTarget,
-};
-pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
-pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup,
-};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
+pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
+use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_graph::{
-    build_adjacency_views, graph_has_multi_node_scc, graph_reverse_reachable_members_from_views,
-    graph_strongly_connected_components, CallGraph, CallGraphAdjacencyViews, GraphEdge,
-};
-pub use crate::std_optional::{optional_present, Optional};
-pub use crate::std_types::{brand, Bool, List, NonEmptyStr};
+pub use crate::std_graph::{CallGraph, CallGraphAdjacencyViews};
+pub use crate::std_types::NonEmptyStr;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -49,10 +38,12 @@ pub struct ModuleDagEdge {
 #[serde(tag = "_variant")]
 pub enum PartitionProvenance {
     HandExplicit,
-    PolicyDerived { policy: Rc<DeclarationRef> },
+    PolicyDerived {
+        policy: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
 }
 impl PartitionProvenance {
-    pub fn policy(&self) -> Rc<DeclarationRef> {
+    pub fn policy(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             PartitionProvenance::HandExplicit => panic!("no policy on unit variant"),
             PartitionProvenance::PolicyDerived { policy: __val, .. } => __val.clone(),
@@ -171,7 +162,7 @@ pub enum EmittedEdgeRefusal {
     EmitterReverseEdge {
         from: ModuleId,
         to: ModuleId,
-        provenance: EmittedEdgeProvenance,
+        provenance: crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance,
     },
     EmittedEdgeEndpointOutsideDag {
         from: String,
@@ -276,11 +267,11 @@ pub fn emitted_target_reach(
             }
             __result
         });
-        let forward_as_reverse = Rc::new(CallGraph {
+        let forward_as_reverse = Rc::new(crate::std_graph::CallGraph {
             edges: Rc::new({
                 let mut __result = Vec::new();
                 for edge in edges.iter().cloned() {
-                    __result.push(Rc::new(GraphEdge {
+                    __result.push(Rc::new(crate::std_graph::GraphEdge {
                         caller: edge.to.clone(),
                         callee: edge.from.clone(),
                     }));
@@ -293,17 +284,20 @@ pub fn emitted_target_reach(
             v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
             |acc: Rc<HashMap<String, Rc<HashMap<String, bool>>>>, edge: Rc<EmittedEdge>| {
                 match (*edge.to.clone()).clone() {
-                    EmittedEdgeTarget::EmittedCrateRootTarget => acc.clone(),
-                    EmittedEdgeTarget::EmittedModuleTarget { module: target, .. } => {
-                        match v1_rt::lookup(&acc, target.clone()) {
-                            Some(_) => acc.clone(),
-                            std::option::Option::None => v1_rt::rc_map_insert(
-                                acc.clone(),
-                                target.clone(),
-                                reached_set(transposed.clone(), target.clone()),
-                            ),
-                        }
+                    crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedCrateRootTarget => {
+                        acc.clone()
                     }
+                    crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedModuleTarget {
+                        module: target,
+                        ..
+                    } => match v1_rt::lookup(&acc, target.clone()) {
+                        Some(_) => acc.clone(),
+                        std::option::Option::None => v1_rt::rc_map_insert(
+                            acc.clone(),
+                            target.clone(),
+                            reached_set(transposed.clone(), target.clone()),
+                        ),
+                    },
                 }
             },
         )
@@ -319,8 +313,13 @@ pub fn emitted_edge_merge_step(
     match acc.refusal.clone() {
         Some(_) => acc.clone(),
         std::option::Option::None => match (*edge.to.clone()).clone() {
-            EmittedEdgeTarget::EmittedCrateRootTarget => acc.clone(),
-            EmittedEdgeTarget::EmittedModuleTarget { module: target, .. } => {
+            crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedCrateRootTarget => {
+                acc.clone()
+            }
+            crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedModuleTarget {
+                module: target,
+                ..
+            } => {
                 if (edge.from.clone() == target.clone()) {
                     acc.clone()
                 } else {
@@ -440,7 +439,7 @@ pub fn resolve_partition_over(
     {
         let components = partition_components_dependencies_first(modules.clone(), edges.clone());
         match (*parameter.clone()).clone() {
-            PartitionParameter::ExplicitPartitionParam {
+            crate::gunbc_crate_partition::PartitionParameter::ExplicitPartitionParam {
                 partition: explicit,
                 ..
             } => admit_partition_assignment(
@@ -450,7 +449,10 @@ pub fn resolve_partition_over(
                 explicit.assignment.clone(),
                 partition_provenance_hand_explicit(),
             ),
-            PartitionParameter::PolicyPartitionParam { policy: policy, .. } => {
+            crate::gunbc_crate_partition::PartitionParameter::PolicyPartitionParam {
+                policy: policy,
+                ..
+            } => {
                 if (policy.target_crate_count.clone() < 1) {
                     Rc::new(ResolvePartitionOutcome::ResolvePartitionRefused {
                         cause: Rc::new(
@@ -478,7 +480,7 @@ pub fn resolve_partition_over(
 }
 
 pub fn policy_partition_resolver_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
+    Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "gunbc.crate_partition".to_string(),
         decl_name: "policy_partition_assignment_over".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -486,11 +488,11 @@ pub fn policy_partition_resolver_ref() -> Rc<DeclarationRef> {
 }
 
 pub fn partition_call_graph(edges: Rc<Vec<Rc<ModuleDagEdge>>>) -> Rc<CallGraph> {
-    Rc::new(CallGraph {
+    Rc::new(crate::std_graph::CallGraph {
         edges: Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
-                __result.push(Rc::new(GraphEdge {
+                __result.push(Rc::new(crate::std_graph::GraphEdge {
                     caller: edge.from.clone(),
                     callee: edge.to.clone(),
                 }));
@@ -645,40 +647,42 @@ pub fn admit_partition_assignment(
                 module_id: module_id.clone(),
             }),
         }),
-        std::option::Option::None => {
-            match assignment_first_stranger(modules.clone(), assignment.clone()) {
-                Some(module_id) => Rc::new(ResolvePartitionOutcome::ResolvePartitionRefused {
+        std::option::Option::None => match assignment_first_stranger(
+            modules.clone(),
+            assignment.clone(),
+        ) {
+            Some(module_id) => Rc::new(ResolvePartitionOutcome::ResolvePartitionRefused {
+                cause: Rc::new(
+                    ResolvePartitionRefusalCause::AssignmentNamesModuleOutsideDag {
+                        module_id: module_id.clone(),
+                    },
+                ),
+            }),
+            std::option::Option::None => match (*validate_partition_r4_over(
+                edges,
+                components,
+                assignment.clone(),
+            ))
+            .clone()
+            {
+                crate::gunbc_crate_partition::PartitionR4ValidityVerdict::PartitionR4Refused {
+                    cause: cause,
+                    ..
+                } => Rc::new(ResolvePartitionOutcome::ResolvePartitionRefused {
                     cause: Rc::new(
-                        ResolvePartitionRefusalCause::AssignmentNamesModuleOutsideDag {
-                            module_id: module_id.clone(),
+                        ResolvePartitionRefusalCause::PartitionRustAdmissibilityRefused {
+                            cause: cause.clone(),
                         },
                     ),
                 }),
-                std::option::Option::None => match (*validate_partition_r4_over(
-                    edges,
-                    components,
-                    assignment.clone(),
-                ))
-                .clone()
-                {
-                    PartitionR4ValidityVerdict::PartitionR4Refused { cause: cause, .. } => {
-                        Rc::new(ResolvePartitionOutcome::ResolvePartitionRefused {
-                            cause: Rc::new(
-                                ResolvePartitionRefusalCause::PartitionRustAdmissibilityRefused {
-                                    cause: cause.clone(),
-                                },
-                            ),
-                        })
-                    }
-                    PartitionR4ValidityVerdict::PartitionR4Valid => {
-                        Rc::new(ResolvePartitionOutcome::ResolvePartitionOk {
-                            assignment: assignment.clone(),
-                            provenance: provenance.clone(),
-                        })
-                    }
-                },
-            }
-        }
+                crate::gunbc_crate_partition::PartitionR4ValidityVerdict::PartitionR4Valid => {
+                    Rc::new(ResolvePartitionOutcome::ResolvePartitionOk {
+                        assignment: assignment.clone(),
+                        provenance: provenance.clone(),
+                    })
+                }
+            },
+        },
     }
 }
 
@@ -736,7 +740,7 @@ pub fn assignment_unit_graph_has_cycle(
                 .iter()
                 .cloned()
             {
-                __result.push(Rc::new(GraphEdge {
+                __result.push(Rc::new(crate::std_graph::GraphEdge {
                     caller: e.from.clone(),
                     callee: e.to.clone(),
                 }));
@@ -766,7 +770,7 @@ pub fn assignment_unit_graph_has_cycle(
                         }
                     },
                 ),
-            Rc::new(CallGraph {
+            Rc::new(crate::std_graph::CallGraph {
                 edges: unit_edges.clone(),
             }),
         )
@@ -986,13 +990,15 @@ pub fn derived_dep_packages(
             packages: Rc::new(vec![]),
         }),
         |acc: Rc<DerivedDepPackages>, dep: NonEmptyStr| match (*acc).clone() {
-            DerivedDepPackages::DerivedDepPackagesUnitHasNoRow {
-                unit_id: unit_id, ..
+            crate::gunbc_crate_partition::DerivedDepPackages::DerivedDepPackagesUnitHasNoRow {
+                unit_id: unit_id,
+                ..
             } => Rc::new(DerivedDepPackages::DerivedDepPackagesUnitHasNoRow {
                 unit_id: unit_id.clone(),
             }),
-            DerivedDepPackages::DerivedDepPackagesOk {
-                packages: packages, ..
+            crate::gunbc_crate_partition::DerivedDepPackages::DerivedDepPackagesOk {
+                packages: packages,
+                ..
             } => match unit_package_name(rows.clone(), dep.clone()) {
                 Some(pkg) => Rc::new(DerivedDepPackages::DerivedDepPackagesOk {
                     packages: v1_rt::rc_list_push(packages.clone(), pkg.clone()),

@@ -1,157 +1,127 @@
 module v2.extdeps.languages.bash_build
-import std.optional { Absent, Optional, Present }
-import std.types { Char, List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { list_head, list_at_optional }
-import v2.std.text { CharAbsent, CharFound, string_all_chars_in, string_any_char_in, string_contains_char, string_head, string_is_empty }
-import v2.std.node { Atom, Conj, Edge, Node, Positional, Symbol, TypeNode, NotADeclaration }
 
 
 
-fn bash_build_word_kinded(kind: Symbol, value: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_word_kinded(kind: v2.std.node.Symbol, value: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: kind } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: kind } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: value } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: value } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_word_lit(text: String) -> Node {
+fn bash_build_word_lit(text: String) -> v2.std.node.Node {
   bash_build_word_kinded(kind: ^bash_fold_word_kind_lit, value: text)
 }
 
-// ONE SPELLING FOR A DOUBLE-QUOTED VARIABLE. `"$X"` is not a word kind of its
-// own: it is a double-quoted word whose parts are the bare expansion of X. The lane
-// used to carry a kind of its own for it, so the same bytes had two producers -- a
-// wrap that spelled `$X` and a pair of quotes that spelled `"` -- and neither could
-// be changed without the other. This builder is kept so callers do not churn; it is
-// now derived, and `bash_production_fold_double_quoted_word` is the only row that
-// can spell a quoted variable.
-//
-// A text that is not a Name is not a variable, and no word stands for it. Before this
-// consolidation the builder was total and UNCHECKED: `bash_build_word_var(name: "1x")`
-// spelled `"$1x"`, which bash reads as the positional parameter `$1` followed by a
-// literal `x` -- a different command from the one asked for, in a shape no witness
-// could tell apart from right. So the two Absent arms below close a silent pass that
-// predates the consolidation, not merely one it introduced. Each returns a REFUSED
-// word kind that the serializer rejects with a typed diagnostic, mirroring
-// ^bash_build_refused_empty_word_list, and carries the offending text so the refusal
-// can be traced to it. Nothing is invented to fill the gap: a lit '' would have been
-// a plausible word standing for nothing, which is the failure DESIGN names
-// (gunbc.design_argument::fail_closed, "no plausible output is fabricated").
-fn bash_build_word_var(name: String) -> Node {
+fn bash_build_word_var(name: String) -> v2.std.node.Node {
   match bash_build_word_var_bare(name: name) {
-    Present { value: bare } =>
+    std.optional.Present { value: bare } =>
       match bash_build_word_double_quoted(parts: [bare]) {
-        Present { value: n } => n
-        // The parts list has exactly one element and emptiness is the only thing
-        // `bash_build_word_double_quoted` refuses on, so this arm cannot be reached
-        // from a correct caller. Unreachable is not irrelevant: if it were ever
-        // reached, the builder would have changed what it refuses, and that is
-        // refused loudly rather than defaulted quietly.
-        Absent => bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: name)
+        std.optional.Present { value: n } => n
+        std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: name)
       }
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: name)
+    std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: name)
   }
 }
 
-fn bash_build_word_compound(kind: Symbol, payload: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_word_compound(kind: v2.std.node.Symbol, payload: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: kind } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: kind } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: payload, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: payload, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_word_concat(parts: Node) -> Node {
+fn bash_build_word_concat(parts: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_word_compound(kind: ^bash_fold_word_kind_concat, payload: parts)
 }
 
-fn bash_build_word_cmdsubst(body: Node) -> Node {
+fn bash_build_word_cmdsubst(body: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_word_compound(kind: ^bash_fold_word_kind_cmdsubst, payload: body)
 }
 
-fn bash_build_stmt_tag(binding: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: binding } },
+fn bash_build_stmt_tag(binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: binding } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_command_words_single(word: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_command_words_single(word: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: word, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: word, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_command_words_pair(left: Node, right: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_command_words_pair(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_command(words: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_command(words: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_command),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: words, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: words, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn bash_build_command_words_from_lits_suffix(
-  lits: List<String>,
-  accumulated: Node,
+  lits: std.types.List<String>,
+  accumulated: v2.std.node.Node,
   index: Int
-) -> Node {
-  match list_at_optional(xs: lits, index: index) {
-    Present { value: lit } =>
+) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: lits, index: index) {
+    std.optional.Present { value: lit } =>
       bash_build_command_words_from_lits_suffix(
         lits: lits,
         accumulated: bash_build_command_words_pair(
@@ -160,13 +130,13 @@ fn bash_build_command_words_from_lits_suffix(
         ),
         index: index + 1
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_command_from_lits(lits: List<String>) -> Node {
-  match list_head(xs: lits) {
-    Present { value: first } =>
+fn bash_build_command_from_lits(lits: std.types.List<String>) -> v2.std.node.Node {
+  match std.algebra.list_head(xs: lits) {
+    std.optional.Present { value: first } =>
       bash_build_command(
         words: bash_build_command_words_from_lits_suffix(
           lits: lits,
@@ -174,14 +144,14 @@ fn bash_build_command_from_lits(lits: List<String>) -> Node {
           index: 1
         )
       )
-    Absent =>
+    std.optional.Absent =>
       bash_build_command(
         words: bash_build_command_words_single(word: bash_build_word_lit(text: ""))
       )
   }
 }
 
-fn bash_build_command_lit_var(lit: String, var_name: String) -> Node {
+fn bash_build_command_lit_var(lit: String, var_name: String) -> v2.std.node.Node {
   bash_build_command(
     words: bash_build_command_words_pair(
       left: bash_build_command_words_single(word: bash_build_word_lit(text: lit)),
@@ -190,109 +160,92 @@ fn bash_build_command_lit_var(lit: String, var_name: String) -> Node {
   )
 }
 
-fn bash_build_exit(code: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_exit(code: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_exit),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: code } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: code } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_assign(name: String, value: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_assign(name: String, value: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_assign),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: name } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: value, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: value, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-// ── THE GRAMMAR READ BACK ────────────────────────────────
-// THE GRAMMAR OWNS ITS OWN READ SIDE. A consumer must not re-match these productions by hand:
-// v2.std.node says as much of its own coproduct ("single accessor: readers import this rather than
-// re-matching the coproduct"), and a checker that hand-rolls the tag and word shapes drifts from the
-// grammar it is supposed to police -- which is how a rule ends up admitting bytes its own language
-// would not have produced. What a step-ordering law needs is exactly three questions: which production
-// built this node, which name does an assignment bind, and which names does a subtree expand.
-
-// The Atom identity carried at positional index `i`, when this node is a Conj with an Atom there.
-fn bash_positional_atom(n: Node, i: Int) -> Optional<String> {
+fn bash_positional_atom(n: v2.std.node.Node, i: Int) -> std.optional.Optional<String> {
   match n.kind {
-    TypeNode { connective: Conj } =>
-      match list_at_optional(xs: n.children, index: i) {
-        Present { value: edge } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match std.algebra.list_at_optional(xs: n.children, index: i) {
+        std.optional.Present { value: edge } =>
           match edge.target.kind {
-            TypeNode { connective: Atom { identity: v } } => Present { value: v }
-            _ => Absent
+            v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v } } => std.optional.Present { value: v }
+            _ => std.optional.Absent
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-// Was this node built by `production`? Both sides are Symbols, so a production name is compared only
-// where it is spelled -- here, in the module that owns the grammar.
-fn bash_built_by(n: Node, production: Symbol) -> Bool {
+fn bash_built_by(n: v2.std.node.Node, production: v2.std.node.Symbol) -> Bool {
   match bash_positional_atom(n: n, i: 0) {
-    Present { value: p } => p == production
-    Absent => false
+    std.optional.Present { value: p } => p == production
+    std.optional.Absent => false
   }
 }
 
-// An assignment as `bash_build_assign` builds it, and the name it binds.
-fn bash_is_assign_stmt(n: Node) -> Bool {
+fn bash_is_assign_stmt(n: v2.std.node.Node) -> Bool {
   bash_built_by(n: n, production: ^bash_production_fold_assign)
 }
 
-fn bash_assign_name(n: Node) -> Optional<String> {
-  if bash_is_assign_stmt(n: n) { bash_positional_atom(n: n, i: 1) } else { Absent }
+fn bash_assign_name(n: v2.std.node.Node) -> std.optional.Optional<String> {
+  if bash_is_assign_stmt(n: n) { bash_positional_atom(n: n, i: 1) } else { std.optional.Absent }
 }
 
-// Every literal this subtree carries, in document order, read off the atoms `bash_build_word_lit` made.
-// A law about paths needs the text a path word was built from, and taking it from a rendered script would
-// make the renderer an authority over what a literal is -- here it is only what the builder was handed.
-// Its former sibling `bash_var_reads` asked the same question of expansions; it went with the `var` word
-// kind it recognised, and a reader of bare expansions has to descend into the double-quoted word now.
-fn bash_word_literal_texts(n: Node, acc: List<String>) -> List<String> {
+fn bash_word_literal_texts(n: v2.std.node.Node, acc: std.types.List<String>) -> std.types.List<String> {
   if bash_built_by(n: n, production: ^bash_fold_word_kind_lit) {
     match bash_positional_atom(n: n, i: 1) {
-      Present { value: text } => concat(acc, [text])
-      Absent => acc
+      std.optional.Present { value: text } => concat(acc, [text])
+      std.optional.Absent => acc
     }
   } else {
     match n.kind {
-      TypeNode { connective: Conj } =>
+      v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
         fold(
           n.children,
           init: acc,
@@ -303,27 +256,27 @@ fn bash_word_literal_texts(n: Node, acc: List<String>) -> List<String> {
   }
 }
 
-fn bash_build_assign_lit(name: String, text: String) -> Node {
+fn bash_build_assign_lit(name: String, text: String) -> v2.std.node.Node {
   bash_build_assign(name: name, value: bash_build_word_lit(text: text))
 }
 
-fn bash_build_assign_var(name: String, var_name: String) -> Node {
+fn bash_build_assign_var(name: String, var_name: String) -> v2.std.node.Node {
   bash_build_assign(name: name, value: bash_build_word_var(name: var_name))
 }
 
-fn bash_build_binary_stmt(binding: Symbol, left: Node, right: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_binary_stmt(binding: v2.std.node.Symbol, left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: bash_build_stmt_tag(binding: binding), declaration: NotADeclaration },
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bash_build_stmt_tag(binding: binding), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_and_then(left: Node, right: Node) -> Node {
+fn bash_build_and_then(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_binary_stmt(
     binding: ^bash_production_fold_and_then,
     left: left,
@@ -331,7 +284,7 @@ fn bash_build_and_then(left: Node, right: Node) -> Node {
   )
 }
 
-fn bash_build_or_else(left: Node, right: Node) -> Node {
+fn bash_build_or_else(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_binary_stmt(
     binding: ^bash_production_fold_or_else,
     left: left,
@@ -339,7 +292,7 @@ fn bash_build_or_else(left: Node, right: Node) -> Node {
   )
 }
 
-fn bash_build_pipe(left: Node, right: Node) -> Node {
+fn bash_build_pipe(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_binary_stmt(
     binding: ^bash_production_fold_pipe,
     left: left,
@@ -347,296 +300,268 @@ fn bash_build_pipe(left: Node, right: Node) -> Node {
   )
 }
 
-fn bash_build_stmt_list_single(stmt: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_stmt_list_single(stmt: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: stmt, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: stmt, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_stmt_list_pair(left: Node, right: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_stmt_list_pair(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_subshell(body: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_subshell(body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_subshell),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_if(cond: Node, body: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_if(cond: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_if),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: cond, declaration: NotADeclaration },
-      Edge { label: Positional, target: body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cond, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-// if/else carries a builder-only stmt tag, exactly as bash_build_negation does: the serializer binds
-// it to the bash_orch_if bash_stmt_if_else target model, so the else arm is one more row read by
-// the one serializer rather than a second emitter. then_body and else_body are stmt lists.
-fn bash_build_if_else(cond: Node, then_body: Node, else_body: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_if_else(cond: v2.std.node.Node, then_body: v2.std.node.Node, else_body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_build_stmt_if_else),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: cond, declaration: NotADeclaration },
-      Edge { label: Positional, target: then_body, declaration: NotADeclaration },
-      Edge { label: Positional, target: else_body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cond, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: then_body, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: else_body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir(inner: Node, redir: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir(inner: v2.std.node.Node, redir: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge { label: Positional, target: bash_build_stmt_tag(binding: redir), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bash_build_stmt_tag(binding: redir), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_to_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_to_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-// Appends stdout to the file (`cmd >>path`) with the grammar's own redirection node:
-// the operator is spelled only by the row for ^bash_production_fold_redir_append_to_file
-// and its serializer arm. Retention uses this to accumulate due ids across pages.
-fn bash_build_with_redir_append_to_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_append_to_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_append_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-// Bash manual, node "Redirections": `>>word`. The operator is spelled by the grammar
-// row for ^bash_production_fold_redir_append_to_file and its serializer arm, never by a
-// caller concatenating ">> " onto a path.
-fn bash_build_with_redir_stdout_append_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_stdout_append_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_append_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_stderr_to_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_stderr_to_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_stderr_to_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_with_redir_from_file(inner: Node, path: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_with_redir_from_file(inner: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_with_redir),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration },
-      Edge {
-        label: Positional,
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_production_fold_redir_from_file),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: path, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: path, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_negation(inner: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_negation(inner: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
         target: bash_build_stmt_tag(binding: ^bash_build_stmt_negation),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: inner, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: inner, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn bash_build_word_list_from_nodes_suffix(
-  words: List<Node>,
-  accumulated: Node,
+  words: std.types.List<v2.std.node.Node>,
+  accumulated: v2.std.node.Node,
   index: Int
-) -> Node {
-  match list_at_optional(xs: words, index: index) {
-    Present { value: word } =>
+) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: words, index: index) {
+    std.optional.Present { value: word } =>
       bash_build_word_list_from_nodes_suffix(
         words: words,
         accumulated: bash_build_command_words_pair(left: accumulated, right: word),
         index: index + 1
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_word_list_from_nodes(words: List<Node>) -> Node {
-  match list_head(xs: words) {
-    Present { value: first } =>
+fn bash_build_word_list_from_nodes(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  match std.algebra.list_head(xs: words) {
+    std.optional.Present { value: first } =>
       bash_build_word_list_from_nodes_suffix(
         words: words,
         accumulated: bash_build_command_words_single(word: first),
         index: 1
       )
-    Absent =>
+    std.optional.Absent =>
       bash_build_command_words_single(
         word: bash_build_word_kinded(kind: ^bash_build_refused_empty_word_list, value: "")
       )
   }
 }
 
-fn bash_build_word_concat_parts(parts: List<Node>) -> Node {
+fn bash_build_word_concat_parts(parts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_word_concat(parts: bash_build_word_list_from_nodes(words: parts))
 }
 
-fn bash_build_command_words_from_nodes(words: List<Node>) -> Node {
+fn bash_build_command_words_from_nodes(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_word_list_from_nodes(words: words)
 }
 
-fn bash_build_command_with_words(words: List<Node>) -> Node {
+fn bash_build_command_with_words(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_command(words: bash_build_command_words_from_nodes(words: words))
 }
 
-// THE TEST BRACKET, ONE RULE WITH ITS SPELLING AS A PARAMETER.
-// BracketQuoted is the spelling the committed CI artifacts hold: the brackets are QUOTED
-// LITERAL words. `'[' "$status" '=' '0' ']'` is what .github/workflows/
-// instrument-dispatch.yml carries at line 250 and `'[' "$?" '=' '1' ']'` what
-// .github/workflows/witnesses.yml carries at line 306. BracketBare is the spelling an
-// installed host file holds: srv1's /usr/local/sbin/lil-replica-launch (sha256 c4ef7314…)
-// writes `[ -s /root/engine.args ] || { ev "START …"; exit 3; }`.
-//
-// THEY ARE THE SAME TEST. Bash manual, node "Simple Command Expansion": the word naming the
-// command is resolved before the other expansions apply, and node "Quote Removal": "After the
-// previous expansions were applied, all unescaped occurrences of the single quote character
-// are removed from the resulting word" -- `'['` and `[` both name the `test` command, with
-// the same operands and the same exit status. The choice is about bytes, never about meaning,
-// and a caller passes the bytes it must reproduce. There is ONE leaf for this rule: the
-// spelling is a parameter, not a second pair of builders.
 type TestBracketSpelling = BracketQuoted | BracketBare
 
-// THE BRACKETS OF A TEST, AS INERT TEXT -- the spelling a caller asks bash to READ. `[` and
-// `]` are the test command's own name, not data: quoted at the BracketQuoted spelling,
-// verbatim at BracketBare. The builder still refuses them if they ever carry a character bash
-// would expand.
-fn bash_build_test_bracket_bracket(text: String, spelling: TestBracketSpelling) -> Node {
+fn bash_build_test_bracket_bracket(text: String, spelling: TestBracketSpelling) -> v2.std.node.Node {
   match spelling {
     BracketQuoted => bash_build_word_lit(text: text)
     BracketBare =>
       match bash_build_quoted_text(text: text) {
-        Present { value: n } => n
-        Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_bracket_bracket, value: text)
+        std.optional.Present { value: n } => n
+        std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_bracket_bracket, value: text)
       }
   }
 }
 
-fn bash_build_test_bracket(words: List<Node>, spelling: TestBracketSpelling) -> Node {
+fn bash_build_test_bracket(words: std.types.List<v2.std.node.Node>, spelling: TestBracketSpelling) -> v2.std.node.Node {
   bash_build_command_with_words(
     words: concat(
       [bash_build_test_bracket_bracket(text: "[", spelling: spelling)],
@@ -646,66 +571,60 @@ fn bash_build_test_bracket(words: List<Node>, spelling: TestBracketSpelling) -> 
 }
 
 fn bash_build_stmt_list_from_nodes_suffix(
-  stmts: List<Node>,
-  accumulated: Node,
+  stmts: std.types.List<v2.std.node.Node>,
+  accumulated: v2.std.node.Node,
   index: Int
-) -> Node {
-  match list_at_optional(xs: stmts, index: index) {
-    Present { value: stmt } =>
+) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: stmts, index: index) {
+    std.optional.Present { value: stmt } =>
       bash_build_stmt_list_from_nodes_suffix(
         stmts: stmts,
         accumulated: bash_build_stmt_list_pair(left: accumulated, right: stmt),
         index: index + 1
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_stmt_list_from_nodes(stmts: List<Node>) -> Node {
-  match list_head(xs: stmts) {
-    Present { value: first } =>
+fn bash_build_stmt_list_from_nodes(stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  match std.algebra.list_head(xs: stmts) {
+    std.optional.Present { value: first } =>
       bash_build_stmt_list_from_nodes_suffix(
         stmts: stmts,
         accumulated: bash_build_stmt_list_single(stmt: first),
         index: 1
       )
-    Absent =>
-      Node {
-        kind: TypeNode { connective: Conj },
+    std.optional.Absent =>
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_stmt_tag(binding: ^bash_build_refused_empty_stmt_list),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
   }
 }
 
-fn bash_build_command_from_word_nodes(words: List<Node>) -> Node {
+fn bash_build_command_from_word_nodes(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_command_with_words(words: words)
 }
 
-fn bash_build_if_from_stmts(cond: Node, then_stmts: List<Node>) -> Node {
+fn bash_build_if_from_stmts(cond: v2.std.node.Node, then_stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_if(
     cond: cond,
     body: bash_build_stmt_list_from_nodes(stmts: then_stmts)
   )
 }
 
-// THE SAME SHAPE FOR THE ELSE ARM. `bash_build_if` and `bash_build_if_else` take BODIES that are
-// statement-list nodes -- the fold reads a body node's spine and refuses anything else -- so a
-// caller holding STATEMENTS has to build the spine. `bash_build_if_from_stmts` did that for the
-// then-only form and there was no twin for the else arm, so an if/else caller hand-built the node
-// and passed a bare statement as a body: the fold refused it and the emitter substituted its
-// marker, silently dropping the statement. This is the constructor that shape was missing.
 fn bash_build_if_else_from_stmts(
-  cond: Node,
-  then_stmts: List<Node>,
-  else_stmts: List<Node>
-) -> Node {
+  cond: v2.std.node.Node,
+  then_stmts: std.types.List<v2.std.node.Node>,
+  else_stmts: std.types.List<v2.std.node.Node>
+) -> v2.std.node.Node {
   bash_build_if_else(
     cond: cond,
     then_body: bash_build_stmt_list_from_nodes(stmts: then_stmts),
@@ -713,145 +632,110 @@ fn bash_build_if_else_from_stmts(
   )
 }
 
-fn bash_build_subshell_from_stmts(stmts: List<Node>) -> Node {
+fn bash_build_subshell_from_stmts(stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_subshell(body: bash_build_stmt_list_from_nodes(stmts: stmts))
 }
 
-fn bash_build_word_concat_from_nodes(parts: List<Node>) -> Node {
+fn bash_build_word_concat_from_nodes(parts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_word_concat_parts(parts: parts)
 }
 
-fn bash_build_symbol_atom(sym: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: sym } },
+fn bash_build_symbol_atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_build_name_atom(text: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: text } },
+fn bash_build_name_atom(text: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: text } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-// A statement node: the production's tag at positional 0, then the construct's
-// own children in order. The serializer reads these positions back; nothing
-// here is a string that gets re-parsed.
-fn bash_build_stmt_edges_suffix(nodes: List<Node>, index: Int, accumulated: List<Edge>) -> List<Edge> {
-  match list_at_optional(xs: nodes, index: index) {
-    Present { value: n } =>
+fn bash_build_stmt_edges_suffix(nodes: std.types.List<v2.std.node.Node>, index: Int, accumulated: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Edge> {
+  match std.algebra.list_at_optional(xs: nodes, index: index) {
+    std.optional.Present { value: n } =>
       bash_build_stmt_edges_suffix(
         nodes: nodes,
         index: index + 1,
         accumulated: concat(
           accumulated,
-          [Edge { label: Positional, target: n, declaration: NotADeclaration }]
+          [v2.std.node.Edge { label: v2.std.node.Positional, target: n, declaration: v2.std.node.NotADeclaration }]
         )
       )
-    Absent => accumulated
+    std.optional.Absent => accumulated
   }
 }
 
-fn bash_build_stmt_with_body(binding: Symbol, body: List<Node>) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_build_stmt_with_body(binding: v2.std.node.Symbol, body: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: concat(
       [
-        Edge {
-          label: Positional,
+        v2.std.node.Edge {
+          label: v2.std.node.Positional,
           target: bash_build_stmt_tag(binding: binding),
-          declaration: NotADeclaration
+          declaration: v2.std.node.NotADeclaration
         }
       ],
       bash_build_stmt_edges_suffix(nodes: body, index: 0, accumulated: [])
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Builders for the srv1 boot-path constructs. The checked constructors below
-// are CHECKED: they return Optional and refuse, rather than quoting something
-// for you. A quoting fallback would turn a modelling gap into a silently wrong
-// file on a host, which is the failure this lane exists to make impossible.
-//
-// Upstream authority: GNU Bash Reference Manual. 'name' is defined in the node
-// "Definitions" (a word consisting only of alphanumeric characters and
-// underscores, beginning with an alphanumeric or underscore); the characters a
-// bare word must avoid are the metacharacters of "Definition of Terms", the
-// quote characters of "Quotes", the expansion introducers '$' and backquote of
-// "Shell Parameter Expansion", and the pattern-matching characters of
-// "Pattern Matching".
-// ═══════════════════════════════════════════════════════════════════════════
-
-// The alphabet a bare (unquoted) word may be built from: alphanumeric plus the
-// punctuation that bash leaves alone in a word — '.', '/', ':', ',', '+', '@',
-// '%', '=', '-'. Notably absent: whitespace and every metacharacter
-// (| & ; ( ) < >), the quote characters ' " \, the expansion introducers
-// $ and `, the globbing characters * ? [ ] { } ~ #, and '!'.
 data bash_build_bare_word_alphabet: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:,+@%=-"
 
-// A case pattern may additionally glob, so it gains the pattern-matching
-// characters of "Pattern Matching" — and nothing else.
 data bash_build_case_pattern_alphabet: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:,+@%=-*?[]"
 
 data bash_build_name_alphabet: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
 
-// Char literals in this language are codepoints, so the characters a checked
-// constructor must refuse are named here once. Codes are from the Unicode
-// table: 35 '#', 36 '$', 96 '`', 125 '}', 10 newline.
-data bash_build_char_hash: Char = 35
-data bash_build_char_dollar: Char = 36
-data bash_build_char_backquote: Char = 96
-data bash_build_char_close_brace: Char = 125
-data bash_build_char_newline: Char = 10
+data bash_build_char_hash: std.types.Char = 35
+data bash_build_char_dollar: std.types.Char = 36
+data bash_build_char_backquote: std.types.Char = 96
+data bash_build_char_close_brace: std.types.Char = 125
+data bash_build_char_newline: std.types.Char = 10
 
 data bash_build_name_lead_alphabet: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 
 data bash_build_digit_alphabet: String = "0123456789"
 
 fn bash_build_is_name(text: String) -> Bool {
-  match string_head(s: text) {
-    CharFound { value: first } =>
-      string_all_chars_in(s: text, alphabet: bash_build_name_alphabet) &&
-      string_contains_char(s: bash_build_name_lead_alphabet, c: first)
-    CharAbsent => false
+  match v2.std.text.string_head(s: text) {
+    v2.std.text.CharFound { value: first } =>
+      v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_name_alphabet) &&
+      v2.std.text.string_contains_char(s: bash_build_name_lead_alphabet, c: first)
+    v2.std.text.CharAbsent => false
   }
 }
 
 fn bash_build_is_bare_word(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-  string_all_chars_in(s: text, alphabet: bash_build_bare_word_alphabet)
+  !v2.std.text.string_is_empty(s: text) &&
+  v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_bare_word_alphabet)
 }
 
 fn bash_build_is_case_pattern(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-  string_all_chars_in(s: text, alphabet: bash_build_case_pattern_alphabet)
+  !v2.std.text.string_is_empty(s: text) &&
+  v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_case_pattern_alphabet)
 }
 
 fn bash_build_is_digits(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-  string_all_chars_in(s: text, alphabet: bash_build_digit_alphabet)
+  !v2.std.text.string_is_empty(s: text) &&
+  v2.std.text.string_all_chars_in(s: text, alphabet: bash_build_digit_alphabet)
 }
 
-// A comment is one line beginning with '#' (bash manual, node "Comments"). A
-// newline inside would end the comment and hand the rest of the text to the
-// shell as live code, so it is refused rather than escaped.
-fn bash_build_comment(text: String) -> Optional<Node> {
-  match string_head(s: text) {
-    // Compared, not pattern-matched: an identifier in a pattern position binds
-    // rather than compares, so writing the '#' row there would match any head.
-    // Bash manual, node "Comments": a comment runs to the end of the line, so an
-    // embedded newline would hand the remainder of the text to the shell.
-    CharFound { value: head } =>
+fn bash_build_comment(text: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.text.string_head(s: text) {
+    v2.std.text.CharFound { value: head } =>
       if head == bash_build_char_hash {
-        if string_contains_char(s: text, c: bash_build_char_newline) {
-          Absent
+        if v2.std.text.string_contains_char(s: text, c: bash_build_char_newline) {
+          std.optional.Absent
         } else {
-          Present {
+          std.optional.Present {
             value: bash_build_stmt_with_body(
               binding: ^bash_production_fold_comment,
               body: [bash_build_name_atom(text: text)]
@@ -859,21 +743,19 @@ fn bash_build_comment(text: String) -> Optional<Node> {
           }
         }
       } else {
-        Absent
+        std.optional.Absent
       }
-    CharAbsent => Absent
+    v2.std.text.CharAbsent => std.optional.Absent
   }
 }
 
 
-// Bash manual, node "Shell Functions": name () compound-command. The name is a
-// Name and nothing else; the body is statements, never a caller-written string.
-fn bash_build_function_def(name: String, body: List<Node>) -> Optional<Node> {
+fn bash_build_function_def(name: String, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    match list_head(xs: body) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: body) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_function_def,
             body: [
@@ -884,18 +766,15 @@ fn bash_build_function_def(name: String, body: List<Node>) -> Optional<Node> {
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// A list that is not wrapped. CHECKED on emptiness: bash's list is an `and_or` and
-// then optionally `; list`, so zero statements is not a list -- an empty brace group
-// is at least a compound-command, an empty sequence is nothing at all.
-fn bash_build_seq_from_stmts(stmts: List<Node>) -> Optional<Node> {
-  match list_head(xs: stmts) {
-    Absent => Absent
-    Present { value: _ } =>
-      Present {
+fn bash_build_seq_from_stmts(stmts: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_head(xs: stmts) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } =>
+      std.optional.Present {
         value: bash_build_stmt_with_body(
           binding: ^bash_production_fold_seq,
           body: [bash_build_stmt_list_from_nodes(stmts: stmts)]
@@ -904,19 +783,19 @@ fn bash_build_seq_from_stmts(stmts: List<Node>) -> Optional<Node> {
   }
 }
 
-fn bash_build_brace_group_from_stmts(stmts: List<Node>) -> Node {
+fn bash_build_brace_group_from_stmts(stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   bash_build_stmt_with_body(
     binding: ^bash_production_fold_brace_group,
         body: [bash_build_stmt_list_from_nodes(stmts: stmts)]
   )
 }
 
-fn bash_build_case_clause_block(pattern: String, body: List<Node>) -> Optional<Node> {
+fn bash_build_case_clause_block(pattern: String, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_case_pattern(text: pattern) {
-    match list_head(xs: body) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: body) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_case_clause_block,
             body: [
@@ -927,16 +806,16 @@ fn bash_build_case_clause_block(pattern: String, body: List<Node>) -> Optional<N
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_case_clause_inline(pattern: String, body: List<Node>) -> Optional<Node> {
+fn bash_build_case_clause_inline(pattern: String, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_case_pattern(text: pattern) {
-    match list_head(xs: body) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: body) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_case_clause_inline,
             body: [
@@ -947,18 +826,15 @@ fn bash_build_case_clause_inline(pattern: String, body: List<Node>) -> Optional<
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn bash_build_case(word: Node, clauses: List<Node>) -> Optional<Node> {
-  match list_head(xs: clauses) {
-    // 'case w in esac' parses in bash but says nothing; a launcher arm-list
-    // that fell out empty is a bug in the caller, and the serializer refuses
-    // the same shape, so the builder refuses it first.
-    Absent => Absent
-    Present { value: _ } =>
-      Present {
+fn bash_build_case(word: v2.std.node.Node, clauses: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_head(xs: clauses) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } =>
+      std.optional.Present {
         value: bash_build_stmt_with_body(
           binding: ^bash_production_fold_case,
           body: [word, bash_build_stmt_list_from_nodes(stmts: clauses)]
@@ -967,18 +843,15 @@ fn bash_build_case(word: Node, clauses: List<Node>) -> Optional<Node> {
   }
 }
 
-// Bash manual, node "Looping Constructs": for name [ [in [words …] ; ] do
-// commands; done. The loop variable is a Name; the words and the body are
-// nodes, so nothing here is a caller-written shell string.
-fn bash_build_for(name: String, words: List<Node>, body: List<Node>) -> Optional<Node> {
+fn bash_build_for(name: String, words: std.types.List<v2.std.node.Node>, body: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    match list_head(xs: words) {
-      Absent => Absent
-      Present { value: _ } =>
-        match list_head(xs: body) {
-          Absent => Absent
-          Present { value: _ } =>
-            Present {
+    match std.algebra.list_head(xs: words) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        match std.algebra.list_head(xs: body) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: _ } =>
+            std.optional.Present {
               value: bash_build_stmt_with_body(
                 binding: ^bash_production_fold_for,
                     body: [
@@ -991,17 +864,16 @@ fn bash_build_for(name: String, words: List<Node>, body: List<Node>) -> Optional
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// Bash manual, node "Arrays": name=(word1 word2 …).
-fn bash_build_array_assign(name: String, elements: List<Node>) -> Optional<Node> {
+fn bash_build_array_assign(name: String, elements: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    match list_head(xs: elements) {
-      Absent => Absent
-      Present { value: _ } =>
-        Present {
+    match std.algebra.list_head(xs: elements) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: _ } =>
+        std.optional.Present {
           value: bash_build_stmt_with_body(
             binding: ^bash_production_fold_array_assign,
             body: [
@@ -1012,275 +884,194 @@ fn bash_build_array_assign(name: String, elements: List<Node>) -> Optional<Node>
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// An UNQUOTED literal word. Refuses (returns Absent) if any byte would split,
-// glob, expand or quote; there is no quoting fallback.
-fn bash_build_word_bare(text: String) -> Optional<Node> {
+fn bash_build_word_bare(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_bare_word(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_bare,
         value: text
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// Bash manual, node "Arrays": "${name[@]}" — every member of the array, each
-// one word. The name is a Name; without the quotes this would be a different
-// expansion (node "Quotes"), so the kind carries them.
-fn bash_build_word_array_expansion(name: String) -> Optional<Node> {
+fn bash_build_word_array_expansion(name: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_array_expansion,
         value: name
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// Bash manual, node "Shell Parameters": ${parameter:?word}. The parameter is a
-// positional index (digits) and word is the diagnostic text; a '}' or an
-// expansion introducer inside word would end or change the expansion, so both
-// are refused.
-fn bash_build_word_param_error(index: String, word: String) -> Optional<Node> {
+fn bash_build_word_param_error(index: String, word: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_digits(text: index) &&
-    !string_is_empty(s: word) &&
-    !string_contains_char(s: word, c: bash_build_char_close_brace) &&
-    !string_contains_char(s: word, c: bash_build_char_dollar) &&
-    !string_contains_char(s: word, c: bash_build_char_backquote) &&
-    !string_contains_char(s: word, c: bash_build_char_newline) {
-    // index and word are separate children, not one string with a separator in
-    // it: the serializer reads each position back and never splits text.
-    Present {
-      value: Node {
-        kind: TypeNode { connective: Conj },
+    !v2.std.text.string_is_empty(s: word) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_close_brace) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_dollar) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_backquote) &&
+    !v2.std.text.string_contains_char(s: word, c: bash_build_char_newline) {
+    std.optional.Present {
+      value: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_symbol_atom(sym: ^bash_fold_word_kind_param_error),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_name_atom(text: index),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: bash_build_name_atom(text: word),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// Bash manual, node "Shell Parameters": $* (the positional parameters as one
-// word) and $@ (as separate words). Nothing else: a name belongs to the var
-// word kind.
-// Bash manual, node "Special Parameters": `$*` and `$@` are the positional
-// parameters; nothing else is a special parameter of this form, so only those
-// two bytes are accepted.
 fn bash_build_is_positional_all(which: String) -> Bool {
   which == "*" || which == "@"
 }
 
-// Bash manual, node "Shell Parameters": $0 ... $9 are the positional parameters, and
-// `$0` is the script's own name. They are NOT variables -- there is no variable called
-// `0`, and `bash_build_is_name` refuses a leading digit -- so they are their own word
-// kind, whose checked builder accepts digits and refuses everything else. Until now the
-// lane had `$*` / `$@` and nothing for the numbered ones, and callers that needed `$0`
-// went through the variable builder, which used to spell `"$0"` without ever asking
-// whether `0` was a name.
 fn bash_build_is_positional(index: String) -> Bool {
   bash_build_is_digits(text: index)
 }
 
-fn bash_build_word_positional(index: String) -> Optional<Node> {
+fn bash_build_word_positional(index: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_positional(index: index) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_positional,
         value: index
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// THE EXIT-STATUS PARAMETER, `$?`. Bash manual, node "Special Parameters": `$?` expands
-// to the exit status of the most recently executed foreground pipeline. It is a word of
-// its own row rather than a variable, because it is not a name: `bash_build_is_name`
-// refuses `?` and must keep refusing it. The value is fixed, so the constructor has
-// nothing to get wrong; the serializer re-checks the value on the way out
-// (v2.workflow.bash_command_fold_serialize) so a node fabricated with any other text
-// under this kind is refused rather than spelled.
-//
-// Why the row exists: `dag/gunbc/ci/ci_failure_class.dag` recorded the floor attempt's
-// exit status with `bash_build_word_var(name: "?")`. When the variable row became a
-// checked constructor, that call started yielding a refused word, the wrapper's whole
-// program failed to serialize, and its caller substituted the error-script fallback --
-// so a command that was never run reported a failure, and only a witness that reads the
-// wrapper's bytes can see it. A missing row has to be loud, and it has to have somewhere
-// to be added.
 fn bash_build_is_exit_status(which: String) -> Bool {
   which == "?"
 }
 
-fn bash_build_word_exit_status_bare() -> Node {
+fn bash_build_word_exit_status_bare() -> v2.std.node.Node {
   bash_build_word_kinded(kind: ^bash_fold_word_kind_exit_status, value: "?")
 }
 
-// `"$?"` -- the form an assignment to a status variable takes, and the bytes the CI
-// wrapper has always emitted. The quoting is the double-quoted row's, exactly as
-// `"$X"` is (bash_build_word_var); this builder contributes only the parameter, and the
-// parts list it passes is never empty, which is the only thing that row refuses on.
-fn bash_build_word_exit_status() -> Node {
+fn bash_build_word_exit_status() -> v2.std.node.Node {
   match bash_build_word_double_quoted(parts: [bash_build_word_exit_status_bare()]) {
-    Present { value: quoted } => quoted
-    Absent => bash_build_word_kinded(
+    std.optional.Present { value: quoted } => quoted
+    std.optional.Absent => bash_build_word_kinded(
       kind: ^bash_build_refused_double_quoted,
       value: "$?"
     )
   }
 }
 
-fn bash_build_word_positional_all(which: String) -> Optional<Node> {
+fn bash_build_word_positional_all(which: String) -> std.optional.Optional<v2.std.node.Node> {
   if which == "*" || which == "@" {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_positional_all,
         value: which
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// Bash manual, node "Shell Parameters": $parameter, unquoted. The name must be a
-// Name (node "Definitions"), which is also the guarantee that the unquoted form
-// cannot split or glob — a Name contains no whitespace and no metacharacter.
-fn bash_build_word_var_bare(name: String) -> Optional<Node> {
+fn bash_build_word_var_bare(name: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_name(text: name) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_var_bare,
         value: name
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// Inert text between double quotes. Bash manual, node "Quotes": within double
-// quotes only '$', backquote, '"', '\' and (interactively) '!' keep their
-// meaning, so exactly those are refused. A '\' would be an escape the lane is
-// not modelling, and a '!' is history expansion.
 data bash_build_quoted_text_forbidden: String = "$`\u{0022}!\u{005C}"
 
 fn bash_build_is_quoted_text(text: String) -> Bool {
-  !string_is_empty(s: text) &&
-    !string_any_char_in(s: text, alphabet: bash_build_quoted_text_forbidden)
+  !v2.std.text.string_is_empty(s: text) &&
+    !v2.std.text.string_any_char_in(s: text, alphabet: bash_build_quoted_text_forbidden)
 }
 
-fn bash_build_quoted_text(text: String) -> Optional<Node> {
+fn bash_build_quoted_text(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_quoted_text(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_quoted_text,
         value: text
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// Bash manual, node "Quotes": the parts between the double quotes are expanded
-// words, concatenated with nothing between them. Empty parts are refused: '" "'
-// is not what any caller means by a quoted word.
-fn bash_build_word_double_quoted(parts: List<Node>) -> Optional<Node> {
-  match list_head(xs: parts) {
-    Absent => Absent
-    Present { value: _ } =>
-      Present {
-        value: Node {
-          kind: TypeNode { connective: Conj },
+fn bash_build_word_double_quoted(parts: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_head(xs: parts) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } =>
+      std.optional.Present {
+        value: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge {
-              label: Positional,
+            v2.std.node.Edge {
+              label: v2.std.node.Positional,
               target: bash_build_symbol_atom(sym: ^bash_fold_word_kind_double_quoted),
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             },
-            Edge {
-              label: Positional,
+            v2.std.node.Edge {
+              label: v2.std.node.Positional,
               target: bash_build_stmt_list_from_nodes(stmts: parts),
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             }
           ],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       }
   }
 }
 
-// The 2>&1 / >&2 builders the srv1 container command names directly. Both
-// productions and their serializer arms predate this PR; what was missing was
-// a builder with a name, so callers spelled the redirection by hand.
-fn bash_build_with_redir_stderr_to_stdout(inner: Node) -> Node {
+fn bash_build_with_redir_stderr_to_stdout(inner: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_with_redir(inner: inner, redir: ^bash_production_fold_redir_stderr_to_stdout)
 }
 
-fn bash_build_with_redir_stdout_to_stderr(inner: Node) -> Node {
+fn bash_build_with_redir_stdout_to_stderr(inner: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_with_redir(inner: inner, redir: ^bash_production_fold_redir_stdout_to_stderr)
 }
 
-// THE DISCARD-BOTH-STREAMS REDIRECTION, spelled by the row that owns it. srv1's
-// launcher writes its docker probes as `docker rm -f X >/dev/null 2>&1`; the phrase of
-// v2.extdeps.languages.bash bash_redir_stdout_and_stderr_null is exactly that text,
-// glued. Composing the same-looking bytes by nesting the `>file` row with the `2>&1`
-// row does NOT reproduce them: the to_file row's concrete syntax is "> " with a space
-// (its lex span carries it), so the nest renders `> /dev/null 2>&1` -- a different token
-// sequence from the one in the installed file this render is digest-pinned to. One
-// redirection is one construct; reach for its row before arranging two that resemble it.
-fn bash_build_with_redir_stdout_and_stderr_null(inner: Node) -> Node {
+fn bash_build_with_redir_stdout_and_stderr_null(inner: v2.std.node.Node) -> v2.std.node.Node {
   bash_build_with_redir(inner: inner, redir: ^bash_production_fold_redir_stdout_and_stderr_null)
 }
 
-// THE OPERATORS OF A BRACKET TEST, AS A CLOSED SET. bash(1), node "Bash Conditional
-// Expressions", lists the primaries a conditional expression is built from: the unary
-// file and handle tests (-b -c -d -e -f -g -G -h -k -p -r -S -s -t -u -w -x -O -N -v -R),
-// the unary string tests (-z -n), the unary option test (-o), the file comparisons
-// (-ef -nt -ot), the string comparisons (= == !=), the arithmetic comparisons
-// (-eq -ne -lt -le -gt -ge), the regex match (=~) and the bracket connectives (-a -o).
-// Those texts, and no others, are what the constructor below admits.
-//
-// FOUR OPERATORS OF THAT NODE ARE DELIBERATELY NOT WORDS HERE. The bang and the
-// parentheses are negation and grouping, and the lane already models them as constructs
-// (bash_build_negation, the subshell, the brace group), so admitting them as words would
-// give the same syntax two producers -- which is what every rule in this lane exists to
-// prevent. The two angle brackets compare strings INSIDE the brackets and redirect
-// OUTSIDE them; a word cannot tell those contexts apart, and making that safe needs a
-// bracket-typed context the fold does not have yet. Neither is needed by anything this
-// module renders, and a checked constructor that admits nothing is honest in a way a
-// checked constructor that admits a trap is not.
-data bash_build_test_operators: List<String> = [
+data bash_build_test_operators: std.types.List<String> = [
   "-b", "-c", "-d", "-e", "-f", "-g", "-G", "-h", "-k", "-p", "-r", "-S", "-s", "-t",
   "-u", "-v", "-w", "-x", "-O", "-N", "-R", "-z", "-n", "-o",
   "-ef", "-nt", "-ot",
@@ -1289,10 +1080,10 @@ data bash_build_test_operators: List<String> = [
   "=~", "-a"
 ]
 
-fn bash_build_test_operator_scanned(xs: List<String>, op: String, index: Int) -> Bool {
-  match list_at_optional(xs: xs, index: index) {
-    Present { value: head } => if head == op { true } else { bash_build_test_operator_scanned(xs: xs, op: op, index: index + 1) }
-    Absent => false
+fn bash_build_test_operator_scanned(xs: std.types.List<String>, op: String, index: Int) -> Bool {
+  match std.algebra.list_at_optional(xs: xs, index: index) {
+    std.optional.Present { value: head } => if head == op { true } else { bash_build_test_operator_scanned(xs: xs, op: op, index: index + 1) }
+    std.optional.Absent => false
   }
 }
 
@@ -1300,88 +1091,68 @@ fn bash_build_is_test_operator(op: String) -> Bool {
   bash_build_test_operator_scanned(xs: bash_build_test_operators, op: op, index: 0)
 }
 
-// A bracket-test operator, emitted exactly as the manual spells it and checked against
-// the closed set above. Refuses (returns Absent) for anything the set does not name;
-// there is no quoting fallback, because quoting an operator is the one thing that stops
-// it being one: a bracketed comparison of the STRING "!=" is true of every pair.
-fn bash_build_word_test_operator(op: String) -> Optional<Node> {
+fn bash_build_word_test_operator(op: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_test_operator(op: op) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_test_operator,
         value: op
       )
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// A bracket test whose operator position is filled by a real operator: a test of
-// `left OP right`, with the brackets and their spaces supplied by the row, never by a string.
-// An operator outside the closed set does not become text here -- it becomes the refused kind,
-// which the serializer then refuses, so a wrong operator can only ever stop a render, never
-// quietly change one. The bracket spelling is the same parameter as above, so the operator
-// rule and the bracket rule stay one rule each.
 fn bash_build_test_comparison(
-  left: Node,
+  left: v2.std.node.Node,
   op: String,
-  right: Node,
+  right: v2.std.node.Node,
   spelling: TestBracketSpelling
-) -> Node {
+) -> v2.std.node.Node {
   let op_word = match bash_build_word_test_operator(op: op) {
-    Present { value: w } => w
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_operator, value: op)
+    std.optional.Present { value: w } => w
+    std.optional.Absent => bash_build_word_kinded(kind: ^bash_build_refused_test_operator, value: op)
   }
   bash_build_test_bracket(words: [left, op_word, right], spelling: spelling)
 }
 
 
-// A SINGLE-QUOTED INERT WORD. The fold row for ^bash_fold_word_kind_single_quoted spells
-// the two quote characters as terminals and carries the body through the free slot, so
-// emit and ingest read one declaration (gunbc.design_argument::single_authority). Inside
-// single quotes bash preserves every character but the quote itself (bash manual,
-// "Quotes"), so this guard refuses exactly what single quoting cannot carry: the quote,
-// backquote, backslash, newline, and the history bang. Any other text -- a header value
-// with a space, a printf format, a JSON program -- is provably inert as one word.
 data bash_build_single_quoted_forbidden: String = "\u{0027}\u{0060}\u{005C}\u{000A}!"
 
 fn bash_build_is_single_quoted_word(text: String) -> Bool {
-  !string_is_empty(s: text) && !string_any_char_in(s: text, alphabet: bash_build_single_quoted_forbidden)
+  !v2.std.text.string_is_empty(s: text) && !v2.std.text.string_any_char_in(s: text, alphabet: bash_build_single_quoted_forbidden)
 }
 
-fn bash_build_single_quoted_word(text: String) -> Optional<Node> {
+fn bash_build_single_quoted_word(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_single_quoted_word(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_single_quoted,
         value: text,
       )
     }
   } else {
-    Absent {  }
+    std.optional.Absent {  }
   }
 }
 
-// A JSON literal is a single-quoted word that also carries its envelope: a half body
-// (no braces on both sides) is a wire bug the grammar cannot see but this check can,
-// so the JSON builder refuses it at construction instead of installing it.
 data bash_build_json_word_forbidden: String = bash_build_single_quoted_forbidden
-data bash_build_char_open_brace: Char = 123
+data bash_build_char_open_brace: std.types.Char = 123
 
 fn bash_build_is_json_word(text: String) -> Bool {
-  bash_build_is_single_quoted_word(text: text) && string_contains_char(s: text, c: bash_build_char_open_brace) && string_contains_char(s: text, c: bash_build_char_close_brace)
+  bash_build_is_single_quoted_word(text: text) && v2.std.text.string_contains_char(s: text, c: bash_build_char_open_brace) && v2.std.text.string_contains_char(s: text, c: bash_build_char_close_brace)
 }
 
-fn bash_build_json_word(text: String) -> Optional<Node> {
+fn bash_build_json_word(text: String) -> std.optional.Optional<v2.std.node.Node> {
   if bash_build_is_json_word(text: text) {
-    Present {
+    std.optional.Present {
       value: bash_build_word_kinded(
         kind: ^bash_fold_word_kind_single_quoted,
         value: text,
       )
     }
   } else {
-    Absent {  }
+    std.optional.Absent {  }
   }
 }

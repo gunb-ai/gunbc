@@ -1,0 +1,27 @@
+module gunbc.recurring_failure_mode.a_build_identity_dirty_bit_is_read_from_inputs_the_build_does_not_watch
+
+
+data a_build_identity_dirty_bit_is_read_from_inputs_the_build_does_not_watch: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_build_identity_dirty_bit_is_read_from_inputs_the_build_does_not_watch" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "every input the build stamps into its identity is a declared rerun input, so the dirty bit is computed over exactly the build slice that build_slice_identity hashes and the identity states the binary's build provenance and nothing else; whole-checkout cleanliness is a separate fact, observed by the gate that cites a result"
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: a gunbc binary's embedded build identity is computed from an input that does not invalidate it. Absent GUNBC_MATERIALIZED_TREE_IDENTITY, src/v1/stage0/build.rs main sets GUNBC_BUILD_IDENTITY to the HEAD commit plus -dirty when `git status --porcelain` over the WHOLE worktree is non-empty, or when that status fails. But the build script declares reruns only for the build slice (watch_and_stamp_build_slice), HEAD, the resolved ref, packed-refs, the index and its environment inputs (RUSTC, GUNBC_MATERIALIZED_TREE_IDENTITY). Any change outside the slice that flips porcelain status (an untracked file, or an unstaged edit to a tracked file) feeds the stamp, and no rerun watches it.",
+    "TWO TRANSITIONS. Review reproduced both porcelain-status transitions with the watched Git metadata unchanged; the binary behavior below is INFERRED from the declared watches, since review did not run cargo or observe a relink. (a) An outside-slice change makes porcelain non-empty at the build and is later undone: build.rs is not rerun, so the binary would keep a stale <commit>-dirty and version gates refuse a clean tree. (b) The build runs on a clean tree, and an outside-slice change appears later: the binary would keep reporting the bare commit. (b) is a defect of this stamp only while the stamp claims whole-checkout cleanliness. Once the trigger makes the identity state build provenance alone, whole-checkout cleanliness is a separate fact, and the gate that cites a result must observe it itself.",
+    "SIGHTINGS, 2026-12-22, transition (a), two sessions, as each reported them. sharp-cat-865 on #18353: two build attempts at cb91568e116 refused VERSION_GATE_DIRTY after an untracked draft file at the checkout root, outside the slice, was deleted. deep-crane-688 on #18368: after its logs, scripts and target dir moved out of the checkout, with `git status --porcelain` empty before the build, a rebuild at 069a89d25785881b1ca024cc2e78314571a6705b still read 069a89d25785881b1ca024cc2e78314571a6705b-dirty. Neither reported which watched inputs it checked as unchanged, so neither establishes this cause under the recognition rule below; each is a sighting only if HEAD, the refs, the index and the slice did not change in between.",
+    "RECOGNITION RULE: this cause and no other is established only when GUNBC_MATERIALIZED_TREE_IDENTITY is unset, `git status --porcelain` succeeded at the build, HEAD and every watched input (slice, refs, index, environment) are unchanged between the build and the observation, and an outside-slice change that flips porcelain status (an untracked file, or an unstaged edit to a tracked file) appeared or was undone in between. A suffix that disagrees with the tree without those conditions has another cause: a supplied materialized identity, a failed status read as dirty, or a watched input that changed. Where the evidence for any condition is missing, this cause is not established.",
+    "OBSERVED WORKAROUND, not a repair: touching src/v1/stage0/build.rs, or the path `git rev-parse --git-path index` names, makes the build script rerun and recompute the stamp from the tree as it now stands.",
+    "RUNG FOUND AT: mitigatable. Until the trigger lands, a gate that cites a result runs `git status --porcelain` in the checkout itself, before the build and before the citation, and refuses on any output, rather than reading cleanliness from the -dirty suffix. CEILING: structurally guaranteed, for the provenance claim: every input to the embedded stamp can be made a declared rerun input. Whole-checkout cleanliness stays an independently observed gate obligation and is not in this ceiling.",
+  ],
+
+  evidence: [],
+}

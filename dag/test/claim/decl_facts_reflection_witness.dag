@@ -1,36 +1,1663 @@
 module test.claim.decl_facts_reflection_witness
 
-import v2.std.decl_facts_skeleton {
-  decl_facts_nullary_variant_value_identity_gap_note,
-  decl_facts_outer_record_constructor_lexeme_authority_note
-}
-
-// Step-1 prerequisite (#7796), PARTIAL: outer record-constructor SPELLING
-// (OuterRecordConstructorLexeme) is reflected and tested via executing witnesses. Nullary variant
-// VALUE parent/arm identity is exercised through decl_facts() on the lookup_fn_node marshal seam
-// (w_nullary_variant_value_absent_without_infer_stamping_top_level,
-// w_nullary_variant_value_absent_without_infer_stamping_nested, and
-// decl_facts_initializer_projection_witness_test explicit-import rows). Exact parent-variant
-// occurrence identity remains open — see decl_facts_nullary_variant_value_identity_gap_note. Rust
-// tests in v1-compiler-tests are developer convenience only (compile-only in CI; nextest retired
-// 2026-07-11).
 
 test fn w_gap_note_names_infer_binding_kind_authority() -> Bool {
   string_contains(
-    s: decl_facts_nullary_variant_value_identity_gap_note,
+    s: v2.std.decl_facts_skeleton.decl_facts_nullary_variant_value_identity_gap_note,
     pattern: "VariantValueBinding",
   ) && string_contains(
-    s: decl_facts_nullary_variant_value_identity_gap_note,
+    s: v2.std.decl_facts_skeleton.decl_facts_nullary_variant_value_identity_gap_note,
     pattern: "marshal_data_initializer_projection",
   )
 }
 
 test fn w_authority_note_names_constructor_lexeme_not_variant_identity() -> Bool {
   string_contains(
-    s: decl_facts_outer_record_constructor_lexeme_authority_note,
+    s: v2.std.decl_facts_skeleton.decl_facts_outer_record_constructor_lexeme_authority_note,
     pattern: "OuterRecordConstructorLexeme",
   ) && string_contains(
-    s: decl_facts_outer_record_constructor_lexeme_authority_note,
+    s: v2.std.decl_facts_skeleton.decl_facts_outer_record_constructor_lexeme_authority_note,
     pattern: "not variant identity",
   )
+}
+
+data decl_facts_reflection_home: String = "test.fixture.decl_facts_reflection.specimens"
+
+fn dfi_symbol(text: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: text)
+}
+
+fn dfi_atom(name: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: dfi_symbol(text: name) } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
+  }
+}
+
+fn dfi_edge(label: String, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: dfi_symbol(text: label) },
+    target: target,
+    declaration: v2.std.node.NotADeclaration,
+  }
+}
+
+fn dfi_record(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children, occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
+}
+
+fn dfi_subject_count(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, name: String) -> Int {
+  match bindings {
+    std.algebra.Empty => 0
+    std.algebra.Cons { head: b, tail: t } =>
+      if (b.name as String) == name {
+        1 + dfi_subject_count(bindings: t, name: name)
+      } else {
+        dfi_subject_count(bindings: t, name: name)
+      }
+  }
+}
+
+fn dfi_subject(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, name: String) -> std.optional.Optional<v2.std.node.Node> {
+  if dfi_subject_count(bindings: bindings, name: name) != 1 {
+    std.optional.optional_absent()
+  } else {
+    match bindings {
+      std.algebra.Empty => std.optional.optional_absent()
+      std.algebra.Cons { head: b, tail: t } =>
+        if (b.name as String) == name { std.optional.optional_present(value: b.declaration) } else { dfi_subject(bindings: t, name: name) }
+    }
+  }
+}
+
+fn dfi_all_unique_present(names: std.types.List<String>, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> Bool {
+  match names {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: n, tail: t } =>
+      dfi_subject_count(bindings: bindings, name: n) == 1
+        && dfi_all_unique_present(names: t, bindings: bindings)
+  }
+}
+
+fn dfi_roster_present(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> Bool {
+  std.algebra.length(xs: bindings) > 0
+    && dfi_all_unique_present(
+      names: [
+        "whole_declaration_anchor",
+        "named_field_anchor",
+        "planted_scaffold_specimen",
+        "planted_named_field_ref_specimen",
+        "planted_terminal_specimen",
+        "planted_nullary_disposition_specimen",
+        "planted_plain_int_specimen",
+        "uses_param_only",
+        "uses_local",
+        "local_a_scaffold",
+        "local_a_shared_nullary",
+      ],
+      bindings: bindings,
+    )
+}
+
+fn dfi_lexeme_present(node: v2.std.node.Node, lexeme: String) -> Bool {
+  v2.std.decl_facts_skeleton.skeleton_contains_outer_record_constructor_lexeme(node: node, lexeme: lexeme)
+    && v2.std.decl_facts_skeleton.skeleton_contains_marshal_atom_lexeme(node: node, lexeme: lexeme)
+}
+
+fn dfi_silent(node: v2.std.node.Node, lexemes: std.types.List<String>) -> Bool {
+  match lexemes {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: l, tail: t } =>
+      !v2.std.decl_facts_skeleton.skeleton_contains_outer_record_constructor_lexeme(node: node, lexeme: l)
+        && !v2.std.decl_facts_skeleton.skeleton_contains_marshal_atom_lexeme(node: node, lexeme: l)
+        && dfi_silent(node: node, lexemes: t)
+  }
+}
+
+fn dfi_labels(node: v2.std.node.Node) -> std.types.List<String> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: node),
+    empty: std.algebra.Empty,
+    cons: fn(acc, n) {
+      std.algebra.list_append(
+        left: acc,
+        right: map(xs: v2.std.node_query.node_labeled_child_edges(node: n), f: fn(e) { v2.std.node.named_edge_sort_key(e: e) })
+      )
+    }
+  )
+}
+
+fn dfi_child_labels(node: v2.std.node.Node) -> std.types.List<String> {
+  map(xs: v2.std.node_query.node_labeled_child_edges(node: node), f: fn(e) { v2.std.node.named_edge_sort_key(e: e) })
+}
+
+fn dfi_member(needle: String, hay: std.types.List<String>) -> Bool {
+  match hay {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } => if h == needle { true } else { dfi_member(needle: needle, hay: t) }
+  }
+}
+
+fn dfi_unique_child(node: v2.std.node.Node, label: String) -> std.optional.Optional<v2.std.node.Node> {
+  match dfi_child_lookup(node: node, label: label) {
+    v2.std.node_query.NamedChildFound { target: t } => std.optional.optional_present(value: t)
+    v2.std.node_query.NamedChildAmbiguous => std.optional.optional_absent()
+    v2.std.node_query.NamedChildMissing => std.optional.optional_absent()
+  }
+}
+
+fn dfi_child_lookup(node: v2.std.node.Node, label: String) -> v2.std.node_query.NamedChildLookup {
+  dfi_child_step(edges: v2.std.node_query.node_labeled_child_edges(node: node), label: label, acc: v2.std.node_query.NamedChildMissing)
+}
+
+fn dfi_child_step(edges: std.types.List<v2.std.node.Edge>, label: String, acc: v2.std.node_query.NamedChildLookup) -> v2.std.node_query.NamedChildLookup {
+  match edges {
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: e, tail: t } =>
+      let tgt = e.target
+      dfi_child_step(
+        edges: t,
+        label: label,
+        acc: v2.std.node_query.child_lookup_step(acc: acc, hit: v2.std.node.named_edge_sort_key(e: e) == label, target: tgt),
+      )
+  }
+}
+
+fn dfi_bind_is_declaration_ref_shape(node: v2.std.node.Node) -> Bool {
+  match dfi_find_record(nodes: v2.std.node.node_subtree_nodes(root: node), keys: ["bind", "dissolves_to"]) {
+    std.optional.Absent => false
+    std.optional.Present { value: rec } =>
+      match dfi_unique_child(node: rec, label: "bind") {
+        std.optional.Absent => false
+        std.optional.Present { value: bind } =>
+          match dfi_find_record(nodes: v2.std.node.node_subtree_nodes(root: bind), keys: ["module_path", "decl_name", "field"]) {
+            std.optional.Absent => false
+            std.optional.Present { value: _ } => dfi_lexeme_present(node: bind, lexeme: "DeclarationRef")
+          }
+      }
+  }
+}
+
+fn dfi_named_field_projection_shape(node: v2.std.node.Node) -> Bool {
+  dfi_lexeme_present(node: node, lexeme: "DeclarationRef")
+    && match dfi_find_record(nodes: v2.std.node.node_subtree_nodes(root: node), keys: ["module_path", "decl_name", "field"]) {
+      std.optional.Absent => false
+      std.optional.Present { value: rec } =>
+        match dfi_unique_child(node: rec, label: "field") {
+          std.optional.Absent => false
+          std.optional.Present { value: field } =>
+            match dfi_find_record(nodes: v2.std.node.node_subtree_nodes(root: field), keys: ["field_name"]) {
+              std.optional.Absent => false
+              std.optional.Present { value: _ } => dfi_lexeme_present(node: field, lexeme: "NamedField")
+            }
+        }
+    }
+}
+
+fn dfi_find_record(nodes: std.types.List<v2.std.node.Node>, keys: std.types.List<String>) -> std.optional.Optional<v2.std.node.Node> {
+  match nodes {
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: n, tail: t } =>
+      if dfi_all_members(needles: keys, hay: dfi_child_labels(node: n)) {
+        std.optional.optional_present(value: n)
+      } else {
+        dfi_find_record(nodes: t, keys: keys)
+      }
+  }
+}
+
+fn dfi_record_with_own_fields_in(subtree_root: v2.std.node.Node, fields: std.types.List<String>) -> Bool {
+  match dfi_find_record(nodes: v2.std.node.node_subtree_nodes(root: subtree_root), keys: fields) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+fn dfi_all_members(needles: std.types.List<String>, hay: std.types.List<String>) -> Bool {
+  match needles {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: h, tail: t } => dfi_member(needle: h, hay: hay) && dfi_all_members(needles: t, hay: hay)
+  }
+}
+
+fn dfi_keyed_read_has_no_projection(root: v2.std.node.Node) -> Bool {
+  dfi_no_projection_in(subtree: v2.std.node.node_subtree_nodes(root: root))
+}
+
+fn dfi_no_projection_in(subtree: std.types.List<v2.std.node.Node>) -> Bool {
+  match subtree {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: n, tail: t } =>
+      !v2.std.data_initializer_identity.projection_node_kind_is_recognised(node: n)
+        && !dfi_bears_label(node: n, label: "constructor_identity")
+        && !dfi_bears_label(node: n, label: "value_identity")
+        && !dfi_bears_label(node: n, label: "parent_type")
+        && dfi_no_projection_in(subtree: t)
+  }
+}
+
+fn dfi_bears_label(node: v2.std.node.Node, label: String) -> Bool {
+  dfi_bears_label_in(edges: v2.std.node_query.node_labeled_child_edges(node: node), label: label)
+}
+
+fn dfi_bears_label_in(edges: std.types.List<v2.std.node.Edge>, label: String) -> Bool {
+  match edges {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: e, tail: t } =>
+      v2.std.node.named_edge_sort_key(e: e) == label || dfi_bears_label_in(edges: t, label: label)
+  }
+}
+
+fn dfi_positive_lexemes(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> Bool {
+  match dfi_subject(bindings: bindings, name: "planted_scaffold_specimen") {
+    std.optional.Absent => false
+    std.optional.Present { value: scaf } =>
+      dfi_lexeme_present(node: scaf, lexeme: "Scaffold")
+        && dfi_lexeme_present(node: scaf, lexeme: "DeclarationRef")
+        && match dfi_subject(bindings: bindings, name: "planted_terminal_specimen") {
+          std.optional.Absent => false
+          std.optional.Present { value: term } =>
+            dfi_lexeme_present(node: term, lexeme: "Terminal")
+              && match dfi_subject(bindings: bindings, name: "planted_nullary_disposition_specimen") {
+                std.optional.Absent => false
+                std.optional.Present { value: nul } => dfi_lexeme_present(node: nul, lexeme: "SingleAuthority")
+              }
+        }
+  }
+}
+
+fn dfi_negative_lexemes(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  match dfi_subject(bindings: bindings, name: "planted_plain_int_specimen") {
+    std.optional.Absent => false
+    std.optional.Present { value: plain } =>
+      dfi_silent(node: plain, lexemes: forbidden)
+        && match dfi_subject(bindings: bindings, name: "uses_param_only") {
+          std.optional.Absent => false
+          std.optional.Present { value: param } =>
+            dfi_silent(node: param, lexemes: forbidden)
+              && match dfi_subject(bindings: bindings, name: "uses_local") {
+                std.optional.Absent => false
+                std.optional.Present { value: local } => dfi_silent(node: local, lexemes: forbidden)
+              }
+        }
+  }
+}
+
+fn dfi_structural_split(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> Bool {
+  match dfi_subject(bindings: bindings, name: "planted_scaffold_specimen") {
+    std.optional.Absent => false
+    std.optional.Present { value: scaf } =>
+      dfi_member(needle: "dissolves_to", hay: dfi_labels(node: scaf))
+        && dfi_member(needle: "bind", hay: dfi_labels(node: scaf))
+        && !dfi_member(needle: "tag", hay: dfi_labels(node: scaf))
+        && match dfi_subject(bindings: bindings, name: "planted_terminal_specimen") {
+          std.optional.Absent => false
+          std.optional.Present { value: term } =>
+            dfi_member(needle: "reason", hay: dfi_labels(node: term))
+              && !dfi_member(needle: "bind", hay: dfi_labels(node: term))
+              && !dfi_member(needle: "dissolves_to", hay: dfi_labels(node: term))
+              && match dfi_subject(bindings: bindings, name: "planted_named_field_ref_specimen") {
+                std.optional.Absent => false
+                std.optional.Present { value: nfr } =>
+                  dfi_member(needle: "field_name", hay: dfi_labels(node: nfr))
+                    && !dfi_member(needle: "field_name", hay: dfi_labels(node: scaf))
+                    && match dfi_subject(bindings: bindings, name: "local_a_scaffold") {
+                      std.optional.Absent => false
+                      std.optional.Present { value: rec } =>
+                        dfi_member(needle: "tag", hay: dfi_labels(node: rec))
+                          && match dfi_subject(bindings: bindings, name: "local_a_shared_nullary") {
+                            std.optional.Absent => false
+                            std.optional.Present { value: nul } => !dfi_member(needle: "tag", hay: dfi_labels(node: nul))
+                          }
+                    }
+              }
+        }
+  }
+}
+
+test fn w_fixture_pool_decl_facts_nonempty() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: decl_facts_reflection_home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => false
+        v2.compiler.module_file_read.HomeModuleParsed { home: _, file: _, root: root, imported: _, bindings: _ } =>
+          let named = v2.compiler.lexical_scope.module_root_declaration_bindings(root: root)
+          dfi_roster_present(bindings: named)
+            && dfi_keyed_read_has_no_projection(root: root)
+            && dfi_positive_lexemes(bindings: named)
+            && dfi_negative_lexemes(bindings: named)
+            && dfi_structural_split(bindings: named)
+            && match dfi_subject(bindings: named, name: "planted_scaffold_specimen") {
+              std.optional.Absent => false
+              std.optional.Present { value: scaf } =>
+                dfi_bind_is_declaration_ref_shape(node: scaf)
+                  && match dfi_subject(bindings: named, name: "planted_named_field_ref_specimen") {
+                    std.optional.Absent => false
+                    std.optional.Present { value: nfr } => dfi_named_field_projection_shape(node: nfr)
+                  }
+            }
+      }
+  }
+}
+
+fn supplied_plain_int_shaped() -> v2.std.node.Node {
+  dfi_record([dfi_edge("type", dfi_atom(name: "Int")), dfi_edge("value", dfi_atom(name: "42"))])
+}
+
+fn supplied_param_only_shaped() -> v2.std.node.Node {
+  dfi_record([
+    dfi_edge("param", dfi_atom(name: "x")),
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "x"), declaration: v2.std.node.NotADeclaration },
+  ])
+}
+
+fn supplied_local_shaped() -> v2.std.node.Node {
+  dfi_record([
+    dfi_edge("param", dfi_atom(name: "y")),
+    dfi_edge("z", dfi_atom(name: "y")),
+  ])
+}
+
+fn supplied_bearing_forbidden() -> v2.std.node.Node {
+  dfi_record([
+    dfi_edge("param", dfi_atom(name: "x")),
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "SetAccountPassword"), declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "Scaffold"), declaration: v2.std.node.NotADeclaration },
+  ])
+}
+
+fn supplied_scaffold_shaped() -> v2.std.node.Node {
+  dfi_record([
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "Scaffold"), declaration: v2.std.node.NotADeclaration },
+    dfi_edge("dissolves_to", dfi_atom(name: "SingleAuthority")),
+    dfi_edge(
+      label: "bind",
+      target: dfi_record([
+        v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "DeclarationRef"), declaration: v2.std.node.NotADeclaration },
+        dfi_edge("module_path", dfi_atom(name: "test.fixture.decl_facts_reflection.specimens")),
+        dfi_edge("decl_name", dfi_atom(name: "whole_declaration_anchor")),
+        dfi_edge("field", dfi_atom(name: "WholeDeclaration")),
+      ])
+    ),
+  ])
+}
+
+fn supplied_scaffold_fields_misplaced() -> v2.std.node.Node {
+  dfi_record([
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "Scaffold"), declaration: v2.std.node.NotADeclaration },
+    dfi_edge("dissolves_to", dfi_atom(name: "SingleAuthority")),
+    dfi_edge(
+      label: "bind",
+      target: dfi_record([
+        v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "DeclarationRef"), declaration: v2.std.node.NotADeclaration },
+      ])
+    ),
+    dfi_edge("module_path", dfi_atom(name: "test.fixture.decl_facts_reflection.specimens")),
+    dfi_edge("decl_name", dfi_atom(name: "whole_declaration_anchor")),
+  ])
+}
+
+fn supplied_named_field_shaped() -> v2.std.node.Node {
+  dfi_record([
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "DeclarationRef"), declaration: v2.std.node.NotADeclaration },
+    dfi_edge("module_path", dfi_atom(name: "test.fixture.decl_facts_reflection.specimens")),
+    dfi_edge("decl_name", dfi_atom(name: "planted_scaffold_specimen")),
+    dfi_edge(
+      label: "field",
+      target: dfi_record([
+        v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "NamedField"), declaration: v2.std.node.NotADeclaration },
+        dfi_edge("field_name", dfi_atom(name: "dissolves_to")),
+      ])
+    ),
+  ])
+}
+
+fn supplied_named_field_misplaced() -> v2.std.node.Node {
+  dfi_record([
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "DeclarationRef"), declaration: v2.std.node.NotADeclaration },
+    dfi_edge(
+      label: "field",
+      target: dfi_record([
+        v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "NamedField"), declaration: v2.std.node.NotADeclaration },
+      ])
+    ),
+    dfi_edge("field_name", dfi_atom(name: "dissolves_to")),
+  ])
+}
+
+test fn w_plain_int_specimen_has_no_coproduct_constructor_lexemes() -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  dfi_silent(node: supplied_plain_int_shaped(), lexemes: forbidden)
+    && !dfi_silent(node: supplied_bearing_forbidden(), lexemes: forbidden)
+}
+
+test fn w_fn_body_param_reference_does_not_gain_constructor_lexemes() -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  dfi_silent(node: supplied_param_only_shaped(), lexemes: forbidden)
+    && !dfi_silent(node: supplied_bearing_forbidden(), lexemes: forbidden)
+}
+
+test fn w_fn_body_local_bindings_do_not_gain_constructor_lexemes() -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  dfi_silent(node: supplied_local_shaped(), lexemes: forbidden)
+    && !dfi_silent(node: supplied_bearing_forbidden(), lexemes: forbidden)
+}
+
+test fn w_declaration_ref_bind_fields_surface_in_scaffold_specimen() -> Bool {
+  dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_shaped())
+    && !dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_fields_misplaced())
+    && dfi_bind_is_resolved_declaration_ref(
+      rows: dfi_supplied_rows(),
+      view: dfi_supplied_view,
+      name: "planted_scaffold_specimen"
+    )
+}
+
+test fn w_named_field_declaration_ref_surfaces() -> Bool {
+  dfi_named_field_projection_shape(node: supplied_named_field_shaped())
+    && !dfi_named_field_projection_shape(node: supplied_named_field_misplaced())
+    && dfi_named_field_declaration_ref_surfaces(
+      rows: dfi_supplied_rows(),
+      view: dfi_supplied_view,
+      name: "planted_named_field_ref_specimen"
+    )
+}
+
+test fn w_control_scaffold_constructor_lexemes_present_on_supplied_shape() -> Bool {
+  dfi_lexeme_present(node: supplied_scaffold_shaped(), lexeme: "Scaffold")
+    && dfi_lexeme_present(node: supplied_scaffold_shaped(), lexeme: "DeclarationRef")
+    && !dfi_lexeme_present(node: supplied_plain_int_shaped(), lexeme: "Scaffold")
+}
+
+fn supplied_terminal_shaped() -> v2.std.node.Node {
+  dfi_record([
+    v2.std.node.Edge { label: v2.std.node.Positional, target: dfi_atom(name: "Terminal"), declaration: v2.std.node.NotADeclaration },
+    dfi_edge("reason", dfi_atom(name: "fixture terminal arm")),
+  ])
+}
+
+test fn w_control_terminal_constructor_lexeme_present_on_supplied_shape() -> Bool {
+  dfi_lexeme_present(node: supplied_terminal_shaped(), lexeme: "Terminal")
+    && !dfi_lexeme_present(node: supplied_plain_int_shaped(), lexeme: "Terminal")
+}
+
+data dfi_probe_carrier: String = "test.claim.decl_facts_reflection.probe.carrier"
+
+data dfi_probe_relay: String = "test.claim.decl_facts_reflection.probe.relay"
+
+data dfi_probe_carrier_b: String = "test.claim.decl_facts_reflection.probe.carrier_b"
+
+data dfi_probe_subject: String = "test.claim.decl_facts_reflection.probe.subject"
+
+data dfi_probe_b_side: String = "test.claim.decl_facts_reflection.probe.b_side"
+
+data dfi_carrier_source: String = "module test.claim.decl_facts_reflection.probe.carrier\n\ntype ConstructionMechanism = SingleAuthority | RealizationDispatch\n\ntype DeclarationField = WholeDeclaration | NamedField { field_name: String }\n\ntype DeclarationRef { module_path: String, decl_name: String, field: DeclarationField }\n\ntype Disposition = Scaffold { dissolves_to: ConstructionMechanism, bind: DeclarationRef } | Terminal { reason: String }\n\ntype CarrierA = SharedNullary | TaggedA { tag: String }\n"
+
+data dfi_carrier_b_source: String = "module test.claim.decl_facts_reflection.probe.carrier_b\n\ntype CarrierB = SharedNullary | TaggedB { tag: String }\n"
+
+data dfi_probe_b_side_source: String = "module test.claim.decl_facts_reflection.probe.b_side\n\nimport test.claim.decl_facts_reflection.probe.carrier_b { CarrierB, SharedNullary }\n\ndata local_b_shared_nullary: CarrierB = SharedNullary\n"
+
+data dfi_relay_source: String = "module test.claim.decl_facts_reflection.probe.relay\n\nimport test.claim.decl_facts_reflection.probe.carrier { ConstructionMechanism, SingleAuthority, RealizationDispatch, DeclarationField, DeclarationRef, WholeDeclaration, NamedField, Disposition, Scaffold, Terminal, CarrierA, SharedNullary, TaggedA }\n"
+
+data dfi_subject_source: String = "module test.claim.decl_facts_reflection.probe.subject\n\nimport test.claim.decl_facts_reflection.probe.relay { ConstructionMechanism, SingleAuthority, RealizationDispatch, DeclarationField, DeclarationRef, WholeDeclaration, NamedField, Disposition, Scaffold, Terminal, CarrierA, SharedNullary, TaggedA }\nimport test.claim.decl_facts_reflection.probe.carrier_b { CarrierB, TaggedB }\n\ntype LocalRecord { note: String }\n\ndata planted_scaffold_specimen: Disposition = Scaffold { dissolves_to: SingleAuthority, bind: DeclarationRef { module_path: \"p\", decl_name: \"whole_anchor\", field: WholeDeclaration } }\n\ndata planted_terminal_specimen: Disposition = Terminal { reason: \"fixture terminal arm\" }\n\ndata planted_nullary_disposition_specimen: ConstructionMechanism = SingleAuthority\n\ndata planted_named_field_ref_specimen: DeclarationRef = DeclarationRef { module_path: \"p\", decl_name: \"n\", field: NamedField { field_name: \"dissolves_to\" } }\n\ndata planted_plain_int_specimen: Int = 42\n\ndata local_a_scaffold: CarrierA = TaggedA { tag: \"carrier-a\" }\n\ndata local_a_shared_nullary: CarrierA = SharedNullary\n\ndata local_b_scaffold: CarrierB = TaggedB { tag: \"carrier-b\" }\n\ndata mechanism_data_ref: ConstructionMechanism = RealizationDispatch\n\ndata scaffold_with_data_ref: Disposition = Scaffold { dissolves_to: mechanism_data_ref, bind: DeclarationRef { module_path: \"p\", decl_name: \"whole_anchor\", field: WholeDeclaration } }\n\ndata local_record: LocalRecord = LocalRecord { note: \"n\" }\n\ndata whole_declaration_anchor: String = \"anchor\"\n\nfn uses_param_only(x: Int) -> Int {\n  x\n}\n\nfn uses_local(y: Int) -> Int {\n  let z = y\n  z\n}\n"
+
+fn dfi_path_of(subject: String) -> String {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: subject) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => v2.cli.repository_layout.repository_path_of_module_file(file: file)
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => ""
+  }
+}
+
+fn dfi_probe_read(text: String, id: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: text, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
+    compilation_unit: id,
+    source_root: v2.std.cross_tree.import_model.DagTree
+  }
+}
+
+data dfi_probe_ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness> = [
+  dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: dfi_path_of(subject: dfi_probe_carrier)),
+  dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: dfi_path_of(subject: dfi_probe_carrier_b)),
+  dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: dfi_path_of(subject: dfi_probe_relay)),
+  dfi_probe_read(text: dfi_subject_source, id: ^dfi_probe_subject_artifact, path: dfi_path_of(subject: dfi_probe_subject)),
+  dfi_probe_read(text: dfi_probe_b_side_source, id: ^dfi_probe_b_side_artifact, path: dfi_path_of(subject: dfi_probe_b_side)),
+]
+
+fn dfi_produce(
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  subject_text: String
+) -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> {
+  match dfi_program_of(ingest: ingest, subject_text: subject_text) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: program } =>
+      std.optional.optional_present(
+        value: dfi_produce_from(
+          resolved: program.resolved,
+          checked: program.checked,
+          subject_text: subject_text
+        )
+      )
+  }
+}
+
+fn dfi_produce_from(
+  resolved: v2.compiler.resolve.ResolvedTree,
+  checked: v2.compiler.inferred_tree.InferredTree,
+  subject_text: String
+) -> v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome {
+  v2.compiler.data_initializer_projection.resolved_initializer_projections_of(
+    resolved: resolved,
+    checked: checked,
+    subject: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: subject_text)
+  )
+}
+
+type DfiProgram {
+  resolved: v2.compiler.resolve.ResolvedTree
+  checked: v2.compiler.inferred_tree.InferredTree
+}
+
+type DfiSubjectView {
+  subject: String
+  disposition: String
+  declaration_ref: String
+  declaration_field: String
+  construction_mechanism: String
+}
+
+data dfi_probe_view: DfiSubjectView = DfiSubjectView {
+  subject: dfi_probe_subject,
+  disposition: concat(dfi_probe_carrier, ".Disposition"),
+  declaration_ref: concat(dfi_probe_carrier, ".DeclarationRef"),
+  declaration_field: concat(dfi_probe_carrier, ".DeclarationField"),
+  construction_mechanism: concat(dfi_probe_carrier, ".ConstructionMechanism")
+}
+
+data dfi_fixture_module: String = "test.fixture.decl_facts_reflection.specimens"
+
+data dfi_fixture_view: DfiSubjectView = DfiSubjectView {
+  subject: dfi_fixture_module,
+  disposition: "std.disposition.Disposition",
+  declaration_ref: "std.decl_ref.DeclarationRef",
+  declaration_field: "std.decl_ref.DeclField",
+  construction_mechanism: "std.disposition.ConstructionMechanism"
+}
+
+fn dfi_repository_bindings() -> std.optional.Optional<std.types.List<v2.compiler.module_acquisition.SourceRootBinding>> {
+  match v2.cli.source_root_bindings.source_root_bindings(["dag", "src/v2"]) {
+    v2.cli.source_root_bindings.SourceRootsBound { bindings: bindings } => std.optional.optional_present(value: bindings)
+    v2.cli.source_root_bindings.SourceRootsUnrecognized { argument: _ } => std.optional.optional_absent()
+    v2.cli.source_root_bindings.SourceRootsDuplicated { argument: _ } => std.optional.optional_absent()
+  }
+}
+
+fn dfi_acquired_modules_build() -> std.optional.Optional<std.types.List<v2.compiler.module_acquisition.AcquiredModule>> {
+  match dfi_repository_bindings() {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: bindings } =>
+      match v2.compiler.module_acquisition.acquire_verified(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        bindings: bindings,
+        entries: [dfi_fixture_module]
+      ) {
+        v2.compiler.module_acquisition.AcquisitionNotVerified { reason: _, cause: _, carried: _ } => std.optional.optional_absent()
+        v2.compiler.module_acquisition.AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
+          std.optional.optional_present(value: modules)
+      }
+  }
+}
+
+data dfi_acquired_modules: std.optional.Optional<std.types.List<v2.compiler.module_acquisition.AcquiredModule>> = dfi_acquired_modules_build()
+
+fn dfi_build_program(subject_text: String) -> std.optional.Optional<DfiProgram> {
+  match dfi_acquired_modules {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: modules } =>
+      match dfi_acquired_path_of(modules: modules, subject: subject_text) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: module_path } =>
+          dfi_program_of_at(
+            ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+            subject_text: subject_text,
+            module_path: module_path
+          )
+      }
+  }
+}
+
+data dfi_fixture_program_value: std.optional.Optional<DfiProgram> = dfi_build_program(subject_text: dfi_fixture_module)
+
+data dfi_fixture_outcome_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_fixture_program_value,
+  subject_text: dfi_fixture_module
+)
+
+data dfi_fixture_carrier_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjections> = dfi_carrier_of(
+  outcome: dfi_fixture_outcome_value
+)
+
+data dfi_fixture_rows_value: std.types.List<v2.std.decl_index.DeclFact> = dfi_rows_of(outcome: dfi_fixture_outcome_value)
+
+data dfi_probe_program_value: std.optional.Optional<DfiProgram> = dfi_probe_program()
+
+data dfi_probe_outcome_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_probe_program_value,
+  subject_text: dfi_probe_subject
+)
+
+data dfi_probe_carrier_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjections> = dfi_carrier_of(
+  outcome: dfi_probe_outcome_value
+)
+
+data dfi_probe_rows_value: std.types.List<v2.std.decl_index.DeclFact> = dfi_rows_of(outcome: dfi_probe_outcome_value)
+
+data dfi_relay_program_value: std.optional.Optional<DfiProgram> = dfi_relay_program()
+
+data dfi_relay_outcome_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_relay_program_value,
+  subject_text: dfi_probe_relay
+)
+
+data dfi_b_side_program_value: std.optional.Optional<DfiProgram> = dfi_b_side_program()
+
+data dfi_b_side_outcome_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_b_side_program_value,
+  subject_text: dfi_probe_b_side
+)
+
+data dfi_b_side_rows_value: std.types.List<v2.std.decl_index.DeclFact> = dfi_rows_of(outcome: dfi_b_side_outcome_value)
+
+fn dfi_fixture_resolution() -> std.optional.Optional<v2.compiler.resolve.ResolvedTree> {
+  match dfi_repository_bindings() {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: bindings } =>
+      match v2.compiler.module_acquisition.acquire_verified(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        bindings: bindings,
+        entries: [dfi_fixture_module]
+      ) {
+        v2.compiler.module_acquisition.AcquisitionNotVerified { reason: _, cause: _, carried: _ } => std.optional.optional_absent()
+        v2.compiler.module_acquisition.AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
+          match dfi_acquired_path_of(modules: modules, subject: dfi_fixture_module) {
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: module_path } =>
+              match v2.compiler.self_host.frontier_probe.frontier_probe_admission_from_ingest(
+                ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+                module_path: module_path
+              ) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+                v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+                  match v2.compiler.program_assembly.assemble_program_from_ingest(
+                    ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+                    admission: admission,
+                    lm: v2.extdeps.languages.dag.dag_language_model()
+                  ) {
+                    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+                    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => std.optional.optional_present(value: resolved)
+                  }
+              }
+          }
+      }
+  }
+}
+
+data dfi_fixture_resolved_value: std.optional.Optional<v2.compiler.resolve.ResolvedTree> = dfi_fixture_resolution()
+
+data dfi_fixture_infer_value: std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> = match dfi_fixture_resolved_value {
+  std.optional.Absent => std.optional.optional_absent()
+  std.optional.Present { value: resolved } => std.optional.optional_present(value: v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved))
+}
+
+
+data dfi_supplied_subject: String = "test.fixture.decl_facts_reflection.projection_supplied"
+
+data dfi_supplied_source: String = "module test.fixture.decl_facts_reflection.projection_supplied\n\nimport std.types { String, Int, List }\nimport std.disposition {\n  Disposition,\n  Terminal,\n  Scaffold,\n  SingleAuthority,\n  RealizationDispatch,\n  ConstructionMechanism,\n}\nimport std.decl_ref { DeclarationRef, WholeDeclaration, NamedField }\n\ntype LocalCarrierA\n  = TaggedA { tag: String }\n  | SharedNullaryA\n  | OtherA\n\ntype LocalCarrierB\n  = TaggedB { tag: String }\n  | SharedNullaryB\n  | OtherB\n\ndata whole_declaration_anchor: String = \"anchor\"\n\ndata named_field_anchor: String = \"named-anchor\"\n\ndata disposition_scaffold: Disposition = Scaffold {\n  dissolves_to: SingleAuthority,\n  bind: DeclarationRef {\n    module_path: \"test.fixture.decl_facts_reflection.specimens\",\n    decl_name: \"whole_declaration_anchor\",\n    field: WholeDeclaration,\n  },\n}\n\ndata scaffold_named_field_bind: Disposition = Scaffold {\n  dissolves_to: SingleAuthority,\n  bind: DeclarationRef {\n    module_path: \"test.fixture.decl_facts_reflection.specimens\",\n    decl_name: \"named_field_anchor\",\n    field: NamedField { field_name: \"dissolves_to\" },\n  },\n}\n\ndata terminal_specimen: Disposition = Terminal { reason: \"witness-terminal\" }\n\ndata local_a_scaffold: LocalCarrierA = TaggedA { tag: \"carrier-a\" }\n\ndata local_b_scaffold: LocalCarrierB = TaggedB { tag: \"carrier-b\" }\n\ndata local_a_shared_nullary: LocalCarrierA = SharedNullaryA\n\ndata local_b_shared_nullary: LocalCarrierB = SharedNullaryB\n\ndata mechanism_single_authority: ConstructionMechanism = SingleAuthority\n\ndata mechanism_realization_dispatch: ConstructionMechanism = RealizationDispatch\n\ndata mechanism_data_ref: ConstructionMechanism = RealizationDispatch\n\ndata scaffold_with_data_ref: Disposition = Scaffold {\n  dissolves_to: mechanism_data_ref,\n  bind: DeclarationRef {\n    module_path: \"test.fixture.decl_facts_reflection.specimens\",\n    decl_name: \"whole_declaration_anchor\",\n    field: WholeDeclaration,\n  },\n}\n\ndata missing_variant_specimen: Disposition = Scaffold {\n  dissolves_to: SingleAuthority,\n  bind: DeclarationRef {\n    module_path: \"test.fixture.decl_facts_reflection.specimens\",\n    decl_name: \"whole_declaration_anchor\",\n    field: WholeDeclaration,\n  },\n}\n\ndata planted_scaffold_specimen: Disposition = Scaffold {\n  dissolves_to: SingleAuthority,\n  bind: DeclarationRef {\n    module_path: \"test.fixture.decl_facts_reflection.specimens\",\n    decl_name: \"planted_scaffold_specimen\",\n    field: WholeDeclaration\n  }\n}\n\ndata planted_terminal_specimen: Disposition = Terminal {\n  reason: \"fixture terminal arm\"\n}\n\ndata planted_nullary_disposition_specimen: ConstructionMechanism = SingleAuthority\n\ndata planted_named_field_ref_specimen: DeclarationRef = DeclarationRef {\n  module_path: \"test.fixture.decl_facts_reflection.specimens\",\n  decl_name: \"planted_scaffold_specimen\",\n  field: NamedField { field_name: \"dissolves_to\" }\n}\n\ndata planted_plain_int_specimen: Int = 42\n\ndata planted_plain_string_specimen: String = \"hello\"\n\ndata planted_string_list_specimen: List<String> = [\"list-alpha\", \"list-beta\"]"
+
+fn dfi_supplied_ingest(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.list_append(
+    left: [
+      dfi_probe_read(
+        text: dfi_supplied_source,
+        id: ^dfi_supplied_artifact,
+        path: dfi_path_of(subject: dfi_supplied_subject)
+      )
+    ],
+    right: v2.compiler.module_acquisition.acquisition_ingest(modules: modules)
+  )
+}
+
+fn dfi_supplied_program_build() -> std.optional.Optional<DfiProgram> {
+  match dfi_acquired_modules {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: modules } =>
+      dfi_program_of_at(
+        ingest: dfi_supplied_ingest(modules: modules),
+        subject_text: dfi_supplied_subject,
+        module_path: dfi_path_of(subject: dfi_supplied_subject)
+      )
+  }
+}
+
+data dfi_supplied_program_value: std.optional.Optional<DfiProgram> = dfi_supplied_program_build()
+
+fn dfi_supplied_program() -> std.optional.Optional<DfiProgram> {
+  dfi_supplied_program_value
+}
+
+data dfi_supplied_outcome_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_supplied_program_value,
+  subject_text: dfi_supplied_subject
+)
+
+data dfi_supplied_carrier_value: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjections> = dfi_carrier_of(
+  outcome: dfi_supplied_outcome_value
+)
+
+data dfi_supplied_rows_value: std.types.List<v2.std.decl_index.DeclFact> = dfi_rows_of(outcome: dfi_supplied_outcome_value)
+
+data dfi_supplied_view: DfiSubjectView = DfiSubjectView {
+  subject: dfi_supplied_subject,
+  disposition: "std.disposition.Disposition",
+  declaration_ref: "std.decl_ref.DeclarationRef",
+  declaration_field: "std.decl_ref.DeclField",
+  construction_mechanism: "std.disposition.ConstructionMechanism"
+}
+
+fn dfi_diagnostic_is_the_named_refusal(d: v2.std.diagnostic.Diagnostic) -> Bool {
+  d.reason == ^refinement_obligation_undischargeable
+    && match d.at {
+      Textual { file: f, extent: e } => false
+      NodeLocus { anchor: a } => true
+      SourcePortLocus { anchor: a, file: f, extent: e } => false
+      InvariantPortLocus { anchor: a, invariant: i } => false
+      DeclarationLocus { declaration: dcl } => false
+    }
+}
+
+fn dfi_tail_carries_the_named_refusal(tail: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
+  match tail {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: d, tail: t } =>
+      dfi_diagnostic_is_the_named_refusal(d: d) || dfi_tail_carries_the_named_refusal(tail: t)
+  }
+}
+
+fn dfi_diagnostics_carry_the_named_refusal(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
+  dfi_diagnostic_is_the_named_refusal(d: diagnostics.head)
+    || dfi_tail_carries_the_named_refusal(tail: diagnostics.tail)
+}
+
+test fn w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded() -> Bool {
+  match dfi_fixture_resolved_value {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
+      match dfi_fixture_infer_value {
+        std.optional.Absent => false
+        std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: nds } } =>
+          dfi_diagnostics_carry_the_named_refusal(diagnostics: nds) &&
+            match dfi_fixture_carrier_value {
+              std.optional.Absent => true
+              std.optional.Present { value: _ } => false
+            }
+        std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => false
+      }
+  }
+}
+
+fn dfi_outcome_of(
+  program: std.optional.Optional<DfiProgram>,
+  subject_text: String
+) -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> {
+  match program {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: built } =>
+      std.optional.optional_present(
+        value: dfi_produce_from(resolved: built.resolved, checked: built.checked, subject_text: subject_text)
+      )
+  }
+}
+
+fn dfi_carrier_of(outcome: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome>) -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjections> {
+  match outcome {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: _ } } => std.optional.optional_absent()
+    std.optional.Present { value: v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: projections } } =>
+      std.optional.optional_present(value: projections)
+  }
+}
+
+fn dfi_rows_of(outcome: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome>) -> std.types.List<v2.std.decl_index.DeclFact> {
+  dfi_outcome_rows(outcome: outcome)
+}
+
+fn dfi_acquired_path_of(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, subject: String) -> std.optional.Optional<String> {
+  std.algebra.fold_list(
+    xs: modules,
+    empty: std.optional.optional_absent(),
+    cons: fn(acc, acquired) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if acquired.name == subject {
+            std.optional.optional_present(value: v2.cli.repository_layout.repository_path_of_module_file(file: acquired.file))
+          } else {
+            std.optional.optional_absent()
+          }
+      }
+    }
+  )
+}
+
+fn dfi_program_of(ingest: v2.compiler.source_authority.SourceRootIngest, subject_text: String) -> std.optional.Optional<DfiProgram> {
+  dfi_program_of_at(ingest: ingest, subject_text: subject_text, module_path: dfi_path_of(subject: subject_text))
+}
+
+fn dfi_program_of_at(
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  subject_text: String,
+  module_path: String
+) -> std.optional.Optional<DfiProgram> {
+  match v2.compiler.self_host.frontier_probe.frontier_probe_admission_from_ingest(ingest: ingest, module_path: module_path) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+      match v2.compiler.program_assembly.assemble_program_from_ingest(
+        ingest: ingest,
+        admission: admission,
+        lm: v2.extdeps.languages.dag.dag_language_model()
+      ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: checked, diagnostics: _ } =>
+          std.optional.optional_present(value: DfiProgram { resolved: resolved, checked: checked })
+      }
+    }
+  }
+}
+
+fn dfi_fixture_program() -> std.optional.Optional<DfiProgram> {
+  dfi_fixture_program_value
+}
+
+fn dfi_fixture_outcome() -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> {
+  dfi_fixture_outcome_value
+}
+
+fn dfi_outcome_rows(outcome: std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome>) -> std.types.List<v2.std.decl_index.DeclFact> {
+  match outcome {
+    std.optional.Absent => []
+    std.optional.Present { value: v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: _ } } => []
+    std.optional.Present { value: v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: projections } } =>
+      v2.compiler.data_initializer_projection.resolved_initializer_projection_rows(projections: projections)
+  }
+}
+
+fn dfi_fixture_carrier() -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjections> {
+  dfi_fixture_carrier_value
+}
+
+fn dfi_fixture_rows() -> std.types.List<v2.std.decl_index.DeclFact> {
+  dfi_outcome_rows(outcome: dfi_fixture_outcome())
+}
+
+fn dfi_fixture_row_of(view: DfiSubjectView, name: String) -> std.optional.Optional<v2.std.decl_index.DeclFact> {
+  v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: dfi_fixture_rows(),
+    path: dfi_path(view.subject, name)
+  )
+}
+
+fn dfi_probe_outcome() -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> {
+  dfi_probe_outcome_value
+}
+
+fn dfi_supplied_carrier() -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjections> {
+  dfi_supplied_carrier_value
+}
+
+fn dfi_supplied_rows() -> std.types.List<v2.std.decl_index.DeclFact> {
+  dfi_outcome_rows(outcome: dfi_supplied_outcome())
+}
+
+fn dfi_supplied_outcome() -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> {
+  dfi_supplied_outcome_value
+}
+
+fn dfi_supplied_row_of(view: DfiSubjectView, name: String) -> std.optional.Optional<v2.std.decl_index.DeclFact> {
+  v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: dfi_supplied_rows(),
+    path: dfi_path(view.subject, name)
+  )
+}
+
+fn dfi_probe_rows() -> std.types.List<v2.std.decl_index.DeclFact> {
+  dfi_probe_rows_value
+}
+
+fn dfi_row_of(name: String) -> std.optional.Optional<v2.std.decl_index.DeclFact> {
+  v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: dfi_probe_rows(),
+    path: dfi_path(dfi_probe_subject, name)
+  )
+}
+
+fn dfi_no_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_absent()
+}
+
+fn dfi_unfacted(checked: v2.compiler.inferred_tree.InferredTree) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree { root: checked.root, facts: std.algebra.PartialFunction { lookup: dfi_no_facts } }
+}
+
+fn dfi_is(o: std.optional.Optional<String>, want: String) -> Bool {
+  match o {
+    std.optional.Present { value: v } => v == want
+    std.optional.Absent => false
+  }
+}
+
+fn dfi_path(subject: String, member: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_snoc(
+    qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: subject),
+    segment: v2.std.node.symbol_intern_lexeme(lexeme: member)
+  )
+}
+
+fn dfi_is_path(o: std.optional.Optional<v2.std.qualified_name.QualifiedName>, want: String) -> Bool {
+  match o {
+    std.optional.Present { value: v } => v == v2.std.qualified_name.qualified_name_from_dotted_string(dotted: want)
+    std.optional.Absent => false
+  }
+}
+
+fn dfi_absent(o: std.optional.Optional<String>) -> Bool {
+  match o {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn dfi_outer_record_constructor_surfaces(
+  rows: std.types.List<v2.std.decl_index.DeclFact>,
+  view: DfiSubjectView,
+  name: String,
+  variant: String,
+  parent: String
+) -> Bool {
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: rows,
+    path: dfi_path(view.subject, name)
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      v2.std.data_initializer_identity.data_initializer_is_record_projection(node: row.node)
+        && dfi_is(o: v2.std.data_initializer_identity.unique_record_constructor_variant_name_optional(record: row.node), want: variant)
+        && dfi_is_path(o: v2.std.data_initializer_identity.unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+  }
+}
+
+test fn w_outer_record_constructor_scaffold_lexeme_surfaces() -> Bool {
+  dfi_outer_record_constructor_surfaces(
+    rows: dfi_supplied_rows(),
+    view: dfi_supplied_view,
+    name: "planted_scaffold_specimen",
+    variant: "Scaffold",
+    parent: dfi_supplied_view.disposition
+  )
+}
+
+test fn w_outer_record_constructor_terminal_lexeme_surfaces() -> Bool {
+  dfi_outer_record_constructor_surfaces(
+    rows: dfi_supplied_rows(),
+    view: dfi_supplied_view,
+    name: "planted_terminal_specimen",
+    variant: "Terminal",
+    parent: dfi_supplied_view.disposition
+  )
+}
+
+fn dfi_bind_is_resolved_declaration_ref(
+  rows: std.types.List<v2.std.decl_index.DeclFact>,
+  view: DfiSubjectView,
+  name: String
+) -> Bool {
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: rows,
+    path: dfi_path(view.subject, name)
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: row.node, label: "bind") {
+        std.optional.Absent => false
+        std.optional.Present { value: bind } =>
+          v2.std.data_initializer_identity.data_initializer_is_plain_record_projection(node: bind)
+            && dfi_is_path(o: v2.std.data_initializer_identity.unique_plain_record_parent_qualified_name_optional(record: bind), want: view.declaration_ref)
+            && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: bind, label: "module_path")
+            && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: bind, label: "decl_name")
+            && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: bind, label: "module_path") {
+              std.optional.Absent => false
+              std.optional.Present { value: module_path } =>
+                dfi_is(o: v2.std.data_initializer_identity.projection_kind_lexeme_optional(node: module_path), want: "NotVariantValueProjection")
+            }
+            && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: bind, label: "decl_name") {
+              std.optional.Absent => false
+              std.optional.Present { value: decl_name } =>
+                dfi_is(o: v2.std.data_initializer_identity.projection_kind_lexeme_optional(node: decl_name), want: "NotVariantValueProjection")
+            }
+            && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: bind, label: "field") {
+              std.optional.Absent => false
+              std.optional.Present { value: field } =>
+                v2.std.data_initializer_identity.value_projection_is_resolved_variant(node: field)
+                  && dfi_is_path(
+                    o: v2.std.data_initializer_identity.unique_resolved_variant_parent_qualified_name_optional(node: field),
+                    want: view.declaration_field
+                  )
+                  && dfi_is(o: v2.std.data_initializer_identity.unique_resolved_variant_name_optional(node: field), want: "WholeDeclaration")
+            }
+      }
+  }
+}
+
+fn dfi_named_field_declaration_ref_surfaces(
+  rows: std.types.List<v2.std.decl_index.DeclFact>,
+  view: DfiSubjectView,
+  name: String
+) -> Bool {
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: rows,
+    path: dfi_path(view.subject, name)
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      v2.std.data_initializer_identity.data_initializer_is_plain_record_projection(node: row.node)
+        && dfi_is_path(o: v2.std.data_initializer_identity.unique_plain_record_parent_qualified_name_optional(record: row.node), want: view.declaration_ref)
+        && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: row.node, label: "field") {
+          std.optional.Absent => false
+          std.optional.Present { value: field } =>
+            v2.std.data_initializer_identity.data_initializer_is_record_projection(node: field)
+              && dfi_is_path(
+                o: v2.std.data_initializer_identity.unique_record_constructor_parent_qualified_name_optional(record: field),
+                want: view.declaration_field
+              )
+              && dfi_is(o: v2.std.data_initializer_identity.unique_record_constructor_variant_name_optional(record: field), want: "NamedField")
+              && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: field, label: "field_name") {
+                std.optional.Absent => false
+                std.optional.Present { value: field_name } =>
+                  dfi_is(o: v2.std.data_initializer_identity.projection_kind_lexeme_optional(node: field_name), want: "NotVariantValueProjection")
+                    && dfi_absent(o: v2.std.data_initializer_identity.unique_resolved_variant_name_optional(node: field_name))
+              }
+        }
+  }
+}
+
+fn dfi_nullary_value_identity_surfaces(
+  rows: std.types.List<v2.std.decl_index.DeclFact>,
+  view: DfiSubjectView,
+  name: String,
+  variant: String,
+  parent: String
+) -> Bool {
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: rows,
+    path: dfi_path(view.subject, name)
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      v2.std.data_initializer_identity.data_initializer_is_nullary_projection(node: row.node)
+        && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: row.node, label: "value_identity") {
+          std.optional.Absent => false
+          std.optional.Present { value: value } =>
+            v2.std.data_initializer_identity.value_projection_is_resolved_variant(node: value)
+              && dfi_is_path(o: v2.std.data_initializer_identity.unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+              && dfi_is(o: v2.std.data_initializer_identity.unique_resolved_variant_name_optional(node: value), want: variant)
+        }
+        && dfi_is_path(o: v2.std.data_initializer_identity.unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+        && dfi_is(o: v2.std.data_initializer_identity.unique_record_constructor_variant_name_optional(record: row.node), want: variant)
+  }
+}
+
+test fn w_nullary_variant_value_absent_without_infer_stamping_top_level() -> Bool {
+  dfi_nullary_value_identity_surfaces(
+    rows: dfi_supplied_rows(),
+    view: dfi_supplied_view,
+    name: "planted_nullary_disposition_specimen",
+    variant: "SingleAuthority",
+    parent: dfi_supplied_view.construction_mechanism
+  )
+}
+
+fn dfi_nested_field_value_identity_surfaces(
+  rows: std.types.List<v2.std.decl_index.DeclFact>,
+  view: DfiSubjectView,
+  name: String,
+  field: String,
+  variant: String,
+  parent: String
+) -> Bool {
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: rows,
+    path: dfi_path(view.subject, name)
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: row.node, label: field) {
+        std.optional.Absent => false
+        std.optional.Present { value: value } =>
+          v2.std.data_initializer_identity.value_projection_is_resolved_variant(node: value)
+            && dfi_is_path(o: v2.std.data_initializer_identity.unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+            && dfi_is(o: v2.std.data_initializer_identity.unique_resolved_variant_name_optional(node: value), want: variant)
+      }
+  }
+}
+
+test fn w_nullary_variant_value_absent_without_infer_stamping_nested() -> Bool {
+  dfi_nested_field_value_identity_surfaces(
+    rows: dfi_supplied_rows(),
+    view: dfi_supplied_view,
+    name: "planted_scaffold_specimen",
+    field: "dissolves_to",
+    variant: "SingleAuthority",
+    parent: dfi_supplied_view.construction_mechanism
+  )
+}
+
+test fn w_inline_projection_rows_carry_no_duplicate_projection_label() -> Bool {
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: dfi_probe_rows(),
+    path: dfi_path(dfi_probe_subject, "planted_nullary_disposition_specimen")
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: row.node, label: "value_identity")
+        && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: row.node, label: "constructor_identity")
+  }
+}
+
+test fn w_inline_fixture_projection_identities_agree() -> Bool {
+  let rows = dfi_probe_rows()
+  let view = dfi_probe_view
+  dfi_outer_record_constructor_surfaces(
+    rows: rows,
+    view: view,
+    name: "planted_scaffold_specimen",
+    variant: "Scaffold",
+    parent: view.disposition
+  )
+    && dfi_outer_record_constructor_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_terminal_specimen",
+      variant: "Terminal",
+      parent: view.disposition
+    )
+    && dfi_bind_is_resolved_declaration_ref(
+      rows: rows,
+      view: view,
+      name: "planted_scaffold_specimen"
+    )
+    && dfi_named_field_declaration_ref_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_named_field_ref_specimen"
+    )
+    && dfi_nullary_value_identity_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_nullary_disposition_specimen",
+      variant: "SingleAuthority",
+      parent: view.construction_mechanism
+    )
+    && dfi_nested_field_value_identity_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_scaffold_specimen",
+      field: "dissolves_to",
+      variant: "SingleAuthority",
+      parent: view.construction_mechanism
+    )
+}
+
+fn dfi_row_named(rows: std.types.List<v2.std.decl_index.DeclFact>, name: String) -> Bool {
+  match rows {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: r, tail: t } =>
+      r.qualified_name == concat(dfi_probe_subject, ".", name) || dfi_row_named(rows: t, name: name)
+  }
+}
+
+test fn w_data_initializer_projection_rows_cover_only_data_members() -> Bool {
+  let rows = dfi_probe_rows()
+  std.algebra.length(xs: rows) == 12
+    && dfi_row_named(rows: rows, name: "planted_scaffold_specimen")
+    && dfi_row_named(rows: rows, name: "planted_terminal_specimen")
+    && dfi_row_named(rows: rows, name: "planted_nullary_disposition_specimen")
+    && dfi_row_named(rows: rows, name: "planted_named_field_ref_specimen")
+    && dfi_row_named(rows: rows, name: "planted_plain_int_specimen")
+    && dfi_row_named(rows: rows, name: "local_a_scaffold")
+    && dfi_row_named(rows: rows, name: "local_a_shared_nullary")
+    && dfi_row_named(rows: rows, name: "local_b_scaffold")
+    && dfi_row_named(rows: rows, name: "mechanism_data_ref")
+    && dfi_row_named(rows: rows, name: "scaffold_with_data_ref")
+    && dfi_row_named(rows: rows, name: "local_record")
+    && dfi_row_named(rows: rows, name: "whole_declaration_anchor")
+    && !dfi_row_named(rows: rows, name: "uses_param_only")
+    && !dfi_row_named(rows: rows, name: "uses_local")
+    && !dfi_row_named(rows: rows, name: "LocalRecord")
+    && !dfi_row_named(rows: rows, name: "Disposition")
+}
+
+fn dfi_nullary_arm_identity_is(row: v2.std.decl_index.DeclFact, parent: String, arm: String) -> Bool {
+  v2.std.data_initializer_identity.data_initializer_is_nullary_projection(node: row.node)
+    && dfi_is(o: v2.std.data_initializer_identity.unique_record_constructor_variant_name_optional(record: row.node), want: arm)
+    && dfi_is_path(o: v2.std.data_initializer_identity.unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+    && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: row.node, label: "value_identity") {
+      std.optional.Absent => false
+      std.optional.Present { value: value } =>
+        v2.std.data_initializer_identity.value_projection_is_resolved_variant(node: value)
+          && dfi_is(o: v2.std.data_initializer_identity.unique_resolved_variant_name_optional(node: value), want: arm)
+          && dfi_is_path(o: v2.std.data_initializer_identity.unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+    }
+}
+
+fn dfi_b_side_row_of(name: String) -> std.optional.Optional<v2.std.decl_index.DeclFact> {
+  v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: dfi_b_side_rows_value,
+    path: dfi_path(dfi_probe_b_side, name)
+  )
+}
+
+test fn w_same_spelled_arm_identity_is_the_bound_declaration() -> Bool {
+  match dfi_row_of(name: "local_a_shared_nullary") {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      dfi_nullary_arm_identity_is(
+        row: row,
+        parent: concat(dfi_probe_carrier, ".CarrierA"),
+        arm: "SharedNullary"
+      )
+  }
+}
+
+test fn w_competing_same_spelled_arm_is_a_different_bound_declaration() -> Bool {
+  match dfi_row_of(name: "local_a_shared_nullary") {
+    std.optional.Absent => false
+    std.optional.Present { value: left } =>
+      match dfi_b_side_row_of(name: "local_b_shared_nullary") {
+        std.optional.Absent => false
+        std.optional.Present { value: right } =>
+          dfi_nullary_arm_identity_is(
+            row: left,
+            parent: concat(dfi_probe_carrier, ".CarrierA"),
+            arm: "SharedNullary"
+          )
+            && dfi_nullary_arm_identity_is(
+              row: right,
+              parent: concat(dfi_probe_carrier_b, ".CarrierB"),
+              arm: "SharedNullary"
+            )
+            && !v2.std.node.node_equal_ignoring_provenance(a: left.node, b: right.node)
+      }
+  }
+}
+
+test fn w_data_reference_field_value_gains_no_variant_identity() -> Bool {
+  match dfi_row_of(name: "scaffold_with_data_ref") {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      v2.std.data_initializer_identity.data_initializer_is_record_projection(node: row.node)
+        && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: row.node, label: "dissolves_to") {
+          std.optional.Absent => false
+          std.optional.Present { value: value } =>
+            dfi_is(o: v2.std.data_initializer_identity.projection_kind_lexeme_optional(node: value), want: "NotVariantValueProjection")
+              && dfi_absent(o: v2.std.data_initializer_identity.unique_resolved_variant_name_optional(node: value))
+              && dfi_absent(o: v2.std.data_initializer_identity.unique_record_constructor_variant_name_optional(record: value))
+        }
+  }
+}
+
+test fn w_std_structural_admission_admits_a_hand_built_projection_shape() -> Bool {
+  let hand_built_kind = v2.std.decl_index.DeclFact {
+    qualified_name: "x.y",
+    name: "y",
+    kind: v2.std.decl_index.FnItem,
+    node: dfi_atom(name: "DataInitializerRecordProjection"),
+    rel_path: "p"
+  }
+  let hand_built_node = v2.std.decl_index.DeclFact {
+    qualified_name: "x.y",
+    name: "y",
+    kind: v2.std.decl_index.DataItem,
+    node: dfi_atom(name: "NotAProjectionKind"),
+    rel_path: "p"
+  }
+  let hand_built_projection = v2.std.decl_index.DeclFact {
+    qualified_name: "x.y",
+    name: "y",
+    kind: v2.std.decl_index.DataItem,
+    node: dfi_atom(name: "DataInitializerRecordProjection"),
+    rel_path: "p"
+  }
+  match v2.std.data_initializer_identity.data_initializer_projection_structural_admit(fact: hand_built_kind) {
+    v2.std.data_initializer_identity.ProjectionRowKindNotDataItem { qualified_name: q } =>
+      q == "x.y"
+        && match v2.std.data_initializer_identity.data_initializer_projection_structural_admit(fact: hand_built_node) {
+          v2.std.data_initializer_identity.ProjectionRowKindUnrecognized { qualified_name: q2, projection_kind: k } =>
+            q2 == "x.y"
+              && dfi_is(o: k, want: "NotAProjectionKind")
+              && match v2.std.data_initializer_identity.data_initializer_projection_structural_admit(fact: hand_built_projection) {
+                v2.std.data_initializer_identity.ProjectionRowAdmitted { fact: admitted } =>
+                  admitted.qualified_name == "x.y"
+                    && admitted.name == "y"
+                    && admitted.rel_path == "p"
+                    && v2.std.data_initializer_identity.decl_fact_is_data_item(fact: admitted)
+                v2.std.data_initializer_identity.ProjectionRowKindNotDataItem { qualified_name: _, item: _ } => false
+                v2.std.data_initializer_identity.ProjectionRowKindUnrecognized { qualified_name: _, projection_kind: _ } => false
+              }
+          v2.std.data_initializer_identity.ProjectionRowAdmitted { fact: _ } => false
+          v2.std.data_initializer_identity.ProjectionRowKindNotDataItem { qualified_name: _, item: _ } => false
+        }
+    v2.std.data_initializer_identity.ProjectionRowAdmitted { fact: _ } => false
+    v2.std.data_initializer_identity.ProjectionRowKindUnrecognized { qualified_name: _, projection_kind: _ } => false
+  }
+}
+
+test fn w_projection_row_provenance_admits_a_rendition_of_a_written_row() -> Bool {
+  match dfi_row_of(name: "planted_scaffold_specimen") {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match dfi_probe_carrier_value {
+        std.optional.Absent => false
+        std.optional.Present { value: carrier } =>
+          match v2.compiler.data_initializer_projection.resolved_initializer_projection_provenance_admit(
+            projections: carrier,
+            candidate: (v2.std.decl_index.DeclFact {
+              qualified_name: "planted.rendition",
+              name: "planted-rendition-name",
+              kind: v2.std.decl_index.DataItem,
+              node: row.node,
+              rel_path: row.rel_path
+            })
+          ) {
+            v2.compiler.data_initializer_projection.ProjectionProvenanceAdmitted { fact: _ } => true
+            v2.compiler.data_initializer_projection.ProjectionProvenanceNotProduced { qualified_name: _, subject: _ } => false
+            v2.compiler.data_initializer_projection.ProjectionProvenanceStructurallyRefused { refusal: _ } => false
+          }
+      }
+  }
+}
+
+test fn w_projection_row_reader_refuses_a_row_the_producer_did_not_write() -> Bool {
+  match dfi_row_of(name: "planted_scaffold_specimen") {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match dfi_probe_carrier_value {
+        std.optional.Absent => false
+        std.optional.Present { value: carrier } =>
+          match v2.compiler.data_initializer_projection.resolved_initializer_projection_provenance_admit(projections: carrier, candidate: row) {
+            v2.compiler.data_initializer_projection.ProjectionProvenanceAdmitted { fact: admitted } =>
+              admitted.qualified_name == row.qualified_name
+                && admitted.name == row.name
+                && admitted.rel_path == row.rel_path
+                && match v2.compiler.data_initializer_projection.resolved_initializer_projection_provenance_admit(
+                  projections: carrier,
+                  candidate: (v2.std.decl_index.DeclFact {
+                    qualified_name: row.qualified_name,
+                    name: row.name,
+                    kind: row.kind,
+                    node: row.node,
+                    rel_path: "somewhere/else.dag"
+                  })
+                ) {
+                  v2.compiler.data_initializer_projection.ProjectionProvenanceNotProduced { qualified_name: q, subject: subject } =>
+                    q == row.qualified_name
+                      && subject == dfi_probe_subject
+                      && match v2.compiler.data_initializer_projection.resolved_initializer_projection_provenance_admit(
+                        projections: carrier,
+                        candidate: (v2.std.decl_index.DeclFact {
+                          qualified_name: "x.y",
+                          name: "y",
+                          kind: v2.std.decl_index.DataItem,
+                          node: dfi_atom(name: "DataInitializerRecordProjection"),
+                          rel_path: "p"
+                        })
+                      ) {
+                        v2.compiler.data_initializer_projection.ProjectionProvenanceNotProduced { qualified_name: q3, subject: s3 } =>
+                          q3 == "x.y" && s3 == dfi_probe_subject
+                        v2.compiler.data_initializer_projection.ProjectionProvenanceAdmitted { fact: f3 } => false
+                        v2.compiler.data_initializer_projection.ProjectionProvenanceStructurallyRefused { refusal: r3 } => false
+                      }
+                  v2.compiler.data_initializer_projection.ProjectionProvenanceAdmitted { fact: a2 } => false
+                  v2.compiler.data_initializer_projection.ProjectionProvenanceStructurallyRefused { refusal: r2 } => false
+                }
+            v2.compiler.data_initializer_projection.ProjectionProvenanceNotProduced { qualified_name: q1, subject: s1 } => false
+            v2.compiler.data_initializer_projection.ProjectionProvenanceStructurallyRefused { refusal: r1 } => false
+          }
+      }
+  }
+}
+
+test fn w_unique_projection_readers_refuse_a_duplicated_label() -> Bool {
+  let duplicated = dfi_record([
+    dfi_edge("constructor_identity", dfi_identity_of(parent: "p.a", arm: "Arm")),
+    dfi_edge("constructor_identity", dfi_identity_of(parent: "p.b", arm: "Other")),
+  ])
+  !v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: duplicated, label: "constructor_identity")
+    && dfi_absent(o: v2.std.data_initializer_identity.unique_record_constructor_parent_qualified_name_optional(record: duplicated))
+    && dfi_absent(o: v2.std.data_initializer_identity.unique_record_constructor_variant_name_optional(record: duplicated))
+    && match v2.std.data_initializer_identity.projection_named_child_optional(node: duplicated, label: "constructor_identity") {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
+    }
+}
+
+fn dfi_identity_of(parent: String, arm: String) -> v2.std.node.Node {
+  dfi_record([
+    dfi_edge(
+      label: "parent_type",
+      target: dfi_record([dfi_edge(label: "qualified_name", target: dfi_atom(name: parent))])
+    ),
+    dfi_edge(
+      label: "constructor",
+      target: dfi_record([dfi_edge(label: "variant_name", target: dfi_atom(name: arm))])
+    ),
+  ])
+}
+
+test fn w_producer_mints_each_projection_label_once() -> Bool {
+  match dfi_row_of(name: "planted_scaffold_specimen") {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: row.node, label: "constructor_identity")
+        && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: row.node, label: "bind") {
+          std.optional.Absent => false
+          std.optional.Present { value: bind } =>
+            v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: bind, label: "parent_type")
+              && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: bind, label: "field") {
+                std.optional.Absent => false
+                std.optional.Present { value: field } =>
+                  v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: field, label: "parent_qualified_name")
+                    && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: field, label: "arm")
+              }
+        }
+        && match dfi_row_of(name: "planted_nullary_disposition_specimen") {
+          std.optional.Absent => false
+          std.optional.Present { value: nullary } =>
+            v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: nullary.node, label: "value_identity")
+              && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: nullary.node, label: "constructor_identity")
+        }
+        && match dfi_row_of(name: "planted_named_field_ref_specimen") {
+          std.optional.Absent => false
+          std.optional.Present { value: named } =>
+            v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: named.node, label: "parent_type")
+              && match v2.std.data_initializer_identity.unique_record_field_projection_optional(record: named.node, label: "field") {
+                std.optional.Absent => false
+                std.optional.Present { value: field } =>
+                  v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: field, label: "constructor_identity")
+              }
+        }
+  }
+}
+
+fn dfi_relay_program() -> std.optional.Optional<DfiProgram> {
+  dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_relay)
+}
+
+fn dfi_probe_program() -> std.optional.Optional<DfiProgram> {
+  dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_subject)
+}
+
+data dfi_b_side_only_ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness> = [
+  dfi_probe_read(
+    text: dfi_carrier_b_source,
+    id: ^dfi_probe_carrier_b_artifact,
+    path: dfi_path_of(subject: dfi_probe_carrier_b)
+  ),
+  dfi_probe_read(
+    text: dfi_probe_b_side_source,
+    id: ^dfi_probe_b_side_artifact,
+    path: dfi_path_of(subject: dfi_probe_b_side)
+  ),
+]
+
+data dfi_b_side_only_program_value: std.optional.Optional<DfiProgram> = dfi_program_of(
+  ingest: dfi_b_side_only_ingest,
+  subject_text: dfi_probe_b_side
+)
+
+fn dfi_b_side_only_program() -> std.optional.Optional<DfiProgram> {
+  dfi_b_side_only_program_value
+}
+
+fn dfi_b_side_program() -> std.optional.Optional<DfiProgram> {
+  dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_b_side)
+}
+
+data dfi_twin_ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness> = [
+  dfi_probe_read(
+    text: dfi_carrier_source,
+    id: ^dfi_twin_carrier_artifact,
+    path: dfi_path_of(subject: dfi_probe_carrier)
+  ),
+  dfi_probe_read(
+    text: dfi_carrier_b_source,
+    id: ^dfi_twin_carrier_b_artifact,
+    path: dfi_path_of(subject: dfi_probe_carrier_b)
+  ),
+  dfi_probe_read(
+    text: dfi_relay_source,
+    id: ^dfi_twin_relay_artifact,
+    path: dfi_path_of(subject: dfi_probe_relay)
+  ),
+  dfi_probe_read(
+    text: dfi_subject_source,
+    id: ^dfi_twin_subject_artifact,
+    path: dfi_path_of(subject: dfi_probe_subject)
+  ),
+]
+
+data dfi_twin_program_value: std.optional.Optional<DfiProgram> = dfi_program_of(
+  ingest: dfi_twin_ingest,
+  subject_text: dfi_probe_subject
+)
+
+fn dfi_twin_program() -> std.optional.Optional<DfiProgram> {
+  dfi_twin_program_value
+}
+
+fn dfi_twin_leg(refused_fixture: DfiProgram) -> Bool {
+  match dfi_twin_program() {
+    std.optional.Absent => false
+    std.optional.Present { value: twin } =>
+      match dfi_produce_from(
+        resolved: refused_fixture.resolved,
+        checked: twin.checked,
+        subject_text: dfi_probe_subject
+      ) {
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused {
+          refusal: v2.compiler.data_initializer_projection.ProjectionCheckedTreeNotOfThisResolution { subject: twin_subject }
+        } => twin_subject == dfi_probe_subject
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: twin_other } => false
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: twin_projections } => false
+      }
+  }
+}
+
+test fn w_producer_refuses_a_subject_it_did_not_resolve() -> Bool {
+  match dfi_probe_program() {
+    std.optional.Absent => false
+    std.optional.Present { value: fixture } =>
+      match dfi_produce_from(
+        resolved: fixture.resolved,
+        checked: fixture.checked,
+        subject_text: "test.claim.decl_facts_reflection.probe.not_a_module"
+      ) {
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused {
+          refusal: v2.compiler.data_initializer_projection.ProjectionMemberAbsentFromIndex { qualified_name: qualified_name }
+        } =>
+          qualified_name.contains("test.claim.decl_facts_reflection.probe.not_a_module.")
+            && match dfi_relay_program() {
+              std.optional.Absent => false
+              std.optional.Present { value: relay } =>
+                match dfi_produce_from(
+                  resolved: relay.resolved,
+                  checked: relay.checked,
+                  subject_text: dfi_probe_relay
+                ) {
+                  v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused {
+                    refusal: v2.compiler.data_initializer_projection.ProjectionSubjectCarriesNoDeclarations { subject: subject }
+                  } => subject == dfi_probe_relay
+                  v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: _ } => false
+                  v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: _ } => false
+                }
+            }
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: _ } => false
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: _ } => false
+      }
+  }
+}
+
+test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bool {
+  match dfi_probe_program() {
+    std.optional.Absent => false
+    std.optional.Present { value: fixture } =>
+      dfi_twin_leg(refused_fixture: fixture)
+        && match dfi_b_side_only_program() {
+        std.optional.Absent => false
+        std.optional.Present { value: probe } =>
+          match dfi_produce_from(
+            resolved: fixture.resolved,
+            checked: probe.checked,
+            subject_text: dfi_probe_subject
+          ) {
+            v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused {
+              refusal: v2.compiler.data_initializer_projection.ProjectionCheckedTreeNotOfThisResolution { subject: subject }
+            } =>
+              subject == dfi_probe_subject
+                && match dfi_produce_from(
+                  resolved: fixture.resolved,
+                  checked: dfi_unfacted(checked: fixture.checked),
+                  subject_text: dfi_probe_subject
+                ) {
+                  v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused {
+                    refusal: v2.compiler.data_initializer_projection.ProjectionMemberTypeUnresolved {
+                      qualified_name: qualified_name,
+                      site: site,
+                      cause: cause
+                    }
+                  } =>
+                    qualified_name == concat(dfi_probe_subject, ".planted_scaffold_specimen")
+                  v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: other_refusal } => false
+                  v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: other_projections } => false
+                }
+            v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: first_refusal } => false
+            v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: first_projections } => false
+          }
+      }
+  }
 }

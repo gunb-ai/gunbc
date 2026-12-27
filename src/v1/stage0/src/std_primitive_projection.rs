@@ -3,8 +3,7 @@
 
 use self::PrimitiveProjectionAnswer::*;
 use self::ProjectionFidelity::*;
-pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -23,7 +22,7 @@ pub fn primitive_identity_slug_prefix() -> String {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PrimitiveIdentity {
-    pub slug: NonEmptyStr,
+    pub slug: crate::std_types::NonEmptyStr,
 }
 
 pub fn primitive_identity_slug(name: String) -> Rc<PrimitiveIdentity> {
@@ -37,8 +36,8 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
         let slug = identity.slug.clone();
         v1_rt::substring(
             &slug,
-            crate::std_integer::nat_to_int(v1_rt::string_length(&primitive_identity_slug_prefix())),
-            crate::std_integer::nat_to_int(v1_rt::string_length(&slug)),
+            v1_rt::string_length(&primitive_identity_slug_prefix()),
+            v1_rt::string_length(&slug),
         )
     }
 }
@@ -48,10 +47,12 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
 pub enum ProjectionFidelity {
     HostRealizedSeam,
     ModeledProjection,
-    DivergentProjection { divergence: NonEmptyStr },
+    DivergentProjection {
+        divergence: crate::std_types::NonEmptyStr,
+    },
 }
 impl ProjectionFidelity {
-    pub fn divergence(&self) -> NonEmptyStr {
+    pub fn divergence(&self) -> crate::std_types::NonEmptyStr {
         match self {
             ProjectionFidelity::HostRealizedSeam => panic!("no divergence on unit variant"),
             ProjectionFidelity::ModeledProjection => panic!("no divergence on unit variant"),
@@ -65,7 +66,7 @@ impl ProjectionFidelity {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PrimitiveProjection {
     pub primitive: Rc<PrimitiveIdentity>,
-    pub declaration: Rc<DeclarationRef>,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
     pub fidelity: Rc<ProjectionFidelity>,
 }
 
@@ -78,7 +79,7 @@ pub enum PrimitiveProjectionAnswer {
     },
     DeclarationProjectsNoPrimitive,
     DeclarationPrimitiveUndisposed {
-        authored_symbol: NonEmptyStr,
+        authored_symbol: crate::std_types::NonEmptyStr,
     },
 }
 
@@ -217,42 +218,6 @@ pub fn primitive_filesystem_read() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_module_declaration_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("module_declaration_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_import_resolution_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("import_resolution_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_reference_resolution_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("reference_resolution_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_dependency_resolution_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("dependency_resolution_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn never_type_declaration() -> Rc<DeclarationRef> {
     thread_local! {
         static CACHED: Rc<DeclarationRef> = {
@@ -294,6 +259,15 @@ pub fn primitive_list_push() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
             primitive_identity_slug("list_push".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_dependency_resolution_facts_accounted() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("dependency_resolution_facts_accounted".to_string())
         };
     }
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
@@ -434,15 +408,6 @@ pub fn primitive_machine_word_native_operate() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_compile_dag_diagnostic_census() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("compile_dag_diagnostic_census".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_replace() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -569,33 +534,6 @@ pub fn primitive_toolchain_home_interference_probe() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_emit_host_native_cache_evict() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("emit_host_native_cache_evict".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_compile_dag_multi_module_fixture() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("compile_dag_multi_module_fixture".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_claim_scope_dag_multi_module_fixture() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("claim_scope_dag_multi_module_fixture".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_shell_transport_operation_rows() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -702,6 +640,12 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
+            primitive_dependency_resolution_facts_accounted(),
+            "v2.lens.module_graph".to_string(),
+            "dependency_resolution_facts_accounted".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
             primitive_shell_materialize_operation_argv(),
             "std.operation_argv".to_string(),
             "shell_materialize_operation_argv".to_string(),
@@ -771,36 +715,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_filesystem_read(),
             "v2.std.live_read".to_string(),
             "filesystem_read".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_module_declaration_facts(),
-            "v2.lens.module_graph".to_string(),
-            "module_declaration_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_import_resolution_facts(),
-            "v2.lens.module_graph".to_string(),
-            "import_resolution_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_reference_resolution_facts(),
-            "v2.lens.module_graph".to_string(),
-            "reference_resolution_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_dependency_resolution_facts(),
-            "v2.lens.module_graph".to_string(),
-            "dependency_resolution_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_compile_dag_diagnostic_census(),
-            "gunbc.compile_diagnostic_census".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
@@ -888,24 +802,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
-            primitive_emit_host_native_cache_evict(),
-            "extdeps.realization.emit_on_demand_host".to_string(),
-            "emit_host_native_cache_evict".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_compile_dag_multi_module_fixture(),
-            "gunbc.instruments.multi_module_compile_fixture".to_string(),
-            "compile_dag_multi_module_fixture".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_claim_scope_dag_multi_module_fixture(),
-            "gunbc.instruments.multi_module_compile_fixture".to_string(),
-            "claim_scope_dag_multi_module_fixture".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
             primitive_shell_transport_operation_rows(),
             "gunbc.compile_diagnostic_census".to_string(),
             "shell_transport_operation_rows".to_string(),
@@ -976,6 +872,40 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             }),
         ),
     ])
+}
+
+pub fn primitive_projection_row_for_primitive(
+    primitive: Rc<PrimitiveIdentity>,
+) -> Option<Rc<PrimitiveProjection>> {
+    {
+        let matching = primitive_projection_roster().iter().cloned().fold(
+            0,
+            |acc: i64, row: Rc<PrimitiveProjection>| {
+                if (row.primitive.slug.clone() == primitive.slug.clone()) {
+                    v1_rt::int_add(acc, 1)
+                } else {
+                    acc
+                }
+            },
+        );
+        if (matching.clone() == 1) {
+            primitive_projection_roster().iter().cloned().fold(
+                std::option::Option::None,
+                |acc: _, row: Rc<PrimitiveProjection>| match acc.clone() {
+                    Some(_) => acc.clone(),
+                    std::option::Option::None => {
+                        if (row.primitive.slug.clone() == primitive.slug.clone()) {
+                            Some(row.clone())
+                        } else {
+                            acc.clone()
+                        }
+                    }
+                },
+            )
+        } else {
+            std::option::Option::None
+        }
+    }
 }
 
 pub fn primitive_projection_row_for_declaration(

@@ -1,51 +1,31 @@
 module extdeps.iproute2.ip_address
 
-import std.types { Bool, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man8/ip-address.8.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.iproute2.ip_address",
       decl_name: "ip_binary_path",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data ip_binary_path: NonEmptyStr = "/usr/sbin/ip"
+data ip_binary_path: std.types.NonEmptyStr = "/usr/sbin/ip"
 
-// ip-address(8) from iproute2. THREE OPERATIONS AND ONE OF THEM IS A WRITE TO A PRODUCTION HOST,
-// which is the fact this module exists to make visible rather than convenient.
-//
-// A secondary address added to a live interface changes that host's L3 identity for as long as it
-// is there. `ip addr add` is not idempotent in the way a converge wants -- a second add of the
-// same address exits nonzero with "File exists" -- so the caller reads Show first and decides,
-// rather than adding blind and swallowing the failure. That is why Show is here at all: without
-// it the only way to make add idempotent is to ignore its exit status, which is the fail-open §5
-// refuses.
-//
-// Delete is the paired release and it is NOT optional for the caller: an address left behind
-// outliers the run that placed it and belongs to nobody. The lifetime belongs in a lease at the
-// consumer, not in a comment here, because this module cannot see whether the caller crashed.
-//
-// The `dev` argument is an interface name and the address is CIDR: both are interpolated as
-// declared inputs, never assembled from a literal in the caller.
 service iproute2.IpAddress {
   operation ShowDevice {
     requires none
-    input { device: NonEmptyStr }
+    input { device: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -59,7 +39,7 @@ service iproute2.IpAddress {
 
   operation AddSecondary {
     requires none
-    input { device: NonEmptyStr, cidr: NonEmptyStr }
+    input { device: std.types.NonEmptyStr, cidr: std.types.NonEmptyStr }
     output { body: String from "stdout", transport_stderr: String from "stderr", success: Bool from "exit_success" }
     transport shell {
       argv: ["ip", "addr", "add", "{cidr}", "dev", "{device}"]
@@ -72,7 +52,7 @@ service iproute2.IpAddress {
 
   operation DeleteSecondary {
     requires none
-    input { device: NonEmptyStr, cidr: NonEmptyStr }
+    input { device: std.types.NonEmptyStr, cidr: std.types.NonEmptyStr }
     output { body: String from "stdout", transport_stderr: String from "stderr", success: Bool from "exit_success" }
     transport shell {
       argv: ["ip", "addr", "del", "{cidr}", "dev", "{device}"]

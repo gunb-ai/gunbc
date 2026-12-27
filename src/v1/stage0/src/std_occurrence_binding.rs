@@ -3,9 +3,8 @@
 
 use self::OccurrenceBindingFoldState::*;
 use self::OccurrenceBindingResult::*;
-pub use crate::std_algebra::{list_reverse, FreeMonoid};
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -13,30 +12,11 @@ use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "N: Clone + serde::Serialize",
-    deserialize = "N: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ContainmentPath<N: Clone> {
-    pub ancestors: Rc<FreeMonoid<N>>,
+    pub ancestors: Rc<crate::std_algebra::FreeMonoid<N>>,
     pub terminal: N,
     pub _phantom: std::marker::PhantomData<N>,
-}
-
-impl<N: Clone + std::fmt::Debug> std::fmt::Debug for ContainmentPath<N> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ContainmentPath")
-            .field("ancestors", &self.ancestors)
-            .field("terminal", &self.terminal)
-            .finish()
-    }
-}
-
-impl<N: Clone + PartialEq> PartialEq for ContainmentPath<N> {
-    fn eq(&self, other: &Self) -> bool {
-        self.ancestors == other.ancestors && self.terminal == other.terminal
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -58,32 +38,12 @@ pub struct OccurrenceBinding<N: Clone> {
     pub _phantom: std::marker::PhantomData<N>,
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "N: Clone + serde::Serialize",
-    deserialize = "N: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AmbiguousBindingCandidates<N: Clone> {
     pub first: Rc<BindingCandidate<N>>,
     pub second: Rc<BindingCandidate<N>>,
-    pub rest: Rc<FreeMonoid<Rc<BindingCandidate<N>>>>,
+    pub rest: Rc<crate::std_algebra::FreeMonoid<Rc<BindingCandidate<N>>>>,
     pub _phantom: std::marker::PhantomData<N>,
-}
-
-impl<N: Clone + std::fmt::Debug> std::fmt::Debug for AmbiguousBindingCandidates<N> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AmbiguousBindingCandidates")
-            .field("first", &self.first)
-            .field("second", &self.second)
-            .field("rest", &self.rest)
-            .finish()
-    }
-}
-
-impl<N: Clone + PartialEq> PartialEq for AmbiguousBindingCandidates<N> {
-    fn eq(&self, other: &Self) -> bool {
-        self.first == other.first && self.second == other.second && self.rest == other.rest
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -101,11 +61,7 @@ pub enum OccurrenceBindingResult<N: Clone> {
     },
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "N: Clone + serde::Serialize",
-    deserialize = "N: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum OccurrenceBindingFoldState<N: Clone> {
     OccurrenceBindingFoldZero,
@@ -115,7 +71,7 @@ pub enum OccurrenceBindingFoldState<N: Clone> {
     OccurrenceBindingFoldMany {
         first: Rc<BindingCandidate<N>>,
         second: Rc<BindingCandidate<N>>,
-        rest_reversed: Rc<FreeMonoid<Rc<BindingCandidate<N>>>>,
+        rest_reversed: Rc<crate::std_algebra::FreeMonoid<Rc<BindingCandidate<N>>>>,
     },
 }
 impl<N: Clone> OccurrenceBindingFoldState<N> {
@@ -134,121 +90,47 @@ impl<N: Clone> OccurrenceBindingFoldState<N> {
     }
 }
 
-impl<N: Clone + std::fmt::Debug> std::fmt::Debug for OccurrenceBindingFoldState<N> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::OccurrenceBindingFoldZero => f.write_str("OccurrenceBindingFoldZero"),
-            Self::OccurrenceBindingFoldOne { first } => f
-                .debug_struct("OccurrenceBindingFoldOne")
-                .field("first", first)
-                .finish(),
-            Self::OccurrenceBindingFoldMany {
-                first,
-                second,
-                rest_reversed,
-            } => f
-                .debug_struct("OccurrenceBindingFoldMany")
-                .field("first", first)
-                .field("second", second)
-                .field("rest_reversed", rest_reversed)
-                .finish(),
-        }
-    }
-}
-
-impl<N: Clone + PartialEq> PartialEq for OccurrenceBindingFoldState<N> {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::OccurrenceBindingFoldZero, Self::OccurrenceBindingFoldZero) => true,
-            (
-                Self::OccurrenceBindingFoldOne { first: a_first },
-                Self::OccurrenceBindingFoldOne { first: b_first },
-            ) => a_first == b_first,
-            (
-                Self::OccurrenceBindingFoldMany {
-                    first: a_first,
-                    second: a_second,
-                    rest_reversed: a_rest_reversed,
-                },
-                Self::OccurrenceBindingFoldMany {
-                    first: b_first,
-                    second: b_second,
-                    rest_reversed: b_rest_reversed,
-                },
-            ) => a_first == b_first && a_second == b_second && a_rest_reversed == b_rest_reversed,
-            _ => false,
-        }
-    }
-}
-
 pub fn occurrence_binding_from_candidates<N: Clone>(
     occurrence: Rc<BindingOccurrence<N>>,
-    candidates: Rc<FreeMonoid<Rc<BindingCandidate<N>>>>,
+    candidates: Rc<crate::std_algebra::FreeMonoid<Rc<BindingCandidate<N>>>>,
 ) -> Rc<OccurrenceBindingResult<N>> {
     {
-        let state = candidates.iter().cloned().fold(
-            Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldZero),
-            |state: Rc<OccurrenceBindingFoldState<N>>, candidate: Rc<BindingCandidate<N>>| {
-                match (*state).clone() {
-                    OccurrenceBindingFoldState::OccurrenceBindingFoldZero => {
-                        Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldOne {
-                            first: candidate.clone(),
-                        })
-                    }
-                    OccurrenceBindingFoldState::OccurrenceBindingFoldOne {
-                        first: first, ..
-                    } => Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldMany {
-                        first: first.clone(),
-                        second: candidate.clone(),
-                        rest_reversed: Rc::new(vec![]),
-                    }),
-                    OccurrenceBindingFoldState::OccurrenceBindingFoldMany {
-                        first,
-                        second,
-                        rest_reversed,
-                        ..
-                    } => Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldMany {
-                        first: first.clone(),
-                        second: second.clone(),
-                        rest_reversed: Rc::new({
-                            let mut __cons_v = (*rest_reversed.clone()).clone();
-                            __cons_v.insert(0, candidate.clone());
-                            __cons_v
-                        }),
-                    }),
-                }
-            },
-        );
+        let state = candidates.iter().cloned().fold(Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldZero), |state: Rc<OccurrenceBindingFoldState<N>>, candidate: Rc<BindingCandidate<N>>| match (*state).clone() {
+    crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldZero => Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldOne {
+    first: candidate.clone(),
+}),
+    crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldOne { first: first, .. } => Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldMany {
+    first: first.clone(),
+    second: candidate.clone(),
+    rest_reversed: Rc::new(vec![]),
+}),
+    crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldMany { first, second, rest_reversed, .. } => Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldMany {
+    first: first.clone(),
+    second: second.clone(),
+    rest_reversed: Rc::new({ let mut __cons_v = (*rest_reversed.clone()).clone(); __cons_v.insert(0, candidate.clone()); __cons_v }),
+}),
+});
         match (*state.clone()).clone() {
-            OccurrenceBindingFoldState::OccurrenceBindingFoldZero => {
-                Rc::new(OccurrenceBindingResult::OccurrenceUnbound {
-                    occurrence: occurrence.clone(),
-                })
-            }
-            OccurrenceBindingFoldState::OccurrenceBindingFoldOne { first: first, .. } => {
-                Rc::new(OccurrenceBindingResult::OccurrenceBound {
-                    binding: Rc::new(OccurrenceBinding {
-                        occurrence: occurrence.clone(),
-                        candidate: first.clone(),
-                        _phantom: std::marker::PhantomData,
-                    }),
-                })
-            }
-            OccurrenceBindingFoldState::OccurrenceBindingFoldMany {
-                first,
-                second,
-                rest_reversed,
-                ..
-            } => Rc::new(OccurrenceBindingResult::OccurrenceAmbiguous {
-                occurrence: occurrence.clone(),
-                candidates: Rc::new(AmbiguousBindingCandidates {
-                    first: first.clone(),
-                    second: second.clone(),
-                    rest: crate::std_algebra::list_reverse(rest_reversed.clone()),
-                    _phantom: std::marker::PhantomData,
-                }),
-            }),
-        }
+    crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldZero => Rc::new(OccurrenceBindingResult::OccurrenceUnbound {
+    occurrence: occurrence.clone(),
+}),
+    crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldOne { first: first, .. } => Rc::new(OccurrenceBindingResult::OccurrenceBound {
+    binding: Rc::new(OccurrenceBinding {
+    occurrence: occurrence.clone(),
+    candidate: first.clone(),
+    _phantom: std::marker::PhantomData,
+}),
+}),
+    crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldMany { first, second, rest_reversed, .. } => Rc::new(OccurrenceBindingResult::OccurrenceAmbiguous {
+    occurrence: occurrence.clone(),
+    candidates: Rc::new(AmbiguousBindingCandidates {
+    first: first.clone(),
+    second: second.clone(),
+    rest: crate::std_algebra::list_reverse(rest_reversed.clone()),
+    _phantom: std::marker::PhantomData,
+}),
+}),
+}
     }
 }
 

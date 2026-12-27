@@ -1,0 +1,42 @@
+module test.claim.qualified_imports.service_receiver_witness
+
+fn receiver_probe(body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      content: "module receiver_probe\nfn read(path: String) -> Bool { " + body + " }\n"
+    )
+  )
+}
+
+test fn selected_receiver_keeps_the_service_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: receiver_probe(body: "extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).success"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn whole_module_receiver_keeps_the_dotted_service_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: receiver_probe(body: "extdeps.shell.shell.Test.IsExecutable(path: path as std.types.FilePath).executable"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn a_loaded_service_does_not_validate_a_different_owner() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: receiver_probe(body: "extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).success && extdeps.shell.Filesystem.Read(path: path).success"),
+    classes: ["UnresolvedQualifiedReference"],
+    k: 1
+  )
+}
+
+test fn qualified_cast_reaches_the_refinement_without_a_bare_mention() -> Bool {
+  let path = "rehearsal" as std.types.FilePath
+  (path as String) == "rehearsal"
+}

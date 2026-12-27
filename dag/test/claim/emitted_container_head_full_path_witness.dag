@@ -1,0 +1,82 @@
+module test.claim.emitted_container_head_full_path_witness
+
+data chfp_bare_program: String = "module test.claim.chfp_pair\nimport std.types \{ List, Map, Set, String, Int \}\ntype PairFields {\n  tags: List<String>\n  bucket: Set<String>\n  bucket_map: Map<String, Int>\n  nested: Map<String, List<Int>>\n}\nfn pair_list(xs: List<Int>) -> List<Int> { xs }\nfn pair_set(xs: Set<String>) -> Set<String> { xs }\nfn pair_map(m: Map<String, Int>) -> Map<String, Int> { m }\nfn pair_nested(m: Map<String, List<Int>>) -> Map<String, List<Int>> { m }\nfn pair_fields_count(f: PairFields) -> Int { 0 }\n"
+
+data chfp_full_path_program: String = "module test.claim.chfp_pair\nimport std.types \{ List, Map, Set, String, Int \}\ntype PairFields {\n  tags: std.types.List<String>\n  bucket: std.types.Set<String>\n  bucket_map: std.types.Map<String, Int>\n  nested: std.types.Map<String, std.types.List<Int>>\n}\nfn pair_list(xs: std.types.List<Int>) -> std.types.List<Int> { xs }\nfn pair_set(xs: std.types.Set<String>) -> std.types.Set<String> { xs }\nfn pair_map(m: std.types.Map<String, Int>) -> std.types.Map<String, Int> { m }\nfn pair_nested(m: std.types.Map<String, std.types.List<Int>>) -> std.types.Map<String, std.types.List<Int>> { m }\nfn pair_fields_count(f: PairFields) -> Int { 0 }\n"
+
+data chfp_shared_lowering: List<String> = [
+  "tags: Rc<Vec<String>>",
+  "fn pair_list(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>",
+  "fn pair_set(xs: Rc<BTreeSet<String>>) -> Rc<BTreeSet<String>>",
+  "fn pair_map(m: Rc<HashMap<String, i64>>) -> Rc<HashMap<String, i64>>",
+  "fn pair_nested(m: Rc<HashMap<String, Rc<Vec<i64>>>>) -> Rc<HashMap<String, Rc<Vec<i64>>>>"
+]
+
+data chfp_no_path_leakage: List<String> = [
+  "std.types.List",
+  "std.types.Map",
+  "std.types.Set"
+]
+
+fn chfp_row_for(content: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content)
+    ),
+    "src/test_claim_chfp_pair.rs",
+    chfp_shared_lowering,
+    chfp_no_path_leakage
+  )
+}
+
+test data container_head_full_path_bare_side_lowers: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  chfp_row_for(content: chfp_bare_program)
+
+test data container_head_full_path_full_path_side_lowers: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  chfp_row_for(content: chfp_full_path_program)
+
+test data container_head_full_path_pair_is_one_emission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    chfp_row_for(content: chfp_bare_program),
+    chfp_row_for(content: chfp_full_path_program)
+  ])
+
+test data foreign_homonym_full_path_keeps_its_own_representation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.chfp_homonym\ntype List<T> {\n  head: T\n}\ntype Map<K, V> {\n  key: K\n  only: V\n}\ntype Set<T> {\n  sole: T\n}\ntype HomonymCarrier {\n  items: test.claim.chfp_homonym.List<Int>\n}\nfn probe_list(xs: test.claim.chfp_homonym.List<Int>) -> test.claim.chfp_homonym.List<Int> { xs }\nfn probe_map(m: test.claim.chfp_homonym.Map<String, Int>) -> test.claim.chfp_homonym.Map<String, Int> { m }\nfn probe_set(s: test.claim.chfp_homonym.Set<String>) -> test.claim.chfp_homonym.Set<String> { s }\n")
+    ),
+    "src/test_claim_chfp_homonym.rs",
+    ["List<i64>", "Map<String, i64>", "Set<String>"],
+    ["Rc<Vec<i64>>", "Rc<HashMap<String, i64>>", "Rc<BTreeSet<String>>"]
+  )
+
+test data partial_function_qualified_return_keeps_the_bare_shape: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.chfp_partial_function\ntype Node {\n  name: String\n}\ntype InferredFacts {\n  marks: List<String>\n}\nfn probe_pf(f: std.algebra.PartialFunction<Node, InferredFacts>) -> std.algebra.PartialFunction<Node, InferredFacts> { f }\n")
+    ),
+    "src/test_claim_chfp_partial_function.rs",
+    ["PartialFunction<Rc<Node>, Rc<InferredFacts>>"],
+    ["std.algebra.PartialFunction<"]
+  )
+
+test data partial_function_production_qualified_return_emits_the_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.chfp_pf_prod\nimport std.types \{ List, Map, String, Int \}\ntype Node {\n  name: String\n}\ntype InferredFacts {\n  marks: List<String>\n}\nfn lookup_in_entries(entries: Map<Node, List<InferredFacts>>, key: Node) -> std.optional.Optional<InferredFacts> { std.optional.Absent }\nfn facts_partial_function_of_index(index: Map<Node, List<InferredFacts>>) -> std.algebra.PartialFunction<Node, InferredFacts> {\n  std.algebra.PartialFunction { lookup: fn(key) { lookup_in_entries(entries: index, key: key) } }\n}\n")
+    ),
+    "src/test_claim_chfp_pf_prod.rs",
+    ["fn facts_partial_function_of_index(index: Rc<HashMap<Rc<Node>, Rc<Vec<Rc<InferredFacts>>>>>) -> Rc<PartialFunction<Rc<Node>, Rc<InferredFacts>>>"],
+    ["std.types.Map", "std.types.List", "std.algebra.PartialFunction<"]
+  )
+
+test data partial_function_production_bare_return_emits_the_record_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.chfp_pf_prod\nimport std.types \{ List, Map, String, Int \}\nimport std.algebra \{ PartialFunction \}\ntype Node {\n  name: String\n}\ntype InferredFacts {\n  marks: List<String>\n}\nfn lookup_in_entries(entries: Map<Node, List<InferredFacts>>, key: Node) -> std.optional.Optional<InferredFacts> { std.optional.Absent }\nfn facts_partial_function_of_index(index: Map<Node, List<InferredFacts>>) -> PartialFunction<Node, InferredFacts> {\n  std.algebra.PartialFunction { lookup: fn(key) { lookup_in_entries(entries: index, key: key) } }\n}\n")
+    ),
+    "src/test_claim_chfp_pf_prod.rs",
+    ["fn facts_partial_function_of_index(index: Rc<HashMap<Rc<Node>, Rc<Vec<Rc<InferredFacts>>>>>) -> Rc<PartialFunction<Rc<Node>, Rc<InferredFacts>>>"],
+    ["std.types.Map", "std.types.List", "std.algebra.PartialFunction<"]
+  )

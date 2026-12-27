@@ -1,31 +1,19 @@
 module extdeps.docker.container_stats
 
-import extdeps.ietf.http_semantics { GET }
-import std.types { Timestamp, Int, Float }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size, byte_size_count, Nanosecond, nanosecond, nanosecond_count, Microsecond }
-import extdeps.docker.endpoint { docker_default_endpoint }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.ietf.http_semantics { GET }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { decl_ref, decl_field_ref, DeclarationRef, WholeDeclaration }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.docker.com/engine/api/v1.47"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.docker.container_stats",
       decl_name: "docker.ContainerStats",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -34,31 +22,31 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type CpuStats {
   cpu_usage: CpuUsage
-  system_cpu_usage: Nanosecond
-  online_cpus: Nat
+  system_cpu_usage: std.measure.Nanosecond
+  online_cpus: std.nat.Nat
   cpu_percent: Float?
 }
 
 type CpuUsage {
-  total_usage: Nanosecond
-  percpu_usage: List<Nanosecond>?
-  usage_in_kernelmode: Nanosecond
-  usage_in_usermode: Nanosecond
+  total_usage: std.measure.Nanosecond
+  percpu_usage: List<std.measure.Nanosecond>?
+  usage_in_kernelmode: std.measure.Nanosecond
+  usage_in_usermode: std.measure.Nanosecond
 }
 
 type MemoryStats {
-  usage: ByteSize
-  max_usage: ByteSize
-  limit: ByteSize
-  failcnt: Nat?
+  usage: std.measure.ByteSize
+  max_usage: std.measure.ByteSize
+  limit: std.measure.ByteSize
+  failcnt: std.nat.Nat?
 }
 
 type PidStats {
-  current: Nat?
+  current: std.nat.Nat?
 }
 
 type ContainerStats {
-  read: Timestamp
+  read: std.types.Timestamp
   pids_stats: PidStats?
   blkio_stats: BlkioStats?
   cpu_stats: CpuStats
@@ -76,18 +64,18 @@ type BlkioStats {
 
 type BlkioValue {
   op: String
-  value: Nat
+  value: std.nat.Nat
 }
 
 type NetworkStats {
-  rx_bytes: ByteSize
-  rx_packets: Nat
-  rx_errors: Nat
-  rx_dropped: Nat
-  tx_bytes: ByteSize
-  tx_packets: Nat
-  tx_errors: Nat
-  tx_dropped: Nat
+  rx_bytes: std.measure.ByteSize
+  rx_packets: std.nat.Nat
+  rx_errors: std.nat.Nat
+  rx_dropped: std.nat.Nat
+  tx_bytes: std.measure.ByteSize
+  tx_packets: std.nat.Nat
+  tx_errors: std.nat.Nat
+  tx_dropped: std.nat.Nat
 }
 
 type DockerContainerNetworkInterfaceStats {
@@ -101,7 +89,7 @@ type Networks {
 
 service docker.ContainerStats {
   config {
-    endpoint: docker_default_endpoint
+    endpoint: extdeps.docker.endpoint.docker_default_endpoint
   }
 
   operation GetStats {
@@ -115,7 +103,7 @@ service docker.ContainerStats {
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/containers/\{container_id\}/stats",
       query: { stream: stream }
     }
@@ -127,35 +115,35 @@ service docker.ContainerStats {
   }
 }
 
-data cpu_percent_ratio_carrier_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_field_ref(
+data cpu_percent_ratio_carrier_frontier_rows: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_field_ref(
       module_path: "extdeps.docker.container_stats",
       decl_name: "ContainerStats",
       field_name: "cpu_percent",
     ),
     reason: "cpu_percent: Float? is a percentage/ratio without a Measure<Quantity, Scale, M> carrier; bare Float cannot encode unit semantics (is it 0–1 normalized or 0–100 scale?); fail-closed violation on unit-modeling",
-    dissolution: unbound_dissolution(description: "Ratio or PercentagePoint typed alias lands in std/measure"),
+    dissolution: std.dissolution.unbound_dissolution(description: "Ratio or PercentagePoint typed alias lands in std/measure"),
   )
 ]
 
-data container_stats_error_responses_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.docker.container_stats", decl_name: "Stats"),
+data container_stats_error_responses_frontier_rows: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.docker.container_stats", decl_name: "Stats"),
     reason: "Error responses (404 => String, 500 => String) collapse distinct error shapes (not-found vs server error) to opaque string, violating fail-closed (errors must be typed and located with structured diagnostics). Docker API returns JSON error objects with reason/message; should be modeled as ErrorDetail coproduct or structured record (NotFound | ServerError variants with message and optional retry info)",
-    dissolution: unbound_dissolution(description: "typed error response variants land in extdeps/docker or extdeps/github.errors pattern applied here"),
+    dissolution: std.dissolution.unbound_dissolution(description: "typed error response variants land in extdeps/docker or extdeps/github.errors pattern applied here"),
   )
 ]
 
-fn container_stats_memory_usage(stats: ContainerStats) -> ByteSize {
+fn container_stats_memory_usage(stats: ContainerStats) -> std.measure.ByteSize {
   stats.memory_stats.usage
 }
 
-fn container_stats_cpu_usage_total(stats: ContainerStats) -> Nanosecond {
+fn container_stats_cpu_usage_total(stats: ContainerStats) -> std.measure.Nanosecond {
   stats.cpu_stats.cpu_usage.total_usage
 }
 
-fn container_stats_online_cpus(stats: ContainerStats) -> Nat {
+fn container_stats_online_cpus(stats: ContainerStats) -> std.nat.Nat {
   stats.cpu_stats.online_cpus
 }
 

@@ -1,361 +1,122 @@
-// ONE ROSTER OF ENGINE REPLICAS: ONE PROFILE PER ENGINE REPLICA THAT RUNS.
-//
-// THE DUPLICATION THIS KILLS. Before this module the facts about "what replica runs where" stood in several
-// places at once: srv1's two vLLM replicas in gunbc.serving.srv1_serving_replica_layout (whose comments
-// spelled which card is the Max-Q and which the Workstation Edition), the per-replica anchors in
-// gunbc.serving.serving_capacity_anchor (which re-spelled engine, host, context, cold prefill and the warm
-// ladder per row), and the per-host Strata hardware in gunbc.serving.serving_layout's device rows. Nothing
-// agreed by construction; each new consumer picked a copy. This module is that ONE ROSTER: one profile per
-// engine replica -- a deployment on its GPU group on its host -- with every field you would fill when
-// launching it. The anchor builders, srv1's unit-spec roster and the choice selector READ these rows;
-// none of them restates a figure.
-//
-// WHAT IS NOT A COPY HERE. A profile never carries a number this module invents: cards come from the
-// serving_layout grant's device rows, bytes from serving_host_memory rows, srv1's pair figures from
-// srv1_topology_comparison, the context cap from serving_context_cap, engine flags from the launch rows
-// (srv1_serving_launch's, StrataServeFlags'), host identities from gunbc.fleet.fleet_host_identity, and
-// engine kind is a typed vocabulary, not a string. A field no one has read is Absent with a read
-// obligation, and an ASSUMPTION -- a borrowed digest, a declined measurement -- rides on a
-// CitedFigureStanding (extdeps.external_authority) with the assumption written out, never baked into the
-// figure.
-//
-// WHAT A PROFILE IS NOT. It is not a serving layout: gunbc.serving.serving_layout folds a host's RAM budget
-// from live readings and hands out grants; a profile NAMES that host's layout row and asks it for the
-// grant. It is not a benchmark cell (serving_benchmark_cell_plan plans an instrument and its one controlled
-// observation; a profile names what to launch). It is not a launch receipt (a profile describes intent and
-// readings, never a run). And it is not a decision: the selector that trades these rows against host cost
-// lives in gunbc.serving.serving_replica_choice, the way product.fleet_operating_point is separate from
-// the supply rows it chooses among.
-
 module gunbc.serving.serving_replica_profile
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat, nat_ceil_div }
-import std.optional { Optional, Present, Absent }
-import std.measure {
-  ByteSize, Millisecond, MoneyAmountMicro, PositiveMeasureCountBuilt, PositiveMeasureCountRefused,
-  PositiveSlotCount, TokenCount, TokensPerSecond, Watt,
-  byte_size, byte_size_count, millisecond, money_amount_micro, positive_slot_count,
-  positive_measure_count, positive_measure_count_from_int, positive_slot_count_value, token_count,
-  tokens_per_second, tokens_per_second_count, watt_count,
-}
-import std.algebra { string_contains }
-import std.integer { nat_to_int }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_identity }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
-import extdeps.huggingface.hub { HubRepoId }
-import extdeps.strata.serve_flags {
-  StrataServeFlags, StrataLaunchParameters, strata_launch_with_parallel,
-  StrataConversationCache, StrataConversationCacheBudget, StrataConversationCacheOff,
-  StrataConversationCacheUnset, strata_conversation_cache_words,
-  strata_parallel_minimum_slots,
-  // The two standings the read obligation is composed from, and the fleet receipt beside them: the
-  // upstream's own answer stays in extdeps, and what OUR hosts run is `StrataDeployedBuildObservation`
-  // below (gunbc.design_argument::external_upstreams).
-  strata_conversation_cache_unset_standing, strata_conversation_cache_unset_standing_pre_0_2_3,
-}
-import product.fabric.serving_throughput { ServingThroughput, ThroughputOperatorReading, ThroughputUnread }
-import gunbc.fleet.fleet_host_identity {
-  HostIdentity, operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4,
-}
-// The one power figure a profile card may hold, derived from the host's cap mechanism roster rather than typed
-// in here: that module owns the cap mechanism, this one only asks it what the host puts on its cards.
-import gunbc.fleet.gpu_power_cap_boot_state { host_wide_gpu_cap_watts }
-import product.host_identity { host_identity_eq }
-import gunbc.host.srv1_serving_startup_receipt { srv1_serving_startup_reading }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import gunbc.serving.serving_host_memory {
-  ServingEngineMemory, ServingMemoryAssumed, ServingMemoryRead, ServingMemoryReading, ServingMemoryUnread,
-  host_6ce85c_engine_as_launched, srv1_lmcache_l1_tier, srv1_vllm_disk_snapshot_cost, srv1_vllm_disk_tier,
-  srv1_vllm_engine_memory,
-  srv3_strata_engine_memory, srv3_strata_snapshot_cost,
-  srv4_serving_engine_memory, srv4_strata_snapshot_cost, srv4_strata_parked_budget,
-  strata_iq3_s_snapshot_cost,
-}
-import gunbc.serving.serving_layout {
-  ArtifactHeldEvictable, ArtifactHeldPinned, ServingArtifactHold, ServingArtifactRung, ServingDevice,
-  ServingLayoutResult,
-  ServingSharedArtifact, host_6ce85c_a16_buses, host_6ce85c_grant, host_6ce85c_routed_expert_artifact,
-  serving_artifact_charged_host_ram, srv3_grant, srv3_layout, srv3_routed_expert_artifact, srv4_grant,
-  srv4_layout, srv4_routed_expert_artifact,
-}
-import gunbc.serving.serving_warm_admission { ServingWarmAdmission }
-import gunbc.serving.serving_capacity_anchor {
-  GrantAdmits, GrantUnmodeled, RungAdds, RungInclusiveOfHotter, ServingCapacityAnchor, ServingCapacityShape,
-  ServingRetentionGrant, ServingRungSharing, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefusalReason,
-  ServingShapeRefused, ServingSwapDurability, ServingSwapMechanism, ServingSwapTier,
-  ServingWarmSwap, SwapByEngineEviction, SwapTierDisk, SwapTierHostRam, SurvivesProcessRestart,
-  WarmSwapRestores,
-  engine_warm_swap, serving_capacity_shape, serving_conversation_policy, serving_replica_grant_for,
-  slot_file_warm_swap, ServingGpuKvPool, GpuKvPoolNotBinding, GpuKvPoolRead, srv1_gpu_kv_pool, within_gpu_kv_pool,
-}
-import gunbc.serving.flash_next_maxq_fork_measurements { fork_prefill_readings }
-import gunbc.serving.flash_next_topology { ServingTopology, topology_dp }
-import gunbc.serving.srv1_topology_comparison {
-  Srv1TopologyRunIdentity, srv1_layout, srv1_topology_reading, srv1_topology_run,
-}
-import gunbc.serving.srv1_serving_launch { LilServeLaunch, srv1_serving_launch }
-import extdeps.vllm.lil_serve {
-  LilServeHardware, LilServeHardwareName, LilServeProfile, LilServeProfileName,
-}
-import gunbc.serving.strata_ada_pair_cell { srv3_iq3_s_artifact, srv3_strata_launch_parameters }
-import gunbc.serving.strata_parked_tier { strata_warm_admission, srv4_strata_rung_admissible }
-import gunbc.serving.serving_benchmark_run_receipt { ServingArtifact }
-
-// ── ENGINE KIND: who answers, what it loads, which refusals are real ────────────────────────────────
-//
-// The discriminator the roster keys on. Engine kind decides what a boot probe must wait for, who answers
-// /v1/chat/completions, and which refusals are real, so it is a coproduct and not a string: a string can
-// spell "vllm " or "strata2" and no type would notice, and the behaviours that differ per engine hang off
-// the arms. vLLM answers the OpenAI routes and its own /v1/models, and its refusals are the routes and ids
-// it never issued (a 404 on an unknown completion id, an oversized prompt past max_model_len). Strata
-// answers its own /v1/* vocabulary, and its slot save/restore answers 501 while the engine runs with
-// --batch (extdeps.strata.session_file, serve/server.py:4091) -- a refusal vLLM could not produce, and the
-// reason srv4's disk rung must ask Admissibility rather than assume it.
 
 type ServingEngineKind = LilVllm | StrataEngine
 
-// What the replica loads, by engine. The values are the rows their owners hold: srv1's from the topology
-// run's identity (Hub checkpoint, revision, KV dtype, image digest) plus the served model id read from the
-// startup receipt; a Strata replica's from the artifact whose digests were read, with the standing saying
-// WHERE they were read -- the same bytes on another host are a borrowed claim until that host reads them.
-
 type ReplicaModel
   = LilModel {
-      // The model id the engine advertises, from its own startup receipt -- never a second literal.
-      served_model: NonEmptyStr
-      checkpoint: HubRepoId
-      checkpoint_revision: NonEmptyStr
-      kv_cache_dtype: NonEmptyStr
-      // The launch as modelled: profile, hardware profile, LMCache tier environment, engine flags.
-      launch: LilServeLaunch
-      // The run identity the figures were measured under, so a rate cannot be quoted off its image.
-      run: Srv1TopologyRunIdentity
+      served_model: std.types.NonEmptyStr
+      checkpoint: extdeps.huggingface.hub.HubRepoId
+      checkpoint_revision: std.types.NonEmptyStr
+      kv_cache_dtype: std.types.NonEmptyStr
+      launch: extdeps.vllm.lil_serve.LilServeLaunch
+      run: gunbc.serving.srv1_topology_comparison.Srv1TopologyRunIdentity
     }
   | StrataModel {
-      artifact: ServingArtifact
-      // Where the artifact's digests were READ. srv3's are its own; srv4's and h11's rows run the same
-      // IQ3_S shards (their anchors say so, from the operator's launches) but the digests were never read
-      // on those hosts, and the standing says exactly that rather than letting a borrowed digest read local.
-      artifact_standing: CitedFigureStanding
-      // The launch parameters as a row, where one exists: srv3's are strata_ada_pair_cell's. srv4's and h11's
-      // launched parameters (batch size, experts mmap/locked) are described in their memory rows but no typed
-      // flag row has been read from their systemd units -- Absent with the obligation on its standing,
-      // never invented argv. THERE IS NO BATCH-SLOT FIELD HERE ON PURPOSE: the slots the engine reserves are
-      // the conversations the replica is admitted, one fact with one owner (the capacity shape), asked of it
-      // by replica_engine_launch below; see extdeps.strata.serve_flags.StrataLaunchParameters.
-      flags: Optional<StrataLaunchParameters>
-      flags_standing: Optional<CitedFigureStanding>
+      artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact
+      artifact_standing: extdeps.external_authority.CitedFigureStanding
+      flags: std.optional.Optional<extdeps.strata.serve_flags.StrataLaunchParameters>
+      flags_standing: std.optional.Optional<extdeps.external_authority.CitedFigureStanding>
     }
 
-// ── THE GPU SET: how many cards, which cards, what kind ─────────────────────────────────────────────
-//
-// The card rows are the serving_layout grant's own device rows (whose board catalog refs and read vram they
-// carry); srv1's cards have no device row because no serving layout models srv1 yet, so srv1's rows are the
-// ONE place srv1's silicon is spelled: board catalog refs from extdeps.gpu (the Max-Q and Workstation
-// Edition rows the fork's measurement run names), uuids and power cap from srv1's run identity, vram Absent
-// because srv1's nvidia-smi memory.total has never been recorded -- datasheet figures do not enter a host
-// ledger.
-
 type ReplicaGpuCard {
-  // The device name the host enumerates, as its layout or unit names it.
-  name: NonEmptyStr
-  // The board catalog row that qualifies the silicon (extdeps.gpu), read from the layout's device row where
-  // one exists.
-  board: DeclarationRef
-  // The card's memory AS READ on that host. Absent where unread -- an obligation, never a datasheet.
-  vram: Optional<ServingMemoryReading>
-  // The card's power cap as it runs. srv1's comes from its run row (300 W each); srv3's, srv4's and ken's are
-  // read from the cap mechanism those hosts carry (40 W, 30 W and 100 W at the operator's 2026-11-24 final
-  // pass -- gunbc.fleet.gpu_power_cap_boot_state hand_applied_cap_mechanisms). Absent means NO cap mechanism
-  // has been read on that host, which is not the same as the card running uncapped.
-  power_cap: Optional<Watt>
-  // The card's UUID as nvidia-smi prints it -- docker's --device word and the CDI selector are built from
-  // it, so srv1_serving_replica_layout asks THIS row for it instead of keeping its own copy. Where a host's
-  // layout names cards by bus or slot instead, Absent.
-  uuid: Optional<NonEmptyStr>
-  // The PCI bus id, where the host's own records name the card by it (srv1's two cards, 0001:01:00.0 and
-  // 0004:01:00.0). Absent where unread.
-  pci_bus: Optional<NonEmptyStr>
+  name: std.types.NonEmptyStr
+  board: std.decl_ref.DeclarationRef
+  vram: std.optional.Optional<gunbc.serving.serving_host_memory.ServingMemoryReading>
+  power_cap: std.optional.Optional<std.measure.Watt>
+  uuid: std.optional.Optional<std.types.NonEmptyStr>
+  pci_bus: std.optional.Optional<std.types.NonEmptyStr>
 }
 
-// A card as its host's serving_layout grant already models it: the device row is the owner of name, board
-// and read vram, so a profile card for srv3/srv4/h11 DERIVES from it -- no figure is retyped. The cap is the
-// one field the device row does NOT carry and the host does: it comes from that host's cap mechanism roster
-// (gunbc.fleet.gpu_power_cap_boot_state host_wide_gpu_cap_watts), so srv3, srv4 and ken report what the
-// operator's hand-applied mechanisms put on every card there, and a host with no mechanism read -- h11 --
-// still reports Absent, which means "no cap mechanism read on that host" and not "this card runs uncapped".
-fn card_of(d: ServingDevice, host: HostIdentity) -> ReplicaGpuCard {
+fn card_of(d: gunbc.serving.serving_layout.ServingDevice, host: product.host_identity.HostIdentity) -> ReplicaGpuCard {
   ReplicaGpuCard {
     name: d.device,
     board: d.board,
-    vram: Present { value: d.vram },
-    power_cap: host_wide_gpu_cap_watts(host: host),
-    uuid: Absent,
-    pci_bus: Absent,
+    vram: std.optional.Present { value: d.vram },
+    power_cap: gunbc.fleet.gpu_power_cap_boot_state.host_wide_gpu_cap_watts(host: host),
+    uuid: std.optional.Absent,
+    pci_bus: std.optional.Absent,
   }
 }
 
-// How the replica's cards are used. A replica is ONE engine; a deployment of several replicas (srv1's pair)
-// is several ROWS -- data parallelism lives in the roster's count of rows, never in a replica's shape.
-// A tensor-parallel engine is a different candidate: srv1_topology_comparison measured 2xTP=1 against TP=2
-// and is the only source for those figures, and no live replica runs TP=2, so no row claims one. When one
-// runs, ReplicaAcrossDevices is its home, added together with its measurement.
 type ReplicaParallelism
   = ReplicaOnOneDevice
   | ReplicaAcrossDevices {
-      // One engine spanning the group -- Strata's layer split across the pair. The split boundary itself
-      // lives in the engine's launch flags (srv3's StrataServeFlags split at 24), never re-spelled here;
-      // where flags are unread the boundary is simply not claimed.
-      devices: Nat
+      devices: std.nat.Nat
     }
-
-// ── THE FIGURES: read on the row, or resolved from the measurement module ────────────────────────────
-//
-// A deployment MEASURED as a pair (srv1's two TP=1 replicas were benchmarked together -- the aggregate and
-// the sessions are the PAIR's) carries a coordinate into srv1_topology_comparison rather than a copied
-// figure, because the reading's owner is that module and a later receipt must not be able to detach the
-// rate from the context and topology it was read at. A replica measured alone carries its figures on the
-// row -- which is what serving_capacity_anchor did per anchor row before those rows moved here.
 
 type ReplicaFigures
   = FiguresAtCoordinate {
-      // The pair reading to resolve: aggregate decode, sessions and context all come from that one row.
-      topology: ServingTopology
-      sessions: Nat
+      topology: gunbc.serving.flash_next_topology.ServingTopology
+      sessions: std.nat.Nat
     }
   | FiguresOnRow {
-      // The context the throughput and cold-prefill figures below were read at. It travels with them so a
-      // consumer cannot pair a rate with the wrong window.
-      context: TokenCount
-      // The host's aggregate decode at that context, at the concurrency it was read at.
-      throughput: ServingThroughput
-      // The cold re-read rate a store miss pays, with its standing.
-      cold_prefill: Optional<TokensPerSecond>
-      cold_prefill_standing: CitedFigureStanding
+      context: std.measure.TokenCount
+      throughput: product.fabric.serving_throughput.ServingThroughput
+      cold_prefill: std.optional.Optional<std.measure.TokensPerSecond>
+      cold_prefill_standing: extdeps.external_authority.CitedFigureStanding
     }
-  // A configuration the fleet has NEVER run has no figures, and the honest field is the reading it needs, not
-  // a neighbour's rate. srv3 with a slot-file disk rung and srv4 at batch 8 are real candidates the operator
-  // may choose between, and neither has ever been measured. Naming the reading is what lets the selector
-  // answer SelectionNeedsEvidence with an obligation instead of a rate lifted off another host.
-  | FiguresUnmeasured { obligation: NonEmptyStr }
+  | FiguresUnmeasured { obligation: std.types.NonEmptyStr }
 
-// ── THE PROFILE ──────────────────────────────────────────────────────────────────────────────────────
-
-// THE GPU KV POOL BELONGS TO THE CARD, not to the engine label: it is carried on the replica profile as a
-// per-card reading, so a router never derives one card's cap from another's pool. srv1's vLLM profile reads
-// srv1's own topology pool (srv1_gpu_kv_pool); a Strata card parks its sessions in host RAM, so its cap is the
-// retain/RAM session figure and the pool is declared NotBinding with the trigger that would make it bind. A new
-// vLLM card must carry its OWN pool reading here (its topology row) or declare GpuKvPoolUnread -- there is no
-// path that hands it another card's pool (single_authority / fail_closed: no escape hatch, no fabricated default).
-fn strata_gpu_kv_pool() -> ServingGpuKvPool {
-  GpuKvPoolNotBinding {
-    reason: "Bet, not fact: this Strata card's cap is bounded by the retain/RAM session figure rather than the on-GPU KV pool, because Strata parks IDLE sessions in host RAM. Active turns still hold their KV on the GPU, so the bet is wrong -- the pool is the binding term -- if the active turns' on-GPU KV alone fills the pool at the policy context before the RAM session figure is reached; read that card's 'GPU KV cache size' log line and switch it to GpuKvPoolRead to check the bet." as NonEmptyStr,
-    trigger: "A Strata deployment's active-turn KV fills the GPU pool at the policy context, or parked sessions move onto a GPU KV pool -- either makes the pool the binding resource." as NonEmptyStr,
+fn strata_gpu_kv_pool() -> gunbc.serving.serving_capacity_anchor.ServingGpuKvPool {
+  gunbc.serving.serving_capacity_anchor.GpuKvPoolNotBinding {
+    reason: "Bet, not fact: this Strata card's cap is bounded by the retain/RAM session figure rather than the on-GPU KV pool, because Strata parks IDLE sessions in host RAM. Active turns still hold their KV on the GPU, so the bet is wrong -- the pool is the binding term -- if the active turns' on-GPU KV alone fills the pool at the policy context before the RAM session figure is reached; read that card's 'GPU KV cache size' log line and switch it to GpuKvPoolRead to check the bet." as std.types.NonEmptyStr,
+    trigger: "A Strata deployment's active-turn KV fills the GPU pool at the policy context, or parked sessions move onto a GPU KV pool -- either makes the pool the binding resource." as std.types.NonEmptyStr,
   }
 }
 
 type ServingReplicaProfile {
-  // The row's id: the deployment name its anchor carries and the router prints. Router, anchor and roster
-  // agree on a deployment because they read the same row, not because a caller passed a matching string.
-  id: NonEmptyStr
-  host: HostIdentity
+  id: std.types.NonEmptyStr
+  host: product.host_identity.HostIdentity
   engine_kind: ServingEngineKind
-  // THE CARD'S GPU KV POOL -- a per-card reading, not derived from the engine label. See strata_gpu_kv_pool /
-  // srv1_gpu_kv_pool. The router reads this field directly to bound a rendered cap; there is no engine-kind ->
-  // another card's pool fallback.
-  gpu_kv_pool: ServingGpuKvPool
+  gpu_kv_pool: gunbc.serving.serving_capacity_anchor.ServingGpuKvPool
   model: ReplicaModel
-  gpu: List<ReplicaGpuCard>
+  gpu: std.types.List<ReplicaGpuCard>
   parallelism: ReplicaParallelism
-  // The context window the replica launches with: the fleet-wide cap, whose owner is
-  // gunbc.serving.serving_context_cap -- vLLM's --max-model-len flag and Strata's max_context flag both
-  // render the same row, so the launch honours the pool's cap without repeating it.
-  context_window: TokenCount
+  context_window: std.measure.TokenCount
   figures: ReplicaFigures
-  // The warm ladder, hottest first, built by serving_capacity_anchor's own constructors -- so mechanism and
-  // durability are typed on every rung, not remembered per host. Durability decides what a host may still
-  // hold across a restart; mechanism prices the save. serving_capacity_anchor's FRONTIER note names this
-  // roster and its selector as the consumer those two fields were carried for; readers live below.
-  // Empty means no warm tier was ever read -- a refusal downstream, never a zero.
-  warm_ladder: List<ServingWarmSwap>
-  // What the host's layout admits this replica to hold warm. GrantUnmodeled where no serving layout models
-  // the host (srv1 today; its obligation says whose job that is).
-  grant: ServingRetentionGrant
-  // The engine's own memory row, for consumers that price its cache: WHICH serving_host_memory row belongs
-  // to this replica. Absent where the host models no engine memory row at all.
-  engine_memory: Optional<ServingEngineMemory>
-  // WHERE THE WEIGHTS AND EXPERTS SIT, as the host's serving layout models the artifact: its device rung is
-  // the bytes on the card, its host_ram rung the bytes in host memory (pinned by a lock service, or evictable
-  // under a cgroup cap with a floor -- the artifact's own hold decides which), its disk rung the bytes a miss
-  // reads through. Strata's --mmap-experts under the engine cgroup cap is the disk-backed expert tier; h11's
-  // strata-expert-lock mlock is the RAM-locked one. Absent where no layout models the host's artifact row --
-  // srv1's vLLM loads its checkpoint onto the cards and no artifact row says so yet, so its placement is an
-  // OBLIGATION, not a free pass: the host-RAM charge below refuses rather than charging nothing.
-  expert_artifact: Optional<ServingSharedArtifact>
-  // The host's monthly price as billed, with its standing. NO MONTHLY PRICE HAS BEEN READ for any host in
-  // this roster: srv1 is the operator's own card, srv3/srv4/h11 are the operator's accounts, and no bill is
-  // in the repo. The selector keeps it an UNFUNDED axis -- an optional axis that never participates until a
-  // bill is read and lands here, cited. Host cost is decided by what the profile charges (the readers
-  // below), not by a bill that cannot be read for owned hardware.
-  monthly_cost: Optional<MoneyAmountMicro>
-  monthly_cost_standing: Optional<CitedFigureStanding>
+  warm_ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>
+  grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>
+  expert_artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>
+  monthly_cost: std.optional.Optional<std.measure.MoneyAmountMicro>
+  monthly_cost_standing: std.optional.Optional<extdeps.external_authority.CitedFigureStanding>
 }
 
-fn borrowed(o: String) -> CitedFigureStanding { TranscribedUncited { read_obligation: o as NonEmptyStr } }
+fn borrowed(o: String) -> extdeps.external_authority.CitedFigureStanding { extdeps.external_authority.TranscribedUncited { read_obligation: o as std.types.NonEmptyStr } }
 
-// ── READERS THE CONSUMERS USE ────────────────────────────────────────────────────────────────────────
+fn replica_gpu_count(p: ServingReplicaProfile) -> std.nat.Nat { p.gpu.length() }
 
-// The replica's card count: DERIVED from the card rows, never stored beside them (a number read is not a
-// number derived, and a stored count could disagree with the cards it counts).
-fn replica_gpu_count(p: ServingReplicaProfile) -> Nat { p.gpu.length() }
-
-// The card's NVIDIA UUID, where the host's records name the card by one: srv1's --device word and CDI
-// selector are built from it, and srv1_serving_replica_layout asks HERE for it -- the spec row no longer
-// keeps its own copy. Absent where the host's layout identifies cards by bus or slot instead.
-fn replica_gpu_uuid(p: ServingReplicaProfile) -> Optional<NonEmptyStr> {
+fn replica_gpu_uuid(p: ServingReplicaProfile) -> std.optional.Optional<std.types.NonEmptyStr> {
   match p.gpu.first() {
-    Absent => Absent
-    Present { value: c } => c.uuid
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => c.uuid
   }
 }
 
-// The replica's GPU kind: the board every card carries. A replica whose cards disagree in board is a row
-// bug -- the reader refuses it (Absent) rather than answering with whichever card came first.
-fn replica_gpu_board(p: ServingReplicaProfile) -> Optional<DeclarationRef> {
+fn replica_gpu_board(p: ServingReplicaProfile) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
   match p.gpu.first() {
-    Absent => Absent
-    Present { value: first } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: first } =>
       if fold(p.gpu.skip(n: 1), init: true, f: (acc, c) =>
-        acc && declaration_ref_identity(reference: c.board).digest == declaration_ref_identity(reference: first.board).digest) {
-        Present { value: first.board }
+        acc && std.decl_ref.declaration_ref_identity(reference: c.board).digest == std.decl_ref.declaration_ref_identity(reference: first.board).digest) {
+        std.optional.Present { value: first.board }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }
 
-// Does a restart leave anything warm? A rung whose durability is SurvivesProcessRestart means the host may
-// still hold what that rung holds across a restart (a saved slot file comes back); a ladder whose every
-// rung is LostWithProcess means a restart takes the whole warm tier with it and only the cold re-read
-// remains. This is the field serving_capacity_anchor's FRONTIER note said would decide "what a host may
-// still hold across a restart" -- here is that read.
 fn replica_survives_restart(p: ServingReplicaProfile) -> Bool {
   fold(p.warm_ladder, init: false, f: (acc, r) => acc || match r {
-    WarmSwapRestores { durability: SurvivesProcessRestart } => true
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart } => true
     _ => false
   })
 }
 
-// The mechanisms this ladder prices the save through, hottest first -- the FRONTIER note's other read:
-// engine eviction costs what the engine's own cache costs, a router slot file costs what the drive takes.
-// The DISTINCT mechanisms the ladder's rungs warm through, hottest first: srv1's two rungs are both LMCache
-// eviction, so the answer is one mechanism over two tiers rather than the same word twice. Distinctness is
-// what makes this list a claim about the replica (which mechanisms it depends on) rather than a restatement of
-// the ladder's length.
-fn replica_warm_mechanisms(p: ServingReplicaProfile) -> List<ServingSwapMechanism> {
-  fold(p.warm_ladder, init: [] as List<ServingSwapMechanism>, f: (acc, r) => match r {
-    WarmSwapRestores { mechanism: m } =>
+fn replica_warm_mechanisms(p: ServingReplicaProfile) -> std.types.List<gunbc.serving.serving_capacity_anchor.ServingSwapMechanism> {
+  fold(p.warm_ladder, init: [] as std.types.List<gunbc.serving.serving_capacity_anchor.ServingSwapMechanism>, f: (acc, r) => match r {
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { mechanism: m } =>
       if acc.any(seen => seen == m) {
         acc
       } else {
@@ -365,52 +126,34 @@ fn replica_warm_mechanisms(p: ServingReplicaProfile) -> List<ServingSwapMechanis
   })
 }
 
-// THE BETS THIS REPLICA'S WARM RUNGS ARE ADMITTED ON -- read off the ladder, not kept beside it. A rung's
-// admission_standings are what it was admitted on (the same carrier as its figure standing, so a cited fact
-// and an uncited bet share one type): srv4's disk rung carries the engine-build match the adapter assumed,
-// and a host whose rungs admitted on read evidence -- srv1's own disk tier -- answers with nothing. There is
-// no second list of bets on the row, because a list kept beside the ladder is a list that goes stale alone.
-fn replica_assumed_admission(p: ServingReplicaProfile) -> List<CitedFigureStanding> {
+fn replica_assumed_admission(p: ServingReplicaProfile) -> std.types.List<extdeps.external_authority.CitedFigureStanding> {
   fold(p.warm_ladder, init: [], f: (acc, r) => match r {
-    WarmSwapRestores { admission_standings: a } => concat(acc, a)
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { admission_standings: a } => concat(acc, a)
     _ => acc
   })
 }
 
-// The host's aggregate figures, resolved: a coordinate resolves against srv1_topology_comparison; on-row
-// figures answer themselves. Absent means the coordinate has no reading -- which refuses the anchor below
-// rather than quoting a stale rate.
 type ResolvedFigures {
-  context: TokenCount
-  throughput: ServingThroughput
-  cold_prefill: Optional<TokensPerSecond>
-  cold_prefill_standing: CitedFigureStanding
+  context: std.measure.TokenCount
+  throughput: product.fabric.serving_throughput.ServingThroughput
+  cold_prefill: std.optional.Optional<std.measure.TokensPerSecond>
+  cold_prefill_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-// One resolver for a roster row AND for a candidate configuration, so the run-keying rule lives once. An
-// on-row figure is the host's own reading and travels with its standing; a coordinate figure is looked up in
-// the reading table AND checked against the identity the caller runs under -- see the run-identity section
-// below. A mismatch resolves Absent: the reading stops matching, it is never re-scaled or borrowed.
-fn resolve_replica_figures(figures: ReplicaFigures, live: Optional<ReplicaRunIdentity>) -> Optional<ResolvedFigures> {
+fn resolve_replica_figures(figures: ReplicaFigures, live: std.optional.Optional<ReplicaRunIdentity>) -> std.optional.Optional<ResolvedFigures> {
   match figures {
     FiguresOnRow { context: c, throughput: t, cold_prefill: cp, cold_prefill_standing: cps } =>
-      Present { value: ResolvedFigures { context: c, throughput: t, cold_prefill: cp, cold_prefill_standing: cps } }
-    // Never run: nothing to resolve, and the obligation names the reading that would settle it.
-    FiguresUnmeasured { obligation: obligation } => Absent
-    FiguresAtCoordinate { topology: t, sessions: s } => match srv1_topology_reading(topology: t, sessions: s) {
-      Absent => Absent
-      Present { value: r } => match live {
-        // No identity to check against is not a pass. A coordinate reading borrowed by a host whose
-        // checkpoint, quant, engine, wiring or cap nobody can state is the silent borrow the keying exists to
-        // stop, and fail_closed puts it away rather than pricing the row on a hope.
-        Absent => Absent
-        Present { value: want } => match replica_run_identity_match(want: want, taken: r.run) {
-          ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => Absent
-          ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => Present { value: ResolvedFigures {
+      std.optional.Present { value: ResolvedFigures { context: c, throughput: t, cold_prefill: cp, cold_prefill_standing: cps } }
+    FiguresUnmeasured { obligation: obligation } => std.optional.Absent
+    FiguresAtCoordinate { topology: t, sessions: s } => match gunbc.serving.srv1_topology_comparison.srv1_topology_reading(topology: t, sessions: s) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r } => match live {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: want } => match replica_run_identity_match(want: want, taken: r.run) {
+          ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => std.optional.Absent
+          ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => std.optional.Present { value: ResolvedFigures {
             context: r.context,
-            throughput: ThroughputOperatorReading { tokens_per_second: r.aggregate_output, at_concurrency: r.sessions, standing: r.standing },
-            // srv1's cold prefill is the Max-Q fork's 128k prefill reading, resolved from its owner module --
-            // the same resolution serving_capacity_anchor's anchor row performed before it moved here.
+            throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: r.aggregate_output, at_concurrency: r.sessions, standing: r.standing },
             cold_prefill: fork_cold_prefill_128k(),
             cold_prefill_standing: borrowed(o: "fork_prefill_readings cold prefill at 128k on the Max-Q fork"),
           } }
@@ -420,113 +163,72 @@ fn resolve_replica_figures(figures: ReplicaFigures, live: Optional<ReplicaRunIde
   }
 }
 
-fn replica_figures_resolved(p: ServingReplicaProfile) -> Optional<ResolvedFigures> {
+fn replica_figures_resolved(p: ServingReplicaProfile) -> std.optional.Optional<ResolvedFigures> {
   resolve_replica_figures(figures: p.figures, live: replica_run_identity(p: p))
 }
 
-// The per-replica figures for a deployment of `width` replicas sharing one measured aggregate (srv1's pair):
-// the aggregate and sessions divided across the replicas -- divided, never halved by hand. The caller reads
-// the width from the roster: how many rows share this host and deployment family.
-fn replica_throughput(p: ServingReplicaProfile, width: Nat) -> ServingThroughput {
+fn replica_throughput(p: ServingReplicaProfile, width: std.nat.Nat) -> product.fabric.serving_throughput.ServingThroughput {
   match replica_figures_resolved(p) {
-    Absent => ThroughputUnread
-    Present { value: f } => divide_reading(t: f.throughput, width: width)
+    std.optional.Absent => product.fabric.serving_throughput.ThroughputUnread
+    std.optional.Present { value: f } => divide_reading(t: f.throughput, width: width)
   }
 }
 
-// One aggregate shared by `width` replicas: the rate and the session count both divide, so a replica never
-// claims more than the run measured. An unread rate stays unread through the division.
-fn divide_reading(t: ServingThroughput, width: Nat) -> ServingThroughput {
+fn divide_reading(t: product.fabric.serving_throughput.ServingThroughput, width: std.nat.Nat) -> product.fabric.serving_throughput.ServingThroughput {
   match t {
-    ThroughputUnread => ThroughputUnread
-    ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: s } =>
-      ThroughputOperatorReading {
-        tokens_per_second: tokens_per_second(count: tokens_per_second_count(r: tps) / width),
+    product.fabric.serving_throughput.ThroughputUnread => product.fabric.serving_throughput.ThroughputUnread
+    product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: s } =>
+      product.fabric.serving_throughput.ThroughputOperatorReading {
+        tokens_per_second: std.measure.tokens_per_second(count: std.measure.tokens_per_second_count(r: tps) / width),
         at_concurrency: n / width,
         standing: s,
       }
   }
 }
 
-// How many replicas share a coordinate's aggregate: the data-parallel width the reading was taken at (srv1's
-// pair shares ONE 2xTP=1 run, so each answers with half of it). Figures written on a row are already that
-// replica's own, so the width there is one and the division is the identity.
-fn replica_share_width(p: ServingReplicaProfile) -> Nat {
+fn replica_share_width(p: ServingReplicaProfile) -> std.nat.Nat {
   match p.figures {
-    FiguresAtCoordinate { topology: t } => topology_dp(t: t)
+    FiguresAtCoordinate { topology: t } => gunbc.serving.flash_next_topology.topology_dp(t: t)
     FiguresOnRow { } => 1
-    // Never measured: nothing is shared, because nothing is claimed. The width only ever divides a rate that
-    // exists, so for an unmeasured row it is the identity and the absence carries the refusal.
     FiguresUnmeasured { obligation: obligation } => 1
   }
 }
 
-// HOW MANY TURNS THIS REPLICA RUNS AT ONCE, per replica: the concurrency its own reading was taken at,
-// divided by the replicas that share it (srv1's pair shares ONE 8-session run, so each carries 4). This is
-// the concurrent population a PER-REPLICA resource contract is stated against.
-//
-// WHY THIS AND NOT THE LADDER'S `held`: `held` is the number of conversations the warm tiers can resume, so
-// it is itself a function of the cache whose size is being decided. A contract read from it would move when
-// the tier it bounds moves, and the wall would shrink to whatever it is supposed to be checking. The reading's
-// own concurrency is the admitted population and does not depend on the tier.
-//
-// Absent when the row carries no reading: a contract whose population is unknown cannot be evaluated, and
-// the consumer refuses rather than guessing a width (gunbc.design_argument::fail_closed).
-//
-// REVIEW 98546, and the arithmetic is the finding: this quantity is the population in a LOWER bound on a
-// buffer, so the division rounds UP. Natural-number division truncates, and a coordinate whose share width did
-// not divide its concurrency (8 over 3) would have answered 2 where 3 conversations are actually in flight —
-// the floor would drop by a whole conversation snapshot, silently, on the unsafe side of a bound. That is an
-// uncounted degradation and DESIGN refuses it (gunbc.design_argument::fail_closed, "no plausible output is
-// fabricated"); std already carries the ceil without leaving the naturals (std.nat::nat_ceil_div), so the repair
-// is to use it and to make the rounding observable. srv1's own coordinate divides exactly (8 over 2 is 4), so
-// nothing on the host moves; what moves is what a NEW coordinate could get away with.
-fn replica_concurrent_turns(p: ServingReplicaProfile) -> Nat? {
+fn replica_concurrent_turns(p: ServingReplicaProfile) -> std.nat.Nat? {
   match replica_figures_resolved(p) {
-    Absent => Absent
-    Present { value: f } => match f.throughput {
-      ThroughputUnread => Absent
-      ThroughputOperatorReading { at_concurrency: n } => concurrent_turns_shared(sessions: n, share_width: replica_share_width(p: p))
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: f } => match f.throughput {
+      product.fabric.serving_throughput.ThroughputUnread => std.optional.Absent
+      product.fabric.serving_throughput.ThroughputOperatorReading { at_concurrency: n } => concurrent_turns_shared(sessions: n, share_width: replica_share_width(p: p))
     }
   }
 }
 
-// The population's arithmetic on its own, so the rounding rule is testable without inventing a whole profile
-// row. Ceiling, and Absent for a zero share width — a replica that shares itself with nobody has no quotient,
-// and each caller says what that means in its own domain (std.nat::nat_ceil_div).
-fn concurrent_turns_shared(sessions: Nat, share_width: Nat) -> Nat? {
-  nat_ceil_div(a: sessions, b: share_width)
+fn concurrent_turns_shared(sessions: std.nat.Nat, share_width: std.nat.Nat) -> std.nat.Nat? {
+  std.nat.nat_ceil_div(a: sessions, b: share_width)
 }
 
-// The anchor this profile answers with: the row's fields, handed to the anchor module's shape machinery.
-// A coordinate with no reading refuses, naming its owner module -- nothing here fabricates a rate.
-fn replica_anchor(p: ServingReplicaProfile) -> ServingCapacityAnchor {
+fn replica_anchor(p: ServingReplicaProfile) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
   replica_anchor_named(p: p, deployment: p.id as String)
 }
 
-// The anchor with the deployment NAME the caller's join carries (the router names replicas as it joins them;
-// the roster row is the source for everything the name is not).
-fn replica_anchor_named_with_grant(p: ServingReplicaProfile, grant: ServingRetentionGrant, deployment: String) -> ServingCapacityAnchor {
+fn replica_anchor_named_with_grant(p: ServingReplicaProfile, grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
   match replica_figures_resolved(p) {
-    Absent => ServingCapacityAnchor {
-      // The refusal rides the anchor's own unread paths: an unread throughput refuses the shape
-      // (serving_capacity_anchor), and the obligation names the missing reading.
-      deployment: deployment as NonEmptyStr,
+    std.optional.Absent => gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+      deployment: deployment as std.types.NonEmptyStr,
       grant: grant,
       context: match p.figures {
         FiguresOnRow { context: c } => c
-        // A coordinate, and a configuration never measured at all, are both quoted at the fleet's window: the
-        // anchor is about the operating point, and the missing reading is what refuses it, not the label.
-        FiguresAtCoordinate { } => serving_fleet_context_cap
-        FiguresUnmeasured { obligation: obligation } => serving_fleet_context_cap
+        FiguresAtCoordinate { } => gunbc.serving.serving_context_cap.serving_fleet_context_cap
+        FiguresUnmeasured { obligation: obligation } => gunbc.serving.serving_context_cap.serving_fleet_context_cap
       },
-      throughput: ThroughputUnread,
-      cold_prefill: Absent,
+      throughput: product.fabric.serving_throughput.ThroughputUnread,
+      cold_prefill: std.optional.Absent,
       cold_prefill_standing: borrowed(o: "no reading in gunbc.serving.srv1_topology_comparison at this replica's topology and session count"),
       warm_swap: p.warm_ladder,
     }
-    Present { value: f } => ServingCapacityAnchor {
-      deployment: deployment as NonEmptyStr,
+    std.optional.Present { value: f } => gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+      deployment: deployment as std.types.NonEmptyStr,
       grant: grant,
       context: f.context,
       throughput: divide_reading(t: f.throughput, width: replica_share_width(p: p)),
@@ -537,234 +239,122 @@ fn replica_anchor_named_with_grant(p: ServingReplicaProfile, grant: ServingReten
   }
 }
 
-// The anchor at the profile's OWN grant -- what a profile quotes when nothing overrides it. The router row
-// instead composes its grant from the per-replica fold at join time (router_dev_policy), so the grant is a
-// parameter of the _with_grant builder and this thin arm supplies the profile's own.
-fn replica_anchor_named(p: ServingReplicaProfile, deployment: String) -> ServingCapacityAnchor {
+fn replica_anchor_named(p: ServingReplicaProfile, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
   replica_anchor_named_with_grant(p: p, grant: p.grant, deployment: deployment)
 }
 
-// (replica_shape -- the bare "shape from the row" wrapper -- is GONE with the per-host shape leaves it fed; every
-// reader now names its own deployment via replica_shape_named, root_generalization ruling 2026-11-11.)
-
-// THE SHAPE OF A REPLICA, FLOORED BY ITS CARD'S GPU KV POOL -- APPLIED HERE AND NOWHERE ELSE.
-// The capacity shape's turns ARE the replica's admitted concurrency: the number the router row caps the
-// upstream at (router_dev_policy::router_dev_replica_shape) AND the number the Strata engine reserves
-// --parallel slots for (replica_engine_launch). Both consumers reach the shape through the two builders below,
-// so the GPU KV pool floor (pool tokens / policy anchor context) folds in at THIS one seam. It must live here
-// and not in a router-only renderer: the engine's --parallel reads the same shape's turns WITHOUT the router's
-// renderer, so a router-only floor would let the engine reserve slots the card's KV pool cannot hold -- the
-// one-number-two-ends split #17060 closed, recurring one boundary later (gunbc.design_argument::single_authority).
-// within_gpu_kv_pool is the identity when the card's pool is not binding or already holds the shape's turns;
-// it lowers the turns to the floor when the pool is tighter, and REFUSES (a typed ServingShapeRefused, never a
-// fall-back to a seat count) when the pool is unread or holds fewer than one conversation at the policy
-// context (gunbc.design_argument::fail_closed).
-fn replica_shaped(p: ServingReplicaProfile, a: ServingCapacityAnchor) -> ServingCapacityShape {
-  within_gpu_kv_pool(
-    shape: serving_capacity_shape(a: a, p: serving_conversation_policy),
+fn replica_shaped(p: ServingReplicaProfile, a: gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
+  gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(
+    shape: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: a, p: gunbc.serving.serving_capacity_anchor.serving_conversation_policy),
     pool: p.gpu_kv_pool,
-    context: serving_conversation_policy.anchor_context,
+    context: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.anchor_context,
   )
 }
 
-fn replica_shape_named(p: ServingReplicaProfile, deployment: String) -> ServingCapacityShape {
+fn replica_shape_named(p: ServingReplicaProfile, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
   replica_shaped(p: p, a: replica_anchor_named(p: p, deployment: deployment))
 }
 
-// The shape a ROUTER ROW carries: the profile composed with a grant the JOIN supplied (serving_replica_grant_for
-// on the host's layout, per replica). The grant is a composition fact decided by the fold, not baked into the
-// profile -- so one AnchorStrataProfile root serves every host and the row's capacity tracks the layout that
-// actually grants it.
-fn replica_shape_named_with_grant(p: ServingReplicaProfile, grant: ServingRetentionGrant, deployment: String) -> ServingCapacityShape {
+fn replica_shape_named_with_grant(p: ServingReplicaProfile, grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
   replica_shaped(p: p, a: replica_anchor_named_with_grant(p: p, grant: grant, deployment: deployment))
 }
 
-// THE JOINED ADMISSION: the replica's shape at the grant the LAYOUT BEING PROJECTED carries for this
-// deployment's device-group -- never the profile's own quote. THE OPERATOR'S REVIEW OF #17060 (2026-11-25)
-// FOUND THE SPLIT THIS CLOSES: the router row already joined on the projected layout (router_dev_policy::
-// router_dev_replica_shape through serving_replica_grant_for), but replica_engine_launch recomputed the shape
-// from the grant written on the PROFILE row -- so the same 2-turn srv3 profile projected onto a one-conversation
-// layout capped the router at 1 while the engine still reserved --parallel 2: the admitted concurrency decided
-// twice at a seam this PR had left (gunbc.design_argument::single_authority). BOTH CONSUMERS OF THE ADMISSION
-// NUMBER NOW RUN THIS ONE FUNCTION -- the router row's cap (router_dev_replica_shape) and the engine's batch
-// slots (replica_engine_launch) -- and a layout or group the fold does not carry refuses as a grant
-// (serving_replica_grant_for), a refusal that reaches BOTH ends: the router row refuses, the launch refuses.
-fn replica_admission_named(p: ServingReplicaProfile, layout: ServingLayoutResult, deployment: String, group: NonEmptyStr) -> ServingCapacityShape {
-  replica_shape_named_with_grant(p: p, grant: serving_replica_grant_for(layout: layout, deployment: deployment, group: group), deployment: deployment)
+fn replica_admission_named(p: ServingReplicaProfile, layout: gunbc.serving.serving_layout.ServingLayoutResult, deployment: String, group: std.types.NonEmptyStr) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
+  replica_shape_named_with_grant(p: p, grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: deployment, group: group), deployment: deployment)
 }
 
-// ── THE ENGINE'S BATCH SLOTS ARE THE ADMISSION NUMBER, READ FROM ITS AUTHORITY ─────────────────
-//
-// ONE FACT, ONE OWNER (gunbc.design_argument::single_authority). How many conversations a replica runs at
-// once is decided ONCE, by the capacity shape: the aggregate decode the deployment was measured at, the
-// conversation policy's least rate per stream, and the grant (serving_capacity_anchor). That same number is
-// what the pool router puts in the upstream row as `cap` (gunbc.serving.router_dev_policy::router_dev_shaped
-// reads the shape's turns). The engine's `--parallel` is not a second decision beside it: every slot reserves
-// VRAM whether or not a turn ever lands in it, so an over-written slot count taxes the expert cache for
-// capacity the router will never send, and an under-written one leaves admitted turns queued behind a
-// reservation the policy never asked for. srv3 ran exactly the first case on 2026-11-24 -- 8 slots written
-// beside a router cap of 4 -- at 4,642 experts resident against srv4's 6,867 and ~6.6 tok/s per conversation;
-// the class is filed as gunbc.recurring_failure_mode::engine_slots_written_beside_the_admission_that_bounds_them.
-//
-// THE REPAIR AND THE RUNG IT ESTABLISHES (gunbc.design_argument::guarantee_ladder, ::fail_closed): a
-// production row carries StrataLaunchParameters, which has NO batch-slot field, and this function is the
-// model's ONLY consumer-side path from a profile row to a launchable record -- the slot count enters as an
-// argument of extdeps.strata.serve_flags::strata_launch_with_parallel and this is where that argument comes
-// from: the replica's JOINED ADMISSION (replica_admission_named -- the projected layout's grant x the shape),
-// the one fact the router row also caps on. That is what is established ON THE MODEL SIDE -- and even that is not structural: the
-// bridge is public and StrataServeFlags remains directly constructible, so nothing here makes the 2026-11-24
-// state unnameable to a caller that bypasses this derivation. And the derivation has no production consumer
-// yet -- the witnesses execute it, nothing in production does -- so on the production path the class sits
-// BELOW THE LADDER (gunbc.design_argument::consumption: a derivation no production route runs prevents
-// nothing on that route). The witnesses (test.claim.serving.replica_engine_admission_witness) keep the
-// model-side derivation honest meanwhile: the 4-way state refuses here and the 2-way operating point derives
-// exactly the 2 slots the hosts now run. The row's trigger_capability names the two rungs up: a production
-// route consuming this function, then the host read-back join. The benchmark cell still writes its own
-// concurrency (there the number is the experiment's independent variable, not an admission).
-//
-// WHAT THE SHAPE'S STANDING DOES TO THE RESERVATION. Turns derived from uncited figures make the slots an
-// estimate too (serving_capacity_anchor's shape_of never promotes one); EngineLaunchEstimated carries every
-// standing the turns rode on, so a reader cannot quote a reservation as derived when it extrapolated.
 type EngineLaunchRefusalReason
-  = LaunchParametersUnread { obligation: NonEmptyStr }
-  | LaunchShapeRefused { reason: ServingShapeRefusalReason }
+  = LaunchParametersUnread { obligation: std.types.NonEmptyStr }
+  | LaunchShapeRefused { reason: gunbc.serving.serving_capacity_anchor.ServingShapeRefusalReason }
   | LaunchTurnsZero
 
 type ReplicaEngineLaunch
-  = EngineLaunchDerived { flags: StrataServeFlags, slots: PositiveSlotCount }
-  | EngineLaunchEstimated { flags: StrataServeFlags, slots: PositiveSlotCount, standings: List<CitedFigureStanding> }
-  | EngineLaunchRefused { deployment: NonEmptyStr, reason: EngineLaunchRefusalReason }
+  = EngineLaunchDerived { flags: extdeps.strata.serve_flags.StrataServeFlags, slots: std.measure.PositiveSlotCount }
+  | EngineLaunchEstimated { flags: extdeps.strata.serve_flags.StrataServeFlags, slots: std.measure.PositiveSlotCount, standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
+  | EngineLaunchRefused { deployment: std.types.NonEmptyStr, reason: EngineLaunchRefusalReason }
 
-// THE ONLY PATH FROM A PROFILE'S LAUNCH PARAMETERS TO A LAUNCHABLE STRATA RECORD. The slot count is not a
-// parameter of this call -- callers cannot pass one; it is read from the replica's JOINED ADMISSION
-// (replica_admission_named: the grant of the layout being projected, x the shape), the same function the
-// router row's cap reads. The layout and group are the projection's inputs, not decisions: a caller supplies
-// WHICH layout is being projected (the same ServingLayoutResult the router roster projects), never a number.
-fn replica_engine_launch(p: ServingReplicaProfile, layout: ServingLayoutResult, group: NonEmptyStr) -> ReplicaEngineLaunch {
+fn replica_engine_launch(p: ServingReplicaProfile, layout: gunbc.serving.serving_layout.ServingLayoutResult, group: std.types.NonEmptyStr) -> ReplicaEngineLaunch {
   match p.model {
     LilModel { } => EngineLaunchRefused {
       deployment: p.id,
-      reason: LaunchParametersUnread { obligation: "vLLM replicas do not take Strata serve flags; their admitted concurrency is the shape's turns and their engine queues on it -- no --parallel to derive here" as NonEmptyStr },
+      reason: LaunchParametersUnread { obligation: "vLLM replicas do not take Strata serve flags; their admitted concurrency is the shape's turns and their engine queues on it -- no --parallel to derive here" as std.types.NonEmptyStr },
     },
-    StrataModel { artifact: _, artifact_standing: _, flags: Absent, flags_standing: st } => EngineLaunchRefused {
+    StrataModel { artifact: _, artifact_standing: _, flags: std.optional.Absent, flags_standing: st } => EngineLaunchRefused {
       deployment: p.id,
       reason: LaunchParametersUnread { obligation: match st {
-        Present { value: s } => match cited_figure_read_obligation(standing: s) {
-          Present { value: o } => o
-          Absent => "the parameter row's standing names no read obligation; read the live unit's ExecStart before quoting its launch" as NonEmptyStr
+        std.optional.Present { value: s } => match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+          std.optional.Present { value: o } => o
+          std.optional.Absent => "the parameter row's standing names no read obligation; read the live unit's ExecStart before quoting its launch" as std.types.NonEmptyStr
         }
-        Absent => "no launched parameter row exists for this replica; read the live unit's ExecStart before quoting its launch" as NonEmptyStr
+        std.optional.Absent => "no launched parameter row exists for this replica; read the live unit's ExecStart before quoting its launch" as std.types.NonEmptyStr
       } },
     },
-    StrataModel { artifact: _, artifact_standing: _, flags: Present { value: params }, flags_standing: _ } =>
+    StrataModel { artifact: _, artifact_standing: _, flags: std.optional.Present { value: params }, flags_standing: _ } =>
       match replica_admission_named(p: p, layout: layout, deployment: p.id as String, group: group) {
-        ServingShapeRefused { deployment: _, reason: r } => EngineLaunchRefused { deployment: p.id, reason: LaunchShapeRefused { reason: r } }
-        ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => match positive_measure_count_from_int(count: t as Int) {
-          PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
-          PositiveMeasureCountBuilt { count: c } =>
-            let slots = positive_slot_count(count: c)
-            EngineLaunchDerived { flags: strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots }
+        gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: r } => EngineLaunchRefused { deployment: p.id, reason: LaunchShapeRefused { reason: r } }
+        gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => match std.measure.positive_measure_count_from_int(count: t as Int) {
+          std.measure.PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
+          std.measure.PositiveMeasureCountBuilt { count: c } =>
+            let slots = std.measure.positive_slot_count(count: c)
+            EngineLaunchDerived { flags: extdeps.strata.serve_flags.strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots }
         }
-        ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: ss } => match positive_measure_count_from_int(count: t as Int) {
-          PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
-          PositiveMeasureCountBuilt { count: c } =>
-            let slots = positive_slot_count(count: c)
-            EngineLaunchEstimated { flags: strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots, standings: ss }
+        gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: ss } => match std.measure.positive_measure_count_from_int(count: t as Int) {
+          std.measure.PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
+          std.measure.PositiveMeasureCountBuilt { count: c } =>
+            let slots = std.measure.positive_slot_count(count: c)
+            EngineLaunchEstimated { flags: extdeps.strata.serve_flags.strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots, standings: ss }
         }
       },
   }
 }
 
-// ── THE MEASURED PRICE OF CONCURRENCY (operator's hand tuning, 2026-11-24; ad-hoc reads, not instruments) ──
-//
-// WHY THESE ROWS EXIST. The shape derivation prices concurrency -- turns falls to the most streams that each
-// still get the policy's least rate -- but until 2026-11-24 no measurement of THIS fleet's MoE cards said the
-// price is real. The operator's session read it by hand while fixing srv3 and ken: concurrent MoE streams on
-// these cards gain little aggregate throughput (each stream needs DISJOINT experts, so a second stream mostly
-// adds misses) while every stream in flight slows several-fold. The rows below are those readings, carried
-// with their standing and their instrument (gunbc.design_argument::epistemic_humility; DESIGN's "name the
-// instrument") -- they are observations of one ad-hoc afternoon, each with the obligation to re-read them from
-// the engine journals, never deduced facts and never a rate to quote in a decision until re-read.
-// The pair the addendum names: srv3 at 4-way ran 14.5 tok/s PER MACHINE while srv4 at 1-way ran 11.2 --
-// quadrupling streams bought barely one more stream's worth. srv3's experts tell the mechanism: 4,642 experts
-// (8.34 GiB) resident at parallel 8, hit ratio 77%, against 6,307 (11.35 GiB) and 91-95% at parallel 2.
-// This is the evidence that the shape's turns, not a hand-written slot count, is the operating point worth
-// selecting (gunbc.design_argument::selection_precedes_convergence): the 4-way arm sits BELOW the conversation
-// policy's floor and is excluded before any aggregate-optimising comparison runs.
-// `concurrency` is the same quantity the engine reserves slots for and the shape counts as turns, so it
-// rides the same std.measure carrier (PositiveSlotCount) the launch record and the shape use -- the
-// readings and the derivation they evidence are one kind of number, not a bare Nat beside a typed count
-// (gunbc.design_argument::minimize_redundancy).
-// `scope` is the closed scope choice -- one conversation's figure, or the whole machine's -- written as a
-// field, not as two bodies that happen to be identical (gunbc.design_argument::minimize_redundancy).
 type ConcurrencyScope
   = PerStream
   | PerMachine
 
 type ConcurrencyObservation {
-  deployment: NonEmptyStr,
+  deployment: std.types.NonEmptyStr,
   scope: ConcurrencyScope,
-  concurrency: PositiveSlotCount,
-  tokens_per_second: TokensPerSecond,
-  window: NonEmptyStr,
-  standing: CitedFigureStanding,
+  concurrency: std.measure.PositiveSlotCount,
+  tokens_per_second: std.measure.TokensPerSecond,
+  window: std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedFigureStanding,
 }
 
-// The instrument differs by scope, which is the only thing the two scopes ever differed in.
-fn concurrency_reading(deployment: String, scope: ConcurrencyScope, n: PositiveSlotCount, tok: Nat, window: String, instrument: String) -> ConcurrencyObservation {
+fn concurrency_reading(deployment: String, scope: ConcurrencyScope, n: std.measure.PositiveSlotCount, tok: std.nat.Nat, window: String, instrument: String) -> ConcurrencyObservation {
   ConcurrencyObservation {
-    deployment: deployment as NonEmptyStr,
+    deployment: deployment as std.types.NonEmptyStr,
     scope: scope,
     concurrency: n,
-    tokens_per_second: tokens_per_second(count: tok),
-    window: window as NonEmptyStr,
-    standing: TranscribedUncited { read_obligation: ((match scope {
+    tokens_per_second: std.measure.tokens_per_second(count: tok),
+    window: window as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: ((match scope {
       PerStream => "instrument: the engine journal's own per-turn line 'done: N tokens in T s (R tok/s)', averaged by the operator's session over the named window (ad-hoc read, 2026-11-24); "
       PerMachine => "instrument: engine /metrics totals differenced by the operator's ad-hoc /tmp/snap.py and /tmp/delta.py on srv1 (not an instrument; DESIGN 'name the instrument'); "
-    }) + instrument) as NonEmptyStr },
+    }) + instrument) as std.types.NonEmptyStr },
   }
 }
 
-data strata_concurrency_price_observations: List<ConcurrencyObservation> = [
-  // srv3 before the fix: engine parallel 8 (reserving 8 slots), router cap 4; the fleet was sending 4-way.
-  concurrency_reading("srv3-strata", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 3)), 6, "before 2026-11-24 19:56 UTC (operator set parallel 8 -> 2 and router cap 4 -> 2 at 19:56); ~6.6 tok/s relayed, recorded as the engine prints integers", "srv3 strata-pool engine journal"),
-  // srv3 after: parallel 2, cap 2. The 21:40-21:55 window read 15.1; the ad-hoc range across the evening was 13.6-15.8.
-  concurrency_reading("srv3-strata", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 1)), 15, "21:40-21:55 UTC 2026-11-24 (15.1 tok/s; the wider ad-hoc range 13.6-15.8 sits in the read obligation's source, not restated as a figure)", "srv3 strata-pool engine journal"),
-  // ken (host-e2d4b7, the three-T10 Strata engine): the router row's hand cap 4 alone bound it -- the engine was never modeled -- and each stream fell to 1.0 tok/s there.
-  concurrency_reading("ken", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 3)), 1, "before 2026-11-24 20:09 UTC (operator cut the ken router row's cap 4 -> 2 at 20:09)", "ken engine journal via the router host"),
-  concurrency_reading("ken", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 1)), 25, "after 2026-11-24 20:09 UTC (25.7 tok/s relayed; 24.5 in the 21:15-21:30 window -- the integer this row carries is the relayed figure's floor of the two)", "ken engine journal via the router host"),
-  // The pair the addendum prices with: a machine at 4-way against a machine at 1-way.
-  concurrency_reading("srv3-strata", PerMachine, positive_slot_count(count: positive_measure_count(predecessor: 3)), 14, "2026-11-24, before the 19:56 fix (14.5 tok/s per machine at 4-way, relayed)", "srv3 engine /metrics via srv1 ad-hoc scripts"),
-  concurrency_reading("srv4-strata", PerMachine, positive_slot_count(count: positive_measure_count(predecessor: 0)), 11, "2026-11-24 (11.2 tok/s per machine at 1-way, relayed)", "srv4 engine log (its TLS proxy does not expose /metrics -- see the 2026-11-24 observability note)"),
+data strata_concurrency_price_observations: std.types.List<ConcurrencyObservation> = [
+  concurrency_reading("srv3-strata", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 3)), 6, "before 2026-11-24 19:56 UTC (operator set parallel 8 -> 2 and router cap 4 -> 2 at 19:56); ~6.6 tok/s relayed, recorded as the engine prints integers", "srv3 strata-pool engine journal"),
+  concurrency_reading("srv3-strata", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 1)), 15, "21:40-21:55 UTC 2026-11-24 (15.1 tok/s; the wider ad-hoc range 13.6-15.8 sits in the read obligation's source, not restated as a figure)", "srv3 strata-pool engine journal"),
+  concurrency_reading("ken", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 3)), 1, "before 2026-11-24 20:09 UTC (operator cut the ken router row's cap 4 -> 2 at 20:09)", "ken engine journal via the router host"),
+  concurrency_reading("ken", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 1)), 25, "after 2026-11-24 20:09 UTC (25.7 tok/s relayed; 24.5 in the 21:15-21:30 window -- the integer this row carries is the relayed figure's floor of the two)", "ken engine journal via the router host"),
+  concurrency_reading("srv3-strata", PerMachine, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 3)), 14, "2026-11-24, before the 19:56 fix (14.5 tok/s per machine at 4-way, relayed)", "srv3 engine /metrics via srv1 ad-hoc scripts"),
+  concurrency_reading("srv4-strata", PerMachine, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 0)), 11, "2026-11-24 (11.2 tok/s per machine at 1-way, relayed)", "srv4 engine log (its TLS proxy does not expose /metrics -- see the 2026-11-24 observability note)"),
 ]
 
-// srv1's cold prefill: the fork's 128k reading, resolved from the module that owns the readings.
-fn fork_cold_prefill_128k() -> Optional<TokensPerSecond> {
-  fold(fork_prefill_readings, init: Absent, f: (acc, r) =>
-    if r.label == "cold prefill, 128k" { Present { value: r.tokens_per_second } } else { acc })
+fn fork_cold_prefill_128k() -> std.optional.Optional<std.measure.TokensPerSecond> {
+  fold(gunbc.serving.flash_next_maxq_fork_measurements.fork_prefill_readings, init: std.optional.Absent, f: (acc, r) =>
+    if r.label == "cold prefill, 128k" { std.optional.Present { value: r.tokens_per_second } } else { acc })
 }
 
-// ── THE ROSTER ───────────────────────────────────────────────────────────────────────────────────────
-//
-// Every replica that runs, as it runs -- the same rule the Strata layouts state: describe what is live, not
-// the target batch. srv1 x2 vLLM TP=1 (the pair srv1_topology_comparison measured), srv3 and srv4 Strata
-// one engine across their RTX 2000 Ada pair each, and h11's four in-service A16 engines one row apiece
-// (their buses are the ones the grant lists; the disabled ones are not rows because they run nothing).
-
-// srv1's two TP=1 vLLM replicas, one per RTX PRO 6000 (operator, 2026-11-08, on gunbc.serving.srv1_topology_comparison:
-// two replicas out-produced one TP=2 engine ~2.3x at 8 warm 150k sessions). Each replica's figures are that
-// run's 2xTP=1 reading resolved by coordinate -- aggregate, sessions and context from the one row, divided
-// across the pair by replica_throughput with the width read from the reading's own topology. The two cards
-// differ (Max-Q and Workstation Edition, both capped at the run's 300 W), so the board is spelled per row,
-// ONCE. Each replica keeps its own LMCache disk tier (L2, evicting above its watermark) restored in ~156 ms
-// p50 on the single-card launch (serve.log RETRIEVE finish, 203 restores, 2026-11-08); its bytes and
-// per-conversation cost are serving_host_memory rows.
 fn srv1_replica_profile(
   id: String,
   card_name: String,
   card_uuid: String,
   card_pci: String,
-  board: DeclarationRef,
+  board: std.decl_ref.DeclarationRef,
 ) -> ServingReplicaProfile {
   srv1_replica_profile_as(
     id: id,
@@ -772,136 +362,98 @@ fn srv1_replica_profile(
     card_uuid: card_uuid,
     card_pci: card_pci,
     board: board,
-    kv_dtype_instead: Absent,
-    power_cap_instead: Absent,
+    kv_dtype_instead: std.optional.Absent,
+    power_cap_instead: std.optional.Absent,
   )
 }
 
-// THE SAME ROW WITH ITS RUN IDENTITY VARIED IN ONE STATED FIELD. Both real srv1 rows come through
-// srv1_replica_profile above, which passes Absent for both and so gets the run's own KV dtype and cap. The
-// witnesses that have to PROVE a mismatched reading stops matching -- change the KV quantization, or the power
-// cap, and the figure refuses -- need a profile differing from the readings in exactly one field and nothing
-// else; hand-writing a whole row to change one value would let the test drift from the row it is testing.
 fn srv1_replica_profile_as(
   id: String,
   card_name: String,
   card_uuid: String,
   card_pci: String,
-  board: DeclarationRef,
-  kv_dtype_instead: Optional<NonEmptyStr>,
-  power_cap_instead: Optional<Watt>,
+  board: std.decl_ref.DeclarationRef,
+  kv_dtype_instead: std.optional.Optional<std.types.NonEmptyStr>,
+  power_cap_instead: std.optional.Optional<std.measure.Watt>,
 ) -> ServingReplicaProfile {
   ServingReplicaProfile {
-    id: id as NonEmptyStr,
-    host: operator_host_srv1,
+    id: id as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     engine_kind: LilVllm,
-    gpu_kv_pool: srv1_gpu_kv_pool(),
+    gpu_kv_pool: gunbc.serving.serving_capacity_anchor.srv1_gpu_kv_pool(),
     model: LilModel {
-      served_model: srv1_serving_startup_reading.served_model_name,
-      checkpoint: srv1_topology_run.checkpoint,
-      checkpoint_revision: srv1_topology_run.checkpoint_revision,
-      kv_cache_dtype: kv_dtype_or(own: srv1_topology_run.kv_cache_dtype, instead: kv_dtype_instead),
-      launch: srv1_serving_launch,
-      run: srv1_topology_run,
+      served_model: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.served_model_name,
+      checkpoint: gunbc.serving.srv1_topology_comparison.srv1_topology_run.checkpoint,
+      checkpoint_revision: gunbc.serving.srv1_topology_comparison.srv1_topology_run.checkpoint_revision,
+      kv_cache_dtype: kv_dtype_or(own: gunbc.serving.srv1_topology_comparison.srv1_topology_run.kv_cache_dtype, instead: kv_dtype_instead),
+      launch: gunbc.serving.srv1_serving_launch.srv1_serving_launch,
+      run: gunbc.serving.srv1_topology_comparison.srv1_topology_run,
     },
     gpu: [ReplicaGpuCard {
-      name: card_name as NonEmptyStr,
+      name: card_name as std.types.NonEmptyStr,
       board: board,
-      vram: Absent,
-      power_cap: Present { value: cap_or(own: srv1_topology_run.power_cap_each, instead: power_cap_instead) },
-      // The card's UUID is its identity on srv1 -- docker's --device word and the CDI selector are built
-      // from it, and srv1_serving_replica_layout asks THIS row for it instead of keeping its own copy.
-      uuid: Present { value: card_uuid as NonEmptyStr },
-      pci_bus: Present { value: card_pci as NonEmptyStr },
+      vram: std.optional.Absent,
+      power_cap: std.optional.Present { value: cap_or(own: gunbc.serving.srv1_topology_comparison.srv1_topology_run.power_cap_each, instead: power_cap_instead) },
+      uuid: std.optional.Present { value: card_uuid as std.types.NonEmptyStr },
+      pci_bus: std.optional.Present { value: card_pci as std.types.NonEmptyStr },
     }],
     parallelism: ReplicaOnOneDevice,
-    context_window: serving_fleet_context_cap,
-    figures: FiguresAtCoordinate { topology: srv1_layout(tp: 1, dp: 2), sessions: 8 },
-    // THE WARM LADDER, hottest first: LMCache's L1 in host RAM, then its L2 on disk. LMCache keeps a
-    // conversation in the 12 GiB host-RAM tier and evicts from it by its own policy, so a restart loses what
-    // only L1 held (LostWithProcess); its L2 -- 125 GiB per replica kept at the 0.80 eviction watermark --
-    // is a file on the host, so what L2 holds survives a process restart. L2 is INCLUSIVE of L1: what L1
-    // holds, L2 holds too, so the held bound takes the max across the two rungs and never adds their bytes
-    // (a conversation resident in RAM is also on disk; adding would over-promise).
+    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+    figures: FiguresAtCoordinate { topology: gunbc.serving.srv1_topology_comparison.srv1_layout(tp: 1, dp: 2), sessions: 8 },
     warm_ladder: [
-      WarmSwapRestores {
-        tier: SwapTierHostRam,
-        mechanism: SwapByEngineEviction,
+      gunbc.serving.serving_capacity_anchor.WarmSwapRestores {
+        tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam,
+        mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction,
         durability: LostWithProcess,
-        // The hottest rung: nothing above it to share with, so it adds to the empty tally.
-        sharing: RungAdds,
-        // The same cited retrieve p50 as the disk rung below: srv1's serve.log logs LMCache's RETRIEVE
-        // completions without naming the tier that served them, so both rungs cite this one reading rather
-        // than each claiming a tier-specific number nobody read.
-        restore: millisecond(count: 156),
-        cache: srv1_lmcache_l1_tier,
-        slots: Absent,
-        // The same conversation as the disk rung, so the same per-conversation cost row -- one authority for
-        // what a conversation costs, read off the KV pool.
-        cost: srv1_vllm_disk_snapshot_cost,
+        sharing: gunbc.serving.serving_capacity_anchor.RungAdds,
+        restore: std.measure.millisecond(count: 156),
+        cache: gunbc.serving.serving_host_memory.srv1_lmcache_l1_tier,
+        slots: std.optional.Absent,
+        cost: gunbc.serving.serving_host_memory.srv1_vllm_disk_snapshot_cost,
         standing: borrowed(o: "srv1 serve.log LMCache RETRIEVE finish_acknowledged p50 156 ms over 203 restores, 2026-11-08; the lines do not name the serving tier, and restored sizes are unread"),
-        // The tier's existence and size are read (LMCACHE_L1_GB=12 in the run identity's environment,
-        // corroborated by the launch script); LMCache evicts by its own watermark. Nothing here is an
-        // unread basis, so no admission bet rides on it.
         admission_standings: [],
       },
-      WarmSwapRestores {
-        tier: SwapTierDisk,
-        mechanism: SwapByEngineEviction,
-        durability: SurvivesProcessRestart,
-        // Inclusive of the hotter rung (see above), stated rather than left to the default.
-        sharing: RungInclusiveOfHotter,
-        restore: millisecond(count: 156),
-        cache: srv1_vllm_disk_tier,
-        slots: Absent,
-        cost: srv1_vllm_disk_snapshot_cost,
+      gunbc.serving.serving_capacity_anchor.WarmSwapRestores {
+        tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk,
+        mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction,
+        durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart,
+        sharing: gunbc.serving.serving_capacity_anchor.RungInclusiveOfHotter,
+        restore: std.measure.millisecond(count: 156),
+        cache: gunbc.serving.serving_host_memory.srv1_vllm_disk_tier,
+        slots: std.optional.Absent,
+        cost: gunbc.serving.serving_host_memory.srv1_vllm_disk_snapshot_cost,
         standing: borrowed(o: "srv1 serve.log LMCache RETRIEVE finish_acknowledged p50 156 ms over 203 restores, 2026-11-08; restored sizes unread"),
-        // LMCache evicts by its own watermark and the restore time is cited to the serve.log, so nothing this
-        // rung is admitted on is an unread basis: no admission bet rides on a claim no one checked.
         admission_standings: [],
       },
     ],
-    grant: GrantUnmodeled { obligation: "no serving layout models srv1's vLLM replicas (their LMCache tiers inside srv1's shared-host budget)" as NonEmptyStr },
-    // srv1's container memory row, kept for its BASE (anonymous) figure, which the host-impact charge below
-    // needs. Its conversation_cache is the STALE 2026-10-30 reading (L1_GB=100, GB taken as 10^9, unconfirmed):
-    // what charges host RAM for this replica is the ladder's L1 rung, cited to the 2026-11-08 environment. The
-    // base is unread until the container's next start, so the RAM charge fails closed rather than guessing.
-    engine_memory: Present { value: srv1_vllm_engine_memory },
-    // No serving_layout artifact row models how vLLM places srv1's checkpoint (the container loads it onto its
-    // card; nothing says whether it mlocks or map()s, and nvidia-smi's per-card used bytes were never
-    // recorded). So the expert placement is unmodeled and its RAM charge is an obligation, not a zero.
-    expert_artifact: Absent,
-    monthly_cost: Absent,
-    monthly_cost_standing: Absent,
-    // Nothing about srv1's rungs is assumed on the admission path: LMCache evicts by its own watermark and
-    // the restore times are cited to the serve.log, so no admission bet rides on a claim no one checked.
+    grant: gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "no serving layout models srv1's vLLM replicas (their LMCache tiers inside srv1's shared-host budget)" as std.types.NonEmptyStr },
+    engine_memory: std.optional.Present { value: gunbc.serving.serving_host_memory.srv1_vllm_engine_memory },
+    expert_artifact: std.optional.Absent,
+    monthly_cost: std.optional.Absent,
+    monthly_cost_standing: std.optional.Absent,
   }
 }
 
-// The two identity fields a witness may vary, defaulting to the run's own reading.
-fn kv_dtype_or(own: NonEmptyStr, instead: Optional<NonEmptyStr>) -> NonEmptyStr {
+fn kv_dtype_or(own: std.types.NonEmptyStr, instead: std.optional.Optional<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match instead {
-    Absent => own,
-    Present { value: value } => value,
+    std.optional.Absent => own,
+    std.optional.Present { value: value } => value,
   }
 }
 
-fn cap_or(own: Watt, instead: Optional<Watt>) -> Watt {
+fn cap_or(own: std.measure.Watt, instead: std.optional.Optional<std.measure.Watt>) -> std.measure.Watt {
   match instead {
-    Absent => own,
-    Present { value: value } => value,
+    std.optional.Absent => own,
+    std.optional.Present { value: value } => value,
   }
 }
 
 data srv1_vllm_replica_0_profile: ServingReplicaProfile = srv1_replica_profile(
-  // The deployment name the anchor carries AND the router prints as this replica's upstream:
-  // one row, one name (srv1_serving_replica_layout derives the spec label from this row, so the two cannot
-  // drift into "srv1-vllm" here and "srv1-vllm-0" there).
   id: "srv1-vllm",
   card_name: "srv1-gpu-maxq",
   card_uuid: "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3",
   card_pci: "0001:01:00.0",
-  board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_catalog"),
+  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_catalog"),
 )
 
 data srv1_vllm_replica_1_profile: ServingReplicaProfile = srv1_replica_profile(
@@ -909,309 +461,185 @@ data srv1_vllm_replica_1_profile: ServingReplicaProfile = srv1_replica_profile(
   card_name: "srv1-gpu-workstation",
   card_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750",
   card_pci: "0004:01:00.0",
-  board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog"),
+  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog"),
 )
 
-// srv3's Strata on two RTX 2000 Ada (iq3_s), one engine across the pair. Its engine log
-// (~/strata-pool/engine.log, read 2026-11-08) shows the engine gains nothing from batching: one turn decodes
-// at ~30 tok/s at 100-125k (median of 798 turns), and windows with two groups in flight run ~26 tok/s in
-// aggregate (median of 3,657). A miss re-reads cold at ~838 tok/s (median of 3,496 cold turns). Strata parks
-// a conversation in host RAM and restores it in ~150-300 ms for 64-131k tokens; its cache bytes and slots are
-// its serving_host_memory row. Its cards are srv3's grant's device rows, its grant the layout's.
-data srv3_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv3-strata",
-  host: operator_host_srv3,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "srv3's own artifact digests, read on srv3 (strata_ada_pair_cell srv3_iq3_s_artifact)"),
-    flags: Present { value: srv3_strata_launch_parameters },
-    flags_standing: Present { value: borrowed(o: "srv3's launched parameters are calm-crab-645's, carried by the benchmark cell's parameter row (strata_ada_pair_cell srv3_strata_launch_parameters); the live cfg.json was hand-edited and its parallel 8 -> 2 on 2026-11-24 -- re-read the live unit before quoting the launch") },
-  },
-  gpu: map(srv3_grant.devices, d => card_of(d: d, host: operator_host_srv3)),
-  parallelism: ReplicaAcrossDevices { devices: srv3_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 26), at_concurrency: 2, standing: borrowed(o: "srv3 engine.log 'strata batch (pipelined, 2 groups)' rows/s median 26.3 over 3,657 windows, mixed context, 2026-11-08") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
-  },
-  warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log 'slot takes N tokens (copied in M ms)': 148-296 ms for 64-131k tokens, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: "srv3-strata", group: "strata-pool" as NonEmptyStr),
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  // WHERE SRV3'S EXPERTS SIT: the layout's artifact row decides -- a device rung on each card, a host-RAM rung
-  // the engine holds itself (private anonymous, nothing maps it, so nothing can reclaim it: that is a PIN, in
-  // all but name), and the GGUF on disk as the source tier. The host-RAM rung is what the selector charges.
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
-}
-
-// THE BINDING-POOL FIXTURE (test support, alongside srv_strata_profile_unread): srv3's profile with its GPU KV
-// pool READ and binding BELOW its 2-turn shape -- a HYPOTHETICAL, because a real srv3 is a Strata card whose pool
-// reports GpuKvPoolNotBinding (it parks idle sessions in host RAM; see strata_gpu_kv_pool). It exists only to prove
-// the pool floor reaches BOTH ends of the admission -- the router row's cap AND the engine's --parallel -- through
-// the ONE shape replica_shaped folds (replica_engine_admission_witness::a_binding_gpu_kv_pool_floors_both_ends_to_the_pool).
-// It is NOT in srv_replica_profiles and no host roster projects it, so nothing renders it; id stays "srv3-strata" so
-// it joins on srv3_layout's real grant exactly as srv3_strata_profile does. pool 150,000 at the 100k policy context
-// floors to 1 conversation, below srv3's throughput turns of 2 -- so without the fold the engine would reserve 2.
-data srv3_strata_profile_binding_kv_pool: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv3-strata",
-  host: operator_host_srv3,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: GpuKvPoolRead {
-    tokens: token_count(count: 150000),
-    standing: borrowed(o: "fixture: a hypothetical binding GPU KV pool (150,000 tokens -> floor 1 at the 100k policy context); re-read the engine's GPU KV cache size before giving any real card a binding pool"),
-    provenance: "fixture only: a Strata card whose GPU KV pool was READ and binds below its 2-turn shape" as NonEmptyStr,
-  },
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "srv3's own artifact digests, read on srv3 (strata_ada_pair_cell srv3_iq3_s_artifact)"),
-    flags: Present { value: srv3_strata_launch_parameters },
-    flags_standing: Present { value: borrowed(o: "srv3's launched parameters, as srv3_strata_profile; re-read the live unit before quoting the launch") },
-  },
-  gpu: map(srv3_grant.devices, d => card_of(d: d, host: operator_host_srv3)),
-  parallelism: ReplicaAcrossDevices { devices: srv3_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 26), at_concurrency: 2, standing: borrowed(o: "srv3 engine.log 'strata batch (pipelined, 2 groups)' 26 tok/s at 2-way, 2026-11-08; same reading as srv3_strata_profile") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
-  },
-  warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log slot restore times 148-296 ms, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: "srv3-strata", group: "strata-pool" as NonEmptyStr),
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
-}
-
-// srv4's Strata: the same card pair and model as srv3, launched for one turn at a time (its unit is "one
-// turn, checkpoint capable"). Its own engine log is root-only, so its rates are BORROWED from srv3 and say
-// so; its cache bytes and slots are its serving_host_memory row. THE LADDER, HOTTEST FIRST: the engine's own
-// RAM conversation cache (its slots, engine eviction, lost with the process) and UNDER IT the disk rung the
-// router drives through the slot-file endpoint -- inclusive of the RAM rung, not additive (a conversation the
-// router saved may still sit in the RAM cache). The disk rung's restore time is an ASSUMPTION with a read
-// obligation -- the operator declined the measurement ("i think it'll be fine") -- and srv4's admission also
-// rests on the ENGINE BUILD matching the one that saved the slot files, which no one has read since the last
-// redeploy. Both bets are named in assumed_admission below, not baked into any figure.
-data srv4_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv4-strata",
-  host: operator_host_srv4,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "BORROWED: srv4 runs the same IQ3_S shards as srv3 and its digest was read THERE; read srv4's own artifact digests before quoting srv4's model as verified"),
-    flags: Absent,
-    flags_standing: Present { value: borrowed(o: "srv4's launched flags (--batch 8, experts mmap) are described in its serving_host_memory rows and operator notes; read the live unit's ExecStart before quoting flags") },
-  },
-  gpu: map(srv4_grant.devices, d => card_of(d: d, host: operator_host_srv4)),
-  parallelism: ReplicaAcrossDevices { devices: srv4_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 30), at_concurrency: 1, standing: borrowed(o: "borrowed from srv3 (same RTX 2000 Ada pair and iq3_s): one turn at 100-125k decodes ~30 tok/s; read srv4's own engine log") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "borrowed from srv3's cold turns; read srv4's own"),
-  },
-  warm_ladder: [
-    engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own")),
-    slot_file_warm_swap(admissible: strata_warm_admission(v: srv4_strata_rung_admissible()), budget: srv4_strata_parked_budget, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 1500), standing: TranscribedUncited { read_obligation: "no save/restore timing exists for srv4 slot files: the operator declined the measurement, so 1500 ms is derived from the declared snapshot cost against the 2.50 GB/s drive plus deserialization. Read a save and a restore of a ~100k-context conversation on srv4 against the immutable model and quote the milliseconds; until then this rung's contribution is an estimate" as NonEmptyStr }, durability: SurvivesProcessRestart),
+data qwen4_compact_artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact = gunbc.serving.serving_benchmark_run_receipt.ServingArtifact {
+  name: "Qwen4-35B-A3B-Strata Compact" as std.types.NonEmptyStr,
+  quantization: "strata q4_lite compact" as std.types.NonEmptyStr,
+  files: [
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "Qwen4-35B-A3B-Compact.strata" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "57bd0ebba1813cbbc0677803fe63ea35a09bb6131273da765a8a2dde979a4829" } },
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "Qwen4-35B-A3B-MTP.strata" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "a88c15d27b271bb379ff03755c49bea761d5c17ec55ddb0b3ef36e1a3eebcbc2" } },
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "Qwen4-35B-A3B-PLE-Q4.gguf" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60" } },
   ],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv4-strata", group: "gunbc-srv4-daily-engine" as NonEmptyStr),
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  // WHERE SRV4'S EXPERTS SIT: --mmap-experts under the engine's cgroup cap, which is the disk-backed expert
-  // tier with a capped RAM rung in front of it -- evictable down to its read floor, so the host can take the
-  // bytes back. The layout's row states the cap, the floor and the shards; this row points at it.
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
 }
 
-// A STRATA HOST AWAITING ITS THROUGHPUT READ. The router's not-in-service arm is reached THROUGH a profile
-// whose figures are unread (replica_shape_named -> ThroughputUnread), not through a host-specific unread anchor:
-// a new Strata host that has joined the fleet but whose engine log has not been measured is in exactly this
-// state. It mirrors srv4's device/engine shape so the only thing that differs is the unread figures. The router
-// witnesses (router_host_keyed, router_proxy_falsifier) stand a fixture host in it to falsify the
-// refuse-the-whole-router behavior; when a real host's log is read, its own row replaces this.
-data srv_strata_profile_unread: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv-strata-unread",
-  host: operator_host_srv4,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "same IQ3_S shards as srv3/srv4; the digest was read on srv3"),
-    flags: Absent,
-    flags_standing: Absent,
-  },
-  gpu: map(srv4_grant.devices, d => card_of(d: d, host: operator_host_srv4)),
-  parallelism: ReplicaAcrossDevices { devices: srv4_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  // THE UNREAD FIGURES -- the whole point of this row. replica_anchor_named turns this into a throughput-unread
-  // anchor, so the shape is refused for reading and the router names the replica but keeps it out of service.
-  figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as NonEmptyStr },
-  warm_ladder: [engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own"))],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv-strata-unread", group: "gunbc-srv4-daily-engine" as NonEmptyStr),
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
+fn qwen4_card_gpu_kv_pool() -> gunbc.serving.serving_capacity_anchor.ServingGpuKvPool {
+  gunbc.serving.serving_capacity_anchor.GpuKvPoolNotBinding {
+    reason: "the card's KV holds the one slot at the fleet context (the card class profile's device_min_elastic_vram), so the shape's turns are bounded by the one-slot device grant before the pool can bind" as std.types.NonEmptyStr,
+    trigger: "the card class launches more than one slot, or a context above serving_fleet_context_cap -- either makes the KV pool the binding term" as std.types.NonEmptyStr,
+  }
 }
-// router's note: 10-13 warm tok/s at 200k on a 16 GB engine; 100k is at least that), one turn at a time (one
-// slot), and a cold re-read of 50-115k tokens takes 4-9 minutes (~210 tok/s). Its warm tier is host RAM, read
-// from the engine's launched memory row for its bus (serving_host_memory host_6ce85c_engine_as_launched).
-// The grant admits one conversation per engine (the operator's four-engine ruling: four engines that each
-// park one conversation beat six that skip every park) -- the grant row is the owner and its
-// admitted figure is asked here, not copied.
+
+fn qwen4_card_engine_memory(grant: gunbc.serving.serving_layout.ServingResourceGrant, class: gunbc.serving.serving_layout.ServingCardClass, layout: gunbc.serving.serving_layout.ServingLayoutResult, group: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory> {
+  match layout {
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => std.optional.Absent
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+      gunbc.serving.serving_layout.serving_layout_host_memory(g: grant, b: class.profile, configs: rs).engines
+        |> filter(e => (e.name as String) == (group as String))
+        |> first()
+  }
+}
+
+fn qwen4_card_profile_as(id: std.types.NonEmptyStr, host: product.host_identity.HostIdentity, names: gunbc.serving.strata_names.StrataNames, grant: gunbc.serving.serving_layout.ServingResourceGrant, layout: gunbc.serving.serving_layout.ServingLayoutResult, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  let group = gunbc.serving.strata_names.strata_card_group(names: names, bus: row.bus)
+  ServingReplicaProfile {
+    id: id,
+    host: host,
+    engine_kind: StrataEngine,
+    gpu_kv_pool: qwen4_card_gpu_kv_pool(),
+    model: StrataModel {
+      artifact: qwen4_compact_artifact,
+      artifact_standing: borrowed(o: "sha256 of each file computed on srv3 and on srv4 after download (2026-12-19/20), equal to the SHA256SUMS beside the files in the Hugging Face repository strata-engine/Qwen4-35B-A3B-Strata; cite that repository's revision before quoting the digests as upstream's"),
+      flags: std.optional.Absent,
+      flags_standing: std.optional.Present { value: borrowed(o: "strata-q4-lite takes no StrataServeFlags: this replica's launch is its card class's StrataQ4LiteLaunch (gunbc.serving.serving_layout rtx_2000_ada_sm89_card_class), and no route renders a unit from it yet") },
+    },
+    gpu: [card_of(d: gunbc.serving.serving_layout.serving_card_device(class: class, row: row), host: host)],
+    parallelism: ReplicaOnOneDevice,
+    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+    figures: figures,
+    warm_ladder: [],
+    grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: id as String, group: group),
+    engine_memory: qwen4_card_engine_memory(grant: grant, class: class, layout: layout, group: group),
+    expert_artifact: std.optional.Absent,
+    monthly_cost: std.optional.Absent,
+    monthly_cost_standing: std.optional.Absent,
+  }
+}
+
+fn qwen4_card_profile(host: product.host_identity.HostIdentity, names: gunbc.serving.strata_names.StrataNames, grant: gunbc.serving.serving_layout.ServingResourceGrant, layout: gunbc.serving.serving_layout.ServingLayoutResult, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  qwen4_card_profile_as(id: gunbc.serving.strata_names.strata_card_deployment(names: names, card: row.card), host: host, names: names, grant: grant, layout: layout, class: class, row: row, figures: figures)
+}
+
+data srv3_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
+  context: std.measure.token_count(count: 211447),
+  throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 30), at_concurrency: 1, standing: borrowed(o: "srv3 GPU0 at its 40 W cap, one turn with 211,447 prompt tokens: 30.18 tok/s warm decode (2026-12-19); the two cards decoding together at ~211K read ~30 tok/s each. One reading per card, not a run-to-run spread") },
+  cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 640) },
+  cold_prefill_standing: borrowed(o: "srv3 GPU0 cold prefill of the 211,447-token prompt, ~640-670 tok/s (2026-12-19)"),
+}
+
+data srv4_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
+  context: std.measure.token_count(count: 211420),
+  throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 13), at_concurrency: 1, standing: borrowed(o: "srv4 GPU0 at its 30 W cap, one turn with 211,420 prompt tokens: 13.90 tok/s warm decode over 2,400 completion tokens, power-throttled at 29.8 W average (2026-12-20T16:11-16:14Z); host memory flat across the decode window (5,612-5,618 MiB, 0 major faults) and PCIe RX averaging 1.6 MB/s, with 0 of the experts taken by the KV. One reading on one card, not a run-to-run spread") },
+  cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 363) },
+  cold_prefill_standing: borrowed(o: "srv4 GPU0 cold prefill of the 211,420-token prompt at its 30 W cap: TTFT 581.2 s, so ~364 tok/s (2026-12-20)"),
+}
+
+fn srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, names: gunbc.serving.strata_names.srv3_strata_names, grant: gunbc.serving.serving_layout.srv3_grant, layout: gunbc.serving.serving_layout.srv3_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: row, figures: srv3_qwen4_card_figures)
+}
+
+fn srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, names: gunbc.serving.strata_names.srv4_strata_names, grant: gunbc.serving.serving_layout.srv4_grant, layout: gunbc.serving.serving_layout.srv4_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: row, figures: srv4_qwen4_card_figures)
+}
+
+data srv3_qwen4_card_profiles: std.types.List<ServingReplicaProfile> = map(gunbc.serving.serving_layout.srv3_card_rows, r => srv3_qwen4_card_profile(row: r))
+
+data srv4_qwen4_card_profiles: std.types.List<ServingReplicaProfile> = map(gunbc.serving.serving_layout.srv4_card_rows, r => srv4_qwen4_card_profile(row: r))
+
+fn srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile_as(
+    id: "srv-strata-unread" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    names: gunbc.serving.strata_names.srv4_strata_names,
+    grant: gunbc.serving.serving_layout.srv4_grant,
+    layout: gunbc.serving.serving_layout.srv4_layout,
+    class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class,
+    row: row,
+    figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as std.types.NonEmptyStr },
+  )
+}
+
+data srv_strata_profile_unread: ServingReplicaProfile = srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.srv4_card_0)
+
 fn h11_strata_profile(bus: String) -> ServingReplicaProfile {
-  let engine = host_6ce85c_engine_as_launched(bus: bus)
-  // The grant admits what the engine's OWN launched row says it slots: the four-engine ruling was four
-  // engines that each park one conversation, and the slot count belongs to the engine row, not to this
-  // roster. Unread slots means no warm tier is admitted -- GrantUnmodeled with the obligation.
+  let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
   h11_strata_profile_with_grant(
     bus: bus,
     launch_grant: match engine.conversation_slots {
-      Absent => GrantUnmodeled { obligation: "h11's engine row for this bus has not been read its conversation_slots; read the live unit before quoting its grant" as NonEmptyStr }
-      Present { value: n } => GrantAdmits { conversations: n }
+      std.optional.Absent => gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "h11's engine row for this bus has not been read its conversation_slots; read the live unit before quoting its grant" as std.types.NonEmptyStr }
+      std.optional.Present { value: n } => gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: n }
     },
   )
 }
 
-fn h11_strata_profile_with_grant(bus: String, launch_grant: ServingRetentionGrant) -> ServingReplicaProfile {
-  let engine = host_6ce85c_engine_as_launched(bus: bus)
-  let card = filter(host_6ce85c_grant.devices, d => d.device == ("a16-" + bus))
+fn h11_strata_profile_with_grant(bus: String, launch_grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant) -> ServingReplicaProfile {
+  let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
+  let card = filter(gunbc.serving.serving_layout.host_6ce85c_grant.devices, d => d.device == ("a16-" + bus))
   ServingReplicaProfile {
-    id: ("h11-strata-" + bus) as NonEmptyStr,
-    host: operator_host_6ce85c,
+    id: ("h11-strata-" + bus) as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     engine_kind: StrataEngine,
     gpu_kv_pool: strata_gpu_kv_pool(),
     model: StrataModel {
-      artifact: srv3_iq3_s_artifact,
+      artifact: gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact,
       artifact_standing: borrowed(o: "BORROWED: h11 runs the same IQ3_S shards as srv3 and the digest was read THERE; read h11's own artifact digests before quoting its model as verified"),
-      flags: Absent,
-      flags_standing: Present { value: borrowed(o: "h11's launched flags (experts mlocked in RAM, one slot) are described in its serving_host_memory rows; read the live units' ExecStart before quoting flags") },
+      flags: std.optional.Absent,
+      flags_standing: std.optional.Present { value: borrowed(o: "h11's launched flags (experts mlocked in RAM, one slot) are described in its serving_host_memory rows; read the live units' ExecStart before quoting flags") },
     },
-    gpu: map(card, d => card_of(d: d, host: operator_host_6ce85c)),
+    gpu: map(card, d => card_of(d: d, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)),
     parallelism: ReplicaOnOneDevice,
-    context_window: serving_fleet_context_cap,
+    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
     figures: FiguresOnRow {
-      context: token_count(count: 100000),
-      throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 12), at_concurrency: 1, standing: borrowed(o: "router_dev_policy note: one 16 GB A16 engine serves ~10-13 warm tok/s at 200k; read an h11 engine log at 100k") },
-      cold_prefill: Present { value: tokens_per_second(count: 210) },
+      context: std.measure.token_count(count: 100000),
+      throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 12), at_concurrency: 1, standing: borrowed(o: "router_dev_policy note: one 16 GB A16 engine serves ~10-13 warm tok/s at 200k; read an h11 engine log at 100k") },
+      cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 210) },
       cold_prefill_standing: borrowed(o: "router_dev_policy note: a moved Strata session re-reads 50-115k tokens in 4-9 min on an A16"),
     },
-    warm_ladder: [engine_warm_swap(e: engine, cost: strata_iq3_s_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's Strata restore times; read an h11 engine log"))],
+    warm_ladder: [gunbc.serving.serving_capacity_anchor.engine_warm_swap(e: engine, cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost, restore: std.measure.millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's Strata restore times; read an h11 engine log"))],
     grant: launch_grant,
-    engine_memory: Present { value: engine },
-    // WHERE H11'S EXPERTS SIT: the mlocked copy strata-expert-lock.service holds -- a RAM-locked expert tier,
-    // pinned, so the WHOLE figure is charged to the host and nothing may reclaim it. Moving h11 onto capped
-    // mapped experts is its own modelled transition, not a choice this selector gets to make silently.
-    expert_artifact: Present { value: host_6ce85c_routed_expert_artifact },
-    monthly_cost: Absent,
-    monthly_cost_standing: Absent,
+    engine_memory: std.optional.Present { value: engine },
+    expert_artifact: std.optional.Present { value: gunbc.serving.serving_layout.host_6ce85c_routed_expert_artifact },
+    monthly_cost: std.optional.Absent,
+    monthly_cost_standing: std.optional.Absent,
   }
 }
 
-// h11's in-service buses are the ones the host's grant row lists (its comment carries why 86/c6/c5/c7 are
-// disabled); the grant is the owner and the roster asks it, so the two cannot drift.
-
-// The roster rows on ONE host, for consumers that ask per host -- the candidate-configuration field and the
-// selector both scope this way, because the operator's question is "what should THIS host run".
-fn replicas_on_host(host: HostIdentity) -> List<ServingReplicaProfile> {
-  filter(serving_replica_roster, p => host_identity_eq(a: p.host, b: host))
+fn replicas_on_host(host: product.host_identity.HostIdentity) -> std.types.List<ServingReplicaProfile> {
+  filter(serving_replica_roster, p => product.host_identity.host_identity_eq(a: p.host, b: host))
 }
 
-// The whole fleet in one list: srv1's pair, srv3, srv4, and one row per h11 engine the grant admits.
-data serving_replica_roster: List<ServingReplicaProfile> =
-  concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_strata_profile, srv4_strata_profile],
-         map(host_6ce85c_a16_buses, b => h11_strata_profile(bus: b)))
+data serving_replica_roster: std.types.List<ServingReplicaProfile> =
+  concat(concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile], concat(srv3_qwen4_card_profiles, srv4_qwen4_card_profiles)),
+         map(gunbc.serving.serving_layout.host_6ce85c_a16_buses, b => h11_strata_profile(bus: b)))
 
-// ── DOES THE LAUNCH PARK WHAT THE ROW CLAIMS WARM? ─────────────────────────
-//
-// WHY THIS EXISTS. A Strata engine holds in place ONLY the conversation it is running; any other
-// conversation it keeps warm lives in the engine's parked-conversation cache, and the one thing that turns
-// that cache on is the launch's `--conversation-cache-mib/--conversation-cache-slots` pair
-// (extdeps.strata.serve_flags, StrataConversationCache). What the omission costs is h11 on 2026-11-24: two
-// engines, each alternating between two conversations, neither hand-written config carrying the pair, both
-// reading every prompt from token 0. The OBSERVATIONS are not carried here in prose: they are the typed
-// receipt `strata_deployed_build_precedes_the_auto_size` below, with their instrument named in its
-// `provenance`, because they are the operator's ad-hoc reads and not instruments of this repository
-// (gunbc.design_argument::epistemic_humility) and an observation of ours is never a fact of the upstream
-// (gunbc.design_argument::external_upstreams). The row CLAIMED warm conversations
-// its launch had never been told to keep, and nothing could see the disagreement because the launch's argv
-// was not modeled at all -- the earliest boundary of that chain is the extdeps flag model, and its
-// recurring_failure_mode row is `a_required_engine_capability_left_to_the_upstream_default`.
-//
-// THE RULE, and the least-general form that covers it: a replica needs to PARK a conversation only BEYOND
-// the slots it answers at once -- a live conversation needs no cache, which is why the pair is legitimately
-// absent for an engine that serves one conversation and is never asked to hold a second. So the answer is
-// DERIVED from the retention grant the host's layout hands the replica
-// (gunbc.serving.serving_capacity_anchor serving_replica_grant_for) against the engine's own slot count, and
-// it refuses only where the model states NO parked capacity anywhere. The two authorities for parked
-// capacity, and there is no third: the launch's typed flags (extdeps, the argv as read) and the engine's
-// memory row (gunbc.serving.serving_host_memory, the same row gunbc.serving.serving_capacity_anchor
-// engine_warm_swap already reads the warm ladder's bytes and slots from).
-//
-// WHAT THIS DOES NOT CLAIM. A row whose flags have never been read from the unit that runs it answers
-// ParkingNeedsReading and NOT a refusal: srv3's typed flags are the benchmark cell's (its own standing says
-// so) and srv4's and h11's have never been read from their units; inventing an argv to force an answer here
-// is the same invented-fact failure this class is about (gunbc.design_argument::fail_closed). And a READ
-// memory row can still vouch for a cache the host has since dropped -- that is a stale read, the next rung,
-// whose trigger the recurring_failure_mode row names (the launch row reads back the argv it rendered).
-
-// WHAT OUR HOSTS RUN, HELD HERE AND NOT IN THE UPSTREAM MODULE.
-// (gunbc.design_argument::external_upstreams: "observations this repository makes are receipts in the
-// observing layer, never facts of the upstream"; "a missing observation is a downstream coverage
-// obligation, never an `Unobserved` property inside the upstream module".) What Strata documents at its own
-// tags stays in extdeps.strata.serve_flags; WHICH BUILD A FLEET HOST RUNS, and what was seen on it while the
-// pair was missing, is ours. The shape follows gunbc.serving.serving_host_memory::ServingMemoryReading: a
-// figure beside the `provenance` that names the read. Before 2026-11-26 the host, the build and the
-// operator's report sat in the upstream module as a standing (review 99034).
 type StrataDeployedBuildObservation {
-  host: NonEmptyStr
-  build: NonEmptyStr
-  // Whether the build predates the upstream release that auto-sizes an absent budget (Strata 0.2.3, its PR
-  // #3493). Where that is true the absence has to be carried by the launch row: the build will not carry it.
+  host: std.types.NonEmptyStr
+  build: std.types.NonEmptyStr
   precedes_auto_size: Bool
-  provenance: NonEmptyStr
+  provenance: std.types.NonEmptyStr
 }
 
 data strata_deployed_build_precedes_the_auto_size: StrataDeployedBuildObservation = StrataDeployedBuildObservation {
-  host: "h11 (H11SSL, 2x R9700)" as NonEmptyStr,
-  build: "Strata 0.1.38, HIP build" as NonEmptyStr,
+  host: "h11 (H11SSL, 2x R9700)" as std.types.NonEmptyStr,
+  build: "Strata 0.1.38, HIP build" as std.types.NonEmptyStr,
   precedes_auto_size: true,
-  provenance: "the operator's 2026-11-24 report: h11-strata@83 and h11-strata@c3 ran from ~/strata-pool/cfg-83.json and cfg-c3.json with NEITHER cache flag, each holding only its live conversation, so every other conversation re-read its prompt cold; both engines were 0% prompt-cache warm in the 21:15 UTC window and 98.4% (h11-83) and 94.0% (h11-03/c3) in the 21:40-21:55 window after --conversation-cache-mib 8192 --conversation-cache-slots 4 was added by hand and the units restarted at 21:35/21:39 UTC, each then reusing 96-99% of each prompt while alternating between two conversations. Those are the operator's session's AD-HOC READS, not an instrument of this repository (gunbc.design_argument::epistemic_humility), and the host-side record of the edits themselves is Part A's, not this row's" as NonEmptyStr,
+  provenance: "the operator's 2026-11-24 report: h11-strata@83 and h11-strata@c3 ran from ~/strata-pool/cfg-83.json and cfg-c3.json with NEITHER cache flag, each holding only its live conversation, so every other conversation re-read its prompt cold; both engines were 0% prompt-cache warm in the 21:15 UTC window and 98.4% (h11-83) and 94.0% (h11-03/c3) in the 21:40-21:55 window after --conversation-cache-mib 8192 --conversation-cache-slots 4 was added by hand and the units restarted at 21:35/21:39 UTC, each then reusing 96-99% of each prompt while alternating between two conversations. Those are the operator's session's AD-HOC READS, not an instrument of this repository (gunbc.design_argument::epistemic_humility), and the host-side record of the edits themselves is Part A's, not this row's" as std.types.NonEmptyStr,
 }
 
-// WHAT IS OWED BEFORE A PARKING POLICY CAN BE AGREED, composed from the standings this repository declares
-// and the fleet receipt above. It matches its ARGUMENTS, so both arms of both matches are reachable -- review
-// 98992 retired the version that matched a module-level constant, where three of four branches could never
-// run -- and every fleet fact it names arrives through `deployed`, which keeps it on this side of the
-// extdeps line (gunbc.design_argument::external_upstreams).
 fn strata_parking_read_obligation(
-  unset_standing: CitedFigureStanding,
-  pre_release_standing: CitedFigureStanding,
+  unset_standing: extdeps.external_authority.CitedFigureStanding,
+  pre_release_standing: extdeps.external_authority.CitedFigureStanding,
   deployed: StrataDeployedBuildObservation,
-) -> NonEmptyStr {
-  // Two arms, both reachable, and the second says nothing that a receipt would not also support: the
-  // standing coproduct has a third arm (`ObservedByReceipt`) whose constructor this module may not call
-  // (`extdeps.external_authority::observed_receipt` is `admit_callers`-gated), so writing it as an arm here
-  // would be a branch no input of this module can reach -- the thing a witness could never make go red
-  // (gunbc.design_argument::fail_closed). The wildcard's wording is therefore true of a citation AND of a
-  // receipt: the answer travels with the standing, and nothing is assumed past it.
+) -> std.types.NonEmptyStr {
   let cited_clause = match unset_standing {
-    TranscribedUncited { read_obligation: o } =>
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
       "for the release this module cites, the answer is not cited and the open read is: " + o
     _ =>
       "for the release this module cites, the answer it holds travels with the standing and nothing may be assumed beyond it"
   }
   let pre_clause = match pre_release_standing {
-    TranscribedUncited { read_obligation: o } =>
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
       "and for the releases before the auto-sizing landed -- " + deployed.build + " on " + deployed.host
         + (if deployed.precedes_auto_size { " is one of them" } else { " is not known to be one of them" })
         + " -- the open read is: " + o
@@ -1220,87 +648,46 @@ fn strata_parking_read_obligation(
   }
   (("read the launch's argv, and on what grounds its author left the pair out: " + cited_clause + "; "
     + pre_clause + ". Until that read exists no verdict may be computed from a memory row, which describes"
-    + " the tier the host could offer and not the launch that was started") as NonEmptyStr)
+    + " the tier the host could offer and not the launch that was started") as std.types.NonEmptyStr)
 }
 
-// THE VERDICTS, EVERY FIGURE IN A FIELD.
-// (gunbc.design_argument::source_annotations: "An invariant, receipt, event, ruling, citation, status,
-// count or dissolution condition belongs in a typed carrier.") What a consumer must ACT on -- how many
-// conversations the grant holds, how many are live, how many could only be warm by being parked, what the
-// launch itself stated, whether another row stated a parked figure, and whether the live slot count is an
-// estimate -- are fields. No arm carries a sentence, and no decision is made by parsing one: the prose
-// exists only at the presentation edge, in strata_parking_agreement_sentence below. Until 2026-11-26 these
-// verdicts were filled by string concatenation and the figures lived inside the English (review 99034).
 type ParkingNeedsReadingCause
-  // Nobody has read the launch, so the model does not know whether the pair is in it. `beyond` is Absent
-  // exactly when the live slot count is unread too, and `why` is the row's own account of what has not been
-  // read. THE LAUNCH WAS READ AND NAMED NEITHER FLAG IS NOT HERE: that is
-  // `ParkedConversationsLeftToTheBuild`, which carries these same fields -- the argv has been read, so
-  // nothing about it needs reading, and what is owed is a launch line, not a read. Carrying that case here
-  // too was a second constructor for one meaning, unreachable because the judgement already sent it
-  // elsewhere (review 99122; gunbc.design_argument::single_authority, ::consumption).
   = LaunchNeverRead {
-      held: Nat,
-      beyond: Optional<Nat>,
-      stated_parked_by_a_row: Optional<Nat>,
+      held: std.nat.Nat,
+      beyond: std.optional.Optional<std.nat.Nat>,
+      stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>,
       estimate_is_inflated: Bool,
-      why: NonEmptyStr,
+      why: std.types.NonEmptyStr,
     }
-  // This replica is not a Strata launch, so the pair this agreement judges does not exist for it.
   | NotAStrataLaunch { }
-  // The layout admits nothing to this replica (no grant, or a refusal), so there is no held count to reason
-  // from; `why` is that row's own account.
-  | GrantUnstated { why: NonEmptyStr }
-  // The capacity shape refuses the replica or derives zero turns, so its admitted concurrency -- and with it
-  // what could need parking -- has no subject yet.
-  | LiveSlotsUnstated { why: NonEmptyStr }
+  | GrantUnstated { why: std.types.NonEmptyStr }
+  | LiveSlotsUnstated { why: std.types.NonEmptyStr }
 
 type StrataParkingAgreement
-  // Nothing to explain: no conversation is held beyond the engine's live slots, or the launch stated a
-  // parked capacity that reaches them. `parked` is the most the model says may be parked at once (0 where
-  // none is needed and none is stated).
-  = ParkedConversationsAgreed { parked: Nat }
-  // Conversations are held beyond the live slots and the launch EXPLICITLY parks none: a policy someone
-  // chose, but chosen against what this row claims to hold warm. `reason` is the author's own grounds.
+  = ParkedConversationsAgreed { parked: std.nat.Nat }
   | ParkedConversationsRefusedByTheLaunch {
-      held: Nat,
-      live: Nat,
-      beyond: Nat,
-      reason: NonEmptyStr,
+      held: std.nat.Nat,
+      live: std.nat.Nat,
+      beyond: std.nat.Nat,
+      reason: std.types.NonEmptyStr,
       estimate_is_inflated: Bool,
     }
-  // The same shape with the launch saying NOTHING: neither flag is in its read argv, so this build's default
-  // decides whether anything parks. This is the fail-open default -- an omission reading as a policy -- and
-  // the state the h11 configs were in. A memory row's figure may travel with it, as evidence only.
   | ParkedConversationsLeftToTheBuild {
-      held: Nat,
-      live: Nat,
-      beyond: Nat,
-      stated_parked_by_a_row: Optional<Nat>,
+      held: std.nat.Nat,
+      live: std.nat.Nat,
+      beyond: std.nat.Nat,
+      stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>,
       estimate_is_inflated: Bool,
     }
-  // The launch names a budget and slots, and they are NOT enough slots for the conversations the grant
-  // holds beyond the live slots. `parked` is the most the launch says may be parked and `beyond` is how many
-  // need to be, so the shortfall is a number rather than a softened agreement: an undersized cache is the
-  // same failure as a missing one, only quieter. `estimate_is_inflated` says whether the shortfall was
-  // measured off an estimated slot count, which changes what closing it would take.
   | ParkedConversationsShortOfTheGrant {
-      parked: Nat,
-      beyond: Nat,
-      held: Nat,
-      live: Nat,
+      parked: std.nat.Nat,
+      beyond: std.nat.Nat,
+      held: std.nat.Nat,
+      live: std.nat.Nat,
       estimate_is_inflated: Bool,
     }
-  // Nothing may be agreed and something specific is owed, and the CAUSE names which way the record falls
-  // short. THE TWO SILENCES ARE TYPED APART ACROSS THIS TYPE: "the argv names neither flag" is the LAUNCH's
-  // omission and lands on `ParkedConversationsLeftToTheBuild` -- the argv was read, so nothing about it needs
-  // reading, and what is owed is a line in the launch -- while "nobody looked at the argv" is THIS
-  // REPOSITORY'S and lands here, owed a read. Every cause is fed its discriminating input by
-  // test.claim.serving.strata_conversation_cache_parking_witness.
   | ParkingNeedsReading { cause: ParkingNeedsReadingCause }
 
-// THE PRESENTATION EDGE: the only place a verdict becomes a sentence, and the only place that prose exists.
-// Every figure it names comes off a field of the verdict it is given.
 fn strata_parking_agreement_sentence(agreement: StrataParkingAgreement) -> String {
   match agreement {
     ParkedConversationsAgreed { parked: n } =>
@@ -1322,8 +709,8 @@ fn strata_parking_agreement_sentence(agreement: StrataParkingAgreement) -> Strin
     ParkingNeedsReading { cause: LaunchNeverRead { held: h, beyond: b, stated_parked_by_a_row: row, estimate_is_inflated: e, why: w } } =>
       ("the layout grants this replica " + to_string(h) + " conversations warm")
         + (match b {
-            Present { value: v } => (", of which " + to_string(v) + " can only be warm by being parked") as String
-            Absent => (", and how many of them can only be warm by being parked is unknown, because the live" +
+            std.optional.Present { value: v } => (", of which " + to_string(v) + " can only be warm by being parked") as String
+            std.optional.Absent => (", and how many of them can only be warm by being parked is unknown, because the live" +
               " slot count sits in the same unread launch") as String
           })
         + parking_row_evidence(stated_parked_by_a_row: row)
@@ -1336,38 +723,30 @@ fn strata_parking_agreement_sentence(agreement: StrataParkingAgreement) -> Strin
   }
 }
 
-// The clause both launch-side findings share, so they state the same fact about what the grant holds and
-// differ only in what the launch said. Called ONLY by the presentation edge above.
-fn parking_beyond_live_slots_sentence(held: Nat, live: Nat, beyond: Nat, policy: String) -> String {
+fn parking_beyond_live_slots_sentence(held: std.nat.Nat, live: std.nat.Nat, beyond: std.nat.Nat, policy: String) -> String {
   (("the layout grants this replica " + to_string(held)) +
     " conversations warm on an engine running " + to_string(live) +
     " slots at once, so " + to_string(beyond) +
     " could only be warm by being parked -- and this launch says: " + policy) as String
 }
 
-// The shortfall's sentence: what the grant holds, how many need parking, the most that may be parked, and
-// WHERE that figure came from. Called ONLY by the presentation edge.
-fn parking_short_of_grant_sentence(held: Nat, live: Nat, beyond: Nat, parked: Nat, source: String) -> String {
+fn parking_short_of_grant_sentence(held: std.nat.Nat, live: std.nat.Nat, beyond: std.nat.Nat, parked: std.nat.Nat, source: String) -> String {
   (("the layout grants this replica " + to_string(held)) +
     " conversations warm on an engine running " + to_string(live) +
     " slots at once, so " + to_string(beyond) + " can only be warm by being parked, but the most any row of" +
     " the model says may be parked is " + to_string(parked) + " -- from " + source) as String
 }
 
-// Another row's parked figure, stated AS EVIDENCE and never as authority -- the sentence the class exists to
-// keep out of a verdict. Called ONLY by the presentation edge.
-fn parking_row_evidence(stated_parked_by_a_row: Optional<Nat>) -> String {
+fn parking_row_evidence(stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>) -> String {
   match stated_parked_by_a_row {
-    Present { value: n } =>
+    std.optional.Present { value: n } =>
       ("; the model's memory row for this engine states " + to_string(n) +
         " parked slots, which is evidence for what to read, not a policy this launch chose -- a row read on" +
         " another bus is the weakest authority in the model (see the recurring-failure row it is named in)") as String
-    Absent => "" as String
+    std.optional.Absent => "" as String
   }
 }
 
-// Whether the live slot count this verdict stands on is an estimate, said in one place. Called ONLY by the
-// presentation edge.
 fn parking_estimate_note(estimate_is_inflated: Bool) -> String {
   if estimate_is_inflated {
     "; its live slot count is ESTIMATED (this replica's capacity shape is an estimate, not a derivation), so" +
@@ -1377,80 +756,45 @@ fn parking_estimate_note(estimate_is_inflated: Bool) -> String {
   }
 }
 
-// The obligation this repository's own fleet owes, composed from the standings it declares and its receipt of
-// what those hosts run. A consumer holding a different build calls strata_parking_read_obligation with its
-// own standings and its own receipt; nothing below matches a constant.
-fn strata_parking_fleet_read_obligation() -> NonEmptyStr {
+fn strata_parking_fleet_read_obligation() -> std.types.NonEmptyStr {
   strata_parking_read_obligation(
-    unset_standing: strata_conversation_cache_unset_standing,
-    pre_release_standing: strata_conversation_cache_unset_standing_pre_0_2_3,
+    unset_standing: extdeps.strata.serve_flags.strata_conversation_cache_unset_standing,
+    pre_release_standing: extdeps.strata.serve_flags.strata_conversation_cache_unset_standing_pre_0_2_3,
     deployed: strata_deployed_build_precedes_the_auto_size,
   )
 }
 
-// What SOME ROW of the model states may be parked at once: the launch's typed parameters when they name a
-// budget, else the engine's memory row. This is EVIDENCE, not authority -- the agreement below carries a
-// figure from here inside a verdict as `stated_parked_by_a_row`, never as the reason to agree, because the
-// memory row is a capacity read off a bus, and the h11 misconfiguration stayed invisible exactly while such a
-// row stood in for what the launch itself named (recurring-failure row
-// `a_required_launch_capability_the_model_cannot_name_is_decided_by_the_engine_build`). Absent when neither
-// states it -- an absent figure, never zero, because "no row states it" and "it holds nothing" are different
-// facts. THE PARAMETER ROW, NOT A FLAG STRUCT: `StrataLaunchParameters` is what a profile carries; the live
-// slot count is not in it on purpose and comes from the launch record below.
 fn replica_parked_conversations(
-  parameters: Optional<StrataLaunchParameters>,
-  engine_memory: Optional<ServingEngineMemory>,
-) -> Optional<Nat> {
+  parameters: std.optional.Optional<extdeps.strata.serve_flags.StrataLaunchParameters>,
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>,
+) -> std.optional.Optional<std.nat.Nat> {
   let from_memory = match engine_memory {
-    Absent => Absent
-    Present { value: m } => m.conversation_slots
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: m } => m.conversation_slots
   }
   match parameters {
-    // No parameter row at all: the only figure the model holds is the memory row's, and it is evidence.
-    Absent => from_memory
-    Present { value: p } =>
+    std.optional.Absent => from_memory
+    std.optional.Present { value: p } =>
       match p.conversation_cache {
-        // An explicit budget speaks for itself; the memory row does not get to overrule a launch.
-        Present { value: StrataConversationCacheBudget { budget: _, slots: k } } =>
-          Present { value: positive_slot_count_value(slots: k) }
-        // An explicit off states NO parked capacity even beside a memory row saying otherwise; the
-        // disagreement is what the refusal below names.
-        Present { value: StrataConversationCacheOff { reason: _ } } => Absent
-        // Read, and silent: the launch states nothing, so the only figure the model holds is the memory
-        // row's -- and it is EVIDENCE, carried into the verdict's `stated_parked_by_a_row` and never the
-        // reason a verdict agrees.
-        Present { value: StrataConversationCacheUnset { detail: _ } } => from_memory
-        // Never read: same -- the row states nothing about the launch, and what a bus was read to hold
-        // travels with the ask so the reader knows what the model has.
-        Absent => from_memory
+        std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheBudget { budget: _, slots: k } } =>
+          std.optional.Present { value: std.measure.positive_slot_count_value(slots: k) }
+        std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheOff { reason: _ } } => std.optional.Absent
+        std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheUnset { detail: _ } } => from_memory
+        std.optional.Absent => from_memory
       }
   }
 }
 
-// THE AGREEMENT. Grant first, because it is what the host's layout admits this replica to hold warm; then the
-// LAUNCH RECORD that `replica_engine_launch` derived -- its parameters and the live slot count the capacity
-// shape admitted, from one authority rather than two flag structs; then what the launch NAMED. Only a named
-// budget can be agreed, and it is agreed only when it reaches the conversations the grant holds beyond those
-// slots; an explicit off is a refusal with its reason; silence -- whether the argv named nothing, or was never
-// read at all -- is an ask, and any figure another row states travels inside that ask as evidence. The refusal
-// fires exactly where conversations are held beyond the live slots AND nothing in the model says any of them
-// may be parked.
-
-// Whether the ask can be skipped because NOTHING can need parking: exactly, where the live slots are known, or
-// against the documented floor where they are not -- a grant the floor already covers keeps nothing beyond its
-// own slots whatever the argv says. The bound is used ONLY to conclude that nothing is needed, never to
-// conclude that some capacity stated elsewhere is enough; that substitution is the defect this agreement
-// exists to refuse (gunbc.design_argument::fail_closed).
 fn parking_ask_agreement(
-  held: Nat,
-  beyond: Optional<Nat>,
-  stated_parked_by_a_row: Optional<Nat>,
+  held: std.nat.Nat,
+  beyond: std.optional.Optional<std.nat.Nat>,
+  stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>,
   estimate_is_inflated: Bool,
   why: String,
 ) -> StrataParkingAgreement {
   let nothing_to_park = match beyond {
-    Present { value: b } => b == 0
-    Absent => nat_to_int(n: held) <= strata_parallel_minimum_slots()
+    std.optional.Present { value: b } => b == 0
+    std.optional.Absent => std.integer.nat_to_int(n: held) <= extdeps.strata.serve_flags.strata_parallel_minimum_slots()
   }
   if nothing_to_park {
     ParkedConversationsAgreed { parked: 0 }
@@ -1461,34 +805,27 @@ fn parking_ask_agreement(
         beyond: beyond,
         stated_parked_by_a_row: stated_parked_by_a_row,
         estimate_is_inflated: estimate_is_inflated,
-        why: why as NonEmptyStr,
+        why: why as std.types.NonEmptyStr,
       },
     }
   }
 }
 
-// THE JUDGEMENT FOR A LAUNCH THAT HAS A RECORD: the parameters it names and the live slot count its capacity
-// shape admitted, BOTH from `replica_engine_launch` -- the one route from a profile's parameters to a launchable
-// Strata record -- so there is no second flags struct beside the row that runs
-// (gunbc.design_argument::single_authority). `estimated` marks the case where the admitted concurrency itself is
-// an estimate: the verdict then carries it as a field, rather than quoting a derived number that was never
-// derived.
 fn parking_judgement_for_launch(
-  held: Nat,
-  parameters: StrataLaunchParameters,
-  live: Nat,
+  held: std.nat.Nat,
+  parameters: extdeps.strata.serve_flags.StrataLaunchParameters,
+  live: std.nat.Nat,
   estimated: Bool,
-  engine_memory: Optional<ServingEngineMemory>,
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>,
 ) -> StrataParkingAgreement {
-  // Beyond the live slots: the conversations that can only be warm by being parked.
   let beyond = if held > live { held - live } else { 0 }
   let stated = replica_parked_conversations(
-    parameters: Present { value: parameters },
+    parameters: std.optional.Present { value: parameters },
     engine_memory: engine_memory,
   )
   match parameters.conversation_cache {
-    Present { value: StrataConversationCacheBudget { budget: _, slots: k } } =>
-      let named = positive_slot_count_value(slots: k)
+    std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheBudget { budget: _, slots: k } } =>
+      let named = std.measure.positive_slot_count_value(slots: k)
       if named >= beyond {
         ParkedConversationsAgreed { parked: named }
       } else {
@@ -1500,7 +837,7 @@ fn parking_judgement_for_launch(
           estimate_is_inflated: estimated,
         }
       }
-    Present { value: StrataConversationCacheOff { reason: r } } =>
+    std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheOff { reason: r } } =>
       if beyond > 0 {
         ParkedConversationsRefusedByTheLaunch {
           held: held,
@@ -1512,12 +849,7 @@ fn parking_judgement_for_launch(
       } else {
         ParkedConversationsAgreed { parked: 0 }
       }
-    // READ IS NOT SILENCE, and the arms say which is which. The argv WAS read and the pair is not in it:
-    // that is not "no opinion somewhere else", it is the build's default deciding a policy the launch had to
-    // state -- the fail-open default this class exists to refuse. No figure from another row turns it into an
-    // agreement: the memory row's slot count travels as `stated_parked_by_a_row`, evidence for what to go and
-    // read, and the standings are read only when the verdict is rendered.
-    Present { value: StrataConversationCacheUnset { detail: _ } } =>
+    std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheUnset { detail: _ } } =>
       if beyond > 0 {
         ParkedConversationsLeftToTheBuild {
           held: held,
@@ -1529,12 +861,9 @@ fn parking_judgement_for_launch(
       } else {
         ParkedConversationsAgreed { parked: 0 }
       }
-    // An argv nobody has read is not a launch that declined to state a policy: the pair may be in it, and
-    // refusing it for something it was never read for would be the invented-fact failure in the other
-    // direction. So this arm asks, with the same evidence-only treatment of any figure another row states.
-    Absent => parking_ask_agreement(
+    std.optional.Absent => parking_ask_agreement(
       held: held,
-      beyond: Present { value: beyond },
+      beyond: std.optional.Present { value: beyond },
       stated_parked_by_a_row: stated,
       estimate_is_inflated: estimated,
       why: "the launch record carries no read transcription of this engine's cache flags",
@@ -1545,46 +874,32 @@ fn parking_judgement_for_launch(
 fn strata_launch_parking_agreement(
   model: ReplicaModel,
   launch: ReplicaEngineLaunch,
-  grant: ServingRetentionGrant,
-  engine_memory: Optional<ServingEngineMemory>,
+  grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant,
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>,
 ) -> StrataParkingAgreement {
-  // The MODEL is consulted for SCOPE only -- whether this replica is a Strata launch at all. Everything the
-  // verdict says about the launch (its parameters, its parked policy, its live slot count) is read from the
-  // RECORD `replica_engine_launch` derived: the parameters a profile carries hold no slot count on purpose, so
-  // a second flags struct beside the derived record would be a second place to be wrong about one launch
-  // (gunbc.design_argument::single_authority, ::minimize_redundancy).
   match model {
     LilModel { } => ParkingNeedsReading { cause: NotAStrataLaunch { } }
     StrataModel { artifact: _, artifact_standing: _, flags: _, flags_standing: _ } =>
       match grant {
-        GrantUnmodeled { obligation: o } => ParkingNeedsReading { cause: GrantUnstated { why: o } }
+        gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: o } => ParkingNeedsReading { cause: GrantUnstated { why: o } }
         GrantRefused { reason: r } => ParkingNeedsReading { cause: GrantUnstated { why: r } }
-        GrantAdmits { conversations: held } =>
+        gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: held } =>
           match launch {
-            // THE LAUNCH HAS NEVER BEEN READ -- neither its parameters nor, with them, the cache pair nor the
-            // live slot count. The answer is the ask, and a capacity stated by another row travels inside it as
-            // evidence -- never as authority to agree. That substitution is the defect this class was filed
-            // for: while a memory row (read on another bus -- see the recurring-failure row
-            // `a_required_launch_capability_the_model_cannot_name_is_decided_by_the_engine_build`) stood in for
-            // the launch's own words, the h11 misconfiguration read as agreed.
             EngineLaunchRefused { deployment: _, reason: LaunchParametersUnread { obligation: o } } =>
               parking_ask_agreement(
                 held: held,
-                beyond: Absent,
-                stated_parked_by_a_row: replica_parked_conversations(parameters: Absent, engine_memory: engine_memory),
+                beyond: std.optional.Absent,
+                stated_parked_by_a_row: replica_parked_conversations(parameters: std.optional.Absent, engine_memory: engine_memory),
                 estimate_is_inflated: false,
                 why: o,
               )
-            // The parameters are read but the ADMITTED concurrency is not derivable, so the live slot count --
-            // and with it what must be parked -- is unknown. Nothing is concluded about the cache here: the
-            // shape is the thing to resolve, and saying so is the located answer.
             EngineLaunchRefused { deployment: _, reason: LaunchShapeRefused { reason: r } } =>
               ParkingNeedsReading {
                 cause: LiveSlotsUnstated {
                   why: ("the replica's capacity shape refuses it (" + r +
                     "), so its admitted concurrency -- and with it how many of its conversations could only be" +
                     " warm by being parked -- is unmodeled; resolve the shape before asking what this launch" +
-                    " parks") as NonEmptyStr,
+                    " parks") as std.types.NonEmptyStr,
                 },
               }
             EngineLaunchRefused { deployment: _, reason: LaunchTurnsZero } =>
@@ -1592,20 +907,20 @@ fn strata_launch_parking_agreement(
                 cause: LiveSlotsUnstated {
                   why: "the replica's capacity shape derives zero conversation turns, so it admits no live slot" +
                     " and the parked-conversation question has no subject yet; resolve the shape (or the policy" +
-                    " behind its rate floor) before asking what this launch parks" as NonEmptyStr,
+                    " behind its rate floor) before asking what this launch parks" as std.types.NonEmptyStr,
                 },
               }
             EngineLaunchDerived { flags: fl, slots: s } => parking_judgement_for_launch(
               held: held,
               parameters: fl.launch,
-              live: positive_slot_count_value(slots: s),
+              live: std.measure.positive_slot_count_value(slots: s),
               estimated: false,
               engine_memory: engine_memory,
             )
             EngineLaunchEstimated { flags: fl, slots: s, standings: _ } => parking_judgement_for_launch(
               held: held,
               parameters: fl.launch,
-              live: positive_slot_count_value(slots: s),
+              live: std.measure.positive_slot_count_value(slots: s),
               estimated: true,
               engine_memory: engine_memory,
             )
@@ -1614,26 +929,19 @@ fn strata_launch_parking_agreement(
   }
 }
 
-// THE JOIN A CONSUMER CALLS: the layout that admits, the group the replica sits in, and the replica row --
-// and ONE answer. Reading the replica's own grant row instead (or projecting it from the layout a second
-// time) would be two owners of one number, which is the same defect one seam later; the layout is the
-// authority and the row's own figure is not consulted (gunbc.design_argument::single_authority).
 fn replica_parking_agreement(
   p: ServingReplicaProfile,
-  layout: ServingLayoutResult,
-  group: NonEmptyStr,
+  layout: gunbc.serving.serving_layout.ServingLayoutResult,
+  group: std.types.NonEmptyStr,
 ) -> StrataParkingAgreement {
   strata_launch_parking_agreement(
     model: p.model,
     launch: replica_engine_launch(p: p, layout: layout, group: group),
-    grant: serving_replica_grant_for(layout: layout, deployment: p.id as String, group: group),
+    grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: p.id as String, group: group),
     engine_memory: p.engine_memory,
   )
 }
 
-// Does this agreement say the launch leaves a required capability to the engine's BUILD? A consumer about
-// to launch, or a witness pinning the misconfiguration, asks this one question: the argv was read, it names
-// neither flag, and conversations are held beyond the live slots.
 fn parking_is_left_to_the_build(a: StrataParkingAgreement) -> Bool {
   match a {
     ParkedConversationsLeftToTheBuild {
@@ -1643,107 +951,53 @@ fn parking_is_left_to_the_build(a: StrataParkingAgreement) -> Bool {
   }
 }
 
-// ── THE SHAPE WRAPPERS THE ROUTER CALLS (moved with the rows) ──────────────────────────────────────
-//
-// router_dev_policy projects each joined replica onto its capacity shape through these names -- they stood
-// beside the anchor rows in serving_capacity_anchor and move with them, because a shape is what a ROW
-// answers with. A joined deployment carries its own name (the join names replicas as they come up), so the
-// wrappers pass that name; every other figure on the shape comes from the row.
-
-// (srv1_vllm_replica_shape is GONE: it read replica 0's profile for BOTH srv1 rows, so a reading taken on
-// the Workstation board could never reach its own row. The router asks replica_shape_named of each row.)
-
-// The anchors the witness inspects directly (their warm ladders, their grants). A row answers with its
-// anchor; these are those answers, named as they were when they stood in serving_capacity_anchor.
-// (srv3_strata_shape/srv4_strata_shape/h11_strata_shape -- per-host shape wrappers over replica_shape -- are GONE:
-// the router now reads every row's shape from its own profile via the general replica_shape_named, so the fixed
-// per-host shape leaves had no consumer. root_generalization, ruling 2026-11-11.)
-fn srv3_strata_anchor() -> ServingCapacityAnchor { replica_anchor(p: srv3_strata_profile) }
-
-fn srv4_strata_anchor() -> ServingCapacityAnchor { replica_anchor(p: srv4_strata_profile) }
-
-// ── A READING PRICES ONLY THE RUN IT WAS TAKEN UNDER ──────────────────────────────────────────
-//
-// A reading is a claim about ONE run: this checkpoint at this revision, these quants (weights AND KV), this
-// engine image, this card wiring under this power cap. srv1's readings carry exactly that
-// (Srv1TopologyRunIdentity), and until now a coordinate hit borrowed a reading regardless of whether the
-// profile ran the same thing -- a 300 W reading would have priced a launch capped at 350 W as though the cap
-// were decoration, and it is not: the cap is one reason the pair and TP=2 sit apart, and the KV dtype moves
-// the rate on its own. So resolution asks the identity BEFORE it borrows a number, and a mismatch resolves
-// Absent with the field named. Nothing is quietly re-scaled to make a reading fit.
 type ReplicaRunIdentity {
-  // WHAT WAS LOADED: the checkpoint and BOTH quants. A reading of an fp8-KV run prices an nvfp4-KV launch not
-  // at all, and the weight quantization moves the decode rate as much as the KV dtype does.
-  checkpoint: HubRepoId
-  checkpoint_revision: NonEmptyStr
-  weights_quant: Optional<NonEmptyStr>
-  kv_cache_dtype: NonEmptyStr
-  // WHICH ENGINE, by the image digest it ran under and the profiles that selected it. A reading prices the
-  // image it was taken under, not the engine's name: this subtree's history moves image digests several times
-  // a week, and "vLLM" was the same word across all of them.
-  engine_image_digest: NonEmptyStr
-  serve_profile: NonEmptyStr
-  hardware_profile: NonEmptyStr
-  // HOW THE CARDS WIRED AND CAPPED, because that is part of what was measured, not how it was reported.
+  checkpoint: extdeps.huggingface.hub.HubRepoId
+  checkpoint_revision: std.types.NonEmptyStr
+  weights_quant: std.optional.Optional<std.types.NonEmptyStr>
+  kv_cache_dtype: std.types.NonEmptyStr
+  engine_image_digest: std.types.NonEmptyStr
+  serve_profile: std.types.NonEmptyStr
+  hardware_profile: std.types.NonEmptyStr
   peer_to_peer: Bool
-  power_cap_each: Optional<Watt>
+  power_cap_each: std.optional.Optional<std.measure.Watt>
 }
 
-// What resolution asks and what it owes. `agrees` gates the borrow; `unchecked` names an axis the reading's
-// own record could not carry, so the gap is a read obligation and not a silent widening. A field both sides
-// state must be EQUAL -- there is no "close enough" for a digest, a revision, a dtype, or a cap. A field one
-// side states where the other side's record has the field and left it unset is a disagreement: an unknown
-// cannot be assumed equal (gunbc.design_argument::fail_closed).
 type ReplicaRunIdentityMatch {
   agrees: Bool
-  reasons: List<NonEmptyStr>
-  unchecked: List<NonEmptyStr>
+  reasons: std.types.List<std.types.NonEmptyStr>
+  unchecked: std.types.List<std.types.NonEmptyStr>
 }
 
-// "sha256:<hex>" and "<hex>" are the SAME digest spelled two ways in this subtree: the container's docker
-// inspect and the run identity carry the prefix, the layout's artifact rows print bare hex. Containment in
-// either direction is the whole difference -- a 64-hex digest cannot contain a DIFFERENT 64-hex digest.
-fn digests_agree(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
-  string_contains(s: a as String, pattern: b as String) || string_contains(s: b as String, pattern: a as String)
+fn digests_agree(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
+  std.algebra.string_contains(s: a as String, pattern: b as String) || std.algebra.string_contains(s: b as String, pattern: a as String)
 }
 
-fn one_reason(field: String, own: String, taken: String) -> List<NonEmptyStr> {
+fn one_reason(field: String, own: String, taken: String) -> std.types.List<std.types.NonEmptyStr> {
   [
     concat(
       concat(
-        concat(concat(field, ": this replica runs " as NonEmptyStr), own as NonEmptyStr),
-        ", the reading took " as NonEmptyStr
+        concat(concat(field, ": this replica runs " as std.types.NonEmptyStr), own as std.types.NonEmptyStr),
+        ", the reading took " as std.types.NonEmptyStr
       ),
-      taken as NonEmptyStr
-    ) as NonEmptyStr,
-  ] as List<NonEmptyStr>
+      taken as std.types.NonEmptyStr
+    ) as std.types.NonEmptyStr,
+  ] as std.types.List<std.types.NonEmptyStr>
 }
 
-fn one_plain_reason(text: String) -> List<NonEmptyStr> {
-  [text as NonEmptyStr] as List<NonEmptyStr>
+fn one_plain_reason(text: String) -> std.types.List<std.types.NonEmptyStr> {
+  [text as std.types.NonEmptyStr] as std.types.List<std.types.NonEmptyStr>
 }
 
-fn no_match(reasons: List<NonEmptyStr>) -> ReplicaRunIdentityMatch {
-  ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: [] as List<NonEmptyStr> }
+fn no_match(reasons: std.types.List<std.types.NonEmptyStr>) -> ReplicaRunIdentityMatch {
+  ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: [] as std.types.List<std.types.NonEmptyStr> }
 }
 
 fn agreed_match() -> ReplicaRunIdentityMatch {
-  ReplicaRunIdentityMatch { agrees: true, reasons: [] as List<NonEmptyStr>, unchecked: [] as List<NonEmptyStr> }
+  ReplicaRunIdentityMatch { agrees: true, reasons: [] as std.types.List<std.types.NonEmptyStr>, unchecked: [] as std.types.List<std.types.NonEmptyStr> }
 }
 
-// The profile's OWN claim about what it runs, built from the rows that say so -- not from the reading it is
-// about to be compared against, which would make the check vacuous. srv1's comes from the container's report
-// of what it loaded (gunbc.host.srv1_serving_startup_receipt: the digest it resolves to, the revision and
-// quantization it reported LOADING, the KV dtype it printed) plus the launch contract's profile and hardware
-// names and the cards' cap. A Strata replica's is Absent, and for TWO different reasons that must not be
-// collapsed: srv3 and srv4 have had their cards' power caps read (the operator's hand-applied mechanisms of
-// 2026-11-24, now carried on each card row through card_of), but nothing else a run identity needs has been
-// read there -- not the artifact digest on that host, not the checkpoint revision, not the P2P wiring -- while
-// on h11 the R9700 carries no cap mechanism at all yet, its clock ceiling waiting on the amdgpu OverDrive bit
-// (gunbc.integration_concern::amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs). Either way a coordinate-resolved reading for such a host
-// refuses rather than go unchecked; the difference matters to whoever goes to read, because it says which fields
-// are still missing on which host.
-fn replica_run_identity(p: ServingReplicaProfile) -> Optional<ReplicaRunIdentity> {
+fn replica_run_identity(p: ServingReplicaProfile) -> std.optional.Optional<ReplicaRunIdentity> {
   match p.model {
     LilModel {
       checkpoint: checkpoint,
@@ -1752,58 +1006,48 @@ fn replica_run_identity(p: ServingReplicaProfile) -> Optional<ReplicaRunIdentity
       launch: launch,
       run: run,
     } =>
-      // The receipt outranks the benchmark row's transcription of it, because the receipt IS the read. The one
-      // field taken from the run row is the KV dtype, which the profile states as its own claim and the
-      // receipt corroborates -- comparing them is the point of the check, not a circularity.
-      Present {
+      std.optional.Present {
         value: ReplicaRunIdentity {
           checkpoint: checkpoint,
-          checkpoint_revision: srv1_serving_startup_reading.checkpoint_revision,
-          weights_quant: Present { value: srv1_serving_startup_reading.weight_quantization },
+          checkpoint_revision: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.checkpoint_revision,
+          weights_quant: std.optional.Present { value: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.weight_quantization },
           kv_cache_dtype: kv_cache_dtype,
-          engine_image_digest: srv1_serving_startup_reading.image_digest_sha256,
+          engine_image_digest: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.image_digest_sha256,
           serve_profile: serve_profile_name(profile: launch.profile),
           hardware_profile: hardware_profile_name(hardware: launch.hardware),
-          // The wiring and the cap are the deployment's, read once for the host: srv1's nvidia-smi reports no
-          // peer-to-peer (the run identity's own field, transcribed from `topo -p2p` and
-          // cudaDeviceCanAccessPeer), and every card runs the cap its unit sets.
           peer_to_peer: run.gpu_peer_to_peer,
           power_cap_each: replica_power_cap_each(gpu: p.gpu),
         },
       },
-    StrataModel { artifact: artifact } => Absent,
+    StrataModel { artifact: artifact } => std.optional.Absent,
   }
 }
 
-// The card row's power cap, which every card of this replica runs under. Absent when the cards disagree (then
-// no single cap can be claimed) or when none was read.
-fn replica_power_cap_each(gpu: List<ReplicaGpuCard>) -> Optional<Watt> {
-  replica_power_cap_each_walk(gpu: gpu, cap: Absent)
+fn replica_power_cap_each(gpu: std.types.List<ReplicaGpuCard>) -> std.optional.Optional<std.measure.Watt> {
+  replica_power_cap_each_walk(gpu: gpu, cap: std.optional.Absent)
 }
 
-fn replica_power_cap_each_walk(gpu: List<ReplicaGpuCard>, cap: Optional<Watt>) -> Optional<Watt> {
+fn replica_power_cap_each_walk(gpu: std.types.List<ReplicaGpuCard>, cap: std.optional.Optional<std.measure.Watt>) -> std.optional.Optional<std.measure.Watt> {
   match gpu.first() {
-    Absent => cap,
-    Present { value: head } =>
+    std.optional.Absent => cap,
+    std.optional.Present { value: head } =>
       match head.power_cap {
-        Absent => Absent,
-        Present { value: watt } =>
+        std.optional.Absent => std.optional.Absent,
+        std.optional.Present { value: watt } =>
           match cap {
-            Absent => replica_power_cap_each_walk(gpu: gpu.skip(n: 1), cap: Present { value: watt }),
-            Present { value: seen } =>
-              if watt_count(w: watt) == watt_count(w: seen) {
+            std.optional.Absent => replica_power_cap_each_walk(gpu: gpu.skip(n: 1), cap: std.optional.Present { value: watt }),
+            std.optional.Present { value: seen } =>
+              if std.measure.watt_count(w: watt) == std.measure.watt_count(w: seen) {
                 replica_power_cap_each_walk(gpu: gpu.skip(n: 1), cap: cap)
               } else {
-                Absent
+                std.optional.Absent
               },
           },
       },
   }
 }
 
-// The comparison resolution asks. Every stated pair must be equal; the one axis a srv1 run identity cannot
-// carry (weight quantization) is reported as unchecked rather than passed.
-fn replica_run_identity_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
+fn replica_run_identity_match(want: ReplicaRunIdentity, taken: gunbc.serving.srv1_topology_comparison.Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
   if (want.checkpoint.path as String) != (taken.checkpoint.path as String) {
     no_match(reasons: one_reason(field: "checkpoint repository", own: want.checkpoint.path as String, taken: taken.checkpoint.path as String))
   } else if (want.checkpoint_revision as String) != (taken.checkpoint_revision as String) {
@@ -1817,38 +1061,30 @@ fn replica_run_identity_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunId
   } else if (want.hardware_profile as String) != (taken.hardware_profile as String) {
     no_match(reasons: one_reason(field: "hardware profile", own: want.hardware_profile as String, taken: taken.hardware_profile as String))
   } else if (want.peer_to_peer != taken.gpu_peer_to_peer) {
-    // The field whose mismatch is cheapest to state and dearest to ignore: srv1 has NO peer-to-peer, so a
-    // TP=2 reading taken WITH it -- the b12x fork's condition -- says nothing about what TP=2 costs here.
     no_match(reasons: one_plain_reason(text: "GPU peer-to-peer differs: this replica's host reports no P2P, and a reading taken where P2P exists prices nothing here"))
   } else {
     replica_power_cap_match(want: want, taken: taken)
   }
 }
 
-fn replica_power_cap_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
+fn replica_power_cap_match(want: ReplicaRunIdentity, taken: gunbc.serving.srv1_topology_comparison.Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
   match want.power_cap_each {
-    // This replica states no single cap (the cards disagree, or it was never read), so no reading can be shown
-    // to have been taken at this replica's cap.
-    Absent => no_match(reasons: one_plain_reason(text: "this replica states no single per-card power cap, so no reading can be shown to share its cap")),
-    Present { value: cap } =>
-      if watt_count(w: cap) == watt_count(w: taken.power_cap_each) {
-        // The weight quantization is the ONE axis the reading's own record cannot carry: Srv1TopologyRunIdentity
-        // has no such field, so there is nothing on the reading's side to compare against. That is reported as
-        // an UNCHECKED axis -- named, with the read that would close it -- rather than passed as an agreement.
-        // When the run identity gains the field, the pair against the reading's stated quantization goes here.
+    std.optional.Absent => no_match(reasons: one_plain_reason(text: "this replica states no single per-card power cap, so no reading can be shown to share its cap")),
+    std.optional.Present { value: cap } =>
+      if std.measure.watt_count(w: cap) == std.measure.watt_count(w: taken.power_cap_each) {
         match want.weights_quant {
-          Absent => ReplicaRunIdentityMatch {
+          std.optional.Absent => ReplicaRunIdentityMatch {
             agrees: true,
-            reasons: [] as List<NonEmptyStr>,
-            unchecked: ["neither this replica nor the reading's run identity states a weight quantization, so the axis is unchecked on both sides" as NonEmptyStr] as List<NonEmptyStr>,
+            reasons: [] as std.types.List<std.types.NonEmptyStr>,
+            unchecked: ["neither this replica nor the reading's run identity states a weight quantization, so the axis is unchecked on both sides" as std.types.NonEmptyStr] as std.types.List<std.types.NonEmptyStr>,
           },
-          Present { value: own_quant } => ReplicaRunIdentityMatch {
+          std.optional.Present { value: own_quant } => ReplicaRunIdentityMatch {
             agrees: true,
-            reasons: [] as List<NonEmptyStr>,
+            reasons: [] as std.types.List<std.types.NonEmptyStr>,
             unchecked: [concat(
               concat("this replica runs weights quantized as ", own_quant),
-              " and the reading's run identity carries no weight-quantization field to compare; only the KV dtype was checked -- read the weight quantization into the run identity" as NonEmptyStr
-            ) as NonEmptyStr] as List<NonEmptyStr>,
+              " and the reading's run identity carries no weight-quantization field to compare; only the KV dtype was checked -- read the weight quantization into the run identity" as std.types.NonEmptyStr
+            ) as std.types.NonEmptyStr] as std.types.List<std.types.NonEmptyStr>,
           },
         }
       } else {
@@ -1857,235 +1093,175 @@ fn replica_power_cap_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunIdent
   }
 }
 
-fn serve_profile_name(profile: LilServeProfile) -> NonEmptyStr {
+fn serve_profile_name(profile: extdeps.vllm.lil_serve.LilServeProfile) -> std.types.NonEmptyStr {
   match profile {
-    LilServeProfileName { name: name } => name,
+    extdeps.vllm.lil_serve.LilServeProfileName { name: name } => name,
   }
 }
 
-fn hardware_profile_name(hardware: LilServeHardware) -> NonEmptyStr {
+fn hardware_profile_name(hardware: extdeps.vllm.lil_serve.LilServeHardware) -> std.types.NonEmptyStr {
   match hardware {
-    LilServeHardwareName { name: name } => name,
+    extdeps.vllm.lil_serve.LilServeHardwareName { name: name } => name,
   }
 }
 
-// ── WHERE THE WEIGHTS AND EXPERTS SIT ─────────────────────────────────────────────────────────
-//
-// A ladder again, this time for the weights rather than the KV: bytes ON THE CARD (charged to VRAM, budgeted
-// per card), bytes in HOST RAM -- the WHOLE figure when a lock service mlocks them, their FLOOR when they are
-// evictable under a cgroup cap, which is exactly what serving_layout's own charge rule says -- and bytes on
-// DISK that a miss reads through. The hosts disagree about this the way they disagree about KV: h11's experts
-// are mlocked by strata-expert-lock.service (the host pays unevictable RAM and buys bounded TTFT), srv3's sit
-// in a private anonymous arena nothing can reclaim, srv4's are mapped under the engine's cgroup cap so the
-// host can take the bytes back down to the floor. None of that is a preference; each host's serving_layout
-// artifact row states which it is, and these rungs read THOSE rows rather than restating them.
-//
-// THE CONSUMER: the selector's host-RAM axis (configuration_charges below). Experts locked in host RAM are
-// bytes the host cannot take back, so they are charged there; a configuration that moves them to a capped
-// disk rung lowers that charge and takes the miss cost up instead. That is the trade the selector weighs, and
-// it is why the placement lives on the profile rather than in prose.
 type ReplicaExpertRung
-  = ExpertOnDevice { bytes: Optional<ByteSize>, mechanism: NonEmptyStr }
-  | ExpertInHostRam { bytes: ByteSize, holds: ServingArtifactHold, mechanism: NonEmptyStr }
-  | ExpertOnDisk { bytes: Optional<ByteSize>, mechanism: NonEmptyStr }
+  = ExpertOnDevice { bytes: std.optional.Optional<std.measure.ByteSize>, mechanism: std.types.NonEmptyStr }
+  | ExpertInHostRam { bytes: std.measure.ByteSize, holds: gunbc.serving.serving_layout.ServingArtifactHold, mechanism: std.types.NonEmptyStr }
+  | ExpertOnDisk { bytes: std.optional.Optional<std.measure.ByteSize>, mechanism: std.types.NonEmptyStr }
 
-// The host's placement rungs, read off its serving_layout artifact row: device rung = the card tier, host_ram
-// rung = the RAM tier, disk rung = the disk tier. No artifact row, no rungs -- and the obligation below says
-// what that costs whoever is reading.
-fn replica_expert_rungs(p: ServingReplicaProfile) -> List<ReplicaExpertRung> {
+fn replica_expert_rungs(p: ServingReplicaProfile) -> std.types.List<ReplicaExpertRung> {
   match p.expert_artifact {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: artifact } => expert_rungs_of(artifact: artifact),
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: artifact } => expert_rungs_of(artifact: artifact),
   }
 }
 
-fn expert_rungs_of(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn expert_rungs_of(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   concat(concat(device_rungs(artifact: artifact), ram_rungs(artifact: artifact)), disk_rungs(artifact: artifact))
 }
 
-fn device_rungs(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn device_rungs(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   match artifact.device {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: rung } =>
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: rung } =>
       [ExpertOnDevice {
         bytes: rung_bytes(rung: rung),
         mechanism: rung_mechanism(holds: rung.holds, realizes: rung.realizes),
-      }] as List<ReplicaExpertRung>,
+      }] as std.types.List<ReplicaExpertRung>,
   }
 }
 
-fn ram_rungs(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn ram_rungs(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   match artifact.host_ram {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: rung } =>
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: rung } =>
       match rung_bytes(rung: rung) {
-        // A rung whose bytes are unread cannot be placed: no bytes, no charge, no rung.
-        Absent => [] as List<ReplicaExpertRung>,
-        Present { value: bytes } =>
+        std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+        std.optional.Present { value: bytes } =>
           [ExpertInHostRam {
             bytes: bytes,
             holds: rung.holds,
             mechanism: rung_mechanism(holds: rung.holds, realizes: rung.realizes),
-          }] as List<ReplicaExpertRung>,
+          }] as std.types.List<ReplicaExpertRung>,
       },
   }
 }
 
-fn disk_rungs(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn disk_rungs(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   match artifact.disk {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: rung } =>
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: rung } =>
       [ExpertOnDisk {
         bytes: rung_bytes(rung: rung),
         mechanism: rung_mechanism(holds: rung.holds, realizes: rung.realizes),
-      }] as List<ReplicaExpertRung>,
+      }] as std.types.List<ReplicaExpertRung>,
   }
 }
 
-// A rung's bytes as a charge: only a READ figure counts. An assumed figure is not a charge either way, and an
-// unread one is an obligation -- both resolve to nothing placed, which the caller reports rather than sums.
-fn rung_bytes(rung: ServingArtifactRung) -> Optional<ByteSize> {
+fn rung_bytes(rung: gunbc.serving.serving_layout.ServingArtifactRung) -> std.optional.Optional<std.measure.ByteSize> {
   match rung.bytes {
-    ServingMemoryRead { bytes: bytes, provenance: _ } => Present { value: bytes },
-    _ => Absent,
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } => std.optional.Present { value: bytes },
+    _ => std.optional.Absent,
   }
 }
 
-// HOW the bytes sit, in the host's own words: the lock service's mlock, the cgroup cap and its floor, the
-// engine's own eviction. Taken from the artifact row's hold, never re-narrated.
-fn rung_mechanism(holds: ServingArtifactHold, realizes: NonEmptyStr) -> NonEmptyStr {
+fn rung_mechanism(holds: gunbc.serving.serving_layout.ServingArtifactHold, realizes: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match holds {
-    ArtifactHeldPinned { mechanism: mechanism } => mechanism,
-    ArtifactHeldEvictable { bound_by: bound_by, floor: floor, occupies: occupies } =>
+    gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: mechanism } => mechanism,
+    gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: floor, occupies: occupies } =>
       match floor {
-        // An evictable rung with no floor read is a rung the host may take ALL of: the bound is the mechanism
-        // and the floor is what nobody has read, so the text says the bound and the charge reads it unread.
-        ServingMemoryUnread { reason: reason } => bound_by,
+        gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } => bound_by,
         _ => match occupies {
-          // The mechanism sentence carries BOTH figures of the hold, because they answer different questions and a
-          // reader who sees only the floor will lend the difference to a neighbour that cannot spend it (the srv4
-          // conversation cache). What survives reclaim and what the shared cap must leave the tier are said together.
-          ServingMemoryUnread { reason: _ } => concat(bound_by, " (reclaimable down to its stated floor; its occupancy under that cap is unread)" as NonEmptyStr) as NonEmptyStr,
-          _ => concat(bound_by, " (reclaimable down to its stated floor; the budget leaves it its stated occupancy under that cap)" as NonEmptyStr) as NonEmptyStr,
+          gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => concat(bound_by, " (reclaimable down to its stated floor; its occupancy under that cap is unread)" as std.types.NonEmptyStr) as std.types.NonEmptyStr,
+          _ => concat(bound_by, " (reclaimable down to its stated floor; the budget leaves it its stated occupancy under that cap)" as std.types.NonEmptyStr) as std.types.NonEmptyStr,
         },
       },
   }
 }
 
-// What the experts cost the HOST, by serving_layout's own charge rule: the WHOLE bytes when pinned by a lock
-// service, the FLOOR when evictable under a cap. Absent when nothing models the placement (srv1's vLLM
-// weights: no artifact row says where they sit) -- an obligation the consumer reports, never a silent zero.
-fn replica_expert_ram_charge(p: ServingReplicaProfile) -> Optional<ByteSize> {
+fn replica_expert_ram_charge(p: ServingReplicaProfile) -> std.optional.Optional<std.measure.ByteSize> {
   expert_ram_charge_of(artifact: p.expert_artifact)
 }
 
-fn expert_ram_charge_of(artifact: Optional<ServingSharedArtifact>) -> Optional<ByteSize> {
+fn expert_ram_charge_of(artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>) -> std.optional.Optional<std.measure.ByteSize> {
   match artifact {
-    // Nothing models the placement at all: that is an obligation, not a zero.
-    Absent => Absent,
-    Present { value: row } =>
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: row } =>
       match row.host_ram {
-        // An artifact with no host-RAM rung charges the host NOTHING in RAM -- a disk-only or card-only
-        // placement is real, and serving_layout's own charge rule reserves nothing for it.
-        Absent => Present { value: byte_size(count: 0) },
-        Present { value: rung } =>
-          match serving_artifact_charged_host_ram(a: row) {
-            // The reading the layout actually bills: whole bytes when pinned, the floor when evictable. The
-            // rule answers a READING, so unwrap the reading first -- an assumed or unread one is not a zero,
-            // it is an obligation, and the axis refuses.
-            Present { value: ServingMemoryRead { bytes: bytes, provenance: _ } } => Present { value: bytes },
-            Present { value: _ } => Absent,
-            Absent => Absent,
+        std.optional.Absent => std.optional.Present { value: std.measure.byte_size(count: 0) },
+        std.optional.Present { value: rung } =>
+          match gunbc.serving.serving_layout.serving_artifact_charged_host_ram(a: row) {
+            std.optional.Present { value: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } } => std.optional.Present { value: bytes },
+            std.optional.Present { value: _ } => std.optional.Absent,
+            std.optional.Absent => std.optional.Absent,
           },
       },
   }
 }
 
-// Why a host has no expert rungs at all, for the consumer that has to name its gap rather than shrug.
-fn replica_expert_placement_obligation(p: ServingReplicaProfile) -> Optional<NonEmptyStr> {
+fn replica_expert_placement_obligation(p: ServingReplicaProfile) -> std.optional.Optional<std.types.NonEmptyStr> {
   match p.expert_artifact {
-    Present { value: _ } => Absent,
-    Absent => Present {
+    std.optional.Present { value: _ } => std.optional.Absent,
+    std.optional.Absent => std.optional.Present {
       value: concat(
-        concat("no serving_layout artifact row models how ", p.host as NonEmptyStr),
-        " places its weights and experts (which tier holds them, pinned or capped, and how many bytes); read nvidia-smi's per-card used bytes and the engine's lock or mmap state" as NonEmptyStr
-      ) as NonEmptyStr,
+        concat("no serving_layout artifact row models how ", p.host as std.types.NonEmptyStr),
+        " places its weights and experts (which tier holds them, pinned or capped, and how many bytes); read nvidia-smi's per-card used bytes and the engine's lock or mmap state" as std.types.NonEmptyStr
+      ) as std.types.NonEmptyStr,
     },
   }
 }
 
 
-// ── WHAT A CONFIGURATION CHARGES THE HOST ─────────────────────────────────────────────────────
-//
-// HOST IMPACT, not a bill: what this configuration makes the host HOLD, in the units the profile already
-// charges. srv1 is the operator's own hardware, so a monthly-cost axis could never be read and would leave the
-// selector refusing forever (a bar set on a fact that does not exist is not a constraint, it is a stall); the
-// axes that can be read are the ones the profile already states -- host RAM (the warm RAM rung, the experts'
-// host-RAM hold, the engine's anonymous base), host DISK (the warm disk rung's budget), and what a restart
-// costs (bytes to save, milliseconds to restore). A bill stays an OPTIONAL, unfunded axis in
-// gunbc.serving.serving_replica_choice until one exists.
-//
-// Fail-closed per axis: the sum of an unknown is unknown. A partial total would be a fabricated figure, so an
-// unread component makes its WHOLE axis unread and names itself in `obligations` (gunbc.design_argument::
-// fail_closed).
 type ReplicaHostCharges {
-  ram: Optional<ByteSize>
-  disk: Optional<ByteSize>
-  obligations: List<NonEmptyStr>
+  ram: std.optional.Optional<std.measure.ByteSize>
+  disk: std.optional.Optional<std.measure.ByteSize>
+  obligations: std.types.List<std.types.NonEmptyStr>
 }
 
-// One component of a charge: its bytes, and why there are none.
 type ChargeComponent {
-  bytes: Optional<ByteSize>
-  obligations: List<NonEmptyStr>
+  bytes: std.optional.Optional<std.measure.ByteSize>
+  obligations: std.types.List<std.types.NonEmptyStr>
 }
 
-fn component_unread(obligation: NonEmptyStr) -> ChargeComponent {
-  ChargeComponent { bytes: Absent, obligations: [obligation] as List<NonEmptyStr> }
+fn component_unread(obligation: std.types.NonEmptyStr) -> ChargeComponent {
+  ChargeComponent { bytes: std.optional.Absent, obligations: [obligation] as std.types.List<std.types.NonEmptyStr> }
 }
 
-fn component_read(bytes: ByteSize) -> ChargeComponent {
-  ChargeComponent { bytes: Present { value: bytes }, obligations: [] as List<NonEmptyStr> }
+fn component_read(bytes: std.measure.ByteSize) -> ChargeComponent {
+  ChargeComponent { bytes: std.optional.Present { value: bytes }, obligations: [] as std.types.List<std.types.NonEmptyStr> }
 }
 
-// The warm rungs' RAM charge: the HOTTEST readable RAM rung's bytes. Rungs fold inclusive unless a row says
-// otherwise, so what the hot tier holds the cold tier holds too -- summing them would over-promise bytes the
-// host does not hold twice (the same rule serve_warm_store folds by). A rung whose bytes are unread fails the
-// axis and says so; a rung the adapter REFUSED (WarmSwapRefused) or nobody read (WarmSwapAbsent) is not an
-// unread figure, it is the configuration not having that tier, and it contributes nothing without failing.
-fn warm_ram_charge(ladder: List<ServingWarmSwap>) -> ChargeComponent {
-  warm_charge_walk(ladder: ladder, want_disk: false, best: Absent, obligations: [] as List<NonEmptyStr>)
+fn warm_ram_charge(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> ChargeComponent {
+  warm_charge_walk(ladder: ladder, want_disk: false, best: std.optional.Absent, obligations: [] as std.types.List<std.types.NonEmptyStr>)
 }
 
-fn warm_disk_charge(ladder: List<ServingWarmSwap>) -> ChargeComponent {
-  warm_charge_walk(ladder: ladder, want_disk: true, best: Absent, obligations: [] as List<NonEmptyStr>)
+fn warm_disk_charge(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> ChargeComponent {
+  warm_charge_walk(ladder: ladder, want_disk: true, best: std.optional.Absent, obligations: [] as std.types.List<std.types.NonEmptyStr>)
 }
 
-fn warm_charge_walk(ladder: List<ServingWarmSwap>, want_disk: Bool, best: Optional<ByteSize>, obligations: List<NonEmptyStr>) -> ChargeComponent {
+fn warm_charge_walk(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>, want_disk: Bool, best: std.optional.Optional<std.measure.ByteSize>, obligations: std.types.List<std.types.NonEmptyStr>) -> ChargeComponent {
   match ladder.first() {
-    Absent =>
+    std.optional.Absent =>
       match best {
-        Present { value: bytes } => component_read(bytes: bytes),
-        // No rung of this tier at all is not an unread axis: it is a configuration that holds nothing there.
-        Absent =>
+        std.optional.Present { value: bytes } => component_read(bytes: bytes),
+        std.optional.Absent =>
           match obligations.first() {
-            Absent => component_read(bytes: byte_size(count: 0)),
-            Present { value: _ } => ChargeComponent { bytes: Absent, obligations: obligations },
+            std.optional.Absent => component_read(bytes: std.measure.byte_size(count: 0)),
+            std.optional.Present { value: _ } => ChargeComponent { bytes: std.optional.Absent, obligations: obligations },
           },
       },
-    Present { value: head } =>
+    std.optional.Present { value: head } =>
       match head {
-        WarmSwapRestores { tier: tier, cache: cache } =>
+        gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: tier, cache: cache } =>
           if tier_is_disk(tier: tier) == want_disk {
             match cache {
-              ServingMemoryRead { bytes: bytes, provenance: _ } =>
+              gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } =>
                 warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: bigger(a: best, b: bytes), obligations: obligations),
-              // An assumed byte figure is a bet on the configuration, not a reading: it charges nothing and
-              // names itself, so the axis refuses rather than bill a guess.
-              ServingMemoryAssumed { bytes: bytes, reason: reason } =>
-                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as List<NonEmptyStr>)),
-              ServingMemoryUnread { reason: reason } =>
-                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as List<NonEmptyStr>)),
+              gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: bytes, reason: reason } =>
+                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as std.types.List<std.types.NonEmptyStr>)),
+              gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } =>
+                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as std.types.List<std.types.NonEmptyStr>)),
             }
           } else {
             warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: obligations)
@@ -2095,113 +1271,102 @@ fn warm_charge_walk(ladder: List<ServingWarmSwap>, want_disk: Bool, best: Option
   }
 }
 
-fn tier_is_disk(tier: ServingSwapTier) -> Bool {
+fn tier_is_disk(tier: gunbc.serving.serving_capacity_anchor.ServingSwapTier) -> Bool {
   match tier {
-    SwapTierDisk => true
+    gunbc.serving.serving_capacity_anchor.SwapTierDisk => true
     _ => false
   }
 }
 
-fn bigger(a: Optional<ByteSize>, b: ByteSize) -> Optional<ByteSize> {
+fn bigger(a: std.optional.Optional<std.measure.ByteSize>, b: std.measure.ByteSize) -> std.optional.Optional<std.measure.ByteSize> {
   match a {
-    Absent => Present { value: b },
-    Present { value: seen } =>
-      if byte_size_count(b: b) > byte_size_count(b: seen) {
-        Present { value: b }
+    std.optional.Absent => std.optional.Present { value: b },
+    std.optional.Present { value: seen } =>
+      if std.measure.byte_size_count(b: b) > std.measure.byte_size_count(b: seen) {
+        std.optional.Present { value: b }
       } else {
-        Present { value: seen }
+        std.optional.Present { value: seen }
       },
   }
 }
 
-// The engine's own anonymous footprint: the base its memory row states, which only a reading taken with
-// nothing parked measures. Absent (with the reason) where no row states it -- srv1's container was never
-// measured with its cache empty, which is exactly the kind of gap a charge must not paper over.
-fn anonymous_base_charge(engine_memory: Optional<ServingEngineMemory>) -> ChargeComponent {
+fn anonymous_base_charge(engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>) -> ChargeComponent {
   match engine_memory {
-    Absent => component_unread(obligation: "the host models no engine memory row for this replica, so the engine's anonymous base is unread" as NonEmptyStr),
-    Present { value: row } =>
+    std.optional.Absent => component_unread(obligation: "the host models no engine memory row for this replica, so the engine's anonymous base is unread" as std.types.NonEmptyStr),
+    std.optional.Present { value: row } =>
       match row.base {
-        ServingMemoryRead { bytes: bytes, provenance: _ } => component_read(bytes: bytes),
-        ServingMemoryAssumed { bytes: bytes, reason: reason } => component_unread(obligation: reason),
-        ServingMemoryUnread { reason: reason } => component_unread(obligation: reason),
+        gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } => component_read(bytes: bytes),
+        gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: bytes, reason: reason } => component_unread(obligation: reason),
+        gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } => component_unread(obligation: reason),
       },
   }
 }
 
-// The experts' host-RAM charge as a component, so its obligation reads like the others.
-fn expert_charge_component(expert_artifact: Optional<ServingSharedArtifact>) -> ChargeComponent {
+fn expert_charge_component(expert_artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>) -> ChargeComponent {
   match expert_ram_charge_of(artifact: expert_artifact) {
-    Present { value: bytes } => component_read(bytes: bytes),
-    Absent =>
+    std.optional.Present { value: bytes } => component_read(bytes: bytes),
+    std.optional.Absent =>
       match expert_artifact {
-        Absent => component_unread(obligation: "no serving_layout artifact row models this host's weights and experts, so their host-RAM hold is unread" as NonEmptyStr),
-        Present { value: row } =>
-          component_unread(obligation: concat(concat("the host-RAM rung of the artifact ", row.name as NonEmptyStr), " states no readable byte figure" as NonEmptyStr) as NonEmptyStr),
+        std.optional.Absent => component_unread(obligation: "no serving_layout artifact row models this host's weights and experts, so their host-RAM hold is unread" as std.types.NonEmptyStr),
+        std.optional.Present { value: row } =>
+          component_unread(obligation: concat(concat("the host-RAM rung of the artifact ", row.name as std.types.NonEmptyStr), " states no readable byte figure" as std.types.NonEmptyStr) as std.types.NonEmptyStr),
       },
   }
 }
 
-// N replicas of a ladder, the host's expert copy counted ONCE (it is shared resident bytes, not per-replica --
-// the layout's own rule), and the engine base once per engine row. Any unread component fails its axis and
-// names itself.
-fn configuration_charges(ladder: List<ServingWarmSwap>, expert_artifact: Optional<ServingSharedArtifact>, engine_memory: Optional<ServingEngineMemory>, replica_count: Nat) -> ReplicaHostCharges {
+fn configuration_charges(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>, expert_artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>, engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>, replica_count: std.nat.Nat) -> ReplicaHostCharges {
   let warm_ram = warm_ram_charge(ladder: ladder)
   let warm_disk = warm_disk_charge(ladder: ladder)
   let experts = expert_charge_component(expert_artifact: expert_artifact)
   let anon = anonymous_base_charge(engine_memory: engine_memory)
   let obligations = concat(concat(concat(warm_ram.obligations, warm_disk.obligations), experts.obligations), anon.obligations)
   ReplicaHostCharges {
-    ram: sum_or_absent(parts: [scale_component(base: warm_ram.bytes, times: replica_count), experts.bytes, anon.bytes] as List<Optional<ByteSize>>),
+    ram: sum_or_absent(parts: [scale_component(base: warm_ram.bytes, times: replica_count), experts.bytes, anon.bytes] as std.types.List<std.optional.Optional<std.measure.ByteSize>>),
     disk: scale_component(base: warm_disk.bytes, times: replica_count),
     obligations: obligations,
   }
 }
 
-fn scale_component(base: Optional<ByteSize>, times: Nat) -> Optional<ByteSize> {
+fn scale_component(base: std.optional.Optional<std.measure.ByteSize>, times: std.nat.Nat) -> std.optional.Optional<std.measure.ByteSize> {
   match base {
-    Absent => Absent,
-    Present { value: bytes } =>
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: bytes } =>
       if times == 0 {
-        Present { value: byte_size(count: 0) }
+        std.optional.Present { value: std.measure.byte_size(count: 0) }
       } else {
-        Present { value: byte_size(count: byte_size_count(b: bytes) * times) }
+        std.optional.Present { value: std.measure.byte_size(count: std.measure.byte_size_count(b: bytes) * times) }
       },
   }
 }
 
-// The sum, or nothing: an unread part makes the whole axis unread, and the obligations already say which
-// part. Written as a read-check and a total rather than a fold of Optionals, because the resolver flattens
-// nested Optionals and will not type a List<Optional<ByteSize>> element back through a match.
-fn parts_are_read(parts: List<Optional<ByteSize>>) -> Bool {
+fn parts_are_read(parts: std.types.List<std.optional.Optional<std.measure.ByteSize>>) -> Bool {
   fold(parts, init: true, f: (acc, part) =>
     if acc {
       match part {
-        Present { value: _ } => true,
-        Absent => false,
+        std.optional.Present { value: _ } => true,
+        std.optional.Absent => false,
       }
     } else {
       false
     })
 }
 
-fn parts_total_read(parts: List<Optional<ByteSize>>) -> ByteSize {
-  fold(parts, init: byte_size(count: 0), f: (acc, part) =>
+fn parts_total_read(parts: std.types.List<std.optional.Optional<std.measure.ByteSize>>) -> std.measure.ByteSize {
+  fold(parts, init: std.measure.byte_size(count: 0), f: (acc, part) =>
     match part {
-      Absent => acc,
-      Present { value: bytes } => byte_size(count: byte_size_count(b: acc) + byte_size_count(b: bytes)),
+      std.optional.Absent => acc,
+      std.optional.Present { value: bytes } => std.measure.byte_size(count: std.measure.byte_size_count(b: acc) + std.measure.byte_size_count(b: bytes)),
     })
 }
 
-fn sum_or_absent(parts: List<Optional<ByteSize>>) -> Optional<ByteSize> {
+fn sum_or_absent(parts: std.types.List<std.optional.Optional<std.measure.ByteSize>>) -> std.optional.Optional<std.measure.ByteSize> {
   if parts_are_read(parts: parts) {
-    Present { value: parts_total_read(parts: parts) }
+    std.optional.Present { value: parts_total_read(parts: parts) }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-// One replica of the roster, charged.
 fn replica_host_charges(p: ServingReplicaProfile) -> ReplicaHostCharges {
   configuration_charges(
     ladder: p.warm_ladder,
@@ -2211,21 +1376,19 @@ fn replica_host_charges(p: ServingReplicaProfile) -> ReplicaHostCharges {
   )
 }
 
-// Why a coordinate figure refused, for the witness and the selector's obligations: the identity's own words
-// when that is the reason, and "no reading at that coordinate" when the table simply has no row.
-fn replica_figures_refusal(p: ServingReplicaProfile) -> Optional<NonEmptyStr> {
+fn replica_figures_refusal(p: ServingReplicaProfile) -> std.optional.Optional<std.types.NonEmptyStr> {
   match p.figures {
-    FiguresOnRow { context: context, throughput: throughput, cold_prefill: cold_prefill, cold_prefill_standing: cold_prefill_standing } => Absent,
-    FiguresUnmeasured { obligation: obligation } => Present { value: obligation },
+    FiguresOnRow { context: context, throughput: throughput, cold_prefill: cold_prefill, cold_prefill_standing: cold_prefill_standing } => std.optional.Absent,
+    FiguresUnmeasured { obligation: obligation } => std.optional.Present { value: obligation },
     FiguresAtCoordinate { topology: topology, sessions: sessions } =>
-      match srv1_topology_reading(topology: topology, sessions: sessions) {
-        Absent => Present { value: "no reading at that topology and concurrency" as NonEmptyStr },
-        Present { value: reading } =>
+      match gunbc.serving.srv1_topology_comparison.srv1_topology_reading(topology: topology, sessions: sessions) {
+        std.optional.Absent => std.optional.Present { value: "no reading at that topology and concurrency" as std.types.NonEmptyStr },
+        std.optional.Present { value: reading } =>
           match replica_run_identity(p: p) {
-            Absent => Present { value: "this replica states no run identity, so no reading can be shown to match it" as NonEmptyStr },
-            Present { value: want } =>
+            std.optional.Absent => std.optional.Present { value: "this replica states no run identity, so no reading can be shown to match it" as std.types.NonEmptyStr },
+            std.optional.Present { value: want } =>
               match replica_run_identity_match(want: want, taken: reading.run) {
-                ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => Absent,
+                ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => std.optional.Absent,
                 ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => reasons.first(),
               },
           },

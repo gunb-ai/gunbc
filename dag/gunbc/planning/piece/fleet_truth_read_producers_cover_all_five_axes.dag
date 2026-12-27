@@ -1,0 +1,29 @@
+module gunbc.planning.piece.fleet_truth_read_producers_cover_all_five_axes
+
+
+data lspci_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "extdeps.pci.lspci")
+
+data five_axis_read_producers_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.five_axis_read_producers_witness")
+
+data fleet_truth_read_producers_cover_all_five_axes: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "fleet-truth-read-producers-cover-all-five-axes"),
+  identity: gunbc.planning.piece.minted(s: "rn_92EE4628EE423C51435DD347A9"),
+  owner: gunbc.planning.piece.ModelOwner,
+  name: "Each refused axis of the per-host read has a producer on the converge route",
+  produces: [
+    gunbc.planning.piece.creates(module_path: lspci_module),
+    gunbc.planning.piece.creates(module_path: five_axis_read_producers_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_pci_refusal"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_unit_refusal"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_identity_refusal"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.fleet_truth_per_host_read.fleet_truth_per_host_read.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: five_axis_read_producers_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "RED_a_host_with_no_readable_data_is_refused_not_admitted"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "test_a_held_host_exits_zero"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "test_a_divergent_host_exits_one"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "RED_a_host_that_cannot_be_read_is_not_green"),
+  ],
+}

@@ -1,0 +1,55 @@
+module gunbc.integration_concern.remote_build_send_leg_cannot_tell_a_dead_peer_from_a_slow_send
+
+
+data remote_build_send_leg_cannot_tell_a_dead_peer_from_a_slow_send: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "remote_build_send_leg_cannot_tell_a_dead_peer_from_a_slow_send",
+  kind: SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_send_request"),
+    requirement: "while a send leg is open the client must be able to tell a peer that will never answer from a send that is progressing slowly, and answer a declared progress-less interval with a typed refusal naming the host and the snapshot; HostWorkInFlight is readable only after a first delivery completes, so closing this gap needs the host to emit progress during the send",
+    standing: gunbc.integration_concern.RequirementUnestablished {
+      decided_by: "quiet-bear-113 and fierce-dove-781 on 2026-12-18: no liveness bound is installed on the send leg, because a ceiling that fails closed on a dead peer would also cut a slow 592 MB upload, and no recorded throughput fact exists to size one; the client must not invent it",
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_send_request"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_request_leg_kind"),
+      std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_send_leg_overrun_detail"),
+      std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_reattach_loop"),
+    ],
+  },
+  question: "While the FIRST send leg is open the client reads nothing: the drain hands back the host's answer words only when the leg ends, and the re-attach loop that reads HostWorkInFlight is reachable only after a delivery completed, because a SessionOverran on the send maps to HostOutcomeUnknown and stops the walk. So a peer that was killed mid-send with its ssh session still held open by the multiplexing master looks exactly like a build that is merely slow, and the wait fails closed only at the AcceptedWorkLeg wall the contract sizes to the whole remaining window. What must the host emit during the send, and who owns the progress-less interval, before a typed dead-peer refusal can exist?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "71045edc7b41d4e545f4445c8caa2da2ec97e14e",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_send_request") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_reattach_loop") },
+        ],
+      },
+      account: "Three gunbc remote test client runs on 2026-12-18 (sessions eager-wren-249, nimble-crab-46, still-crab-611) stopped at 'started ssh.Session.ExecPortableWordsFromFile' and were killed at 2220 s, 1800 s and 2700 s with no receipt, all inside the intended re-attach window (started + 7200 + derived request seconds, compute_seat_term.dag). The static read at this revision is in PR #18267's body: fleet_ssh_armed_key_leg arms every leg Present; wait_child_honoring_wall_deadline kills the group and bounds the drain, and answers the typed overrun; so the ceilings that were armed did fire on time elsewhere and these legs were simply sized to the window. The client-side wait is what has no signal.",
+    },
+    tail: [
+      gunbc.integration_concern.ConcernSighting {
+        revision: "71045edc7b41d4e545f4445c8caa2da2ec97e14e",
+        evidence: std.algebra.FreeSemigroup {
+          head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_request_leg_kind") },
+          tail: [],
+        },
+        account: "The ssh-level keepalives (ServerAliveInterval 15 x ServerAliveCountMax 4, fleet_ssh_leg_deadline) bound only a dead transport: a wedged production over a live channel keeps answering keepalives, so no ssh-side signal distinguishes it either. The no-network control test.claim.interpreted_shell_leg_deadline_control_wet_witness shows the interpreted dispatch does answer the typed overrun for a leg whose ceiling fires (a setsid holder escaping the group kill does not strand it), which is why this row files the gap on the missing signal, not on enforcement.",
+      },
+    ],
+  },
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_send_request") },
+    preserve: [
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_send_request"),
+        control: std.optional.Absent,
+        statement: "an overrun of the send leg answers HostOutcomeUnknown, refuses typed, and stops the walk: the outcome of a request the host may have accepted stays unknown and the walk never moves on past it (witnessed by test.claim.compute.remote_build_client_witness::red_an_overran_work_leg_refuses_typed_and_stops_the_walk); naming the host and the snapshot in remote_build_send_leg_overrun_detail does not change that routing",
+      },
+    ],
+    next: gunbc.guarantee_stall.climbs_when(capability: "the host emits progress during the send, so the client can tell a dead peer from a slow send and a declared progress-less interval answers a typed refusal naming the host and the snapshot"),
+  },
+}

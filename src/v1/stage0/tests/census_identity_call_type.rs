@@ -65,12 +65,22 @@ fn identity_resolved_scope(name: String, node: Rc<Node>) -> Rc<InferScope> {
         alias_rhs: None,
     });
     let mut env = (*empty_type_env()).clone();
+    // #15247 floor: global_bare_lookup only serves a UniqueBinding whose declarer
+    // is in scope (04_env.dag global_bare_declarer_in_scope: the declarer's module
+    // path must be the env's own module path or its prefix). The env must name the
+    // owner module, or the reference under test never reaches the census at all.
+    env.module_path = "kmfx.ident_probe".to_string();
     env.str_bindings = Rc::new((*env.str_bindings).update(name.clone(), binding.clone()));
     let mut index = (*env.symbol_index).clone();
     index.global_bare = Rc::new((*index.global_bare).update(
         name,
+        // #15247 (global bare-name fallback cut): a bare reference only answers a
+        // UniqueBinding whose declarer is in scope (04_env.dag
+        // global_bare_declarer_in_scope). Bind under the env's own module so the
+        // fixture states an in-scope declaration; the reference under test stays
+        // unstamped, which is what these tests discriminate on.
         Rc::new(GlobalBareLookupState::GlobalBareUniqueBinding {
-            module_path: "kmfx.ident_decoy".to_string(),
+            module_path: "kmfx.ident_probe".to_string(),
             binding,
         }),
     ));
@@ -123,7 +133,7 @@ fn identity_resolved_type_lookup_skip_covers_func_sig_unresolved_other_item() {
         FuncSigLookup::FuncSigUnresolved
     ));
 
-    let target = call_target_for_direct_call(scope, name.clone());
+    let target = call_target_for_direct_call(scope.clone(), name.clone());
     assert!(
         matches!(
             (*target.clone()).clone(),
@@ -133,7 +143,8 @@ fn identity_resolved_type_lookup_skip_covers_func_sig_unresolved_other_item() {
         target
     );
     assert!(
-        type_match_for_direct_call_target(env, name, target).is_none(),
+        type_match_for_direct_call_target(env, name, target, Rc::new(im::Vector::new()), scope)
+            .is_none(),
         "IdentityResolved must skip type lookup; deleting the skip returns Named(census_heads)"
     );
 }

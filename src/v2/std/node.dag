@@ -1,69 +1,28 @@
 module v2.std.node
 
-import v2.std.compilers.lowered_shape { LoweredShape }
-import std.types { List }
-import std.algebra { Cons, Empty, FreeMonoid, Ordering, TotalOrder, string_compare_canonical, zip_eq, fold_list_right, list_snoc_item, collection_concat_shape, collection_count_shape, collection_map_shape, list_sort_by_key }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.occurrence_identity {
-  NodeOccurrenceIdentity,
-  OccurrenceId,
-  OccurrenceIdAllocator,
-  OccurrenceMinted,
-  OccurrencePending,
-  OccurrenceProjected,
-  OccurrenceSynthetic,
-  ScopedOccurrenceAllocator,
-  alloc_projected_occurrence,
-  occurrence_identity_in_image_of,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.content_hash { ContentHash, Fnv1a64Structural, content_hash_atom, content_hash_combine_structural, as_content_hash_structural, fnv1a64_digest_hex_total_order }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type Symbol
 
-// THE MIGRATION-TIME PROJECTION OF HOST TEXT. Host text's one home is std.host_text HostText (operator
-// ruling H2, 2026-10-17): this declaration is no longer its semantic home, and v2.extdeps.languages.dag
-// lists both as the one String kernel value type until the String-to-HostText wave respells every
-// authored String and deletes this row. It was declared beside Symbol (the v2 kernel-types home,
-// neat-boar-16's ruling on #12549's successor). It is NOT v2.std.text String, which is the structural FreeMonoid<Char>:
-// the two are distinct representations, and a host-text value reaches the structural carrier only
-// through the declared unfold (gunbc.structural_realization_bindings literal_homomorphism_rows,
-// UnicodeScalarSequenceUnfold) or refuses. v2.extdeps.languages.dag binds the spelling `String` to
-// this declaration only where no other declaration of the spelling is visible.
 type String
-type Hash = Fnv1a64Structural
+type Hash = std.content_hash.Fnv1a64Structural
 
-// THE VALUE TYPE OF HOST TEXT, as a node: what a string literal is typed as, and what the unbound
-// spelling `String` binds to. This module declares the kernel String, so it owns its type node, as
-// it does symbol_type_node for Symbol.
 fn host_text_type_node() -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: ^string_node_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-// THE KERNEL HOST-TEXT FREE-MONOID OPERATION: concatenation of two host texts. Distinct from
-// v2.std.text / std.algebra list_append over FreeMonoid<Char>. This is the witness of
-// dag_host_text_free_monoid_inhabitance; the only lawful crossing to the structural carrier remains
-// UnicodeScalarSequenceUnfold (gunbc.design_argument::closed_grounded_substrate).
 fn host_text_concatenation(left: String, right: String) -> String {
   concat(left, right)
 }
 
-// THE VALUE TYPE OF A SYMBOL, as a node: what a symbol literal (`^x`) is typed as and what an
-// annotation naming Symbol binds to. This module declares Symbol, so it owns its type node, as
-// v2.std.logic bool_node does for Bool and v2.std.integer integer_int_type_node for Int. The atom's
-// identity is the canonical binding v2.extdeps.languages.dag maps the spelling and this declaration
-// to (dag_kernel_type_binding_optional, dag_kernel_type_declaration_binding_optional).
 fn symbol_type_node() -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: ^symbol_node_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -105,7 +64,7 @@ type ConnectiveCoproductVariant
   | ConnectiveArrowArm
   | ConnectiveInstantiationArm
 
-fn connective_coproduct_variant_keys() -> List<ConnectiveCoproductVariant> {
+fn connective_coproduct_variant_keys() -> std.types.List<ConnectiveCoproductVariant> {
   [
     ConnectiveAtomArm,
     ConnectiveConjArm,
@@ -128,7 +87,7 @@ fn connective_from_coproduct_variant(
   }
 }
 
-fn behavior_coproduct_variants() -> List<Behavior> {
+fn behavior_coproduct_variants() -> std.types.List<Behavior> {
   [Value, Transform, Branch, Loop, Bind, Match]
 }
 
@@ -136,12 +95,6 @@ type NodeKind
   = TypeNode { connective: Connective }
   | ComputationNode { behavior: Behavior }
 
-// AN EDGE LABEL SAYS WHO NAMED THE EDGE. An authored name (a field, a binder, a named actual, a
-// declaration) carries the source spelling; a structural label is minted by the substrate or by a
-// language's grammar and is compared by ARM, never by text, so no authored spelling can inhabit it.
-// Grammar productions are keyed by their language (the language model's identity) because
-// v2.std.node may not enumerate any grammar's productions (gunbc.design_argument::single_authority); the substrate's own
-// edge-discipline markers are closed here. Plan: docs/plans/edge-label-coproduct/README.md.
 type EdgeLabel
   = Authored { name: Symbol }
   | StructuralLabel { label: StructuralEdgeLabel }
@@ -151,28 +104,6 @@ type StructuralEdgeLabel
   = CoreMarker { marker: CoreEdgeLabel }
   | ProductionEdge { language: Symbol, edge: Symbol }
 
-// MatchArmScopeExitEdge: A MATCH ARM'S BINDERS END AT ITS LET'S BODY. A named edge (targeting an
-// empty Conj, beside the three positionals, as TypeAnnotationEdge is) on a Bind that IS a match
-// arm's MatchArmBodyEdge target, lowered from `let x = match s { .. }` heading a spine (v2.compiler.body_lowering_fold
-// body_lower_let_match_binding_arm_continued, its one producer). The Bind's VALUE resolves in the
-// arm's scope and sees the pattern's binders; its BINDER and BODY (the rest of the spine) resolve
-// in the scope enclosing the match, so no pattern binder reaches the rest
-// (v2.compiler.resolve resolve_match_arm_admitted, and the reference walk of module acquisition through
-// v2.compiler.lexical_scope bind_carries_arm_scope_exit, its two consumers). It adds no behavior kind;
-// a marked Bind anywhere else is a malformed tree.
-//
-// ConstantMemberEdge: A NULLARY ARROW THAT IS A `data` CONSTANT. A named edge (targeting an empty
-// Conj, as MatchArmScopeExitEdge is) on the Arrow body lowering builds for `data x: T = e`
-// (v2.compiler.body_lowering_fold body_lower_data_decl_to_member, its one producer). The Arrow is the
-// same member a nullary `fn x() -> T` lowers to; the marker is the one fact that differs: a reference
-// to a marked Arrow USES ITS VALUE, so it is typed at the Arrow's declared codomain T
-// (v2.compiler.infer infer_declaration_reference_facts_indexed) and evaluates to the value of the
-// nullary application (v2.compiler.eval), while a reference to an unmarked Arrow denotes the function.
-// It adds no behavior kind. WHAT HOLDS IT, stated at its rung: its one producer marks only the Arrow
-// of a `data` declaration (nullary by construction), and the reader answers Absent for the marker on a
-// non-Arrow (v2.test.claim.compiler.data_reference_value drv_a_marked_non_arrow_is_not_a_constant). No
-// wall refuses the marker on a NON-nullary Arrow: that holds only by the single producer, so a second
-// producer must add that wall rather than rely on this note.
 type CoreEdgeLabel
   = ArrowBodyEdge
   | ArrowSignatureOrderEdge
@@ -207,20 +138,11 @@ type CoreEdgeLabel
   | MatchArmScopeExitEdge
   | ConstantMemberEdge
 
-// THE LOWERED TERM'S SEAL (MQ-5). Body lowering wraps each producer's result in a node whose one edge
-// carries this marker, and readers take a node under it as lowered output, whole
-// (v2.compiler.body_lowering_fold body_term_of). The marker carries a sole_constructor record, so the
-// only way to write the label is through body_term_lowered_seal, and that mint admits one caller: the
-// body-lowering mint. A lookalike built anywhere else does not compile -- the record has no other
-// constructor and the mint refuses the call. The record is not on the codec's closed marker list
-// (core_edge_labels), so no wire form decodes to it either. On the native route admit_callers is
-// discarded (gunbc.rung_drop admit_callers_discarded_on_the_native_route), so there the record's
-// sole construction site is the whole wall.
 type BodyTermLoweredSeal sole_constructor {
-  shape: LoweredShape,
+  shape: v2.std.compilers.lowered_shape.LoweredShape,
 }
 
-fn body_term_lowered_seal(shape: LoweredShape) -> BodyTermLoweredSeal
+fn body_term_lowered_seal(shape: v2.std.compilers.lowered_shape.LoweredShape) -> BodyTermLoweredSeal
   admit_callers: [
     decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_term_seal")
   ]
@@ -240,8 +162,6 @@ fn core_edge(marker: CoreEdgeLabel, target: Node) -> Edge {
   Edge { label: core_edge_label(marker: marker), target: target, declaration: NotADeclaration }
 }
 
-// THE ONE READER OF A CORE MARKER: it matches the arm, so an authored name spelled like a marker
-// answers false by construction.
 fn edge_is_core(e: Edge, marker: CoreEdgeLabel) -> Bool {
   match e.label {
     StructuralLabel { label: CoreMarker { marker: m } } => m == marker
@@ -260,8 +180,7 @@ fn edge_is_production(e: Edge, language: Symbol, edge: Symbol) -> Bool {
   }
 }
 
-// THE CLOSED SET, listed once, for a codec that must invert a wire marker (gunbc.scm.object_table_json).
-fn core_edge_labels() -> List<CoreEdgeLabel> {
+fn core_edge_labels() -> std.types.List<CoreEdgeLabel> {
   [
     ArrowBodyEdge,
     ArrowSignatureOrderEdge,
@@ -297,8 +216,6 @@ fn core_edge_labels() -> List<CoreEdgeLabel> {
   ]
 }
 
-// The Symbol a core marker contributes to CANONICAL ORDER AND CONTENT HASH ONLY. It is not a
-// reading key: a reader that compares it with a label's text re-opens the defect this type closes.
 fn core_edge_label_canonical_symbol(marker: CoreEdgeLabel) -> Symbol {
   match marker {
     ArrowBodyEdge => ^arrow_body_edge
@@ -335,13 +252,7 @@ fn core_edge_label_canonical_symbol(marker: CoreEdgeLabel) -> Symbol {
     ConstantMemberEdge => ^core_constant_member_edge
   }
 }
-// WHETHER AN EDGE IS THE DECLARATION OF ITS LABEL, with the occurrence of the token that declared it.
-// A declaration name is an Authored label (a bare Symbol), so the occurrence of the token that declared
-// it has no home on the label; it lives on the Edge, beside the label, exactly as a Node carries its own
-// occurrence_id. Neither enters content_hash: content_hash_step folds (label, child hash) and never the
-// Edge. A closed coproduct with no default, so an edge built by a producer that forgot to mint refuses
-// at construction rather than reading as "not a declaration".
-type EdgeDeclaration = DeclaresAt { occurrence: NodeOccurrenceIdentity } | NotADeclaration
+type EdgeDeclaration = DeclaresAt { occurrence: std.occurrence_identity.NodeOccurrenceIdentity } | NotADeclaration
 
 type Edge {
   label: EdgeLabel
@@ -349,8 +260,7 @@ type Edge {
   declaration: EdgeDeclaration
 }
 
-// THE ONE CONSTRUCTOR OF A DECLARATION EDGE: an Authored label declared by the token at `occurrence`.
-fn edge_declared(name: Symbol, target: Node, occurrence: NodeOccurrenceIdentity) -> Edge {
+fn edge_declared(name: Symbol, target: Node, occurrence: std.occurrence_identity.NodeOccurrenceIdentity) -> Edge {
   Edge { label: Authored { name: name }, target: target, declaration: DeclaresAt { occurrence: occurrence } }
 }
 
@@ -360,19 +270,17 @@ type EdgeShape {
 }
 type NodeShape {
   kind: NodeKind
-  children: List<EdgeShape>
+  children: std.types.List<EdgeShape>
 }
 
 fn node_with_occurrence_id(
   kind: NodeKind,
-  children: List<Edge>,
-  occurrence_id: NodeOccurrenceIdentity
+  children: std.types.List<Edge>,
+  occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity
 ) -> Node {
   Node { kind: kind, children: children, occurrence_id: occurrence_id }
 }
 
-// Whether the node is an Arrow type node -- the one connective question every reader of a lowered callable or
-// nullary-member shape asks. Single accessor: readers import this rather than re-matching the coproduct.
 fn node_is_arrow(n: Node) -> Bool {
   match n.kind {
     TypeNode { connective: Arrow } => true
@@ -381,7 +289,7 @@ fn node_is_arrow(n: Node) -> Bool {
   }
 }
 
-fn node_rebuild(n: Node, children: List<Edge>) -> Node {
+fn node_rebuild(n: Node, children: std.types.List<Edge>) -> Node {
   node_with_occurrence_id(
     kind: n.kind,
     children: children,
@@ -389,30 +297,7 @@ fn node_rebuild(n: Node, children: List<Edge>) -> Node {
   )
 }
 
-// A LOWERED NODE IS NOT A SYNTHETIC ONE, and the difference is the whole reason a diagnostic can
-// name a file. `node_synthetic` says "no authored origin exists"; this says "the authored origin is
-// the node I am lowering". The front end lowers an authored construct into its semantic form, and
-// the result stands for the same authored text, so it takes that text's occurrence rather than
-// losing it.
-//
-// BUT A LOWERING IS AN IMAGE, NOT A NODE, AND ONE OCCURRENCE NAMES ONE NODE. The earlier rule said a
-// same-graph lowering "owns its source's occurrence outright" and let every node it built carry it.
-// That made an occurrence stop identifying a node inside one tree: a function declaration's wrap,
-// arrow, order transform, head spine and every parameter label all carried the declaration's id,
-// and every occurrence-keyed fact over them was ambiguous. The rule is therefore: this helper marks
-// a node as a MEMBER of its source's image, and the builder that returns the image root closes the
-// image with `close_lowered_image`, which keeps OccurrenceMinted on that root alone and marks every
-// other member OccurrencePending with the source as its cause; normalization then allocates each
-// pending member an OccurrenceProjected id from the graph's one allocator
-// (`allocate_pending_occurrences`). A tree that still holds two nodes with one minted id is an unclosed
-// image, and v2.compiler.normalized_tree admission refuses it as a duplicated minted occurrence,
-// located at the second node; its red control is an image builder with its close removed.
-//
-// THE SOURCE'S IDENTITY IS TAKEN WHOLE, including OccurrenceSynthetic. Lowering a node that had no
-// authored origin produces nodes that still have none, and closing such an image changes nothing --
-// carrying "nothing" forward is the honest answer, and borrowing a NEIGHBOUR's occurrence to fill
-// the gap would be the plausible guess gunbc.design_argument::fail_closed forbids.
-fn node_lowered_from(kind: NodeKind, children: List<Edge>, source: Node) -> Node {
+fn node_lowered_from(kind: NodeKind, children: std.types.List<Edge>, source: Node) -> Node {
   node_with_occurrence_id(
     kind: kind,
     children: children,
@@ -420,95 +305,69 @@ fn node_lowered_from(kind: NodeKind, children: List<Edge>, source: Node) -> Node
   )
 }
 
-// A BUILDER CLOSES ITS IMAGE AT THE ROOT IT NAMES, PURELY. The root keeps the source's
-// OccurrenceMinted; every other member still minted with that source, anywhere beneath it through
-// members and synthetic nodes, is marked OccurrencePending { caused_by: source }. No id is allocated
-// here, so no builder threads allocator state; allocate_pending_occurrences does that once, after
-// normalization.
-//
-// WHAT THE WALK ENTERS. It descends through members of this image and through synthetic nodes, and
-// it stops at a node that carries ANOTHER occurrence: that subtree was lowered for a different source
-// and is that source's image to close. So closing costs the image, not the tree beneath it. A member
-// hidden below another source's node is not reached and stays minted -- and the duplicate-minted
-// admission wall refuses it loudly rather than anything here repairing it silently.
-//
-// IDEMPOTENT. A member already pending from this source is left as it is, so closing an image that
-// contains an already-closed same-source image marks nothing twice. A root with no minted source
-// (synthetic, or already pending or projected) has no image to close and is returned unchanged.
 fn close_lowered_image(root: Node) -> Node {
   match root.occurrence_id {
-    OccurrenceMinted { id: source } => node_rebuild(n: root, children: close_image_edges(edges: root.children, source: source))
-    OccurrenceSynthetic => root
-    OccurrencePending { caused_by: _ } => root
-    OccurrenceProjected { id: _, caused_by: _ } => root
+    std.occurrence_identity.OccurrenceMinted { id: source } => node_rebuild(n: root, children: close_image_edges(edges: root.children, source: source))
+    std.occurrence_identity.OccurrenceSynthetic => root
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => root
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => root
   }
 }
 
-// FOR A BUILDER WHOSE RETURNED NODE IS SYNTHETIC. Some lowerings (a postfix chain ending in a call or
-// a cast) return a synthetic node that stands for no authored text, with the source's members
-// beneath it. The builder still names its source, so closing starts at each topmost member of that
-// source under synthetic nodes and closes it as a root. Two sibling topmost members therefore both
-// keep OccurrenceMinted, and the duplicate-minted admission wall refuses them; nothing here chooses
-// between them.
 fn close_lowered_image_of(root: Node, source: Node) -> Node {
   match source.occurrence_id {
-    OccurrenceMinted { id: id } => close_lowered_image_under(node: root, source: id)
-    OccurrenceSynthetic => root
-    OccurrencePending { caused_by: _ } => root
-    OccurrenceProjected { id: _, caused_by: _ } => root
+    std.occurrence_identity.OccurrenceMinted { id: id } => close_lowered_image_under(node: root, source: id)
+    std.occurrence_identity.OccurrenceSynthetic => root
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => root
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => root
   }
 }
 
-fn close_lowered_image_under(node: Node, source: OccurrenceId) -> Node {
+fn close_lowered_image_under(node: Node, source: std.occurrence_identity.OccurrenceId) -> Node {
   match node.occurrence_id {
-    OccurrenceSynthetic =>
+    std.occurrence_identity.OccurrenceSynthetic =>
       node_rebuild(n: node, children: map(node.children, e => Edge { label: e.label, target: close_lowered_image_under(node: e.target, source: source), declaration: e.declaration }))
-    OccurrenceMinted { id: id } => if id.value == source.value { close_lowered_image(root: node) } else { node }
-    OccurrencePending { caused_by: _ } => node
-    OccurrenceProjected { id: _, caused_by: _ } => node
+    std.occurrence_identity.OccurrenceMinted { id: id } => if id.value == source.value { close_lowered_image(root: node) } else { node }
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => node
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => node
   }
 }
 
-fn close_image_member(node: Node, source: OccurrenceId) -> Node {
+fn close_image_member(node: Node, source: std.occurrence_identity.OccurrenceId) -> Node {
   match node.occurrence_id {
-    OccurrenceSynthetic => node_rebuild(n: node, children: close_image_edges(edges: node.children, source: source))
-    OccurrenceMinted { id: id } =>
+    std.occurrence_identity.OccurrenceSynthetic => node_rebuild(n: node, children: close_image_edges(edges: node.children, source: source))
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
       if id.value == source.value {
         node_with_occurrence_id(
           kind: node.kind,
           children: close_image_edges(edges: node.children, source: source),
-          occurrence_id: OccurrencePending { caused_by: source },
+          occurrence_id: std.occurrence_identity.OccurrencePending { caused_by: source },
         )
       } else {
         node
       }
-    OccurrencePending { caused_by: _ } =>
-      if occurrence_identity_in_image_of(identity: node.occurrence_id, source: source) {
+    std.occurrence_identity.OccurrencePending { caused_by: _ } =>
+      if std.occurrence_identity.occurrence_identity_in_image_of(identity: node.occurrence_id, source: source) {
         node_rebuild(n: node, children: close_image_edges(edges: node.children, source: source))
       } else {
         node
       }
-    OccurrenceProjected { id: _, caused_by: _ } => node
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => node
   }
 }
 
-fn close_image_edges(edges: List<Edge>, source: OccurrenceId) -> List<Edge> {
+fn close_image_edges(edges: std.types.List<Edge>, source: std.occurrence_identity.OccurrenceId) -> std.types.List<Edge> {
   map(edges, e => Edge { label: e.label, target: close_image_member(node: e.target, source: source), declaration: e.declaration })
 }
 
-// THE ONE ALLOCATION PASS, run once over a normalized tree. It visits the whole tree in pre-order,
-// which is the canonical order, and converts each OccurrencePending member into OccurrenceProjected
-// with an id from the graph's allocator and its cause stated in that allocator's scope. It never
-// mints, never touches a Minted or Synthetic node, and allocates nothing on a tree with no pending
-// member, so running it twice changes nothing the second time.
 type PendingOccurrenceAllocation {
   root: Node
-  allocator: ScopedOccurrenceAllocator
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 }
 
 fn allocate_pending_occurrences(
   root: Node,
-  allocator: ScopedOccurrenceAllocator
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 ) -> PendingOccurrenceAllocation {
   let here = allocate_pending_here(identity: root.occurrence_id, allocator: allocator)
   let walked = fold(
@@ -517,7 +376,7 @@ fn allocate_pending_occurrences(
     f: (acc, e) => {
       let child = allocate_pending_occurrences(root: e.target, allocator: acc.allocator)
       PendingEdgesAllocation {
-        edges: list_snoc_item(xs: acc.edges, item: Edge { label: e.label, target: child.root, declaration: e.declaration }),
+        edges: std.algebra.list_snoc_item(xs: acc.edges, item: Edge { label: e.label, target: child.root, declaration: e.declaration }),
         allocator: child.allocator,
       }
     },
@@ -528,52 +387,49 @@ fn allocate_pending_occurrences(
   }
 }
 
-// THE FIRST ID NO NODE IN THIS TREE CARRIES: one past the highest minted or projected id, so an
-// allocator seeded here cannot reuse an id the tree holds. For a tree normalized on its own; an
-// ingest that threads its allocator across files passes that allocator instead.
-fn node_occurrence_allocator_after(root: Node) -> OccurrenceIdAllocator {
-  OccurrenceIdAllocator { next_id: node_occurrence_id_ceiling(node: root, floor: 0) }
+fn node_occurrence_allocator_after(root: Node) -> std.occurrence_identity.OccurrenceIdAllocator {
+  std.occurrence_identity.OccurrenceIdAllocator { next_id: node_occurrence_id_ceiling(node: root, floor: 0) }
 }
 
 fn node_occurrence_id_ceiling(node: Node, floor: Int) -> Int {
   let here = match node.occurrence_id {
-    OccurrenceMinted { id: id } => if id.value + 1 > floor { id.value + 1 } else { floor }
-    OccurrenceProjected { id: id, caused_by: _ } => if id.value + 1 > floor { id.value + 1 } else { floor }
-    OccurrencePending { caused_by: _ } => floor
-    OccurrenceSynthetic => floor
+    std.occurrence_identity.OccurrenceMinted { id: id } => if id.value + 1 > floor { id.value + 1 } else { floor }
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } => if id.value + 1 > floor { id.value + 1 } else { floor }
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => floor
+    std.occurrence_identity.OccurrenceSynthetic => floor
   }
   fold(node.children, init: here, f: (acc, e) => node_occurrence_id_ceiling(node: e.target, floor: acc))
 }
 
 type PendingNodeAllocation {
-  identity: NodeOccurrenceIdentity
-  allocator: ScopedOccurrenceAllocator
+  identity: std.occurrence_identity.NodeOccurrenceIdentity
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 }
 
 fn allocate_pending_here(
-  identity: NodeOccurrenceIdentity,
-  allocator: ScopedOccurrenceAllocator
+  identity: std.occurrence_identity.NodeOccurrenceIdentity,
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 ) -> PendingNodeAllocation {
   match identity {
-    OccurrencePending { caused_by: source } =>
-      let allocated = alloc_projected_occurrence(allocator: allocator, source: source)
+    std.occurrence_identity.OccurrencePending { caused_by: source } =>
+      let allocated = std.occurrence_identity.alloc_projected_occurrence(allocator: allocator, source: source)
       PendingNodeAllocation { identity: allocated.identity, allocator: allocated.allocator }
-    OccurrenceSynthetic => PendingNodeAllocation { identity: identity, allocator: allocator }
-    OccurrenceMinted { id: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
-    OccurrenceProjected { id: _, caused_by: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
+    std.occurrence_identity.OccurrenceSynthetic => PendingNodeAllocation { identity: identity, allocator: allocator }
+    std.occurrence_identity.OccurrenceMinted { id: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
   }
 }
 
 type PendingEdgesAllocation {
-  edges: List<Edge>
-  allocator: ScopedOccurrenceAllocator
+  edges: std.types.List<Edge>
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 }
 
-fn node_synthetic(kind: NodeKind, children: List<Edge>) -> Node {
+fn node_synthetic(kind: NodeKind, children: std.types.List<Edge>) -> Node {
   node_with_occurrence_id(
     kind: kind,
     children: children,
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
@@ -581,7 +437,7 @@ fn node_for_structural_equality(n: Node) -> Node {
   node_with_occurrence_id(
     kind: n.kind,
     children: n.children,
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
@@ -592,7 +448,7 @@ fn strip_provenance_fold_init(n: Node) -> Node {
 fn strip_provenance_fold_step(acc: Node, edge: Edge, child: Node) -> Node {
   node_rebuild(
     n: acc,
-    children: list_snoc_item(xs: acc.children, item: Edge { label: edge.label, target: child, declaration: NotADeclaration })
+    children: std.algebra.list_snoc_item(xs: acc.children, item: Edge { label: edge.label, target: child, declaration: NotADeclaration })
   )
 }
 
@@ -607,34 +463,19 @@ fn canonicalize_node_strip_provenance(n: Node) -> Node {
   fold_node(n: n, algebra: strip_provenance_fold_algebra())
 }
 
-// NODE EQUALITY IS TWO QUESTIONS, and derived `==` on Node answered both while also comparing the
-// provenance it carries (occurrence ids, Edge.declaration). Node is declared equality-inadmissible;
-// a caller names which question it asks. Both compare exactly (no hash shortcut: content_hash is a
-// 64-bit non-cryptographic fold and a collision would be a silent false equality), recursing in
-// place with no canonical copy, and stop at the first difference.
-//
-// node_equal_ignoring_provenance: same kind, same labeled children, recursively; occurrence ids and
-// Edge.declaration are not compared. The question every structural reader asks (a type against a type,
-// a node against a pinned constant).
 fn node_equal_ignoring_provenance(a: Node, b: Node) -> Bool {
   (a.kind == b.kind)
-    && zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_equal_ignoring_provenance(x: x, y: y) })
+    && std.algebra.zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_equal_ignoring_provenance(x: x, y: y) })
 }
 
 fn node_edge_equal_ignoring_provenance(x: Edge, y: Edge) -> Bool {
   (x.label == y.label) && node_equal_ignoring_provenance(a: x.target, b: y.target)
 }
 
-// node_same_occurrence: the two are the same authored occurrence. Derived `==` compared the occurrence id at
-// EVERY node of both trees (and Edge.declaration, which is provenance outside content); this keeps the
-// every-node occurrence comparison and drops only the declaration, so a node rebuilt with the same root id
-// but a rewritten descendant is NOT the same occurrence. Occurrence ids are minted unique per authored
-// node and all synthetic nodes share one, so for synthetic nodes it degrades to the structural question,
-// as `==` did.
 fn node_same_occurrence(a: Node, b: Node) -> Bool {
   (a.occurrence_id == b.occurrence_id)
     && (a.kind == b.kind)
-    && zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_same_occurrence(x: x, y: y) })
+    && std.algebra.zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_same_occurrence(x: x, y: y) })
 }
 
 
@@ -642,18 +483,6 @@ fn node_edge_same_occurrence(x: Edge, y: Edge) -> Bool {
   (x.label == y.label) && node_same_occurrence(a: x.target, b: y.target)
 }
 
-// A POSITION THAT NAMES ONE AUTHORED NODE says so in its type. A bare Node member is a value: a
-// composite reaching it compares it as node_equal_ignoring_provenance. NodeOccurrence carries the
-// node itself and answers `==` as node_same_occurrence: the same authored occurrence. It is not
-// std.occurrence_identity NodeOccurrenceIdentity, which is the id alone and identifies only the
-// root (and every synthetic node shares OccurrenceSynthetic); this carries the whole node and
-// compares the id at every node of both trees.
-//
-// THE SYNTHETIC FALLBACK IS DELIBERATE. Every synthetic node has the occurrence OccurrenceSynthetic,
-// so two synthetic NodeOccurrences are the same occurrence exactly when they are structurally equal.
-// Keying on the root id alone would instead make every synthetic occurrence equal to every other,
-// which is a silent false equality; node_same_occurrence degrades to structure there, as derived
-// `==` did.
 type NodeOccurrence {
   node: Node
 }
@@ -666,37 +495,16 @@ fn node_occurrence_eq(a: NodeOccurrence, b: NodeOccurrence) -> Bool {
   node_same_occurrence(a: a.node, b: b.node)
 }
 
-// THE EQUALITY ROUTES FOR THESE CARRIERS LIVE IN ONE TABLE: v1.compiler.infer
-// equality_route_declarations, which the seed checker folds into every equality plan. They are NOT
-// copied here. A row is (the carrier, the function that compares it, whether a bare operand of that
-// type may be compared at all); these three carriers -- Node, Edge, NodeOccurrence -- are its rows,
-// and node_equal_ignoring_provenance / node_edge_equal_ignoring_provenance / node_occurrence_eq above
-// are the functions it names.
-//
-// WHY THE TABLE SITS IN THE SEED AND NOT BESIDE ITS CARRIERS. The only consumer that reads it is the
-// seed checker, which computes the equality plan (v1.compiler.infer equality_route_for,
-// equality_root_refused_leaf_names, read by equality_operand_walk); gunbc.design_argument::single_authority will not admit a
-// second copy here next to a table with one reader, and gunbc.design_argument::consumption will not admit a declaration
-// with no consumer at all. So the table sits with its consumer: no module of the seed imports v2 today,
-// and a crossing would be admitted only by v2.std.cross_tree.import_model cross_tree_import_admitted, which
-// needs a row for both namespaces in gunbc.source_layout (gunbc.design_argument::single_authority's only structural law is
-// acyclicity -- it is not a ban on the direction, and nothing here claims one). TRIGGER: the v2 checker computes the
-// equality plan; at that point this region gains the data declaration beside the carriers it routes and
-// v1.compiler.infer deletes its, in one change -- the table never exists in both trees. The gap that
-// keeps the v2 checker from computing a plan today is gunbc.rung_drop
-// native_equality_operand_judgment, and its guard (v2.test.claim.derived_equality_routes
-// v2_eval_constructs_no_record_value_frontier_holds) goes red on the day it closes.
-
 
 
 type Node {
   kind: NodeKind
-  children: List<Edge>
-  occurrence_id: NodeOccurrenceIdentity
+  children: std.types.List<Edge>
+  occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity
 }
 type NodeFold<R> {
-  init: fn(Node) -> R
-  step: fn(R, Edge, R) -> R
+  init: fn(v2.std.node.Node) -> R
+  step: fn(R, v2.std.node.Edge, R) -> R
 }
 fn fold_node<R>(n: Node, algebra: NodeFold<R>) -> R {
   fold(n.children, init: algebra.init(n), f: fn(acc, e) {
@@ -704,14 +512,14 @@ fn fold_node<R>(n: Node, algebra: NodeFold<R>) -> R {
   })
 }
 
-fn node_subtree_nodes(root: Node) -> List<Node> {
-  fold_node(
-    n: root,
-    algebra: NodeFold {
-      init: fn(self) { [self] },
-      step: fn(acc, _edge, sub) { concat(acc, sub) }
-    }
-  )
+fn node_subtree_nodes(root: Node) -> std.types.List<Node> {
+  node_subtree_preorder(n: root, acc: std.algebra.Empty)
+}
+
+fn node_subtree_preorder(n: Node, acc: std.types.List<Node>) -> std.types.List<Node> {
+  fold(n.children, init: std.algebra.list_snoc_item(xs: acc, item: n), f: fn(grown, e) {
+    node_subtree_preorder(n: e.target, acc: grown)
+  })
 }
 
 fn node_subtree_count(n: Node) -> Int {
@@ -735,23 +543,6 @@ fn fold_node_topdown<A,R>(n: Node, ctx: A, algebra: NodeFoldTopDown<A,R>) -> R {
   })
 }
 
-// A CHILD WHOSE INFERENCE DEPENDS ON A SIBLING'S SETTLED RESULT. fold_node carries results only from
-// child to parent, and fold_node_topdown carries context only from parent to child: its child_context
-// sees the parent node, the inherited context and the edge, never what an earlier sibling synthesized.
-// So neither algebra expresses "fold the dependency child, derive a scoped context from its result, then
-// fold the dependent child under it" (gunbc.recurring_failure_mode
-// infer_child_context_cannot_depend_on_a_sibling_result). This algebra does: child_context also receives
-// the parent's accumulator AFTER the children already folded, and `first` schedules the dependency
-// children ahead of the rest.
-// THE SCHEDULE IS A PARTITION, SO IT IS A PERMUTATION BY CONSTRUCTION. `first` selects which children are
-// folded before the others, each part keeping its authored order; no schedule can drop, duplicate or
-// invent a child, so there is nothing to validate. With `first` false everywhere and a child_context that
-// ignores the accumulator, this is fold_node_topdown exactly.
-// `first` and child_context RECEIVE THE CHILD'S SLOT, NOT ONLY ITS EDGE. The normalized tree may share one
-// node at several positions, so two children can carry structurally equal edges -- a Bind whose value and
-// body are one node, a Match whose scrutinee is also an arm -- and an edge alone cannot say which role a
-// child plays (side-chat review on #14501). The slot carries the child's ordinal among its parent's
-// positional children, which is what a positional role is.
 type NodeFoldDependent<A,R> {
   init: fn(Node, A) -> R
   first: fn(Node, ChildSlot) -> Bool
@@ -759,8 +550,6 @@ type NodeFoldDependent<A,R> {
   step: fn(R, Edge, R) -> R
 }
 
-// A CHILD AS ITS PARENT HOLDS IT: the edge, and where it sits -- its ordinal among the parent's positional
-// children, or labeled. Equal edges at two positions are two slots.
 type ChildSlot {
   edge: Edge
   ordinal: ChildOrdinal
@@ -771,11 +560,11 @@ type ChildOrdinal
   | LabeledChild
 
 type ChildSlotsAcc {
-  slots: List<ChildSlot>
+  slots: std.types.List<ChildSlot>
   next_positional: Int
 }
 
-fn node_child_slots(n: Node) -> List<ChildSlot> {
+fn node_child_slots(n: Node) -> std.types.List<ChildSlot> {
   let walked = fold(n.children, init: ChildSlotsAcc { slots: [], next_positional: 0 }, f: fn(acc, e) { node_child_slots_step(acc: acc, e: e) })
   walked.slots
 }
@@ -783,22 +572,22 @@ fn node_child_slots(n: Node) -> List<ChildSlot> {
 fn node_child_slots_step(acc: ChildSlotsAcc, e: Edge) -> ChildSlotsAcc {
   if is_positional(e: e) {
     ChildSlotsAcc {
-      slots: list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: PositionalOrdinal { index: acc.next_positional } }),
+      slots: std.algebra.list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: PositionalOrdinal { index: acc.next_positional } }),
       next_positional: acc.next_positional + 1
     }
   } else {
     ChildSlotsAcc {
-      slots: list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: LabeledChild }),
+      slots: std.algebra.list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: LabeledChild }),
       next_positional: acc.next_positional
     }
   }
 }
 
-fn node_fold_dependent_schedule<A,R>(n: Node, algebra: NodeFoldDependent<A,R>) -> List<ChildSlot> {
+fn node_fold_dependent_schedule<A,R>(n: Node, algebra: NodeFoldDependent<A,R>) -> std.types.List<ChildSlot> {
   let slots = node_child_slots(n: n)
   concat(
-    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { list_snoc_item(xs: acc, item: s) } else { acc } }),
-    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { acc } else { list_snoc_item(xs: acc, item: s) } })
+    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { std.algebra.list_snoc_item(xs: acc, item: s) } else { acc } }),
+    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { acc } else { std.algebra.list_snoc_item(xs: acc, item: s) } })
   )
 }
 
@@ -808,76 +597,41 @@ fn fold_node_dependent<A,R>(n: Node, ctx: A, algebra: NodeFoldDependent<A,R>) ->
   })
 }
 
-// WHAT EACH POSITIONAL CHILD OF A Match IS -- the one table every stage reads. The Bind's slot table
-// MOVED to std.occurrence_identity (BindSlot, bind_positional_slot, bind_positional_slot_in_arity,
-// bind_slot_sees_binder), because the row that carries a slot (DeclarationOccurrence.bind_slot) is an
-// occurrence-identity fact; readers here and everywhere name it by full path. A Match's first
-// positional child is its scrutinee and every later positional child an arm (lower_match); a labeled
-// child of a Match is not in the table: a consumer holding a ChildSlot reads its ordinal first.
-// Reading the role off the slot rather than off the edge is what keeps two equal edges in different
-// roles apart.
-
-// THE POSITIONAL ARITIES A SLOT TABLE IS READ AT: its full arity, or one slot Absent. ONE ANSWER FOR BOTH
-// TABLES (v2.std.node bind_slot_target and branch_slot_target): three positionals, or two with the LAST
-// slot absent -- for the Bind that is the binder (a statement Bind owns no value), for the Branch the else
-// arm (an else-less if). The two arities could not diverge, because the absent slot IS the encoding of "no
-// binder" and "no else": a behavior admitting a different arity set would be a different fact, and no
-// consumer asks the two tables about arity separately (DESIGN 6b: the second local implementation of one
-// rule is the trigger to generalize it, and under 6b "no answer is a reject"). A consumer that preflights
-// a WHOLE node asks branch_positional_shape_admitted rather than counting children beside the table
-// (DESIGN 3: the arity fact lives where the roles live). There is no whole-Bind twin: no consumer asks that
-// question -- every Bind site reads a named slot through bind_slot_target, or numbers ordinals through
-// bind_positional_slot_in_arity -- and a check with no consumer is a second API for a question nobody asks.
 fn positional_arity_admitted(n: Node) -> Bool {
   positional_arity_admitted_in(children: n.children)
 }
 
-// THE SAME QUESTION OVER A CHILDREN LIST: the one place the admitted arity set {2, 3} is written. The slot
-// tables ask it through positional_arity_admitted and the shape-conformance fold asks it directly, so there
-// is one answer. Both count POSITIONAL edges only (positional_child_count is the count behind
-// positional_child_target_nodes); a Branch's conformance already requires every edge positional, so there
-// the count equals count(children) and nothing differs, while a Bind may also carry named marker edges that
-// are rightly not counted.
-fn positional_arity_admitted_in(children: List<Edge>) -> Bool {
+fn positional_arity_admitted_in(children: std.types.List<Edge>) -> Bool {
   let arity = positional_child_count(children: children)
   (arity == 2) || (arity == 3)
 }
 
-// THE NODE A Bind OR A Match HOLDS IN A SLOT: its first positional child whose ordinal the table maps to
-// `slot` -- a Bind's binder, value or (first) body, a Match's scrutinee or first arm. Readers of a node's
-// parts read them here, so the tables are the only place those slots are numbered. One walk serves both:
-// it counts positional ordinals and stops at the first child the table selects. A Bind's walk numbers its
-// ordinals by its own arity (bind_positional_slot_in_arity), so a binder-absent Bind answers Absent at
-// BindBinderSlot and still answers Present for its value and body.
-fn bind_slot_target(n: Node, slot: std.occurrence_identity.BindSlot) -> Optional<Node> {
+fn bind_slot_target(n: Node, slot: std.occurrence_identity.BindSlot) -> std.optional.Optional<Node> {
   if positional_arity_admitted(n: n) {
     bind_slot_target_in_arity(n: n, slot: slot)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn bind_slot_target_in_arity(n: Node, slot: std.occurrence_identity.BindSlot) -> Optional<Node> {
+fn bind_slot_target_in_arity(n: Node, slot: std.occurrence_identity.BindSlot) -> std.optional.Optional<Node> {
   let arity = count(positional_child_target_nodes(node: n))
-  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { std.occurrence_identity.bind_positional_slot_in_arity(ordinal: i, arity: arity) == optional_present(value: slot) })
+  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { std.occurrence_identity.bind_positional_slot_in_arity(ordinal: i, arity: arity) == std.optional.optional_present(value: slot) })
 }
 
-fn match_slot_target(n: Node, slot: MatchSlot) -> Optional<Node> {
+fn match_slot_target(n: Node, slot: MatchSlot) -> std.optional.Optional<Node> {
   positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { match_positional_slot(ordinal: i) == slot })
 }
 
-// EVERY SLOT OF A Match IN ONE ROLE, in stored order, read through match_positional_slot. Arms are one role
-// repeated, so a reader of the arm sequence (an arm count, every arm) takes `match_role_slots(n, MatchArmSlot)`
-// rather than counting positions; a single arm's place among its siblings stays the ChildSlot ordinal.
-fn match_role_slots(n: Node, role: MatchSlot) -> List<ChildSlot> {
+fn match_role_slots(n: Node, role: MatchSlot) -> std.types.List<ChildSlot> {
   fold(node_child_slots(n: n), init: [], f: fn(acc, s) { match_role_slots_step(acc: acc, s: s, role: role) })
 }
 
-fn match_role_slots_step(acc: List<ChildSlot>, s: ChildSlot, role: MatchSlot) -> List<ChildSlot> {
+fn match_role_slots_step(acc: std.types.List<ChildSlot>, s: ChildSlot, role: MatchSlot) -> std.types.List<ChildSlot> {
   match s.ordinal {
     PositionalOrdinal { index: i } =>
       if match_positional_slot(ordinal: i) == role {
-        list_snoc_item(xs: acc, item: s)
+        std.algebra.list_snoc_item(xs: acc, item: s)
       } else {
         acc
       }
@@ -885,43 +639,33 @@ fn match_role_slots_step(acc: List<ChildSlot>, s: ChildSlot, role: MatchSlot) ->
   }
 }
 
-// THE NODE A Branch HOLDS IN A SLOT, or Absent when `n` is not a two- or three-positional Branch: a Branch
-// of any other positional arity is malformed and has no roles to read, so the accessor that owns the table
-// refuses rather than returning a plausible child (a fourth positional is not a second else). A
-// TWO-positional Branch is the else-less shape, read at this table like any other: Present for the
-// condition and the then arm, Absent for BranchElseSlot. That is how a reader tells "no else" from
-// "malformed": a malformed Branch answers Absent for EVERY slot, the else-less one answers Absent for the
-// else slot only.
-fn branch_slot_target(n: Node, slot: BranchSlot) -> Optional<Node> {
+fn branch_slot_target(n: Node, slot: BranchSlot) -> std.optional.Optional<Node> {
   if positional_arity_admitted(n: n) {
     branch_slot_target_in_arity(n: n, slot: slot)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-// IS THE Branch READABLE AT ALL: every edge positional and an admitted positional arity. This is the whole-node
-// question the consumers used to answer by counting children; the labeled-child case (three positionals plus
-// a labeled edge) fails here, as it did in their preflights.
 fn branch_positional_shape_admitted(n: Node) -> Bool {
   all_edges_positional(children: n.children) && positional_arity_admitted(n: n)
 }
 
-fn branch_slot_target_in_arity(n: Node, slot: BranchSlot) -> Optional<Node> {
-  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { branch_positional_slot(ordinal: i) == optional_present(value: slot) })
+fn branch_slot_target_in_arity(n: Node, slot: BranchSlot) -> std.optional.Optional<Node> {
+  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { branch_positional_slot(ordinal: i) == std.optional.optional_present(value: slot) })
 }
 
-fn positional_target_where(edges: List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> Optional<Node> {
+fn positional_target_where(edges: std.types.List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> std.optional.Optional<Node> {
   match edges {
-    Empty => optional_absent()
-    Cons { head: e, tail: rest } => positional_target_where_at(e: e, rest: rest, ordinal: ordinal, wanted: wanted)
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: e, tail: rest } => positional_target_where_at(e: e, rest: rest, ordinal: ordinal, wanted: wanted)
   }
 }
 
-fn positional_target_where_at(e: Edge, rest: List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> Optional<Node> {
+fn positional_target_where_at(e: Edge, rest: std.types.List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> std.optional.Optional<Node> {
   if is_positional(e: e) {
     if wanted(ordinal) {
-      optional_present(value: e.target)
+      std.optional.optional_present(value: e.target)
     } else {
       positional_target_where(edges: rest, ordinal: ordinal + 1, wanted: wanted)
     }
@@ -948,29 +692,20 @@ fn child_slot_target(slot: ChildSlot) -> Node {
   slot.edge.target
 }
 
-// WHAT EACH POSITIONAL CHILD OF A Branch IS: ordinal 0 the condition, 1 the then arm, 2 the else arm
-// (lower_branch; an else-less Branch simply has no child at ordinal 2, and branch_slot_target answers Absent
-// for that slot while still answering Present for the condition and the then arm). Unlike
-// Match, whose arms are unbounded so its table is total over Int, a Branch has EXACTLY these three roles, so
-// an ordinal of 3 or more has no role: the table answers Absent, and branch_slot_target answers Absent for
-// any Branch whose positional arity is not two or three, so the malformed Branch is refused where the table
-// lives. Match and Branch keep separate tables
-// because the arity differs (total vs. these roles); both are read by the one positional walker
-// positional_target_where, which is where the shared "find the positional child by role" lives.
 type BranchSlot
   = BranchConditionSlot
   | BranchThenSlot
   | BranchElseSlot
 
-fn branch_positional_slot(ordinal: Int) -> Optional<BranchSlot> {
+fn branch_positional_slot(ordinal: Int) -> std.optional.Optional<BranchSlot> {
   if ordinal == 0 {
-    optional_present(value: BranchConditionSlot)
+    std.optional.optional_present(value: BranchConditionSlot)
   } else if ordinal == 1 {
-    optional_present(value: BranchThenSlot)
+    std.optional.optional_present(value: BranchThenSlot)
   } else if ordinal == 2 {
-    optional_present(value: BranchElseSlot)
+    std.optional.optional_present(value: BranchElseSlot)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
@@ -986,14 +721,6 @@ type EdgeDiscipline
   | PositionalPrefixThenLabeledEdges
 
   | PositionalPlusNamedMarkerEdges
-
-// 🟡 dissolve-on: Atom connectives with labeled payload children (int-literal magnitude on
-// ^dag_token_int_literal via ^integer_literal_magnitude_field) —
-// atom_connective_edge_discipline(child_count) is the single authority (NoEdges when
-// child_count==0, LabeledEdges otherwise); connective_edge_discipline_for_children delegates Atom
-// through it. Not a new connective: the payload is a typed named field, not an open Conj record.
-// Reconcile when int-literal lowering lands a dedicated connective or magnitude lives only on the
-// magnitude subnode without widening Atom discipline.
 
 fn atom_connective_edge_discipline(child_count: Int) -> EdgeDiscipline {
   if child_count == 0 {
@@ -1013,10 +740,6 @@ fn connective_edge_discipline(c: Connective) -> EdgeDiscipline {
   }
 }
 
-// The child COUNT is the only thing about the children this reads, so the count-taking form is the
-// authority and the Edge-taking form projects onto it. That is what lets the content-hash
-// canonicalizer -- which sees labels and hashes, never Edges -- ask the same question without a
-// second copy of the answer.
 fn connective_edge_discipline_for_child_count(c: Connective, child_count: Int) -> EdgeDiscipline {
   match c {
     Atom { identity: _ } => atom_connective_edge_discipline(child_count: child_count)
@@ -1027,11 +750,10 @@ fn connective_edge_discipline_for_child_count(c: Connective, child_count: Int) -
   }
 }
 
-fn connective_edge_discipline_for_children(c: Connective, children: List<Edge>) -> EdgeDiscipline {
+fn connective_edge_discipline_for_children(c: Connective, children: std.types.List<Edge>) -> EdgeDiscipline {
   connective_edge_discipline_for_child_count(c: c, child_count: count(children))
 }
 
-// A NAMED EDGE is any non-positional edge: authored or structural. Edge discipline counts both.
 fn is_named(e: Edge) -> Bool {
   match e.label {
     Authored { name: _ } => true
@@ -1048,39 +770,32 @@ fn is_positional(e: Edge) -> Bool {
   }
 }
 
-// A NODE'S SLOTS ARE ITS POSITIONAL EDGES, in the order the producer wrote them; its Named edges are
-// the markers beside them. Readers that index a Bind's binder, value and body take the slots from
-// here, so one fact decides what a slot is.
-fn positional_edges(children: List<Edge>) -> List<Edge> {
+fn positional_edges(children: std.types.List<Edge>) -> std.types.List<Edge> {
   filter(children, fn(e) { is_positional(e: e) })
 }
 
-// THE SLOTS OF A NODE, as targets rather than edges: the positional edges' targets in the order the
-// producer wrote them. Readers that index a node by position (an application's head and arguments, an
-// occupancy's payload) take them from here, so what counts as a slot is decided in one place.
-fn positional_child_target_nodes(node: Node) -> List<Node> {
-  fold(node.children, init: Empty, f: fn(acc, e) {
-    if is_positional(e: e) { list_snoc_item(xs: acc, item: e.target) } else { acc }
+fn positional_child_target_nodes(node: Node) -> std.types.List<Node> {
+  fold(node.children, init: std.algebra.Empty, f: fn(acc, e) {
+    if is_positional(e: e) { std.algebra.list_snoc_item(xs: acc, item: e.target) } else { acc }
   })
 }
 
-fn named_edges(children: List<Edge>) -> List<Edge> {
+fn named_edges(children: std.types.List<Edge>) -> std.types.List<Edge> {
   filter(children, fn(e) { !is_positional(e: e) })
 }
 
-fn all_edges_named(children: List<Edge>) -> Bool {
+fn all_edges_named(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     acc && is_named(e: e)
   })
 }
 
-fn all_edges_positional(children: List<Edge>) -> Bool {
+fn all_edges_positional(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     acc && is_positional(e: e)
   })
 }
-// How many edges carry this AUTHORED name. A structural label never counts, whatever its spelling.
-fn name_occurrences(name: Symbol, children: List<Edge>) -> Int {
+fn name_occurrences(name: Symbol, children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     match e.label {
       Authored { name: n } => if n == name { acc + 1 } else { acc }
@@ -1090,31 +805,22 @@ fn name_occurrences(name: Symbol, children: List<Edge>) -> Int {
   })
 }
 
-fn core_occurrences(marker: CoreEdgeLabel, children: List<Edge>) -> Int {
+fn core_occurrences(marker: CoreEdgeLabel, children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     if edge_is_core(e: e, marker: marker) { acc + 1 } else { acc }
   })
 }
 
-fn positional_child_count(children: List<Edge>) -> Int {
+fn positional_child_count(children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     if is_positional(e: e) { acc + 1 } else { acc }
   })
 }
 
-fn loop_positional_child_count(children: List<Edge>) -> Int {
+fn loop_positional_child_count(children: std.types.List<Edge>) -> Int {
   positional_child_count(children: children)
 }
 
-// WHAT EACH EDGE OF A LOOP MEANS, read in exactly one place (gunbc.plans.for_while_loop_sugar (deleted 2026-11-08) §2.2).
-// The positional children are the iterated body. ^loop_domain_edge targets the value iterated, which
-// is evaluated ONCE and outside the iteration. ^loop_bound_edge targets the termination measure.
-// ^loop_carrier_edge targets the loop-carried state's BINDER, never a value; the carried state's
-// initial value lives on an enclosing Bind. ^loop_realized_declaration_edge targets an AUTHORED
-// reference -- the callee occurrence of a desugared recurrence such as `fold(..)` -- which resolve must
-// bind to the declaration whose recurrence the Loop realizes; it is a reference, never work. A Loop
-// whose meaning the language fixes (`for`, `while`, `loop`) names no declaration and carries none. Any other named label is LoopEdgeUnrecognized, which no
-// conforming Loop holds, so a consumer that matches every role is exhaustive over a conforming Loop.
 type LoopEdgeRole
   = LoopIteratedBody
   | LoopDomainValue
@@ -1142,7 +848,7 @@ fn loop_edge_role(e: Edge) -> LoopEdgeRole {
   }
 }
 
-fn loop_body_edges_conform(children: List<Edge>) -> Bool {
+fn loop_body_edges_conform(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     match loop_edge_role(e: e) {
       LoopIteratedBody => acc
@@ -1155,7 +861,7 @@ fn loop_body_edges_conform(children: List<Edge>) -> Bool {
   })
 }
 
-fn loop_behavior_edges_conform(children: List<Edge>) -> Bool {
+fn loop_behavior_edges_conform(children: std.types.List<Edge>) -> Bool {
   let bound_edges = core_occurrences(marker: LoopBoundEdge, children: children)
   let carrier_edges = core_occurrences(marker: LoopCarrierEdge, children: children)
   let domain_edges = core_occurrences(marker: LoopDomainEdge, children: children)
@@ -1168,50 +874,8 @@ fn loop_behavior_edges_conform(children: List<Edge>) -> Bool {
   && (loop_positional_child_count(children: children) >= 1)
 }
 
-// AN ARROW'S NAMED EDGES ARE ITS BODY AND AT MOST ONE TYPE-BINDER CONJ. The binder edge's LABEL is
-// not this module's fact: it is v2.std.type_binder type_params_marker, a lexeme no source can spell,
-// which this module cannot intern (v2.std.compilers.lexing imports it). So this module states the
-// SHAPE -- any Named edge other than the body targets a well-formed binder Conj, and there is at most
-// one -- and v2.std.type_binder type_binder_labels_conform states that such an edge carries the marker.
-// THE DECLARED-ORDER EDGE'S LABEL, as one value every stage compares against through edge_label_of
-// (v2.compiler.resolve, v2.compiler.infer, v2.std.compilers.body_lowering), so the label is spelled in
-// one place and no stage writes its own variant match.
 data arrow_signature_order_label: EdgeLabel = StructuralLabel { label: CoreMarker { marker: ArrowSignatureOrderEdge } }
 
-// AN ARROW'S CONTRACT EDGES (XL-2 PR2a; ruling 2026-10-01, docs/plans/arrow-contract-edges.md). Two
-// optional core-marker edges that state what the Arrow promises: ArrowEffectClaimsEdge (its declared
-// effect claims) and ArrowExecutionModeClaimEdge (its declared execution-mode claim). This module
-// owns only their STRUCTURE: each appears at most once, and neither is a binder, so neither counts
-// toward the one type-binder Conj and the binder, order and body readers never consume them. Their
-// VOCABULARY -- which claims and modes exist -- is not this module's fact: it lives in std.effects
-// EffectClaim and std.execution_mode ExecutionMode, and v2.std.arrow_contract checks a contract edge's
-// target against those homes (v2.std.type_binder type_binder_node_conforms runs it on every Arrow).
-// THE THIRD CONTRACT EDGE, an operation's declared RESOURCE REQUIREMENTS (D13 step a,
-// docs/plans/arrow-contract-edges.md): `requires Network` on an opaque operation, whose requirement
-// cannot be derived from a body because it has none. It is the core marker ArrowResourceRequirementsEdge,
-// and its target is a nonempty Conj of references to `resource` declarations, one Authored member per
-// spelling. Unlike the claims and mode edges it names DECLARATIONS, an open set, so its members are
-// resolved: v2.compiler.resolve walks it in the Arrow's OUTER scope (a requirement may not see the
-// operation's parameters) and refuses a member that does not resolve to a declared resource
-// (v2.std.symbol_index symbol_index_declares_resource_at) or that repeats one. Like the other two it is
-// metadata to every value reader: v2.compiler.infer and v2.std.type_binder node_inferred_subtree_nodes
-// skip every arrow_named_edge_is_contract edge.
-
-// THE DECLARED PERMITTED-CALLERS EDGE, restored with its consumer for the former drop
-// gunbc.rung_drop.admit_callers_discarded_on_the_native_route. A fn Arrow built from a signature that declared an
-// admit_callers clause carries the clause's STRUCTURED ROSTER under the core marker AdmitCallersEdge
-// (v2.compiler body_lowering_fold body_lower_fn_admit_clause_edges: the carrier consumes the authored
-// spine at lowering and re-hangs each entry as a positional record conj), and the consumer reads the
-// declared permitted callers off it (v2.compiler.infer infer_caller_admission_diags). It is NOT a
-// contract edge: a contract edge's target is a claim the Arrow makes in a ruled vocabulary
-// (std.effects EffectClaim, std.execution_mode ExecutionMode), while this edge's target is the
-// roster the consumer judges. Like a contract edge it is optional, appears at most once, and is
-// never a binder.
-//
-// THE FOURTH, ConstantMemberEdge: what a `data` Arrow promises about its USE -- a reference to it is the
-// value of its nullary application, not the function. Its target is an empty Conj and carries no
-// vocabulary, so v2.std.arrow_contract has nothing to check on it; like the other three it is metadata to
-// every value reader, and it is read only by v2.std.node_query arrow_constant_member_codomain.
 fn arrow_named_edge_is_contract(e: Edge) -> Bool {
   edge_is_core(e: e, marker: ArrowEffectClaimsEdge)
     || edge_is_core(e: e, marker: ArrowExecutionModeClaimEdge)
@@ -1219,20 +883,10 @@ fn arrow_named_edge_is_contract(e: Edge) -> Bool {
     || edge_is_core(e: e, marker: ConstantMemberEdge)
 }
 
-// THE ONE METADATA FACT FOR ARROW NAMED EDGES: this edge's target is metadata to every value
-// reader -- never a value the Arrow is built from, never a binder. The single predicate every value
-// reader that walks an Arrow consumes (v2.compiler.infer's gather fold and product evidence,
-// v2.compiler.translate's grounding gate, v2.std.type_binder node_inferred_subtree_nodes) and every
-// count of an Arrow's binders reads (arrow_named_edge_is_non_binder here and v2.std.type_binder
-// arrow_named_labels_conform), so no reader keeps its own list of metadata labels. gunbc.design_argument::single_authority:
-// each fact lives in exactly one place.
 fn arrow_named_edge_is_metadata(e: Edge) -> Bool {
   arrow_named_edge_is_contract(e: e) || edge_is_core(e: e, marker: AdmitCallersEdge)
 }
 
-// The Arrow named edges that are not binders: its body, its declared order, and the metadata edges.
-// The one predicate every count of an Arrow's binders
-// reads (here and v2.std.type_binder arrow_named_labels_conform), so they agree on what a binder is.
 fn arrow_named_edge_is_non_binder(e: Edge) -> Bool {
   match e.label {
     Positional => false
@@ -1244,12 +898,6 @@ fn arrow_named_edge_is_non_binder(e: Edge) -> Bool {
   }
 }
 
-// WHETHER AN EDGE IS A DECLARED ORDER: label metadata (binder labels), not a value the parent is built
-// from. Two parents carry one: an Arrow (its domain's order) and a type-parameter binder set
-// (type_binder_conj_conforms). A Conj can carry the core marker only as a binder set -- no authored
-// label spells a core marker -- so the Conj arm answers for exactly those. The one classification
-// every reader that walks values through either asks -- v2.compiler.infer (its gather fold and product
-// evidence) and v2.std.kind's roster-kind index -- so no reader keeps its own list of metadata labels.
 fn arrow_signature_order_edge(parent: Node, edge: Edge) -> Bool {
   match parent.kind {
     TypeNode { connective: Arrow } => edge_is_core(e: edge, marker: ArrowSignatureOrderEdge)
@@ -1259,7 +907,7 @@ fn arrow_signature_order_edge(parent: Node, edge: Edge) -> Bool {
   }
 }
 
-fn arrow_signature_edges_conform(children: List<Edge>) -> Bool {
+fn arrow_signature_edges_conform(children: std.types.List<Edge>) -> Bool {
   let binder_edges = fold(children, init: 0, f: fn(acc, e) {
     match e.label {
       Positional => acc
@@ -1282,17 +930,9 @@ fn arrow_signature_edges_conform(children: List<Edge>) -> Bool {
   })
 }
 
-// THE ONE PARSER OF AN ARROW'S DECLARED ORDER. An Arrow built from a declared signature carries one
-// ^arrow_signature_order_edge (v2.std.arrow_signature signature_order_edge): a Transform
-// whose positional children after the head are childless Atoms, one per domain binder, in declared
-// order. This answers the labels in that order, OrderAbsent when there is no such edge, and
-// OrderUnreadable for two edges or any other shape. The head's identity -- the FreeMonoid
-// introduction -- is the one thing this module cannot name without an import cycle, so
-// v2.std.arrow_signature arrow_declared_parameter_order checks the head and consumes THIS
-// parse for the labels; it does not parse them again.
 type ArrowParameterOrderRead
   = OrderAbsent
-  | OrderLabels { labels: List<Symbol> }
+  | OrderLabels { labels: std.types.List<Symbol> }
   | OrderUnreadable
 
 type ArrowParameterOrderStep {
@@ -1300,7 +940,7 @@ type ArrowParameterOrderStep {
   read: ArrowParameterOrderRead
 }
 
-fn arrow_signature_order_read(children: List<Edge>) -> ArrowParameterOrderRead {
+fn arrow_signature_order_read(children: std.types.List<Edge>) -> ArrowParameterOrderRead {
   match core_edge_target_lookup(children: children, marker: ArrowSignatureOrderEdge) {
     NotFound => OrderAbsent
     Ambiguous => OrderUnreadable
@@ -1334,7 +974,6 @@ fn arrow_signature_order_list_read(list: Node) -> ArrowParameterOrderRead {
   }
 }
 
-// Conses, so the parse is linear; arrow_signature_order_list_read reverses once at the end.
 fn arrow_parameter_order_step(read: ArrowParameterOrderRead, element: Node) -> ArrowParameterOrderRead {
   match read {
     OrderUnreadable => OrderUnreadable
@@ -1342,7 +981,7 @@ fn arrow_parameter_order_step(read: ArrowParameterOrderRead, element: Node) -> A
     OrderLabels { labels: ls } =>
       match element.kind {
         TypeNode { connective: Atom { identity: sym } } =>
-          if count(element.children) == 0 { OrderLabels { labels: Cons { head: sym, tail: ls } } } else { OrderUnreadable }
+          if count(element.children) == 0 { OrderLabels { labels: std.algebra.Cons { head: sym, tail: ls } } } else { OrderUnreadable }
         TypeNode { connective: Conj } => OrderUnreadable
         TypeNode { connective: Disj } => OrderUnreadable
         TypeNode { connective: Arrow } => OrderUnreadable
@@ -1352,21 +991,11 @@ fn arrow_parameter_order_step(read: ArrowParameterOrderRead, element: Node) -> A
   }
 }
 
-fn symbol_list_reverse(xs: List<Symbol>) -> List<Symbol> {
-  fold(xs, init: [], f: fn(acc, x) { Cons { head: x, tail: acc } })
+fn symbol_list_reverse(xs: std.types.List<Symbol>) -> std.types.List<Symbol> {
+  fold(xs, init: [], f: fn(acc, x) { std.algebra.Cons { head: x, tail: acc } })
 }
 
-// THE DECLARED ORDER IS EXACTLY A PERMUTATION OF THE DOMAIN'S BINDERS: at most one order edge, and
-// when present its labels and the domain's binder labels are the same multiset with no label twice.
-// The producer mints the list and the domain from one fold (v2.std.anonymous_binder
-// anonymous_binder_mint_parameter_list, through v2.std.arrow_signature declared_signature), so
-// a disagreement has no producer there; this wall refuses one built anywhere else -- a missing, an
-// extra, or a repeated label. The comparison sorts both sides once and walks them together, so it is
-// O(n log n) rather than a scan per label. The stored domain is NOT assumed sorted: lowering keeps
-// its authored sequence, and only canonicalization sorts. An Arrow with no order edge is well formed
-// only when its domain binds no name (arrow_domain_binds_a_name); positional binding never falls back
-// to label order.
-fn arrow_signature_order_conforms(children: List<Edge>) -> Bool {
+fn arrow_signature_order_conforms(children: std.types.List<Edge>) -> Bool {
   match arrow_signature_order_read(children: children) {
     OrderAbsent => !arrow_domain_binds_a_name(children: children)
     OrderUnreadable => false
@@ -1378,17 +1007,7 @@ fn arrow_signature_order_conforms(children: List<Edge>) -> Bool {
   }
 }
 
-// A DOMAIN THAT BINDS A NAME OWES ITS DECLARED ORDER (A4, reversing #12361's "an Arrow with no order
-// edge is well formed"). Since Program P (gunbc#12625) there is one Arrow encoding: a Named edge in the
-// domain -- the first POSITIONAL child, a Conj -- IS a parameter binder, and a binder's position is
-// carried only by ^arrow_signature_order_edge (content hashing sorts the Conj, so f(a, b) and f(b, a)
-// would otherwise be one identity). So an Arrow whose domain binds any name and carries no order edge
-// has no admitted meaning and is ill formed here, at Node admission, rather than refused later at
-// binding time. A domain that binds no name -- a positional type, an empty product -- owes no order.
-// THE ONE ANSWER to "does this Arrow's domain bind a name": v2.compiler.resolve scopes an Arrow's
-// parameters exactly when this holds (arrow_domain_has_named_bindings delegates here), so admission and
-// scoping cannot disagree. An Atom domain is a TYPE, not a binder, under the one encoding.
-fn arrow_domain_binds_a_name(children: List<Edge>) -> Bool {
+fn arrow_domain_binds_a_name(children: std.types.List<Edge>) -> Bool {
   match arrow_first_positional_target(children: children) {
     FirstPositionalAbsent => false
     FirstPositionalFound { target: domain } =>
@@ -1408,20 +1027,19 @@ fn arrow_domain_binds_a_name(children: List<Edge>) -> Bool {
 }
 
 type SortedSymbolWalk {
-  rest: List<Symbol>
-  previous: List<Symbol>
+  rest: std.types.List<Symbol>
+  previous: std.types.List<Symbol>
   ok: Bool
 }
 
-// Same length, and the two sorted sequences are equal element by element with no element repeated.
-fn symbols_are_one_distinct_set(a: List<Symbol>, b: List<Symbol>) -> Bool {
+fn symbols_are_one_distinct_set(a: std.types.List<Symbol>, b: std.types.List<Symbol>) -> Bool {
   if count(a) != count(b) {
     false
   } else {
-    let walk = fold(list_sort_by_key(xs: a, key: fn(x) { x }, order: symbol_total_order()), init: SortedSymbolWalk { rest: list_sort_by_key(xs: b, key: fn(x) { x }, order: symbol_total_order()), previous: [], ok: true }, f: fn(acc, x) {
+    let walk = fold(std.algebra.list_sort_by_key(xs: a, key: fn(x) { x }, order: symbol_total_order()), init: SortedSymbolWalk { rest: std.algebra.list_sort_by_key(xs: b, key: fn(x) { x }, order: symbol_total_order()), previous: [], ok: true }, f: fn(acc, x) {
       match acc.rest {
-        Empty => SortedSymbolWalk { rest: Empty, previous: [x], ok: false }
-        Cons { head: y, tail: more } =>
+        std.algebra.Empty => SortedSymbolWalk { rest: std.algebra.Empty, previous: [x], ok: false }
+        std.algebra.Cons { head: y, tail: more } =>
           SortedSymbolWalk {
             rest: more,
             previous: [x],
@@ -1433,13 +1051,11 @@ fn symbols_are_one_distinct_set(a: List<Symbol>, b: List<Symbol>) -> Bool {
   }
 }
 
-// The domain's binder labels, in any order: the Arrow's FIRST positional child, a Conj of Named edges.
-// Its own result type: a domain's labels are never "absent" the way an order edge is.
 type DomainBinderLabelsRead
-  = DomainBinderLabels { labels: List<Symbol> }
+  = DomainBinderLabels { labels: std.types.List<Symbol> }
   | DomainBinderLabelsUnreadable
 
-fn arrow_domain_binder_labels(children: List<Edge>) -> DomainBinderLabelsRead {
+fn arrow_domain_binder_labels(children: std.types.List<Edge>) -> DomainBinderLabelsRead {
   match arrow_first_positional_target(children: children) {
     FirstPositionalFound { target: domain } =>
       match domain.kind {
@@ -1449,7 +1065,7 @@ fn arrow_domain_binder_labels(children: List<Edge>) -> DomainBinderLabelsRead {
               DomainBinderLabelsUnreadable => DomainBinderLabelsUnreadable
               DomainBinderLabels { labels: ls } =>
                 match d.label {
-                  Authored { name: sym } => DomainBinderLabels { labels: Cons { head: sym, tail: ls } }
+                  Authored { name: sym } => DomainBinderLabels { labels: std.algebra.Cons { head: sym, tail: ls } }
                   StructuralLabel { label: _ } => DomainBinderLabelsUnreadable
                   Positional => DomainBinderLabelsUnreadable
                 }
@@ -1469,7 +1085,7 @@ type FirstPositionalTarget
   = FirstPositionalFound { target: Node }
   | FirstPositionalAbsent
 
-fn arrow_first_positional_target(children: List<Edge>) -> FirstPositionalTarget {
+fn arrow_first_positional_target(children: std.types.List<Edge>) -> FirstPositionalTarget {
   fold(children, init: FirstPositionalAbsent, f: fn(acc, e) {
     match acc {
       FirstPositionalFound { target: _ } => acc
@@ -1483,20 +1099,6 @@ fn arrow_first_positional_target(children: List<Edge>) -> FirstPositionalTarget 
   })
 }
 
-// TYPE PARAMETERS ARE BINDERS, CARRIED THE WAY VALUE PARAMETERS ARE. An Arrow's domain is a Conj whose
-// Named edges are the value binders; a type-parameter list is a Conj whose Named edges are the type
-// binders, each targeting the Atom its own name spells. One binder concept -- a Named edge in a Conj,
-// scoped by v2.compiler.resolve as a lexical frame -- in two roles, told apart by the edge that carries
-// the Conj (v2.std.type_binder) rather than by a second node kind. The same Conj rides on an Arrow for
-// `fn f<T>` and on a type declaration's member for `type Box<T>`; a binder whose target is not its own
-// Atom is unwritable here rather than refused downstream.
-//
-// A KINDED TYPE PARAMETER (`type MachineWidth<bits: WidthResolution>`) carries its kind the way a value
-// binder carries its type: one BinderTypeEdge, here on the binder's own Atom. A parameter bounded by a
-// signature-world STRUCTURE instead carries one BinderStructureEdge: a distinct marker, so whether a
-// bound is a structure is a fact of how the binder is built (v2.std.type_binder type_param_bound), never
-// guessed from the annotation's shape. An unkinded, unbounded binder is exactly the leaf it was. Any
-// other child is unwritable.
 fn type_binder_conforms(e: Edge) -> Bool {
   match e.label {
     Positional => false
@@ -1513,21 +1115,14 @@ fn type_binder_conforms(e: Edge) -> Bool {
   }
 }
 
-fn type_binder_children_conform(children: List<Edge>) -> Bool {
+fn type_binder_children_conform(children: std.types.List<Edge>) -> Bool {
   match children {
-    Empty => true
-    Cons { head: k, tail: Empty } => edge_is_core(e: k, marker: BinderTypeEdge) || edge_is_core(e: k, marker: BinderStructureEdge)
-    Cons { head: _, tail: Cons { head: _, tail: _ } } => false
+    std.algebra.Empty => true
+    std.algebra.Cons { head: k, tail: std.algebra.Empty } => edge_is_core(e: k, marker: BinderTypeEdge) || edge_is_core(e: k, marker: BinderStructureEdge)
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => false
   }
 }
 
-// A BINDER SET CARRIES ITS DECLARED ORDER, the way an Arrow's domain does. The Conj's binder edges are
-// labelled, and content hashing sorts labelled edges, so `type Pair<z, a>` and `type Pair<a, z>` would
-// otherwise be one identity and an application's arguments would pair with binders in LABEL order. So
-// a set that binds any name carries exactly one ^arrow_signature_order_edge -- the carrier a declared
-// signature already uses (v2.std.arrow_signature signature_order_edge), read by the same parser
-// (arrow_signature_order_read) -- whose labels are exactly a permutation of the binder labels; a set
-// that binds none carries no order. Any other edge is unwritable here.
 fn type_binder_conj_conforms(t: Node) -> Bool {
   match t.kind {
     TypeNode { connective: Conj } =>
@@ -1550,17 +1145,17 @@ fn type_binder_set_edge_conforms(e: Edge) -> Bool {
   }
 }
 
-fn type_binder_labels_of(children: List<Edge>) -> List<Symbol> {
-  fold(children, init: Empty, f: fn(acc, e) {
+fn type_binder_labels_of(children: std.types.List<Edge>) -> std.types.List<Symbol> {
+  fold(children, init: std.algebra.Empty, f: fn(acc, e) {
     match e.label {
-      Authored { name: sym } => list_snoc_item(xs: acc, item: sym)
+      Authored { name: sym } => std.algebra.list_snoc_item(xs: acc, item: sym)
       StructuralLabel { label: _ } => acc
       Positional => acc
     }
   })
 }
 
-fn type_binder_order_conforms(children: List<Edge>) -> Bool {
+fn type_binder_order_conforms(children: std.types.List<Edge>) -> Bool {
   match arrow_signature_order_read(children: children) {
     OrderAbsent => count(type_binder_labels_of(children: children)) == 0
     OrderUnreadable => false
@@ -1585,8 +1180,7 @@ fn edge_target_lookup_step(acc: NamedEdgeTargetLookup, hit: Bool, target: Node) 
   }
 }
 
-// The edge carrying this AUTHORED name. A structural label is never found by spelling.
-fn named_edge_target_lookup(children: List<Edge>, name: Symbol) -> NamedEdgeTargetLookup {
+fn named_edge_target_lookup(children: std.types.List<Edge>, name: Symbol) -> NamedEdgeTargetLookup {
   fold(children, init: NotFound, f: fn(acc, e) {
     match e.label {
       Authored { name: sym } => edge_target_lookup_step(acc: acc, hit: sym == name, target: e.target)
@@ -1596,35 +1190,16 @@ fn named_edge_target_lookup(children: List<Edge>, name: Symbol) -> NamedEdgeTarg
   })
 }
 
-fn core_edge_target_lookup(children: List<Edge>, marker: CoreEdgeLabel) -> NamedEdgeTargetLookup {
+fn core_edge_target_lookup(children: std.types.List<Edge>, marker: CoreEdgeLabel) -> NamedEdgeTargetLookup {
   fold(children, init: NotFound, f: fn(acc, e) {
     edge_target_lookup_step(acc: acc, hit: edge_is_core(e: e, marker: marker), target: e.target)
   })
 }
 
-fn arrow_body_target_lookup(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn arrow_body_target_lookup(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: ArrowBodyEdge)
 }
 
-// ArrowBodyForm classifies arrow-body targets for structural admission
-// (arrow_body_target_is_valid_realization in well_formed) and eval entry
-// (arrow_body_admits_eval_entry in v2.compiler.eval). It carries NO identity:
-// arrow-body content identity is content_hash over the full body subtree
-// (fold_node_content_hash), which preserves atom identity via
-// canonical_hash_of_connective. Refusing a form-level digest that hashes only
-// canonical_hash_of_behavior is deliberate — behavior tag alone erases Value
-// payloads and repeats the InterpretationAlgebra fork where a partial slot digest
-// lets distinct semantics share cache identity. Computation child/edge discipline
-// is behavior_edges_conform in locally_well_formed only; ArrowBodyForm does not
-// re-check computation edges. Record Conj field wiring is the only
-// ArrowBodyForm-specific structural gate beyond classification
-// (arrow_body_record_construct_conforms).
-//
-// FunctionValueBody is a body that IS a function value -- `fn f() -> fn(A) -> B { fn(a) { .. } }`,
-// curried `x => y => ..`. It adds no validity check of its own: well_formed is a fold_node, so the
-// inner Arrow is admitted by its own Arrow arm (arrow_body_edges_conform) and nesting is that
-// recursion, bounded by the finite source. Only Arrow is a function value; every other TypeNode
-// connective stays UnsupportedArrowBody.
 type ArrowBodyForm
   = DirectAtomBody
   | RecordConstructBody
@@ -1635,25 +1210,16 @@ type ArrowBodyForm
   | FunctionValueBody
   | UnsupportedArrowBody
 
-// A SYMBOL IS INTERNED FROM ITS LEXEME HERE, AND READ BACK TO IT, BESIDE THE TYPE BOTH CONVERT. The body is a self-call -- a
-// host seam (std.primitive_projection HostRealizedSeam), realized by the interpreter's
-// v4_bridge.symbol_intern_lexeme arm and by the Rust registry row of the same name -- and it lives
-// in this module so the carriers this module owns can name a symbol no source spells. It was
-// declared in v2.std.compilers.lexing, which imports this module, so a marker label was a fact this
-// module's well_formed could not check, and each gate had to pair it with a second predicate; one
-// gate did and the rest silently admitted what the marker exists to exclude (gunbc#12377 review
-// 71638).
 fn symbol_intern_lexeme(lexeme: String) -> Symbol {
   symbol_intern_lexeme(lexeme: lexeme)
 }
 
-// ITS INVERSE, THE SAME SEAM THE OTHER WAY: the lexeme a Symbol was interned from.
-data symbol_lexeme_host_disposition: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data symbol_lexeme_host_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.std.node",
     decl_name: "symbol_lexeme",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -1661,44 +1227,14 @@ fn symbol_lexeme(sym: Symbol) -> String {
   symbol_lexeme(sym: sym)
 }
 
-fn symbol_compare_lexeme(a: Symbol, b: Symbol) -> Ordering {
-  string_compare_canonical(a: symbol_lexeme(sym: a), b: symbol_lexeme(sym: b))
+fn symbol_compare_lexeme(a: Symbol, b: Symbol) -> std.algebra.Ordering {
+  std.algebra.string_compare_canonical(a: symbol_lexeme(sym: a), b: symbol_lexeme(sym: b))
 }
 
-// The canonical content order on Symbol keys: the String order over the symbol's lexeme, which is the order the host
-// sort_by applies to a Symbol key (a Symbol is host text; it is never ordered by intern id).
-fn symbol_total_order() -> TotalOrder<Symbol> {
-  TotalOrder { compare: symbol_compare_lexeme }
+fn symbol_total_order() -> std.algebra.TotalOrder<Symbol> {
+  std.algebra.TotalOrder { compare: symbol_compare_lexeme }
 }
 
-// A DECLARATION REFERENCE IS MARKED, NOT RECOGNISED BY SHAPE. v2.compiler.resolve mints a reference
-// to a corpus declaration as a one-edge Conj whose only label is this marker, over the reference's
-// qualified-name spine (v2.std.qualified_name declaration_reference_node). A spine is a cons list,
-// and a cons list is not only a path -- an integer literal and a list literal lower to the same
-// shape (gunbc.recurring_failure_mode declaration_reference_recognised_by_a_shape_a_literal_also_has)
-// -- so every reader keys on this label: the core marker DeclarationReferenceEdge, which no authored
-// record field, binder or name can carry because an authored name is an Authored label.
-
-// A REFERENCE TO A NAMED FN'S PARAMETER IS THE SAME CARRIER UNDER ITS OWN MARKER, the core marker
-// ParameterReferenceEdge. v2.compiler.resolve mints it from a ParameterFrame
-// (resolve_frame_bound_reference) over the parameter's declaring path <fn path>.<label> -- the path
-// v2.compiler.symbol_index_fill indexes the parameter at, and the one identity std.decl_ref
-// DeclarationRef names for it. It is a reference to a binder of the enclosing declaration, not to a
-// declaration a module owns: v2.compiler.reference_closure never reads it as a neighbour, and a
-// target spells its leaf as a local rather than a module-scoped name. A distinct core arm keeps the
-// two apart without a shape test, and no authored name can carry either.
-
-// A REFERENCE TO A LEXICAL BINDER IS THE SAME CARRIER UNDER A THIRD MARKER, the core marker
-// LexicalReferenceEdge. v2.compiler.resolve mints
-// it from a LexicalFrame -- a `let`, a match-arm pattern binder, a lambda's parameter -- whose binder
-// is not a declaration and has no declaring path. Its one child is the local's label, a synthetic
-// atom, so the reference's own occurrence stays on the marker node alone; which binder answered it is
-// recorded by resolve in v2.compiler.resolve ResolvedTree.lexical_bindings under that occurrence, keyed
-// to the binder's SITE (std.occurrence_identity), so a reader never searches scope again. It pulls no
-// module into the reference closure and a target spells its label as a local.
-
-// WHICH REFERENCE A MARKER DENOTES, AS A CLOSED VARIANT. Every reader of a resolved reference asks
-// this, never the marker symbol, so a third marker is a new arm every reader must place.
 type ResolvedReferenceKind
   = DeclarationReferenceKind
   | ParameterReferenceKind
@@ -1727,36 +1263,6 @@ fn resolved_reference_kind_of_label(label: EdgeLabel) -> ResolvedReferenceMarkin
   }
 }
 
-// A CONSTRUCT'S TAG IS MARKED BY ITS ROLE, NOT RECOGNISED BY SPELLING. A record construct and a
-// fielded constructor pattern are one Conj whose first edge carries this marker and targets the
-// constructor as an ordinary REFERENCE: the authored qualified-name spine before resolution (a bare
-// `R` is its one-segment case) and v2.std.qualified_name declaration_reference_node after it. The
-// label used to be the constructor's own spelling, read back by comparing it with the target Atom's
-// identity; resolution rewrites that target into a declaration reference, so the comparison failed
-// for every resolved user construct (gunbc.recurring_failure_mode
-// construct_tag_read_by_label_equality_after_resolve_rewrote_the_target), and a module-qualified
-// constructor had no representation at all. It is distinct from the declaration-reference marker,
-// so a nullary `R {}` never reads as a reference. It is a Core structural marker of the typed
-// EdgeLabel coproduct planned in gunbc#12473 (arm ConstructTag), declared here in the form of its
-// sibling until that cut converts both.
-
-// AN ANONYMOUS RECORD LITERAL'S TAG IS ELIDED, NOT GUESSED. `data x: T = { f: v }` names no
-// constructor; the constructor is chosen by the EXPECTED type, which lowering (before resolve) cannot
-// know. So lowering writes the ONE construct shape with its tag edge present and targeting this
-// marker, and resolve's construct-tag writer replaces it with the declaration reference of the
-// expected type's record, or refuses (docs/plans/anonymous-record-literal-design.md). Keeping the
-// tag edge rather than omitting it keeps a headless literal distinct from a bare Conj of Named edges,
-// which is the anonymous record TYPE. The marker is CoreEdgeLabel ConstructTagElidedEdge, beside
-// ConstructTagEdge (the EdgeLabel cut).
-
-// A RESOLVED DECLARATION REFERENCE IS NOT A RECORD CONSTRUCT. `data d: D = A` lowers to a nullary
-// Arrow whose body is the initializer, and when the initializer is a reference that body is the
-// marked Conj. Before this arm the classifier read every Conj body as a record construct, whose
-// field gate refuses a first edge that does not target an Atom, so every module holding such a
-// declaration failed well_formed and eval refused all of its tests (the native lane canary,
-// 2026-09-26). The arm is keyed on the MARKER: a one-edge Conj whose label is anything else -- an
-// authored one-field record over a record -- stays a record construct and is refused by its gate
-// exactly as before.
 fn declaration_reference_body_marked(target: Node) -> Bool {
   match resolved_reference_body_kind(target: target) {
     MarkedReference { kind: DeclarationReferenceKind } => true
@@ -1801,43 +1307,6 @@ fn classify_arrow_body_form(target: Node) -> ArrowBodyForm {
   }
 }
 
-// WHICH BODY FORMS MAY ENTER EVAL, AND IT IS THE ONE AUTHORITY FOR THAT QUESTION. An eval-local exception
-// beside it would be a second authority for the same decision, so a form is admitted here or not at all.
-//
-// ParameterReferenceBody IS ADMITTED, and that is the change gunbc#12766 named as this lane's obligation. It
-// refused categorically while NO route evaluated a declared fn body over resolver output, which was honest
-// then and became a wall against the capability once the named-call route existed. MEASURED, by locus rather
-// than by reason: the three argument-dependent controls in
-// v2.test.claim.callexec.declaration_reference_eval refused with
-// ^eval_rejected_parameter_reference_unbound anchored at the callee's DECLARING ARROW, not at the parameter
-// use -- v2.compiler.eval eval_callee_body_refusal_reason maps this arm to that same symbol, so the reason
-// has two producers and the gate was the one firing, before eval_bind_arrow_params ran at all.
-//
-// ADMITTING THE FORM IS NOT ADMITTING THE ACCESS. A parameter reference whose binding the environment does
-// not hold still refuses with the same reason, now raised at the USE by eval_type_node_atom's own arm, where
-// it means what it says. What disappears is a refusal based solely on the body's FORM; what remains is the
-// refusal based on a missing binding, which is the only one that was ever a fact about the program.
-//
-// DeclarationReferenceBody IS ADMITTED ON THE SAME REASONING. A fn whose body is a reference to a `data`
-// constant (`fn f() -> Int { k }`) refused here by FORM before eval reached the reference, so the one
-// route that evaluates a constant (v2.compiler.eval eval_constant_member_body, keyed on v2.std.node
-// ConstantMemberEdge) could never run. A declaration reference that is not a constant still refuses at
-// the USE, with ^eval_rejected_runtime_binding_lookup_miss raised by eval_type_node_atom's own arm.
-//
-// MATCH IS ADMITTED, AND IT IS THE SAME STORY ONE BEHAVIOR LATER. The 'ComputationBody { behavior: Match }
-// => false' arm is original to gunbc#8242 (ABF-1: the ArrowBodyForm classifier), which refused a Match body
-// by FORM at a time when no route evaluated one -- honest then. The gate is the ONE AUTHORITY, so the flip is
-// made here, not as an eval-local exception beside it. WHAT THIS CHANGE OPENS: Match bodies may enter the
-// existing control-transfer evaluator (v2.compiler.eval eval_runtime_node_is_control_transfer answers true
-// for Match, so eval_runtime_control_node dispatches it to eval_match_node_eval -- the same control-transfer
-// route the already-admitted Branch and Bind use). That route checks inferred facts, evaluates the scrutinee,
-// and asks the installed chooser. The default v2 chooser still refuses with runtime_match_unimplemented. This
-// change removes the callee body-form barrier; successful Match evaluation and arm binding remain
-// unestablished. A refusal past this gate is located inside the callee subtree, not about the body's form.
-//
-// VALUE ADMISSION REMAINS UNCHANGED AND OUTSIDE THIS MATCH-ONLY SLICE. This change does not establish the
-// semantics required to admit Value-bodied callees, so the Value arm keeps its prior answer; whether and how
-// a Value body should enter a route is a separate question from this Match-only change.
 fn arrow_body_admits_eval_entry(form: ArrowBodyForm) -> Bool {
   match form {
     UnsupportedArrowBody => false
@@ -1852,31 +1321,10 @@ fn arrow_body_admits_eval_entry(form: ArrowBodyForm) -> Bool {
     ComputationBody { behavior: Branch } => true
     ComputationBody { behavior: Loop } => true
     ComputationBody { behavior: Bind } => true
-    // Admitted: a Match body may enter the existing control-transfer route (eval_runtime_control_node ->
-    // eval_match_node_eval), which checks inferred facts, evaluates the scrutinee, and asks the installed
-    // chooser; the default v2 chooser still refuses with runtime_match_unimplemented, so arm selection and
-    // completion are not established here. Was 'false' since its introduction in gunbc#8242, a form wall left
-    // standing after the route existed.
     ComputationBody { behavior: Match } => true
   }
 }
 
-// A Conj body that is not a marked declaration reference is admitted on one of two readings.
-//
-// A CONSTRUCT: the tag edge is FIRST and carries v2.std.node CoreEdgeLabel ConstructTagEdge, and its target is a
-// reference, which is a Conj in both of its forms (an authored spine, a marked declaration
-// reference); every edge is Named. Which Conj is a well-formed reference is v2.std.qualified_name's to
-// read (v2.std.node_query construct_tag_path_optional), not repeated here.
-//
-// ANY OTHER UNMARKED Conj is admitted exactly as it was before the tag became a marker: every edge
-// Named and SOME Named edge targeting an Atom. That population is not constructs -- it is an authored
-// path before resolution (`fn f() -> T { m.C }`, the spine whose head targets an Atom) and a field
-// projection body (`fn f() -> Symbol { g(x).reason }`, v2.std.node_query field_projection_node,
-// whose field edge targets an Atom). This module cannot name either shape's labels -- std.algebra
-// and v2.std.node_query own them and import this module -- so the admission is kept unchanged rather
-// than narrowed; narrowing it refused v2.std.diagnostic diagnostics_fatal_reason, measured on the
-// native route. A typed arm per body form would let the classifier say which one it holds; it is a
-// follow-up named in docs/plans/construct-tag-reference-design.md, not a change this package makes.
 fn arrow_body_record_construct_conforms(node: Node) -> Bool {
   match node.kind {
     TypeNode { connective: Conj } =>
@@ -1890,17 +1338,11 @@ fn arrow_body_record_construct_conforms(node: Node) -> Bool {
   }
 }
 
-// The construct reading is a fact about the FIRST edge alone. This module reads a list's head the
-// way arrow_first_positional_target does -- a declared first-edge read, settled by the first element
-// and carried unchanged past it -- because it can take neither alternative: a direct `Cons` match on
-// a List<Edge> does not typecheck in the seed, and `first` answers v2.std.optional Optional, whose
-// import into this module (which nearly every module imports) moves the tree-wide unimported-bare-
-// provider census (measured: the required floor refused a roster row it silently discharged).
 type FirstEdgeRead
   = FirstEdgeUnread
   | FirstEdgeFound { edge: Edge }
 
-fn first_edge_read(children: List<Edge>) -> FirstEdgeRead {
+fn first_edge_read(children: std.types.List<Edge>) -> FirstEdgeRead {
   fold(children, init: FirstEdgeUnread, f: fn(acc, e) {
     match acc {
       FirstEdgeFound { edge: _ } => acc
@@ -1947,7 +1389,7 @@ fn arrow_body_target_is_valid_realization(target: Node) -> Bool {
   }
 }
 
-fn arrow_body_target_conforms(children: List<Edge>) -> Bool {
+fn arrow_body_target_conforms(children: std.types.List<Edge>) -> Bool {
   match arrow_body_target_lookup(children: children) {
     NotFound => true
     Found { target: t } => arrow_body_target_is_valid_realization(target: t)
@@ -1955,32 +1397,29 @@ fn arrow_body_target_conforms(children: List<Edge>) -> Bool {
   }
 }
 
-fn arrow_body_edges_conform(children: List<Edge>) -> Bool {
+fn arrow_body_edges_conform(children: std.types.List<Edge>) -> Bool {
   let body_edges = core_occurrences(marker: ArrowBodyEdge, children: children)
   (body_edges <= 1)
   && arrow_signature_edges_conform(children: children)
   && (positional_child_count(children: children) >= 1)
   && arrow_body_target_conforms(children: children)
 }
-fn loop_bound_measure_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_bound_measure_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopBoundEdge)
 }
 
-fn loop_carrier_binder_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_carrier_binder_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopCarrierEdge)
 }
 
-fn loop_domain_value_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_domain_value_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopDomainEdge)
 }
 
-fn loop_realized_declaration_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_realized_declaration_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopRealizedDeclarationEdge)
 }
 
-// Of a Loop's edges only the iterated body repeats: the domain is evaluated once, the bound is a
-// measure, the carrier is a binder and the realized declaration is a reference. Each consumer
-// matches loop_edge_role itself.
 fn loop_edge_contributes_to_iteration_fold(parent: Node, e: Edge) -> Bool {
   match parent.kind {
     ComputationNode { behavior: Loop } =>
@@ -1997,13 +1436,6 @@ fn loop_edge_contributes_to_iteration_fold(parent: Node, e: Edge) -> Bool {
   }
 }
 
-// HOW THE SYMBOLIC COST FOLD PRICES ONE EDGE, answered in one place (Wave 1 Gate 1 C1: the fold
-// prices only runtime work). CostEdgeComposed children compose under the parent's mode;
-// CostEdgePricedOnce is work evaluated once beside that composition (a Loop's domain, never multiplied
-// into its iteration and never dropped); CostEdgeNotPriced is not runtime work. An Arrow's signature
-// and type edges are not priced -- only ^arrow_body_edge carries the body (general-body-producer-design
-// Stage C prerequisite). A Loop's edges are priced by their role (loop_edge_role). Every other edge
-// of every other node composes.
 type CostEdgeRole
   = CostEdgeComposed
   | CostEdgePricedOnce
@@ -2038,9 +1470,7 @@ fn cost_edge_role(parent: Node, e: Edge) -> CostEdgeRole {
   }
 }
 
-// No two non-positional edges carry the same label. Labels compare whole, so an authored name and a
-// structural label never collide, whatever the authored spelling.
-fn all_names_distinct(children: List<Edge>) -> Bool {
+fn all_names_distinct(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     if is_positional(e: e) {
       acc
@@ -2050,12 +1480,12 @@ fn all_names_distinct(children: List<Edge>) -> Bool {
   })
 }
 
-fn label_occurrences(label: EdgeLabel, children: List<Edge>) -> Int {
+fn label_occurrences(label: EdgeLabel, children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     if e.label == label { acc + 1 } else { acc }
   })
 }
-fn edges_conform(children: List<Edge>, d: EdgeDiscipline) -> Bool {
+fn edges_conform(children: std.types.List<Edge>, d: EdgeDiscipline) -> Bool {
   match d {
     NoEdges => count(children) == 0
     LabeledEdges =>
@@ -2068,15 +1498,7 @@ fn edges_conform(children: List<Edge>, d: EdgeDiscipline) -> Bool {
   }
 }
 
-// AN APPLICATION'S ACTUALS: a positional prefix -- the callee first, then positional actuals in
-// order -- followed by named actuals, each label at most once. A positional edge after a named one
-// has no slot independent of which names preceded it, so it has no constructor
-// (v2.compiler.body_lowering_fold body_lower_call_arg_edges refuses it located) and is ill formed
-// here. Named actuals bind by name against the callee's name-keyed domain (gunbc#12054), so their
-// authored order carries no meaning: the content hash sorts them
-// (canonicalize_positional_then_named), while the stored node keeps authored order for the
-// occurrence layer.
-fn positional_prefix_then_labeled_conform(children: List<Edge>) -> Bool {
+fn positional_prefix_then_labeled_conform(children: std.types.List<Edge>) -> Bool {
   let walk = fold(children, init: TransformActualsWalk { seen_named: false, ok: true }, f: fn(acc, e) {
     match e.label {
       Positional => TransformActualsWalk { seen_named: acc.seen_named, ok: acc.ok && !acc.seen_named }
@@ -2092,7 +1514,7 @@ type TransformActualsWalk {
   ok: Bool
 }
 
-fn connective_edges_conform(children: List<Edge>, c: Connective) -> Bool {
+fn connective_edges_conform(children: std.types.List<Edge>, c: Connective) -> Bool {
   match c {
     Atom { identity: _ } =>
       edges_conform(
@@ -2117,21 +1539,11 @@ fn match_arm_node_conforms(arm: Node) -> Bool {
   }
 }
 
-// THE PATTERN EDGE OF A MATCH ARM: the arm's one ^match_arm_pattern edge. Its subtree is a binding
-// form -- binders, wildcards, literals, nested constructor patterns -- so a stage that derives facts
-// for VALUES declines it (v2.compiler.infer infer_gather_fold_step) and a walk over the nodes
-// that stage derives facts for skips it (v2.std.type_binder node_inferred_subtree_nodes).
 fn match_arm_pattern_edge(parent: Node, edge: Edge) -> Bool {
   match_arm_node_conforms(arm: parent)
     && edge_is_core(e: edge, marker: MatchArmPatternEdge)
 }
 
-// THE KEY EDGE OF A BIND: the first of a Bind's three positionals, when it is an atom -- the shape
-// v2.compiler.lexical_scope bind_binder sites a `let` binder at. A binder-absent (two-positional) Bind has NO
-// key: its first positional is the value, so this declines it by arity. The key is a binder NAME, a binding
-// form as a match arm's pattern is, so infer declines it (v2.compiler.infer infer_gather_fold_step) and the
-// walk over the nodes infer derives facts for skips it (v2.std.type_binder node_inferred_subtree_nodes). The
-// binder's type is the InferBinderType row its references read, never a fact about the key atom.
 fn bind_key_edge_is(key: Edge, edge: Edge) -> Bool {
   key.label == edge.label && node_same_occurrence(a: key.target, b: edge.target) && match key.target.kind {
     TypeNode { connective: Atom { identity: _ } } => true
@@ -2145,8 +1557,8 @@ fn bind_key_edge(parent: Node, edge: Edge) -> Bool {
     ComputationNode { behavior: Bind } =>
       if positional_child_count(children: parent.children) == 3 {
         match positional_edges(children: parent.children) {
-          Cons { head: e0, tail: _ } => bind_key_edge_is(key: e0, edge: edge)
-          Empty => false
+          std.algebra.Cons { head: e0, tail: _ } => bind_key_edge_is(key: e0, edge: edge)
+          std.algebra.Empty => false
         }
       } else {
         false
@@ -2161,7 +1573,7 @@ type MatchArmChildrenConformFold {
   skipped_scrutinee: Bool
 }
 
-fn match_arm_children_conform_skip_first(children: List<Edge>, skipped_scrutinee: Bool) -> Bool {
+fn match_arm_children_conform_skip_first(children: std.types.List<Edge>, skipped_scrutinee: Bool) -> Bool {
   let folded = fold(
     children,
     init: MatchArmChildrenConformFold { ok: true, skipped_scrutinee: skipped_scrutinee },
@@ -2187,7 +1599,7 @@ fn match_arm_children_conform_skip_first(children: List<Edge>, skipped_scrutinee
   folded.ok && folded.skipped_scrutinee
 }
 
-fn behavior_edges_conform(children: List<Edge>, b: Behavior) -> Bool {
+fn behavior_edges_conform(children: std.types.List<Edge>, b: Behavior) -> Bool {
   match b {
     Value => count(children) == 0
     Transform =>
@@ -2198,7 +1610,6 @@ fn behavior_edges_conform(children: List<Edge>, b: Behavior) -> Bool {
     Bind =>
       edges_conform(children: children, d: PositionalPlusNamedMarkerEdges)
         && positional_arity_admitted_in(children: children)
-    // Scrutinee only is well-formed (Never eliminator). Exhaustiveness is infer, not shape.
     Match =>
       edges_conform(children: children, d: PositionalEdges)
         && (positional_child_count(children: children) >= 1)
@@ -2249,16 +1660,6 @@ fn behavior_edge_discipline(b: Behavior) -> EdgeDiscipline {
 fn node_edge_discipline(n: Node) -> EdgeDiscipline {
   kind_edge_discipline(kind: n.kind, child_count: count(n.children))
 }
-// THE CANONICAL CHILD ORDER IS A FUNCTION OF THE LABELS AND THE KIND, AND OF NOTHING ELSE.
-//
-// Every rule below reads `label_of(x)` and the child COUNT; none of them reads a child's target. So
-// the ordering is stated once, generically, and BOTH consumers instantiate it: `Edge` for
-// canonicalize_node_for_content_hash, and `LabeledChildHash` for content_hash_of_children, whose
-// caller obligation this dissolves. An Edge-shaped ordering with a second hash-shaped copy beside it
-// would be two authorities for one identity rule (gunbc.design_argument::single_authority) -- agreeing exactly until one is
-// edited, and disagreeing as objects unreachable by the identity they were stored under.
-// The key within one sort class (labeled_sort_classes); also the segment a labeled edge contributes
-// to a path.
 fn label_sort_key(label: EdgeLabel) -> Symbol {
   match label {
     Authored { name: sym } => sym
@@ -2301,36 +1702,30 @@ fn labeled_named_is_not_core<T>(x: T, label_of: fn(T) -> EdgeLabel, excluded: Co
   !labeled_is_positional(x: x, label_of: label_of) && !labeled_core_is(x: x, label_of: label_of, wanted: excluded)
 }
 
-// THE TWO SORT CLASSES, partitioned by the label's arm in one match: structural labels sort as one
-// class ahead of every other label, so no authored name can interleave with a structural label whose
-// key spells the same. Within a class the order is label_sort_key.
 type LabeledSortClasses<T> {
-  structural: List<T>
-  other: List<T>
+  structural: std.types.List<T>
+  other: std.types.List<T>
 }
 
-fn labeled_sort_classes<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> LabeledSortClasses<T> {
+fn labeled_sort_classes<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> LabeledSortClasses<T> {
   fold(items, init: LabeledSortClasses { structural: [], other: [] }, f: fn(acc, x) {
     match label_of(x) {
-      StructuralLabel { label: _ } => LabeledSortClasses { structural: list_snoc_item(xs: acc.structural, item: x), other: acc.other }
-      Authored { name: _ } => LabeledSortClasses { structural: acc.structural, other: list_snoc_item(xs: acc.other, item: x) }
-      Positional => LabeledSortClasses { structural: acc.structural, other: list_snoc_item(xs: acc.other, item: x) }
+      StructuralLabel { label: _ } => LabeledSortClasses { structural: std.algebra.list_snoc_item(xs: acc.structural, item: x), other: acc.other }
+      Authored { name: _ } => LabeledSortClasses { structural: acc.structural, other: std.algebra.list_snoc_item(xs: acc.other, item: x) }
+      Positional => LabeledSortClasses { structural: acc.structural, other: std.algebra.list_snoc_item(xs: acc.other, item: x) }
     }
   })
 }
 
-fn sort_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn sort_labeled<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   let classes = labeled_sort_classes(items: items, label_of: label_of)
   concat(
-    list_sort_by_key(xs: classes.structural, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order()),
-    list_sort_by_key(xs: classes.other, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order())
+    std.algebra.list_sort_by_key(xs: classes.structural, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order()),
+    std.algebra.list_sort_by_key(xs: classes.other, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order())
   )
 }
 
-// Arrow: positional signature first, then the other named edges in label order, then the body. The
-// body sorts LAST by construction rather than by its name's collating position, so renaming
-// ^arrow_body_edge cannot silently reorder every arrow's identity.
-fn canonicalize_arrow_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn canonicalize_arrow_labeled<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   concat(
     filter(items, fn(x) { labeled_is_positional(x: x, label_of: label_of) }),
     concat(
@@ -2345,7 +1740,7 @@ fn canonicalize_arrow_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -
   )
 }
 
-fn canonicalize_loop_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn canonicalize_loop_labeled<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   concat(
     filter(items, fn(x) { labeled_is_positional(x: x, label_of: label_of) }),
     concat(
@@ -2360,24 +1755,7 @@ fn canonicalize_loop_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) ->
   )
 }
 
-// A TRANSFORM'S OR BIND'S CANONICAL ORDER: its positional children in order, then its named edges
-// sorted by label. Their SHAPES differ, because their contracts do. A Transform's named edges are
-// either one v2.std.type_binder marker (a cast's target) or an application's named actuals, and an
-// application's positional order carries meaning, so no positional edge may follow a named one
-// (positional_prefix_then_labeled_conform). A Bind carries at most two named edges, both markers --
-// its let annotation and its MatchArmScopeExitEdge, each at most once -- and where they stand is free
-// (PositionalPlusNamedMarkerEdges): a marker has no slot to misplace. v2.std.type_binder type_binder_labels_conform states which labels each admits.
-// Positional order is identity-bearing, so it is kept; named edges bind by label, so where a producer
-// placed them cannot move the content hash: f(a: 1, b: 2) and f(b: 2, a: 1) are one node, and
-// f(1, 2) and f(2, 1) stay two.
-//
-// EVALUATION ORDER IS NEVER READ FROM A CANONICALIZED NODE. Actuals are evaluated in the stored
-// node's authored order (v2.compiler.eval eval_edge_is_runtime_argument); this ordering exists for
-// identity only. The identity claim rests on purity: for effectful actuals two hash-equal
-// applications perform their effects in different orders, so no consumer may reuse or dedupe a
-// result across hash-equal applications when an actual may be effectful
-// (gunbc.recurring_failure_mode argument_order_silently_orders_two_effects).
-fn canonicalize_positional_then_named<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn canonicalize_positional_then_named<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   concat(
     filter(items, fn(x) { labeled_is_positional(x: x, label_of: label_of) }),
     sort_labeled(
@@ -2387,8 +1765,6 @@ fn canonicalize_positional_then_named<T>(items: List<T>, label_of: fn(T) -> Edge
   )
 }
 
-// The discipline depends on the kind and the child COUNT -- never on a child's target -- which is
-// exactly why this generalizes. node_edge_discipline delegates here rather than duplicating it.
 fn kind_edge_discipline(kind: NodeKind, child_count: Int) -> EdgeDiscipline {
   match kind {
     TypeNode { connective: c } =>
@@ -2399,9 +1775,9 @@ fn kind_edge_discipline(kind: NodeKind, child_count: Int) -> EdgeDiscipline {
 
 fn canonicalize_labeled_for_content_hash<T>(
   kind: NodeKind,
-  items: List<T>,
+  items: std.types.List<T>,
   label_of: fn(T) -> EdgeLabel
-) -> List<T> {
+) -> std.types.List<T> {
   match kind_edge_discipline(kind: kind, child_count: count(items)) {
     LabeledEdges => sort_labeled(items: items, label_of: label_of)
     NoEdges => items
@@ -2413,12 +1789,6 @@ fn canonicalize_labeled_for_content_hash<T>(
   }
 }
 
-// THE PROJECTIONS ARE NAMED TOP-LEVEL FUNCTIONS, NOT INLINE LAMBDAS, and that is forced rather than
-// stylistic: an inline `fn(e) { e.label }` in this argument position refuses with `no field 'label'
-// on type 'T'` -- the lambda's parameter type is not inferred from the generic instantiation. The
-// corpus already spells this the same way wherever a named function is passed as an argument
-// (`eq: string_eq`, `predicate: claim_asserts_green`), so this follows the existing route rather
-// than working around the inference gap with a respelling.
 fn edge_label_of(e: Edge) -> EdgeLabel {
   e.label
 }
@@ -2427,7 +1797,7 @@ fn labeled_child_hash_label_of(c: LabeledChildHash) -> EdgeLabel {
   c.label
 }
 
-fn canonicalize_edges_for_content_hash(kind: NodeKind, children: List<Edge>) -> List<Edge> {
+fn canonicalize_edges_for_content_hash(kind: NodeKind, children: std.types.List<Edge>) -> std.types.List<Edge> {
   canonicalize_labeled_for_content_hash(
     kind: kind,
     items: children,
@@ -2440,7 +1810,7 @@ fn canonicalize_node_for_content_hash(n: Node) -> Node {
   Node {
     kind: base.kind,
     children: canonicalize_edges_for_content_hash(kind: base.kind, children: base.children),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -2451,82 +1821,77 @@ fn fold_node_content_hash<R>(n: Node, algebra: NodeFold<R>) -> R {
   })
 }
 
-fn canonical_hash_of_connective(c: Connective) -> Fnv1a64Structural {
+fn canonical_hash_of_connective(c: Connective) -> std.content_hash.Fnv1a64Structural {
   match c {
     Atom { identity: sym } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_atom),
-        right: content_hash_atom(value: sym)
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_atom),
+        right: std.content_hash.content_hash_atom(value: sym)
       )
-    Conj => content_hash_atom(value: ^canonical_tag_conj)
-    Disj => content_hash_atom(value: ^canonical_tag_disj)
-    Arrow => content_hash_atom(value: ^canonical_tag_arrow)
-    Instantiation => content_hash_atom(value: ^canonical_tag_instantiation)
+    Conj => std.content_hash.content_hash_atom(value: ^canonical_tag_conj)
+    Disj => std.content_hash.content_hash_atom(value: ^canonical_tag_disj)
+    Arrow => std.content_hash.content_hash_atom(value: ^canonical_tag_arrow)
+    Instantiation => std.content_hash.content_hash_atom(value: ^canonical_tag_instantiation)
   }
 }
 
-fn canonical_hash_of_behavior(b: Behavior) -> Fnv1a64Structural {
+fn canonical_hash_of_behavior(b: Behavior) -> std.content_hash.Fnv1a64Structural {
   match b {
-    Value => content_hash_atom(value: ^canonical_tag_value)
-    Transform => content_hash_atom(value: ^canonical_tag_transform)
-    Branch => content_hash_atom(value: ^canonical_tag_branch)
-    Loop => content_hash_atom(value: ^canonical_tag_loop)
-    Bind => content_hash_atom(value: ^canonical_tag_bind)
-    Match => content_hash_atom(value: ^canonical_tag_match)
+    Value => std.content_hash.content_hash_atom(value: ^canonical_tag_value)
+    Transform => std.content_hash.content_hash_atom(value: ^canonical_tag_transform)
+    Branch => std.content_hash.content_hash_atom(value: ^canonical_tag_branch)
+    Loop => std.content_hash.content_hash_atom(value: ^canonical_tag_loop)
+    Bind => std.content_hash.content_hash_atom(value: ^canonical_tag_bind)
+    Match => std.content_hash.content_hash_atom(value: ^canonical_tag_match)
   }
 }
 
-fn canonical_hash_of_node_kind(kind: NodeKind) -> Fnv1a64Structural {
+fn canonical_hash_of_node_kind(kind: NodeKind) -> std.content_hash.Fnv1a64Structural {
   match kind {
     TypeNode { connective: c } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_type_node),
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_type_node),
         right: canonical_hash_of_connective(c: c)
       )
     ComputationNode { behavior: b } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_computation_node),
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_computation_node),
         right: canonical_hash_of_behavior(b: b)
       )
   }
 }
 
-// An authored name keeps the tag every Named edge carried before the EdgeLabel coproduct, so only
-// nodes holding a structural label change identity; each structural arm has its own tag, so no
-// authored spelling hashes like a marker.
-fn canonical_hash_of_edge_label(label: EdgeLabel) -> Fnv1a64Structural {
+fn canonical_hash_of_edge_label(label: EdgeLabel) -> std.content_hash.Fnv1a64Structural {
   match label {
     Authored { name: sym } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_named_edge),
-        right: content_hash_atom(value: sym)
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_named_edge),
+        right: std.content_hash.content_hash_atom(value: sym)
       )
     StructuralLabel { label: CoreMarker { marker: m } } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_core_marker_edge),
-        right: content_hash_atom(value: core_edge_label_canonical_symbol(marker: m))
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_core_marker_edge),
+        right: std.content_hash.content_hash_atom(value: core_edge_label_canonical_symbol(marker: m))
       )
     StructuralLabel { label: ProductionEdge { language: l, edge: p } } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_production_edge),
-        right: content_hash_combine_structural(left: content_hash_atom(value: l), right: content_hash_atom(value: p))
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_production_edge),
+        right: std.content_hash.content_hash_combine_structural(left: std.content_hash.content_hash_atom(value: l), right: std.content_hash.content_hash_atom(value: p))
       )
-    Positional => content_hash_atom(value: ^canonical_tag_positional_edge)
+    Positional => std.content_hash.content_hash_atom(value: ^canonical_tag_positional_edge)
   }
 }
 
-fn combine_hash(a: Fnv1a64Structural, b: Fnv1a64Structural) -> Fnv1a64Structural {
-  content_hash_combine_structural(left: a, right: b)
+fn combine_hash(a: std.content_hash.Fnv1a64Structural, b: std.content_hash.Fnv1a64Structural) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(left: a, right: b)
 }
 
-// The one Symbol equality, owned by the module that owns Symbol. Consumers that need an `eq`
-// callback (contains, dedup, ...) take this; a module-local `*_symbol_eq` alias re-mints it.
 fn symbol_eq(a: Symbol, b: Symbol) -> Bool {
   a == b
 }
 
 fn symbol_identity_digest(sym: Symbol) -> Hash {
-  content_hash_atom(value: sym)
+  std.content_hash.content_hash_atom(value: sym)
 }
 
 data byte_offset_residual_quotient_magnitude_shift_limbs: Int = 4
@@ -2537,44 +1902,44 @@ data byte_offset_cache_digest_max_limbs: Int = 9
 data byte_offset_cache_digest_overflow_limbs: Int = 4
 
 type ByteOffsetCacheDigestAuthority
-  = ByteOffsetWithinCeiling { digest: Fnv1a64Structural }
+  = ByteOffsetWithinCeiling { digest: std.content_hash.Fnv1a64Structural }
   | ByteOffsetOverCeiling {
-      within_ceiling_digest: Fnv1a64Structural,
+      within_ceiling_digest: std.content_hash.Fnv1a64Structural,
       quotient: Int
     }
   | ByteOffsetCacheDigestIneligible {
-      within_ceiling_digest: Fnv1a64Structural,
+      within_ceiling_digest: std.content_hash.Fnv1a64Structural,
       boundary_tag: Symbol,
       residual_quotient: Int
     }
 
 type ByteOffsetCacheKey
-  = ByteOffsetCacheEligible { digest: Fnv1a64Structural }
+  = ByteOffsetCacheEligible { digest: std.content_hash.Fnv1a64Structural }
   | ByteOffsetCacheIneligible {
       boundary_tag: Symbol,
-      witness: Fnv1a64Structural
+      witness: std.content_hash.Fnv1a64Structural
     }
 
-fn byte_limb_hash_peano_digest(limb: Int) -> Fnv1a64Structural {
+fn byte_limb_hash_peano_digest(limb: Int) -> std.content_hash.Fnv1a64Structural {
   if limb < 0 || limb > 255 {
-    content_hash_atom(value: ^canonical_tag_byte_limb_out_of_range)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_limb_out_of_range)
   } else if limb == 0 {
-    content_hash_atom(value: ^canonical_tag_scalar_int_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_scalar_int_zero)
   } else {
     if limb == 1 {
-      content_hash_atom(value: ^canonical_tag_scalar_int_one)
+      std.content_hash.content_hash_atom(value: ^canonical_tag_scalar_int_one)
     } else {
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_scalar_int_succ),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_scalar_int_succ),
         b: byte_limb_hash_peano_digest(limb: limb - 1)
       )
     }
   }
 }
 
-fn byte_offset_byte_digest(b: Int) -> Fnv1a64Structural {
+fn byte_offset_byte_digest(b: Int) -> std.content_hash.Fnv1a64Structural {
   combine_hash(
-    a: content_hash_atom(value: ^canonical_tag_byte_offset_byte),
+    a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_byte),
     b: byte_limb_hash_peano_digest(limb: b)
   )
 }
@@ -2587,7 +1952,7 @@ fn byte_offset_quotient_divide_by_256_steps(quotient: Int, steps: Int) -> Int {
   }
 }
 
-fn byte_offset_residual_quotient_magnitude_window_digest(quotient: Int, shift_steps: Int) -> Fnv1a64Structural {
+fn byte_offset_residual_quotient_magnitude_window_digest(quotient: Int, shift_steps: Int) -> std.content_hash.Fnv1a64Structural {
   let shifted = byte_offset_quotient_divide_by_256_steps(quotient: quotient, steps: shift_steps)
   if shift_steps == byte_offset_residual_quotient_magnitude_max_shift && shifted >= 256 * 256 {
     combine_hash(
@@ -2602,10 +1967,10 @@ fn byte_offset_residual_quotient_magnitude_window_digest(quotient: Int, shift_st
   }
 }
 
-fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> Fnv1a64Structural {
+fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> std.content_hash.Fnv1a64Structural {
   if quotient < 256 * 256 {
     combine_hash(
-      a: content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_limb_pair),
+      a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_limb_pair),
       b: combine_hash(
         a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
         b: byte_offset_byte_digest(b: quotient / 256)
@@ -2613,7 +1978,7 @@ fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> Fnv1a64Struc
     )
   } else {
     combine_hash(
-      a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_truncated),
+      a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_truncated),
       b: combine_hash(
         a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
         b: byte_offset_byte_digest(b: (quotient / 256) - (quotient / 65536) * 256)
@@ -2622,9 +1987,9 @@ fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> Fnv1a64Struc
   }
 }
 
-fn byte_offset_residual_quotient_magnitude_digest(quotient: Int) -> Fnv1a64Structural {
+fn byte_offset_residual_quotient_magnitude_digest(quotient: Int) -> std.content_hash.Fnv1a64Structural {
   combine_hash(
-    a: content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_magnitude),
+    a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_magnitude),
     b: combine_hash(
       a: byte_offset_residual_quotient_magnitude_window_digest(quotient: quotient, shift_steps: 0),
       b: combine_hash(
@@ -2656,13 +2021,13 @@ fn byte_offset_residual_quotient_magnitude_digest(quotient: Int) -> Fnv1a64Struc
   )
 }
 
-fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_remaining: Int) -> Fnv1a64Structural {
+fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_remaining: Int) -> std.content_hash.Fnv1a64Structural {
   if limbs_remaining == 0 {
     if quotient == 0 {
-      content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     } else if quotient < 256 * 256 {
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
         b: combine_hash(
           a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
           b: byte_offset_byte_digest(b: quotient / 256)
@@ -2672,7 +2037,7 @@ fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_
       byte_offset_residual_quotient_limb_pair_digest(quotient: quotient)
     }
   } else if quotient == 0 {
-    content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
   } else {
     combine_hash(
       a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
@@ -2684,13 +2049,13 @@ fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_
   }
 }
 
-fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining: Int) -> Fnv1a64Structural {
+fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining: Int) -> std.content_hash.Fnv1a64Structural {
   if limbs_remaining == 0 {
     if quotient == 0 {
-      content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     } else if quotient < 256 * 256 {
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
         b: combine_hash(
           a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
           b: byte_offset_byte_digest(b: quotient / 256)
@@ -2703,7 +2068,7 @@ fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining
       )
     }
   } else if quotient == 0 {
-    content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
   } else {
     combine_hash(
       a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
@@ -2715,12 +2080,12 @@ fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining
   }
 }
 
-fn byte_offset_overflow_residual_discarded_high_digest(quotient: Int) -> Fnv1a64Structural {
+fn byte_offset_overflow_residual_discarded_high_digest(quotient: Int) -> std.content_hash.Fnv1a64Structural {
   if quotient < 65536 {
-    content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_zero)
   } else {
     combine_hash(
-      a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_band),
+      a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_band),
       b: byte_offset_overflow_quotient_high_band_digest(
         quotient: quotient / 65536,
         limbs_remaining: byte_offset_cache_digest_overflow_limbs
@@ -2730,10 +2095,10 @@ fn byte_offset_overflow_residual_discarded_high_digest(quotient: Int) -> Fnv1a64
 }
 
 fn byte_offset_cache_digest_ineligible_witness_digest(
-  within_ceiling_digest: Fnv1a64Structural,
+  within_ceiling_digest: std.content_hash.Fnv1a64Structural,
   boundary_tag: Symbol,
   quotient: Int
-) -> Fnv1a64Structural {
+) -> std.content_hash.Fnv1a64Structural {
   if boundary_tag == ^canonical_tag_byte_offset_overflow_residual_unrepresentable {
     byte_offset_cache_digest_ineligible_hash(
       within_ceiling_digest: combine_hash(
@@ -2754,14 +2119,14 @@ fn byte_offset_cache_digest_ineligible_witness_digest(
 }
 
 fn byte_offset_cache_digest_ineligible_hash(
-  within_ceiling_digest: Fnv1a64Structural,
+  within_ceiling_digest: std.content_hash.Fnv1a64Structural,
   boundary_tag: Symbol
-) -> Fnv1a64Structural {
+) -> std.content_hash.Fnv1a64Structural {
   combine_hash(
-    a: content_hash_atom(value: ^canonical_tag_byte_offset_cache_digest_ineligible),
+    a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_cache_digest_ineligible),
     b: combine_hash(
       a: within_ceiling_digest,
-      b: content_hash_atom(value: boundary_tag)
+      b: std.content_hash.content_hash_atom(value: boundary_tag)
     )
   )
 }
@@ -2773,12 +2138,12 @@ fn byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
   if limbs_remaining == 0 {
     if quotient == 0 {
       ByteOffsetWithinCeiling {
-        digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+        digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
       }
     } else if quotient < 256 * 256 {
       ByteOffsetWithinCeiling {
         digest: combine_hash(
-          a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+          a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
           b: combine_hash(
             a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
             b: byte_offset_byte_digest(b: quotient / 256)
@@ -2788,7 +2153,7 @@ fn byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
     } else {
       ByteOffsetCacheDigestIneligible {
         within_ceiling_digest: combine_hash(
-          a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+          a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
           b: combine_hash(
             a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
             b: byte_offset_byte_digest(b: (quotient / 256) - (quotient / 65536) * 256)
@@ -2800,7 +2165,7 @@ fn byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
     }
   } else if quotient == 0 {
     ByteOffsetWithinCeiling {
-      digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     }
   } else {
     match byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
@@ -2939,7 +2304,7 @@ fn byte_offset_cache_key_from_authority(auth: ByteOffsetCacheDigestAuthority) ->
         ByteOffsetWithinCeiling { digest: tail_digest } =>
           ByteOffsetCacheEligible {
             digest: combine_hash(
-              a: content_hash_atom(value: ^canonical_tag_byte_offset_out_of_ceiling),
+              a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_out_of_ceiling),
               b: combine_hash(
                 a: within_ceiling_digest,
                 b: tail_digest
@@ -2972,17 +2337,17 @@ fn byte_offset_cache_digest_nonneg_bounded_authority(
   if limbs_remaining == 0 {
     if i == 0 {
       ByteOffsetWithinCeiling {
-        digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+        digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
       }
     } else {
       ByteOffsetOverCeiling {
-        within_ceiling_digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero),
+        within_ceiling_digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero),
         quotient: i
       }
     }
   } else if i == 0 {
     ByteOffsetWithinCeiling {
-      digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     }
   } else {
     match byte_offset_cache_digest_nonneg_bounded_authority(
@@ -3037,7 +2402,7 @@ fn byte_offset_cache_digest_authority(i: Int) -> ByteOffsetCacheDigestAuthority 
       ByteOffsetWithinCeiling { digest: digest } =>
         ByteOffsetWithinCeiling {
           digest: combine_hash(
-            a: content_hash_atom(value: ^canonical_tag_byte_offset_neg),
+            a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_neg),
             b: digest
           )
         }
@@ -3047,7 +2412,7 @@ fn byte_offset_cache_digest_authority(i: Int) -> ByteOffsetCacheDigestAuthority 
       } =>
         ByteOffsetOverCeiling {
           within_ceiling_digest: combine_hash(
-            a: content_hash_atom(value: ^canonical_tag_byte_offset_neg),
+            a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_neg),
             b: within_ceiling_digest
           ),
           quotient: quotient
@@ -3059,7 +2424,7 @@ fn byte_offset_cache_digest_authority(i: Int) -> ByteOffsetCacheDigestAuthority 
       } =>
         ByteOffsetCacheDigestIneligible {
           within_ceiling_digest: combine_hash(
-            a: content_hash_atom(value: ^canonical_tag_byte_offset_neg),
+            a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_neg),
             b: within_ceiling_digest
           ),
           boundary_tag: boundary_tag,
@@ -3082,7 +2447,7 @@ fn node_offset_named_edge(name: Symbol, target: Node) -> Edge {
   Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
 }
 
-fn node_offset_conj(children: List<Edge>) -> Node {
+fn node_offset_conj(children: std.types.List<Edge>) -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
     children: children
@@ -3254,7 +2619,7 @@ fn byte_offset_cache_key_fingerprint(key: ByteOffsetCacheKey) -> Hash {
   match key {
     ByteOffsetCacheEligible { digest: digest } =>
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_eligible),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_eligible),
         b: digest
       )
     ByteOffsetCacheIneligible {
@@ -3262,18 +2627,18 @@ fn byte_offset_cache_key_fingerprint(key: ByteOffsetCacheKey) -> Hash {
       witness: witness
     } =>
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_ineligible),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_ineligible),
         b: combine_hash(
-          a: content_hash_atom(value: boundary_tag),
+          a: std.content_hash.content_hash_atom(value: boundary_tag),
           b: witness
         )
       )
   }
 }
 
-fn bag_hash_digest(empty: Hash, xs: List<Hash>) -> Hash {
+fn bag_hash_digest(empty: Hash, xs: std.types.List<Hash>) -> Hash {
   fold(
-    list_sort_by_key(xs: xs, key: fn(h) { h.digest }, order: fnv1a64_digest_hex_total_order()),
+    std.algebra.list_sort_by_key(xs: xs, key: fn(h) { h.digest }, order: std.content_hash.fnv1a64_digest_hex_total_order()),
     init: empty,
     f: fn(acc, h) {
       combine_hash(a: acc, b: h)
@@ -3281,22 +2646,11 @@ fn bag_hash_digest(empty: Hash, xs: List<Hash>) -> Hash {
   )
 }
 
-// ONE ASSEMBLY RULE, TWO CONSUMERS. `content_hash` walks a Node and needs each child's hash; a
-// content-addressed store already HOLDS its children's hashes by the time it identifies their
-// parent, and re-deriving them by re-walking the subtree is what makes such a store quadratic. Both
-// need the same question answered -- given a kind and this node's labeled child hashes, what is the
-// node's hash -- so it is answered in exactly one place here rather than reimplemented by each
-// caller. A caller-local combine would be a second identity authority beside this one (
-// gunbc.design_argument::single_authority), agreeing with it right up until an edit to one of them, and the disagreement would
-// surface as objects that cannot be found by the identity they were stored under.
 type LabeledChildHash {
   label: EdgeLabel
   hash: Hash
 }
 
-// The single combine step: fold one labeled child into the accumulated hash. `content_hash`'s
-// algebra and `content_hash_of_children` both route through this, so the operation order that
-// defines a node's identity exists once.
 fn content_hash_step(acc: Hash, label: EdgeLabel, child: Hash) -> Hash {
   combine_hash(
     a: combine_hash(a: acc, b: canonical_hash_of_edge_label(label: label)),
@@ -3304,22 +2658,7 @@ fn content_hash_step(acc: Hash, label: EdgeLabel, child: Hash) -> Hash {
   )
 }
 
-// Assemble a node's content hash from its kind and its children's ALREADY-COMPUTED hashes. It is
-// the same fold `content_hash` performs, exposed for callers that already paid for the child hashes.
-//
-// THIS FUNCTION CANONICALIZES THE CHILD ORDER ITSELF, and that is a construction wall rather than a
-// convenience. An earlier revision placed the canonical-order obligation on the caller and could not
-// check it, which was honest and was still the wrong shape: a caller reading children from an
-// untrusted document -- a decoded SCM image, say -- cannot discharge an obligation about an order
-// it did not choose, so a permuted document could mint an ObjectId under a non-canonical fold and
-// then fail to match the canonical content_hash of the very node it reconstructed. Ordering here
-// makes that state unwritable instead of detectable (gunbc.design_argument::fail_closed), and costs nothing for the
-// callers who were already passing canonical order, because canonicalizing a canonical list is
-// identity.
-//
-// The remaining caller obligation is the one that CANNOT be discharged here: each hash must be that
-// child's own `content_hash`. This function says so rather than pretending otherwise.
-fn content_hash_of_children(kind: NodeKind, children: List<LabeledChildHash>) -> Hash {
+fn content_hash_of_children(kind: NodeKind, children: std.types.List<LabeledChildHash>) -> Hash {
   fold(
     canonicalize_labeled_for_content_hash(
       kind: kind,
@@ -3348,24 +2687,24 @@ type NodeQuery
   | NodeQueryByPath { at: Path }
 
 type Path {
-  steps: List<EdgeLabel>
+  steps: std.types.List<EdgeLabel>
 }
 type Edit {
   at: Path
   replacement: Node
 }
 type Diff {
-  edits: List<Edit>
+  edits: std.types.List<Edit>
 }
 
 fn fold_list_node<T>(
-  xs: FreeMonoid<T>,
-  item_node: fn(T) -> Node
-) -> Node {
-  fold_list_right(
+  xs: std.algebra.FreeMonoid<T>,
+  item_node: fn(T) -> v2.std.node.Node
+) -> v2.std.node.Node {
+  std.algebra.fold_list_right(
     xs: xs,
     empty: Node { kind: TypeNode { connective: Conj }, children: [],
- occurrence_id: OccurrenceSynthetic
+ occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 },
     snoc: fn(tail_node, item) {
       Node {
@@ -3374,7 +2713,7 @@ fn fold_list_node<T>(
           Edge { label: Authored { name: ^fold_list_node_head }, target: item_node(item), declaration: NotADeclaration },
           Edge { label: Authored { name: ^fold_list_node_tail }, target: tail_node, declaration: NotADeclaration },
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
     }
   )
@@ -3382,6 +2721,6 @@ fn fold_list_node<T>(
 
 fn algebra_empty_conj() -> Node {
   Node { kind: TypeNode { connective: Conj }, children: [],
- occurrence_id: OccurrenceSynthetic
+ occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }

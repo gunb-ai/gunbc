@@ -1,124 +1,14 @@
 module gunbc.roadmap.roadmap_forecast
 
-import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
-import std.types { EpochMs, NonEmptyStr }
-import std.measure {
-  Millisecond,
-  PositiveMeasureCount,
-  millisecond,
-  millisecond_count,
-}
-import std.graph { GraphEdge, CallGraph, graph_cycle_members }
-import std.algebra { FieldOfFractions }
-import extdeps.project_schedule.cpm_pert {
-  CriticalPathMethod,
-  ThreePointEstimateMethod,
-  ResourceCapacityLowerBoundMethod,
-  critical_path_method,
-  three_point_estimate_method,
-  resource_capacity_lower_bound_method,
-}
-import extdeps.github.pulls {
-  PullTimingObservation,
-  gunbc_pr_7393_timing,
-  gunbc_pr_7405_timing,
-  gunbc_pr_7429_timing,
-  gunbc_pr_7431_timing,
-  gunbc_pr_7441_timing,
-  gunbc_pr_7542_timing,
-}
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId,
-  RoadmapNode,
-  RoadmapEdge,
-  RoadmapAcceptanceReceipt,
-  NotDispatchable,
-  Dispatchable,
-  node_sizing_derivation,
-  node_sizing_subject_id,
-  node_accepted,
-}
-import std.keyed_row { KeyedRow, keyed_row_find }
-import std.keyed_roster {
-  keyed_roster_build, KeyedRosterBuilt, KeyedRosterBuildDuplicateKey,
-}
-import gunbc.roadmap.roadmap_sizing {
-  NodeSizing,
-  SizingSubjectId,
-  SizingDerived,
-  SizingNotDerivable,
-  node_sizing_eq,
-}
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_authority {
-  roadmap_acceptance_event_history_load,
-  declared_roadmap_nodes,
-  active_roadmap_nodes_for_accepted,
-  active_roadmap_edges_for_accepted,
-  RoadmapAuthorityProjection,
-  RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-  roadmap_acceptance_receipts,
-  RoadmapAcceptanceReceiptsProjected,
-  RoadmapAcceptanceReceiptsProjectionRefused,
-}
 
-// A forecast projects what may happen; a CycleTimeObservation records what did happen. They are
-// separate nominal record types with no conversion in either direction. ScheduleForecast exposes
-// ForecastInstant and ForecastLowerBoundInterval; its epoch value is sealed inside ForecastInstant
-// and never appears as a bare Timestamp/EpochMs observation, RoadmapAcceptanceReceipt, or
-// done/accepted stage. schedule_forecast derives only ScheduleForecastResult, and its refusal arm
-// is exhaustive. Therefore a date can neither accept a roadmap node nor inhabit the observation
-// input used to calibrate later forecasts. Estimates project; only evidence promotes.
-
-// This is a roadmap instantiation of the cited GAO critical-path and three-point-estimate methods
-// plus the cited RCPSP work-volume lower bound, not a new scheduling vocabulary. Dependencies
-// determine the path of longest median duration. Historical minimum/median/maximum remain an
-// interval throughout; the small sample is never collapsed to a point. PR open-to-merge is one
-// undecomposed observation: ReviewCycleCount and OperatorMergeLatencyAssumption remain named and
-// visible, but ScenarioAdjustment is AdjustmentUnavailable until per-review duration and operator
-// merge latency are separately observed. Neither is multiplied into or added onto the baseline.
-// BeltCapacity is session-grain: under EndToEndBeltSlotOccupancyAssumption, each forecast node
-// continuously occupies one belt slot across its modeled baseline interval, so capacity enters
-// through ceil(total slot-time / cap). The output is explicitly conditional lower-bound projection,
-// never a resource-leveled expected date. dissolve-on: separately grained review/merge
-// observations, observed dispatch-to-release slot occupancy, and a grounded RCPSP resource-leveling
-// slice replace the unavailable adjustment, declared occupancy assumption, and lower-bound-only
-// projection; until then no consumer may read these bounds as observed labor or promised landing
-// dates.
-
-// FOLLOW-ON DERIVED READ, not slice 1 and never an authored field on RoadmapNode or NodeSizing:
-// remaining-cost-to-complete-from-here is a node's own calibrated work plus the unfinished
-// dependency closure, bucketed relative to the historical plus active task population by a
-// separately grounded order-of-magnitude or quantile policy. It must project from this module's
-// TotalWork and dependency-closure facts, so the label recalibrates as history accumulates and
-// shrinks as prerequisites gain acceptance evidence. dissolve-on: a consumer needs relative
-// portfolio sizing and grounds one population-bucketing policy; then one fold derives the label
-// without creating a second sizing authority.
-
-data critical_path_method_used: CriticalPathMethod = critical_path_method
-data three_point_estimate_method_used: ThreePointEstimateMethod = three_point_estimate_method
-data resource_capacity_lower_bound_method_used: ResourceCapacityLowerBoundMethod = resource_capacity_lower_bound_method
-
-// NodeSizing WAS A SECOND NAME FOR A SIZE. It carried exactly intricacy and volume, and existed
-// only because the authored NodeSizing coproduct fused a size with the repository and the
-// acceptance route, so this module had to project the size back out of the bundle. With the
-// unbundling that projection has nothing to strip: gunbc.roadmap.roadmap_sizing NodeSizing IS the cell, and
-// keeping both would be the gunbc.design_argument::single_authority nickname. Calibration now keys on the DERIVED size, which is
-// why this module's population is empty until the deriver lands -- see the declared drop
-// gunbc.rung_drop.roadmap_sizing_authored_to_derived.
+data critical_path_method_used: extdeps.project_schedule.cpm_pert.CriticalPathMethod = extdeps.project_schedule.cpm_pert.critical_path_method
+data three_point_estimate_method_used: extdeps.project_schedule.cpm_pert.ThreePointEstimateMethod = extdeps.project_schedule.cpm_pert.three_point_estimate_method
+data resource_capacity_lower_bound_method_used: extdeps.project_schedule.cpm_pert.ResourceCapacityLowerBoundMethod = extdeps.project_schedule.cpm_pert.resource_capacity_lower_bound_method
 
 type AcceptedNodePullLink {
-  node: RoadmapNodeId
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
   pull_number: Int
 }
-
-// The business join between a durable roadmap acceptance and its implementation/acceptance pull
-// request. Pull wire shape and its normalized timing observations stay under the single
-// extdeps.github.pulls authority; acceptance stays in gunbc.roadmap.roadmap_authority. This list says only
-// which PR delivered an accepted node. A PR open-to-merge interval is admitted as a calibration
-// sample only when exactly one accepted node links to that PR; a shared delivery is reported once
-// as BundledPullDelivery and excluded because the source does not allocate its elapsed time among
-// node sizing cells.
 
 fn accepted_node_pull_links() -> List<AcceptedNodePullLink> {
   [
@@ -135,14 +25,14 @@ fn accepted_node_pull_links() -> List<AcceptedNodePullLink> {
   ]
 }
 
-fn cited_pull_timings() -> List<PullTimingObservation> {
+fn cited_pull_timings() -> List<extdeps.github.pulls.PullTimingObservation> {
   [
-    gunbc_pr_7393_timing,
-    gunbc_pr_7405_timing,
-    gunbc_pr_7429_timing,
-    gunbc_pr_7431_timing,
-    gunbc_pr_7441_timing,
-    gunbc_pr_7542_timing,
+    extdeps.github.pulls.gunbc_pr_7393_timing,
+    extdeps.github.pulls.gunbc_pr_7405_timing,
+    extdeps.github.pulls.gunbc_pr_7429_timing,
+    extdeps.github.pulls.gunbc_pr_7431_timing,
+    extdeps.github.pulls.gunbc_pr_7441_timing,
+    extdeps.github.pulls.gunbc_pr_7542_timing,
   ]
 }
 
@@ -150,36 +40,30 @@ type CycleTimeProvenance
   = AcceptedRoadmapNodePullHistory
   | DashboardWorkItemDispatchPullHistory
 
-// AcceptedRoadmapNodePullHistory measures PR open -> merge for nodes whose roadmap acceptance
-// receipt is valid. DashboardWorkItemDispatchPullHistory is reserved as a distinct future
-// provenance arm because dispatch -> merge measures a different interval; this slice constructs no
-// value in that arm and calibration admits only accepted-roadmap observations. The two populations
-// therefore cannot blend silently.
-
 type CycleTimeObservation {
-  node: RoadmapNodeId
-  sizing_cell: NodeSizing
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  sizing_cell: gunbc.roadmap.roadmap_sizing.NodeSizing
   pull_number: Int
-  cycle_time: Millisecond
-  accepted_on: NonEmptyStr
-  source_url: NonEmptyStr
+  cycle_time: std.measure.Millisecond
+  accepted_on: std.types.NonEmptyStr
+  source_url: std.types.NonEmptyStr
   provenance: CycleTimeProvenance
 }
 
 type CycleTimeHistoryRefusal
-  = HistoryNodeMissing { node: RoadmapNodeId }
-  | HistoryNodeDuplicate { node: RoadmapNodeId }
-  | HistoryAcceptanceMissing { node: RoadmapNodeId }
-  | HistoryAcceptanceDuplicate { node: RoadmapNodeId }
-  | HistoryNodeUnsized { node: RoadmapNodeId }
-  | HistoryPullMissing { node: RoadmapNodeId, pull_number: Int }
-  | HistoryPullDuplicate { node: RoadmapNodeId, pull_number: Int }
-  | HistoryPullNotMergedAfterOpen { node: RoadmapNodeId, pull_number: Int }
+  = HistoryNodeMissing { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | HistoryNodeDuplicate { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | HistoryAcceptanceMissing { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | HistoryAcceptanceDuplicate { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | HistoryNodeUnsized { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | HistoryPullMissing { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, pull_number: Int }
+  | HistoryPullDuplicate { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, pull_number: Int }
+  | HistoryPullNotMergedAfterOpen { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, pull_number: Int }
   | HistoryAcceptanceCarrierLoadRefused { detail: String }
   | HistorySizingAssignmentRefused { refusals: List<SizingAssignmentRefusal> }
 
 type CycleTimePopulationExclusion
-  = BundledPullDelivery { pull_number: Int, nodes: List<RoadmapNodeId> }
+  = BundledPullDelivery { pull_number: Int, nodes: List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
 
 type CycleTimeObservationBuild
   = CycleTimeObserved { observation: CycleTimeObservation }
@@ -188,10 +72,10 @@ type CycleTimeObservationBuild
 
 fn observation_for_link(
   link: AcceptedNodePullLink,
-  nodes: List<RoadmapNode>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
   sizings: List<NodeSizingAssignment>,
-  receipts: List<RoadmapAcceptanceReceipt>,
-  pulls: List<PullTimingObservation>,
+  receipts: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>,
+  pulls: List<extdeps.github.pulls.PullTimingObservation>,
   links: List<AcceptedNodePullLink>,
 ) -> CycleTimeObservationBuild {
   let bundled_links = links |> filter(candidate => candidate.pull_number == link.pull_number)
@@ -206,17 +90,17 @@ fn observation_for_link(
     Absent => return CycleTimeHistoryRefused { refusal: HistoryNodeMissing { node: link.node } }
     Present { value } => value
   }
-  let matching_receipts = receipts |> filter(r => r.node == link.node)
+  let matching_receipts = receipts |> filter(r => r.identity == gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: node))
   if count(matching_receipts) == 0 {
     return CycleTimeHistoryRefused { refusal: HistoryAcceptanceMissing { node: link.node } }
   }
   if count(matching_receipts) != 1 {
     return CycleTimeHistoryRefused { refusal: HistoryAcceptanceDuplicate { node: link.node } }
   }
-  if !node_accepted(receipts: receipts, rn: node) {
+  if !gunbc.roadmap.roadmap_model.node_accepted(receipts: receipts, rn: node) {
     return CycleTimeHistoryRefused { refusal: HistoryAcceptanceMissing { node: link.node } }
   }
-  let cell = match assigned_sizing(sizings: sizings, subject: node_sizing_subject_id(rn: node)) {
+  let cell = match assigned_sizing(sizings: sizings, subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: node)) {
     Absent => return CycleTimeHistoryRefused { refusal: HistoryNodeUnsized { node: link.node } }
     Present { value } => value
   }
@@ -257,7 +141,7 @@ fn observation_for_link(
       node: link.node,
       sizing_cell: cell,
       pull_number: pull.pull_number,
-      cycle_time: millisecond(count: pull.merged_at - pull.opened_at),
+      cycle_time: std.measure.millisecond(count: pull.merged_at - pull.opened_at),
       accepted_on: receipt.accepted_on,
       source_url: pull.source_url,
       provenance: AcceptedRoadmapNodePullHistory,
@@ -265,21 +149,18 @@ fn observation_for_link(
   }
 }
 
-// BOTH ASSIGNMENT CHECKS RUN ON THIS POPULATION TOO, and skipping them here was the defect this
-// module's own NodeSizingAdaptation note describes: reading only the assignments makes a
-// wrong-subject answer indistinguishable from an unsized node, so a SizingForAnotherSubject would
-// have degraded silently into HistoryNodeUnsized and blamed the wrong cause, and without the
-// duplicate check list order would arbitrate between two conflicting cells inside assigned_sizing.
-// The whole build refuses rather than proceeding on a population it cannot trust, which is the
-// shape the sibling HistoryAcceptanceCarrierLoadRefused arm already uses for a bad population.
 fn roadmap_cycle_time_observation_builds() -> List<CycleTimeObservationBuild> {
-  match roadmap_acceptance_receipts(history: roadmap_acceptance_event_history_load()) {
-    RoadmapAcceptanceReceiptsProjectionRefused { detail: detail } =>
+  roadmap_cycle_time_observation_builds_over(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render())
+}
+
+fn roadmap_cycle_time_observation_builds_over(render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender) -> List<CycleTimeObservationBuild> {
+  match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(history: render.history) {
+    gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjectionRefused { detail: detail } =>
       [CycleTimeHistoryRefused {
         refusal: HistoryAcceptanceCarrierLoadRefused { detail: detail },
       }]
-    RoadmapAcceptanceReceiptsProjected { receipts: receipts } => {
-      let nodes = declared_roadmap_nodes()
+    gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjected { receipts: receipts } => {
+      let nodes = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
       let pulls = cited_pull_timings()
       let links = accepted_node_pull_links()
       let adaptation = derived_node_sizings(nodes: nodes)
@@ -334,15 +215,15 @@ fn cycle_time_population_exclusions(builds: List<CycleTimeObservationBuild>) -> 
 }
 
 type CycleTimeInterval {
-  minimum: Millisecond
-  median: Millisecond
-  maximum: Millisecond
+  minimum: std.measure.Millisecond
+  median: std.measure.Millisecond
+  maximum: std.measure.Millisecond
   sample_count: Int
 }
 
 type CalibrationResult
   = Calibrated { interval: CycleTimeInterval }
-  | CalibrationRefusedNoSample { cell: NodeSizing }
+  | CalibrationRefusedNoSample { cell: gunbc.roadmap.roadmap_sizing.NodeSizing }
 
 fn int_at(sorted: List<Int>, index: Int) -> Int? {
   first(sorted |> skip(n: index))
@@ -364,11 +245,11 @@ fn median_int(sorted: List<Int>) -> Int? {
   }
 }
 
-fn calibrate_cell(cell: NodeSizing, observations: List<CycleTimeObservation>) -> CalibrationResult {
+fn calibrate_cell(cell: gunbc.roadmap.roadmap_sizing.NodeSizing, observations: List<CycleTimeObservation>) -> CalibrationResult {
   let samples = observations
     |> filter(o => o.provenance == AcceptedRoadmapNodePullHistory)
-    |> filter(o => node_sizing_eq(a: o.sizing_cell, b: cell))
-    |> map(o => millisecond_count(m: o.cycle_time))
+    |> filter(o => gunbc.roadmap.roadmap_sizing.node_sizing_eq(a: o.sizing_cell, b: cell))
+    |> map(o => std.measure.millisecond_count(m: o.cycle_time))
     |> sort_by(n => n)
   match first(samples) {
     Absent => CalibrationRefusedNoSample { cell: cell }
@@ -381,9 +262,9 @@ fn calibrate_cell(cell: NodeSizing, observations: List<CycleTimeObservation>) ->
             Present { value: median } =>
               Calibrated {
                 interval: CycleTimeInterval {
-                  minimum: millisecond(count: shortest),
-                  median: millisecond(count: median),
-                  maximum: millisecond(count: longest),
+                  minimum: std.measure.millisecond(count: shortest),
+                  median: std.measure.millisecond(count: median),
+                  maximum: std.measure.millisecond(count: longest),
                   sample_count: count(samples),
                 }
               }
@@ -392,26 +273,26 @@ fn calibrate_cell(cell: NodeSizing, observations: List<CycleTimeObservation>) ->
   }
 }
 
-type ForecastAnchorObservation { observed_at: EpochMs }
+type ForecastAnchorObservation { observed_at: std.types.EpochMs }
 
-type ReviewCycleCount { count: PositiveMeasureCount }
+type ReviewCycleCount { count: std.measure.PositiveMeasureCount }
 
-type OperatorMergeLatencyAssumption { duration: Millisecond }
+type OperatorMergeLatencyAssumption { duration: std.measure.Millisecond }
 
 type EndToEndBeltSlotOccupancyAssumption {}
 
 data end_to_end_belt_slot_occupancy_assumption: EndToEndBeltSlotOccupancyAssumption = EndToEndBeltSlotOccupancyAssumption {}
 
 type ScheduleForecastAssumptions {
-  worker_concurrency_cap: BeltCapacity
+  worker_concurrency_cap: gunbc.roadmap.roadmap_belt.BeltCapacity
   review_cycle_count: ReviewCycleCount
   operator_merge_latency: OperatorMergeLatencyAssumption
   belt_slot_occupancy: EndToEndBeltSlotOccupancyAssumption
 }
 
 type ScenarioAdjustmentUnavailableCause
-  = ReviewCycleDurationUnobserved { declared_count: PositiveMeasureCount }
-  | OperatorMergeLatencyUnobserved { declared_latency: Millisecond }
+  = ReviewCycleDurationUnobserved { declared_count: std.measure.PositiveMeasureCount }
+  | OperatorMergeLatencyUnobserved { declared_latency: std.measure.Millisecond }
 
 type ScenarioAdjustment
   = AdjustmentUnavailable { causes: List<ScenarioAdjustmentUnavailableCause> }
@@ -423,7 +304,7 @@ fn scenario_adjustment(assumptions: ScheduleForecastAssumptions) -> ScenarioAdju
   ] }
 }
 
-type ForecastInstant { epoch_ms: EpochMs }
+type ForecastInstant { epoch_ms: std.types.EpochMs }
 
 type ForecastLowerBoundInterval {
   earliest: ForecastInstant
@@ -432,20 +313,19 @@ type ForecastLowerBoundInterval {
 }
 
 type NodeScheduleForecast {
-  node: RoadmapNodeId
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
   calibrated_cycle_time: CycleTimeInterval
   landing_lower_bound: ForecastLowerBoundInterval
 }
 
 type DurationEstimateInterval {
-  minimum: Millisecond
-  median: Millisecond
-  maximum: Millisecond
+  minimum: std.measure.Millisecond
+  median: std.measure.Millisecond
+  maximum: std.measure.Millisecond
 }
 
 type TotalWork { duration: DurationEstimateInterval }
 
-// TotalWork is the capacity-independent sum of per-node calibrated open-to-merge baseline durations. It applies no review-cycle multiplier and adds no merge latency because both are already inseparable inside the observed interval. It is an absolute cycle-time cost, not an observation of labor hours. Only CapacityConstrainedMinimum interprets that sum as belt slot-time, and it structurally carries the occupancy assumption required for that interpretation.
 type CriticalPathMinimum { duration: DurationEstimateInterval }
 
 type CapacityConstrainedMinimum {
@@ -454,9 +334,9 @@ type CapacityConstrainedMinimum {
 }
 
 type ParallelismHeadroomInterval {
-  minimum: FieldOfFractions<Millisecond>
-  median: FieldOfFractions<Millisecond>
-  maximum: FieldOfFractions<Millisecond>
+  minimum: std.algebra.FieldOfFractions<std.measure.Millisecond>
+  median: std.algebra.FieldOfFractions<std.measure.Millisecond>
+  maximum: std.algebra.FieldOfFractions<std.measure.Millisecond>
 }
 
 type ParallelismHeadroom { ratio: ParallelismHeadroomInterval }
@@ -472,7 +352,7 @@ type ScheduleForecast {
   anchor: ForecastAnchorObservation
   assumptions: ScheduleForecastAssumptions
   nodes: List<NodeScheduleForecast>
-  critical_path: List<RoadmapNodeId>
+  critical_path: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
   calibration_population_exclusions: List<CycleTimePopulationExclusion>
   scenario_adjustment: ScenarioAdjustment
   lower_bounds: ScheduleLowerBounds
@@ -480,16 +360,16 @@ type ScheduleForecast {
 }
 
 type CalibrationGap {
-  cell: NodeSizing
-  nodes: List<RoadmapNodeId>
+  cell: gunbc.roadmap.roadmap_sizing.NodeSizing
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
 }
 
 type ForecastRefusal
   = ForecastGraphEmpty
-  | DependencyCycle { nodes: List<RoadmapNodeId> }
-  | DependencyEndpointUnknown { nodes: List<RoadmapNodeId> }
-  | NodeUnsized { nodes: List<RoadmapNodeId> }
-  | CycleTimeObservationNonPositive { nodes: List<RoadmapNodeId> }
+  | DependencyCycle { nodes: List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
+  | DependencyEndpointUnknown { nodes: List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
+  | NodeUnsized { nodes: List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
+  | CycleTimeObservationNonPositive { nodes: List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
   | NoCalibrationSample {
       gaps: List<CalibrationGap>,
       population_exclusions: List<CycleTimePopulationExclusion>,
@@ -499,7 +379,7 @@ type ForecastRefusal
   | WorkerConcurrencyCapInvalid { declared_cap: Int }
   | CalibrationHistoryRefused { refusals: List<CycleTimeHistoryRefusal> }
   | ForecastRoadmapAuthorityRefused { detail: String }
-  | ForecastBuildRefused { node: RoadmapNodeId }
+  | ForecastBuildRefused { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
   | SizingAssignmentRefused { refusals: List<SizingAssignmentRefusal> }
 
 type ScheduleForecastResult
@@ -534,95 +414,41 @@ fn no_calibration_gap_count(result: ScheduleForecastResult) -> Int {
   }
 }
 
-// SIZING IS AN INPUT TO THIS FOLD, NOT SOMETHING IT REACHES OUT FOR. Every other fact the forecast
-// consumes -- nodes, edges, observations, refusals, exclusions, the anchor -- arrives as a
-// parameter, and sizing was the exception only because it rode on the node record. Now that it is
-// derived, passing the derivation in keeps the fold total and testable: a witness supplies the
-// cells it wants to exercise, and production supplies whatever the deriver actually answered. A
-// node with no assignment is unsized to this fold, which is the same refusal the authored Unsized
-// arm used to produce.
-// THE ASSIGNMENT IS KEYED BY THE KEY THE DERIVER ANSWERED UNDER, THROUGH THE CARRIER std ALREADY
-// OWNS. A derivation is SUBJECTED to a SizingSubjectId -- gunbc.roadmap.roadmap_model node_sizing_subject_id,
-// the node's minted identity, because roadmap_node_identity_law forbids the slug as an identity
-// input. Keying by RoadmapNodeId would have derived evidence under a durable key and then matched
-// it to nodes by a mutable one, so a rename would silently break the join: the strength of a join
-// is its weakest key, and the durable one would never have participated in the lookup.
-//
-// AN ASSIGNMENT IS A std.keyed_row KeyedRow AND NOTHING NEW. The first version of this carrier was
-// a hand-rolled keyed roster -- a record of {subject, sizing}, a first-match lookup, and a local
-// duplicate-key detector. std.keyed_roster already owns that concept generically, with the typed
-// verdict this fold needs, and its carrier note states the exact property the local version was
-// reaching for: one value per key by construction, duplicate-key input REFUSES rather than
-// silently unioning. Minting a second authority for it was the failed decomposition DESIGN section
-// 2 names -- net concepts growing by re-invention -- so the roster is built through
-// keyed_roster_build and its KeyedRosterBuildDuplicateKey verdict is what refuses, rather than a
-// local checker standing where the construction carrier was available (gunbc.design_argument::fail_closed).
-//
-// THE SLUG IS NOT BANISHED, IT IS SCOPED. RoadmapNodeId remains the key of the dependency edges,
-// of the refusal payloads, and of every population this module reports, because those are the
-// graph's and the wire's vocabulary and this change does not migrate them. What it must not be is
-// the key of THIS join. So a fold filters by identity and reports by slug.
-type NodeSizingAssignment = KeyedRow<SizingSubjectId, NodeSizing>
+type NodeSizingAssignment = std.keyed_row.KeyedRow<gunbc.roadmap.roadmap_sizing.SizingSubjectId, gunbc.roadmap.roadmap_sizing.NodeSizing>
 
-fn sizing_subject_eq(a: SizingSubjectId, b: SizingSubjectId) -> Bool {
+fn sizing_subject_eq(a: gunbc.roadmap.roadmap_sizing.SizingSubjectId, b: gunbc.roadmap.roadmap_sizing.SizingSubjectId) -> Bool {
   a == b
 }
 
-fn assigned_sizing(sizings: List<NodeSizingAssignment>, subject: SizingSubjectId) -> NodeSizing? {
-  match keyed_row_find(rows: sizings, wanted_key: subject, key_eq: sizing_subject_eq) {
+fn assigned_sizing(sizings: List<NodeSizingAssignment>, subject: gunbc.roadmap.roadmap_sizing.SizingSubjectId) -> gunbc.roadmap.roadmap_sizing.NodeSizing? {
+  match std.keyed_row.keyed_row_find(rows: sizings, wanted_key: subject, key_eq: sizing_subject_eq) {
     Absent => none
     Present { value: row } => Present { value: row.value }
   }
 }
 
-// A DERIVED CELL IS ADMITTED FOR THE SUBJECT IT NAMES OR FOR NO SUBJECT AT ALL. The adapter below
-// is the seam where an answer from gunbc.roadmap.roadmap_sizing becomes a fact about a roadmap node, and it
-// is the one place a wrong answer could be rebound to the wrong node. It does not rebind: it
-// compares the subject the deriver ANSWERED UNDER against the subject the node was ASKED UNDER --
-// the same gunbc.roadmap.roadmap_model node_sizing_subject_id projection on both sides -- and a mismatch
-// produces SizingForAnotherSubject rather than an assignment.
-//
-// THIS ARM IS UNREACHABLE TODAY AND THAT IS EXACTLY WHY IT IS HERE. The stub refuses every subject,
-// so no assignment of any kind is produced; but this adapter is deliberately written to start
-// producing the moment the deriver answers, with no second edit. A positional rebind left at this
-// seam would therefore not be a dormant defect -- it would be a live defect scheduled to arrive
-// silently on the day the seam activates. The control that fires it is authorable because the
-// derivation is a PARAMETER here:
-// test.claim.roadmap.roadmap_forecast_witness.witness_a_cell_answered_for_another_subject_refuses hands
-// this function a cell carrying another node's subject and reads the refusal, and
-// witness_a_cell_answered_for_its_own_subject_is_admitted is its positive twin, so the arm is shown
-// to discriminate rather than merely to fire.
-//
-// SUBJECT FIDELITY IS THIS MODULE'S FACT; KEY UNIQUENESS IS NOT. The two refusal arms below have
-// different homes on purpose: whether a cell was answered for the node it was asked about is a
-// question only this seam can ask, while whether one key carries two values is the concept
-// std.keyed_roster owns. So the second arm carries that authority's own verdict evidence rather
-// than a locally recomputed one.
 type SizingAssignmentRefusal
-  = SizingForAnotherSubject { asked: SizingSubjectId, answered: SizingSubjectId }
+  = SizingForAnotherSubject { asked: gunbc.roadmap.roadmap_sizing.SizingSubjectId, answered: gunbc.roadmap.roadmap_sizing.SizingSubjectId }
   | SizingAssignedTwice {
-      subject: SizingSubjectId,
+      subject: gunbc.roadmap.roadmap_sizing.SizingSubjectId,
       first: NodeSizingAssignment,
       duplicate: NodeSizingAssignment,
     }
 
-// BOTH HALVES OF ONE ANSWER, reported together rather than one silently dropping the other: a fold
-// that returned only the assignments would make a wrong-subject answer indistinguishable from an
-// unsized node, and one that returned only refusals could not produce a forecast.
 type NodeSizingAdaptation {
   assignments: List<NodeSizingAssignment>
   refusals: List<SizingAssignmentRefusal>
 }
 
-fn node_sizing_adaptation(rn: RoadmapNode, d: NodeSizingDerivation) -> NodeSizingAdaptation {
-  let asked = node_sizing_subject_id(rn: rn)
+fn node_sizing_adaptation(rn: gunbc.roadmap.roadmap_model.RoadmapNode, d: NodeSizingDerivation) -> NodeSizingAdaptation {
+  let asked = gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: rn)
   match d {
-    SizingNotDerivable { subject: _, detail: _ } =>
+    gunbc.roadmap.roadmap_sizing.SizingNotDerivable { subject: _, detail: _ } =>
       NodeSizingAdaptation { assignments: [], refusals: [] }
-    SizingDerived { subject, sizing } =>
+    gunbc.roadmap.roadmap_sizing.SizingDerived { subject, sizing } =>
       if subject == asked {
         NodeSizingAdaptation {
-          assignments: [KeyedRow { row_key: subject, value: sizing }],
+          assignments: [std.keyed_row.KeyedRow { row_key: subject, value: sizing }],
           refusals: [],
         }
       } else {
@@ -634,54 +460,35 @@ fn node_sizing_adaptation(rn: RoadmapNode, d: NodeSizingDerivation) -> NodeSizin
   }
 }
 
-// THE PRODUCTION ADAPTATION, AND IT IS EMPTY TODAY. gunbc.roadmap.roadmap_sizing derive_task_sizing is a
-// stub that refuses for every subject, so this fold yields no assignments and no refusals, and the
-// forecast refuses with NodeUnsized over the whole graph. That is the declared loss, rostered as
-// gunbc.rung_drop.roadmap_sizing_authored_to_derived; it is written as a fold over the real deriver
-// rather than as a literal empty list, so the day the deriver answers this function starts
-// producing without being edited.
-// APPEND-FREE: THE TWO LISTS ARE INDEPENDENT, SO EACH IS ONE flat_map RATHER THAN A REBUILT PAIR.
-// The first form folded a NodeSizingAdaptation and rebuilt both halves with
-// concat(acc.x, one.x) on every node -- a copied accumulator, quadratic in the active node count.
-// gunbc.design_argument::how_to_work fixes that shape AT ANY N: "n is small here" is not a time-stable fact, because
-// reuse changes n. It is recorded here that this repair barely moves this fold's measured cost,
-// and that is deliberately NOT a reason to skip it -- the realized-n rebuttal is the one gunbc.design_argument::how_to_work
-// rules out by name, and leaning on it would have made a cost-shape defect part of an
-// irreducibility argument (gunbc#10994 review 68130).
-fn derived_node_sizings(nodes: List<RoadmapNode>) -> NodeSizingAdaptation {
-  let adaptations = nodes |> map(n => node_sizing_adaptation(rn: n, d: node_sizing_derivation(rn: n)))
+fn derived_node_sizings(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> NodeSizingAdaptation {
+  let adaptations = nodes |> map(n => node_sizing_adaptation(rn: n, d: gunbc.roadmap.roadmap_model.node_sizing_derivation(rn: n)))
   NodeSizingAdaptation {
     assignments: adaptations |> flat_map(a => a.assignments),
     refusals: adaptations |> flat_map(a => a.refusals),
   }
 }
 
-// LIST ORDER IS NOT AN ARBITER, AND std.keyed_roster IS WHAT SAYS SO. assigned_sizing takes the
-// first match, which is correct only if a subject appears at most once; a List does not enforce
-// that, so the population is CONSTRUCTED through keyed_roster_build before any fold reads it and a
-// repeated subject surfaces that carrier's own KeyedRosterBuildDuplicateKey verdict instead of a
-// locally invented duplicate check.
 fn duplicate_sizing_subjects(sizings: List<NodeSizingAssignment>) -> List<SizingAssignmentRefusal> {
-  match keyed_roster_build(incomings: sizings, key_eq: sizing_subject_eq) {
-    KeyedRosterBuilt { rows: _ } => []
-    KeyedRosterBuildDuplicateKey { key, first, duplicate } =>
+  match std.keyed_roster.keyed_roster_build(incomings: sizings, key_eq: sizing_subject_eq) {
+    std.keyed_roster.KeyedRosterBuilt { rows: _ } => []
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key, first, duplicate } =>
       [SizingAssignedTwice { subject: key, first: first, duplicate: duplicate }]
   }
 }
 
-fn unique_cells(cells: List<NodeSizing>) -> List<NodeSizing> {
+fn unique_cells(cells: List<gunbc.roadmap.roadmap_sizing.NodeSizing>) -> List<gunbc.roadmap.roadmap_sizing.NodeSizing> {
   cells |> fold(init: [], f: (acc, cell) =>
-    if any(acc, existing => node_sizing_eq(a: existing, b: cell)) { acc }
+    if any(acc, existing => gunbc.roadmap.roadmap_sizing.node_sizing_eq(a: existing, b: cell)) { acc }
     else { concat(acc, [cell]) }
   )
 }
 
 fn calibration_gaps(
-  nodes: List<RoadmapNode>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
   sizings: List<NodeSizingAssignment>,
   observations: List<CycleTimeObservation>,
 ) -> List<CalibrationGap> {
-  let cells = unique_cells(cells: nodes |> flat_map(n => match assigned_sizing(sizings: sizings, subject: node_sizing_subject_id(rn: n)) {
+  let cells = unique_cells(cells: nodes |> flat_map(n => match assigned_sizing(sizings: sizings, subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: n)) {
     Absent => []
     Present { value } => [value]
   }))
@@ -690,29 +497,29 @@ fn calibration_gaps(
     CalibrationRefusedNoSample { cell: missing } => [CalibrationGap {
       cell: missing,
       nodes: nodes
-        |> filter(n => match assigned_sizing(sizings: sizings, subject: node_sizing_subject_id(rn: n)) {
+        |> filter(n => match assigned_sizing(sizings: sizings, subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: n)) {
           Absent => false
-          Present { value } => node_sizing_eq(a: value, b: missing)
+          Present { value } => gunbc.roadmap.roadmap_sizing.node_sizing_eq(a: value, b: missing)
         })
         |> map(n => n.node),
     }]
   })
 }
 
-fn dependency_graph(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> CallGraph {
-  CallGraph {
-    edges: edges |> map(e => GraphEdge { caller: e.child as String, callee: e.parent as String })
+fn dependency_graph(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> std.graph.CallGraph {
+  std.graph.CallGraph {
+    edges: edges |> map(e => std.graph.GraphEdge { caller: e.child as String, callee: e.parent as String })
   }
 }
 
-fn dependency_cycle_nodes(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> List<RoadmapNodeId> {
-  graph_cycle_members(
+fn dependency_cycle_nodes(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
+  std.graph.graph_cycle_members(
     names: nodes |> map(n => n.node as String),
     graph: dependency_graph(nodes: nodes, edges: edges),
-  ) |> map(n => n as RoadmapNodeId)
+  ) |> map(n => n as gunbc.roadmap.roadmap_model.RoadmapNodeId)
 }
 
-fn unknown_dependency_endpoints(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> List<RoadmapNodeId> {
+fn unknown_dependency_endpoints(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   let ids = nodes |> map(n => n.node)
   concat(
     edges |> filter(e => !any(ids, id => id == e.child)) |> map(e => e.child),
@@ -724,41 +531,41 @@ type ForecastBound = EarliestBound | MedianBound | LatestBound
 
 fn interval_bound(interval: CycleTimeInterval, bound: ForecastBound) -> Int {
   match bound {
-    EarliestBound => millisecond_count(m: interval.minimum)
-    MedianBound => millisecond_count(m: interval.median)
-    LatestBound => millisecond_count(m: interval.maximum)
+    EarliestBound => std.measure.millisecond_count(m: interval.minimum)
+    MedianBound => std.measure.millisecond_count(m: interval.median)
+    LatestBound => std.measure.millisecond_count(m: interval.maximum)
   }
 }
 
 fn baseline_node_duration(
   interval: CycleTimeInterval,
   bound: ForecastBound,
-) -> Millisecond {
-  millisecond(count: interval_bound(interval: interval, bound: bound))
+) -> std.measure.Millisecond {
+  std.measure.millisecond(count: interval_bound(interval: interval, bound: bound))
 }
 
 type PathEstimate {
-  duration: Millisecond
-  path: List<RoadmapNodeId>
+  duration: std.measure.Millisecond
+  path: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
 }
 
 type PathEstimateResult
   = PathEstimated { estimate: PathEstimate }
-  | PathEstimateUnknown { node: RoadmapNodeId }
+  | PathEstimateUnknown { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
 fn longer_path(a: PathEstimate, b: PathEstimate) -> PathEstimate {
-  if millisecond_count(m: b.duration) > millisecond_count(m: a.duration) { b } else { a }
+  if std.measure.millisecond_count(m: b.duration) > std.measure.millisecond_count(m: a.duration) { b } else { a }
 }
 
 fn path_to_node(
-  node: RoadmapNode,
-  nodes: List<RoadmapNode>,
+  node: gunbc.roadmap.roadmap_model.RoadmapNode,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
   sizings: List<NodeSizingAssignment>,
-  edges: List<RoadmapEdge>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
   observations: List<CycleTimeObservation>,
   bound: ForecastBound,
 ) -> PathEstimateResult {
-  let cell = match assigned_sizing(sizings: sizings, subject: node_sizing_subject_id(rn: node)) {
+  let cell = match assigned_sizing(sizings: sizings, subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: node)) {
     Absent => return PathEstimateUnknown { node: node.node }
     Present { value } => value
   }
@@ -788,15 +595,15 @@ fn path_to_node(
     Present { value } => value
     Absent => {
       let parent_best = parent_estimates |> fold(
-        init: PathEstimate { duration: millisecond(count: 0), path: [] },
+        init: PathEstimate { duration: std.measure.millisecond(count: 0), path: [] },
         f: (best, result) => match result {
           PathEstimated { estimate } => longer_path(a: best, b: estimate)
           PathEstimateUnknown { node: _ } => best
         },
       )
       PathEstimated { estimate: PathEstimate {
-        duration: millisecond(
-          count: millisecond_count(m: parent_best.duration) + millisecond_count(m: baseline_node_duration(
+        duration: std.measure.millisecond(
+          count: std.measure.millisecond_count(m: parent_best.duration) + std.measure.millisecond_count(m: baseline_node_duration(
             interval: interval,
             bound: bound,
           )),
@@ -808,27 +615,27 @@ fn path_to_node(
 }
 
 type NodeForecastBuild
-  = NodeForecastBuilt { forecast: NodeScheduleForecast, median_path: List<RoadmapNodeId> }
-  | NodeForecastBuildRefused { node: RoadmapNodeId }
+  = NodeForecastBuilt { forecast: NodeScheduleForecast, median_path: List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
+  | NodeForecastBuildRefused { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
 type CriticalPathChoice {
-  median_epoch_ms: EpochMs
-  path: List<RoadmapNodeId>
+  median_epoch_ms: std.types.EpochMs
+  path: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
 }
 
-fn forecast_instant(anchor: ForecastAnchorObservation, duration: Millisecond) -> ForecastInstant {
-  ForecastInstant { epoch_ms: anchor.observed_at + millisecond_count(m: duration) }
+fn forecast_instant(anchor: ForecastAnchorObservation, duration: std.measure.Millisecond) -> ForecastInstant {
+  ForecastInstant { epoch_ms: anchor.observed_at + std.measure.millisecond_count(m: duration) }
 }
 
 fn build_node_forecast(
-  node: RoadmapNode,
-  nodes: List<RoadmapNode>,
+  node: gunbc.roadmap.roadmap_model.RoadmapNode,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
   sizings: List<NodeSizingAssignment>,
-  edges: List<RoadmapEdge>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
   observations: List<CycleTimeObservation>,
   anchor: ForecastAnchorObservation,
 ) -> NodeForecastBuild {
-  let cell = match assigned_sizing(sizings: sizings, subject: node_sizing_subject_id(rn: node)) {
+  let cell = match assigned_sizing(sizings: sizings, subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: node)) {
     Absent => return NodeForecastBuildRefused { node: node.node }
     Present { value } => value
   }
@@ -880,14 +687,14 @@ fn dependency_completion_lower_bound(nodes: List<NodeScheduleForecast>, anchor: 
 fn total_work_duration(
   nodes: List<NodeScheduleForecast>,
   bound: ForecastBound,
-) -> Millisecond {
+) -> std.measure.Millisecond {
   let total = nodes |> fold(init: 0, f: (acc, node) =>
-    acc + millisecond_count(m: baseline_node_duration(
+    acc + std.measure.millisecond_count(m: baseline_node_duration(
       interval: node.calibrated_cycle_time,
       bound: bound,
     ))
   )
-  millisecond(count: total)
+  std.measure.millisecond(count: total)
 }
 
 fn total_work(
@@ -905,9 +712,9 @@ fn critical_path_minimum(
   anchor: ForecastAnchorObservation,
 ) -> CriticalPathMinimum {
   CriticalPathMinimum { duration: DurationEstimateInterval {
-    minimum: millisecond(count: bound.earliest.epoch_ms - anchor.observed_at),
-    median: millisecond(count: bound.median.epoch_ms - anchor.observed_at),
-    maximum: millisecond(count: bound.latest.epoch_ms - anchor.observed_at),
+    minimum: std.measure.millisecond(count: bound.earliest.epoch_ms - anchor.observed_at),
+    median: std.measure.millisecond(count: bound.median.epoch_ms - anchor.observed_at),
+    maximum: std.measure.millisecond(count: bound.latest.epoch_ms - anchor.observed_at),
   } }
 }
 
@@ -919,9 +726,9 @@ fn capacity_constrained_minimum(
 ) -> CapacityConstrainedMinimum {
   CapacityConstrainedMinimum {
     duration: DurationEstimateInterval {
-      minimum: millisecond(count: if millisecond_count(m: critical.duration.minimum) > (millisecond_count(m: total.duration.minimum) + worker_cap - 1) / worker_cap { millisecond_count(m: critical.duration.minimum) as Int } else { (millisecond_count(m: total.duration.minimum) + worker_cap - 1) / worker_cap }),
-      median: millisecond(count: if millisecond_count(m: critical.duration.median) > (millisecond_count(m: total.duration.median) + worker_cap - 1) / worker_cap { millisecond_count(m: critical.duration.median) as Int } else { (millisecond_count(m: total.duration.median) + worker_cap - 1) / worker_cap }),
-      maximum: millisecond(count: if millisecond_count(m: critical.duration.maximum) > (millisecond_count(m: total.duration.maximum) + worker_cap - 1) / worker_cap { millisecond_count(m: critical.duration.maximum) as Int } else { (millisecond_count(m: total.duration.maximum) + worker_cap - 1) / worker_cap }),
+      minimum: std.measure.millisecond(count: if std.measure.millisecond_count(m: critical.duration.minimum) > (std.measure.millisecond_count(m: total.duration.minimum) + worker_cap - 1) / worker_cap { std.measure.millisecond_count(m: critical.duration.minimum) as Int } else { (std.measure.millisecond_count(m: total.duration.minimum) + worker_cap - 1) / worker_cap }),
+      median: std.measure.millisecond(count: if std.measure.millisecond_count(m: critical.duration.median) > (std.measure.millisecond_count(m: total.duration.median) + worker_cap - 1) / worker_cap { std.measure.millisecond_count(m: critical.duration.median) as Int } else { (std.measure.millisecond_count(m: total.duration.median) + worker_cap - 1) / worker_cap }),
+      maximum: std.measure.millisecond(count: if std.measure.millisecond_count(m: critical.duration.maximum) > (std.measure.millisecond_count(m: total.duration.maximum) + worker_cap - 1) / worker_cap { std.measure.millisecond_count(m: critical.duration.maximum) as Int } else { (std.measure.millisecond_count(m: total.duration.maximum) + worker_cap - 1) / worker_cap }),
     },
     under_belt_slot_occupancy: belt_slot_occupancy,
   }
@@ -940,16 +747,16 @@ fn completion_lower_bound_from_duration(
 
 fn parallelism_headroom(total: TotalWork, critical: CriticalPathMinimum) -> ParallelismHeadroom {
   ParallelismHeadroom { ratio: ParallelismHeadroomInterval {
-    minimum: FieldOfFractions { num: total.duration.minimum, denom: critical.duration.minimum },
-    median: FieldOfFractions { num: total.duration.median, denom: critical.duration.median },
-    maximum: FieldOfFractions { num: total.duration.maximum, denom: critical.duration.maximum },
+    minimum: std.algebra.FieldOfFractions { num: total.duration.minimum, denom: critical.duration.minimum },
+    median: std.algebra.FieldOfFractions { num: total.duration.median, denom: critical.duration.median },
+    maximum: std.algebra.FieldOfFractions { num: total.duration.maximum, denom: critical.duration.maximum },
   } }
 }
 
 fn schedule_forecast(
-  nodes: List<RoadmapNode>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
   sizings: List<NodeSizingAssignment>,
-  edges: List<RoadmapEdge>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
   observations: List<CycleTimeObservation>,
   history_refusals: List<CycleTimeHistoryRefusal>,
   population_exclusions: List<CycleTimePopulationExclusion>,
@@ -958,9 +765,9 @@ fn schedule_forecast(
 ) -> ScheduleForecastResult {
   let cycles = dependency_cycle_nodes(nodes: nodes, edges: edges)
   let unknown_endpoints = unknown_dependency_endpoints(nodes: nodes, edges: edges)
-  let unsized = nodes |> filter(n => match assigned_sizing(sizings: sizings, subject: node_sizing_subject_id(rn: n)) { Absent => true Present { value: _ } => false }) |> map(n => n.node)
+  let unsized = nodes |> filter(n => match assigned_sizing(sizings: sizings, subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: n)) { Absent => true Present { value: _ } => false }) |> map(n => n.node)
   let non_positive_observation_nodes = observations
-    |> filter(observation => millisecond_count(m: observation.cycle_time) <= 0)
+    |> filter(observation => std.measure.millisecond_count(m: observation.cycle_time) <= 0)
     |> fold(init: [], f: (located, observation) =>
       if any(located, node => node == observation.node) { located }
       else { append(located, items: [observation.node]) }
@@ -1056,22 +863,18 @@ fn schedule_forecast(
   } }
 }
 
-// THE FORECAST'S PLAN IS A PARAMETER. The accepted set and the withheld set are carried BY the
-// projection -- fields the authority fills from one history load -- so the fold reads both from
-// the plan it was handed rather than re-deriving them from the public carrier. That is
-// what makes a caller-supplied plan forecastable at all: a second read would have answered about
-// the public roadmap while the nodes came from the caller's.
 fn roadmap_schedule_forecast_over(
-  plan: RoadmapAuthorityProjection,
+  plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender,
   assumptions: ScheduleForecastAssumptions,
   anchor: ForecastAnchorObservation,
 ) -> ScheduleForecastResult {
   match plan {
-    RoadmapAuthorityProjectionRefused { detail: detail } =>
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: detail } =>
       ScheduleForecastRefused { refusals: [ForecastRoadmapAuthorityRefused { detail: detail }] }
-    RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
-      let builds = roadmap_cycle_time_observation_builds()
-      let active_nodes = active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld)
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
+      let builds = roadmap_cycle_time_observation_builds_over(render: render)
+      let active_nodes = gunbc.roadmap.roadmap_authority.active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld)
       let adaptation = derived_node_sizings(nodes: active_nodes)
       if count(adaptation.refusals) > 0 {
         ScheduleForecastRefused {
@@ -1081,7 +884,7 @@ fn roadmap_schedule_forecast_over(
         schedule_forecast(
           nodes: active_nodes,
           sizings: adaptation.assignments,
-          edges: active_roadmap_edges_for_accepted(accepted: accepted, withheld: withheld),
+          edges: gunbc.roadmap.roadmap_authority.active_roadmap_edges_for_accepted(accepted: accepted, withheld: withheld),
           observations: accepted_cycle_time_observations(builds: builds),
           history_refusals: cycle_time_history_refusals(builds: builds),
           population_exclusions: cycle_time_population_exclusions(builds: builds),
@@ -1096,8 +899,22 @@ fn live_roadmap_schedule_forecast(
   assumptions: ScheduleForecastAssumptions,
   anchor: ForecastAnchorObservation,
 ) -> ScheduleForecastResult {
+  roadmap_schedule_forecast_from_render(
+    render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(
+      read: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read()),
+    assumptions: assumptions,
+    anchor: anchor,
+  )
+}
+
+fn roadmap_schedule_forecast_from_render(
+  render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender,
+  assumptions: ScheduleForecastAssumptions,
+  anchor: ForecastAnchorObservation,
+) -> ScheduleForecastResult {
   roadmap_schedule_forecast_over(
-    plan: roadmap_plan_projection(),
+    plan: gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_over_render(render: render),
+    render: render,
     assumptions: assumptions,
     anchor: anchor,
   )

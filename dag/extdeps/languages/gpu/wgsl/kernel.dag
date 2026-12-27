@@ -1,39 +1,26 @@
 module extdeps.languages.gpu.wgsl.kernel
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.communication.medium { Medium, Lossless }
-import std.types { NonEmptyStr, Int, List, Float, String, Bool }
-import std.error_primitives { pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_float }
-import extdeps.languages.simd.kernel {
-  relu_mul_add_wire_op_codes,
-  elemwise_mul_wire_op_code,
-  elemwise_add_wire_op_code,
-  elemwise_relu_wire_op_code,
-}
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/WGSL/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.gpu.wgsl.kernel",
       decl_name: "wgsl_relu_mul_add_int_kernel_source",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data wgsl_kernel_target_medium_name: NonEmptyStr = "wgsl-compute-relu-mul-add"
+data wgsl_kernel_target_medium_name: std.types.NonEmptyStr = "wgsl-compute-relu-mul-add"
 
 data wgsl_relu_mul_add_int_kernel_source: String = "@group(0) @binding(0) var<storage, read> a: array<i32>;\n@group(0) @binding(1) var<storage, read> b: array<i32>;\n@group(0) @binding(2) var<storage, read> c: array<i32>;\n@group(0) @binding(3) var<storage, read_write> result: array<i32>;\n@compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) {\n  let i = gid.x;\n  result[i] = max(a[i] * b[i] + c[i], 0);\n}\n"
 
@@ -44,10 +31,10 @@ type WgslKernelEmitSurface {
   workgroup_size: Int
 }
 
-fn wgsl_kernel_medium(surface: WgslKernelEmitSurface) -> Medium<WgslKernelEmitSurface> {
-  Medium {
+fn wgsl_kernel_medium(surface: WgslKernelEmitSurface) -> extdeps.communication.medium.Medium<WgslKernelEmitSurface> {
+  extdeps.communication.medium.Medium {
     carried: surface
-    fidelity: Lossless
+    fidelity: extdeps.communication.medium.Lossless
   }
 }
 
@@ -64,9 +51,9 @@ fn witness_wgsl_relu_mul_add_kernel_surface_shape() -> Bool {
 }
 
 fn witness_wgsl_reuses_simd_op_code_authority() -> Bool {
-  relu_mul_add_wire_op_codes.length() == 3
-    && match relu_mul_add_wire_op_codes.first() {
-      Present { value: c0 } => c0 == elemwise_mul_wire_op_code
+  extdeps.languages.simd.kernel.relu_mul_add_wire_op_codes.length() == 3
+    && match extdeps.languages.simd.kernel.relu_mul_add_wire_op_codes.first() {
+      Present { value: c0 } => c0 == extdeps.languages.simd.kernel.elemwise_mul_wire_op_code
       Absent => false
     }
 }
@@ -83,64 +70,64 @@ fn witness_wgsl_float_kernel_source_shape() -> Bool {
 }
 
 fn wgsl_relu_mul_add_int_kernel_execute(
-  op_codes: List<Int>,
-  a: List<Int>,
-  b: List<Int>,
-  c: List<Int>
-) -> List<Int> {
-  [pure_dag_seam_unreachable_int()]
+  op_codes: std.types.List<Int>,
+  a: std.types.List<Int>,
+  b: std.types.List<Int>,
+  c: std.types.List<Int>
+) -> std.types.List<Int> {
+  [std.error_primitives.pure_dag_seam_unreachable_int()]
 }
 
 fn wgsl_relu_mul_add_float_kernel_execute(
-  op_codes: List<Int>,
-  a: List<Float>,
-  b: List<Float>,
-  c: List<Float>
-) -> List<Float> {
-  [pure_dag_seam_unreachable_float()]
+  op_codes: std.types.List<Int>,
+  a: std.types.List<Float>,
+  b: std.types.List<Float>,
+  c: std.types.List<Float>
+) -> std.types.List<Float> {
+  [std.error_primitives.pure_dag_seam_unreachable_float()]
 }
 
-data wgsl_kernel_int_execution_host_realization_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data wgsl_kernel_int_execution_host_realization_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.languages.gpu.wgsl.kernel",
     decl_name: "wgsl_relu_mul_add_int_kernel_execute",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data wgsl_kernel_float_execution_host_realization_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data wgsl_kernel_float_execution_host_realization_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.languages.gpu.wgsl.kernel",
     decl_name: "wgsl_relu_mul_add_float_kernel_execute",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 
-data wgsl_relu_mul_add_int_kernel_source_grammar_scaffold_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data wgsl_relu_mul_add_int_kernel_source_grammar_scaffold_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.languages.gpu.wgsl.kernel",
     decl_name: "wgsl_relu_mul_add_int_kernel_source",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data wgsl_relu_mul_add_float_kernel_source_grammar_scaffold_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data wgsl_relu_mul_add_float_kernel_source_grammar_scaffold_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.languages.gpu.wgsl.kernel",
     decl_name: "wgsl_relu_mul_add_float_kernel_source",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 fn witness_wgsl_kernel_sources_grammar_scaffold_documented() -> Bool {
   match wgsl_relu_mul_add_int_kernel_source_grammar_scaffold_marker {
-    Scaffold { dissolves_to: _, bind: _ } => match wgsl_relu_mul_add_float_kernel_source_grammar_scaffold_marker {
-      Scaffold { dissolves_to: _, bind: _ } => true
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => match wgsl_relu_mul_add_float_kernel_source_grammar_scaffold_marker {
+      std.disposition.Scaffold { dissolves_to: _, bind: _ } => true
       Terminal { reason: _ } => false
     }
     Terminal { reason: _ } => false

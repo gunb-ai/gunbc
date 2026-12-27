@@ -1,89 +1,41 @@
 module gunbc.bmc.bmc_implementation_dispatch
 
-import std.types { List, NonEmptyStr }
-import std.credentials { FactoryLogin }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcFirmwareFamily, BmcProtocol, OpenBmc, SupermicroAten }
-import extdeps.bmc.openbmc {
-  HostStorageBlind,
-  RedfishHostStorageVisibility,
-  openbmc_factory_login,
-  openbmc_redfish_host_storage_visibility,
-  openbmc_supported_protocols,
-}
-import extdeps.bmc.megarac { megarac_factory_login, megarac_supported_protocols_floor }
-import extdeps.bmc.supermicro {
-  supermicro_factory_username,
-  supermicro_factory_password_form,
-  supermicro_unique_password_authority,
-  supermicro_supported_protocols_floor,
-}
 
-// THE DISPATCH THAT SELECTS AN IMPLEMENTATION IS ITSELF REALIZATION (gunbc.design_argument::single_authority), so it sits
-// here, peripheral to both implementation authorities, and neither extdeps.bmc.openbmc nor
-// extdeps.bmc.megarac imports the other or matches on BmcFirmwareFamily. gunbc#9678 added the
-// AmiMegaRac arms to three family-keyed functions INSIDE extdeps.bmc.openbmc, and made the
-// OpenBMC module import the MegaRAC one — the 'a Chrome change must not require editing
-// Safari's module' violation named in gunbc.design_argument::single_authority, and the reason those functions now live here.
-// Each is an exhaustive match, so a third implementation refuses to compile here and nowhere
-// else; that is the census. The rotation route is NOT a family-keyed fold and does not live here:
-// committed evidence contradicts any family-grain answer (an IPMI user-management rotation executed
-// on one MegaRAC build, a Redfish read and no account write on another), so it is a sealed standing
-// bound to one controller, one firmware build and its evidence, in
-// gunbc.machine_intake.bmc_rotation_route BmcRotationRouteStanding. Every arm returns what its implementation module CITES at the
-// family grain: MegaRAC's published admin/admin default and IPMI-only protocol floor come from
-// extdeps.bmc.megarac, whose scope note explains why Redfish presence is a build-scoped fact
-// carried on the build binding, never here.
-// A FAMILY EITHER PUBLISHES ONE FACTORY LOGIN OR FIXES ONLY THE USERNAME. Supermicro ships a per-unit
-// password on the board's sticker (extdeps.bmc.supermicro supermicro_unique_password_authority), so its
-// family-grain answer names the username, the password's published form and the authority, and carries
-// no password: the credential itself is the operator-held inventory row keyed by the BMC MAC
-// (gunbc.machine_intake.bmc_operator_credential_inventory), never a family fact.
 type BmcFactoryLoginStanding
-  = FactoryLoginPublished { login: FactoryLogin }
-  | FactoryLoginPerUnit { username: NonEmptyStr, password_form: NonEmptyStr, authority: ExternalAuthority }
+  = FactoryLoginPublished { login: std.credentials.FactoryLogin }
+  | FactoryLoginPerUnit { username: std.types.NonEmptyStr, password_form: std.types.NonEmptyStr, authority: extdeps.external_authority.ExternalAuthority }
 
-fn bmc_firmware_factory_login(family: BmcFirmwareFamily) -> BmcFactoryLoginStanding {
+fn bmc_firmware_factory_login(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> BmcFactoryLoginStanding {
   match family {
-    OpenBmc => FactoryLoginPublished { login: openbmc_factory_login }
-    AmiMegaRac => FactoryLoginPublished { login: megarac_factory_login }
-    SupermicroAten => FactoryLoginPerUnit { username: supermicro_factory_username, password_form: supermicro_factory_password_form, authority: supermicro_unique_password_authority }
+    extdeps.bmc.endpoint.OpenBmc => FactoryLoginPublished { login: extdeps.bmc.openbmc.openbmc_factory_login }
+    extdeps.bmc.endpoint.AmiMegaRac => FactoryLoginPublished { login: extdeps.bmc.megarac.megarac_factory_login }
+    extdeps.bmc.endpoint.SupermicroAten => FactoryLoginPerUnit { username: extdeps.bmc.supermicro.supermicro_factory_username, password_form: extdeps.bmc.supermicro.supermicro_factory_password_form, authority: extdeps.bmc.supermicro.supermicro_unique_password_authority }
   }
 }
 
-// THE ACCOUNT THE FACTORY LOGIN NAMES, published or per-unit: the account a first rotation writes.
-fn bmc_firmware_factory_account(family: BmcFirmwareFamily) -> NonEmptyStr {
+fn bmc_firmware_factory_account(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.NonEmptyStr {
   match bmc_firmware_factory_login(family: family) {
     FactoryLoginPublished { login: l } => l.username
     FactoryLoginPerUnit { username: u, password_form: _, authority: _ } => u
   }
 }
 
-fn bmc_firmware_supported_protocols(family: BmcFirmwareFamily) -> List<BmcProtocol> {
+fn bmc_firmware_supported_protocols(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.List<extdeps.bmc.endpoint.BmcProtocol> {
   match family {
-    OpenBmc => openbmc_supported_protocols
-    AmiMegaRac => megarac_supported_protocols_floor
-    SupermicroAten => supermicro_supported_protocols_floor
+    extdeps.bmc.endpoint.OpenBmc => extdeps.bmc.openbmc.openbmc_supported_protocols
+    extdeps.bmc.endpoint.AmiMegaRac => extdeps.bmc.megarac.megarac_supported_protocols_floor
+    extdeps.bmc.endpoint.SupermicroAten => extdeps.bmc.supermicro.supermicro_supported_protocols_floor
   }
 }
 
-// FAMILY-FLOOR answer for MegaRAC, matching megarac_supported_protocols_floor:
-// Redfish presence is per ODM build, so the family-grain guarantee on Redfish
-// host-storage enumeration is none — blind. A build that ships Redfish answers
-// at its own build grain. (Row moved here from extdeps.bmc.openbmc, where
-// gunbc#9678 first authored it, because it is a MegaRAC fact and the OpenBMC
-// module is not its home.)
-data megarac_host_storage_visibility_floor: RedfishHostStorageVisibility = HostStorageBlind
+data megarac_host_storage_visibility_floor: extdeps.bmc.openbmc.RedfishHostStorageVisibility = extdeps.bmc.openbmc.HostStorageBlind
 
-// FAMILY-FLOOR answer for Supermicro: Systems/1/Storage is licence-gated (DCMS), so at the family grain
-// the host's storage is not enumerable over Redfish; on 01.52.25 with only the OOB licence active it
-// answers 403 SMC.1.0.OemLicenseNotPassed (gunbc.machine_intake.supermicro_bmc_reading).
-data supermicro_host_storage_visibility_floor: RedfishHostStorageVisibility = HostStorageBlind
+data supermicro_host_storage_visibility_floor: extdeps.bmc.openbmc.RedfishHostStorageVisibility = extdeps.bmc.openbmc.HostStorageBlind
 
-fn bmc_firmware_host_storage_visibility(family: BmcFirmwareFamily) -> RedfishHostStorageVisibility {
+fn bmc_firmware_host_storage_visibility(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> extdeps.bmc.openbmc.RedfishHostStorageVisibility {
   match family {
-    OpenBmc => openbmc_redfish_host_storage_visibility
-    AmiMegaRac => megarac_host_storage_visibility_floor
-    SupermicroAten => supermicro_host_storage_visibility_floor
+    extdeps.bmc.endpoint.OpenBmc => extdeps.bmc.openbmc.openbmc_redfish_host_storage_visibility
+    extdeps.bmc.endpoint.AmiMegaRac => megarac_host_storage_visibility_floor
+    extdeps.bmc.endpoint.SupermicroAten => supermicro_host_storage_visibility_floor
   }
 }

@@ -1,94 +1,72 @@
 module test.claim.serving.serving_host_memory_witness
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, token_count,
-  kibibyte, kibibyte_to_byte_size, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size,
-  gibibyte_count,
-}
-import gunbc.host.host_memory_carrier { HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
-import gunbc.serving.serving_host_memory {
-  ServingMemoryReading, ServingMemoryRead, ServingMemoryUnread,
-  ServingEngineMemory, ServingDedicatedHostMemory,
-  ServingMemoryVerdict, ServingMemoryEngineSwapOverBound, ServingMemoryOversubscribed, ServingMemoryEngineOverCap,
-  ServingMemoryUndetermined, ServingMemoryFits,
-  serving_host_memory_verdict, serving_engine_cache_allowance, engine_warm_sessions, conversation_snapshot_bytes,
-  strata_iq3_s_snapshot_cost, host_6ce85c_serving_memory_observed, host_6ce85c_engine_as_launched,
-  srv1_vllm_engine_memory, srv3_strata_engine_memory, srv4_serving_engine_memory, serving_engine_missing,
-  srv1_lmcache_l1_configured, srv1_lmcache_l1_bytes, srv1_replica_container_memory_cap, serving_reading_bytes_or_zero,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn shm_gib(n: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: n))
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn shm_gib(n: Nat) -> ByteSize {
-  gibibyte_to_byte_size(g: gibibyte(count: n))
+fn shm_read(b: std.measure.ByteSize) -> gunbc.serving.serving_host_memory.ServingMemoryReading {
+  gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: b, provenance: "witness fixture" as std.types.NonEmptyStr }
 }
 
-fn shm_read(b: ByteSize) -> ServingMemoryReading {
-  ServingMemoryRead { bytes: b, provenance: "witness fixture" as NonEmptyStr }
+fn is_may_swap(v: gunbc.serving.serving_host_memory.ServingMemoryVerdict) -> Bool {
+  match v { gunbc.serving.serving_host_memory.ServingMemoryEngineSwapOverBound { engine: _, swap_cap: _, bound: _ } => true  _ => false }
 }
 
-fn is_may_swap(v: ServingMemoryVerdict) -> Bool {
-  match v { ServingMemoryEngineSwapOverBound { engine: _, swap_cap: _, bound: _ } => true  _ => false }
+fn is_oversubscribed(v: gunbc.serving.serving_host_memory.ServingMemoryVerdict) -> Bool {
+  match v { gunbc.serving.serving_host_memory.ServingMemoryOversubscribed { committed_at_least: _, usable_ram: _ } => true  _ => false }
 }
 
-fn is_oversubscribed(v: ServingMemoryVerdict) -> Bool {
-  match v { ServingMemoryOversubscribed { committed_at_least: _, usable_ram: _ } => true  _ => false }
+fn is_over_cap(v: gunbc.serving.serving_host_memory.ServingMemoryVerdict) -> Bool {
+  match v { gunbc.serving.serving_host_memory.ServingMemoryEngineOverCap { engine: _ } => true  _ => false }
 }
 
-fn is_over_cap(v: ServingMemoryVerdict) -> Bool {
-  match v { ServingMemoryEngineOverCap { engine: _ } => true  _ => false }
+fn is_undetermined(v: gunbc.serving.serving_host_memory.ServingMemoryVerdict) -> Bool {
+  match v { gunbc.serving.serving_host_memory.ServingMemoryUndetermined { missing: _ } => true  _ => false }
 }
 
-fn is_undetermined(v: ServingMemoryVerdict) -> Bool {
-  match v { ServingMemoryUndetermined { missing: _ } => true  _ => false }
+fn is_present_count(x: std.nat.Nat?, n: std.nat.Nat) -> Bool {
+  match x { std.optional.Present { value: v } => v == n  std.optional.Absent => false }
 }
 
-fn is_present_count(x: Nat?, n: Nat) -> Bool {
-  match x { Present { value: v } => v == n  Absent => false }
+fn is_absent_count(x: std.nat.Nat?) -> Bool {
+  match x { std.optional.Present { value: _ } => false  std.optional.Absent => true }
 }
 
-fn is_absent_count(x: Nat?) -> Bool {
-  match x { Present { value: _ } => false  Absent => true }
+fn is_fits(v: gunbc.serving.serving_host_memory.ServingMemoryVerdict) -> Bool {
+  match v { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false }
 }
 
-fn is_fits(v: ServingMemoryVerdict) -> Bool {
-  match v { ServingMemoryFits { spare: _ } => true  _ => false }
-}
-
-// h11 with every engine's swap cap set to zero and nothing else changed.
-fn h11_without_swap() -> ServingDedicatedHostMemory {
-  let h = host_6ce85c_serving_memory_observed
-  ServingDedicatedHostMemory {
+fn h11_without_swap() -> gunbc.serving.serving_host_memory.ServingDedicatedHostMemory {
+  let h = gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed
+  gunbc.serving.serving_host_memory.ServingDedicatedHostMemory {
     host: h.host,
     usable_ram: h.usable_ram,
     overhead: h.overhead,
     shared_resident: h.shared_resident,
     swap_bound: h.swap_bound,
-    engines: map(h.engines, e => ServingEngineMemory {
-      name: e.name, memory_cap: e.memory_cap, memory_max: e.memory_max, swap_cap: shm_read(b: byte_size(count: 0)), base: e.base,
+    engines: map(h.engines, e => gunbc.serving.serving_host_memory.ServingEngineMemory {
+      name: e.name, memory_cap: e.memory_cap, memory_max: e.memory_max, swap_cap: shm_read(b: std.measure.byte_size(count: 0)), base: e.base,
       conversation_cache: e.conversation_cache, conversation_slots: e.conversation_slots,
     }),
   }
 }
 
-fn fixture_engine(name: String, cache: ByteSize, base: ServingMemoryReading) -> ServingEngineMemory {
-  ServingEngineMemory {
-    name: name as NonEmptyStr, memory_cap: shm_read(b: shm_gib(n: 12)), memory_max: shm_read(b: shm_gib(n: 12)), swap_cap: shm_read(b: byte_size(count: 0)), base: base,
-    conversation_cache: shm_read(b: cache), conversation_slots: Present { value: 6 },
+fn fixture_engine(name: String, cache: std.measure.ByteSize, base: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_host_memory.ServingEngineMemory {
+  gunbc.serving.serving_host_memory.ServingEngineMemory {
+    name: name as std.types.NonEmptyStr, memory_cap: shm_read(b: shm_gib(n: 12)), memory_max: shm_read(b: shm_gib(n: 12)), swap_cap: shm_read(b: std.measure.byte_size(count: 0)), base: base,
+    conversation_cache: shm_read(b: cache), conversation_slots: std.optional.Present { value: 6 },
   }
 }
 
-// A four-engine h11 with every figure read: 12 GiB caps, no swap, a 6 GiB base and a given cache each.
-fn h11_four_engines(cache: ByteSize, base: ServingMemoryReading) -> ServingDedicatedHostMemory {
-  let h = host_6ce85c_serving_memory_observed
-  ServingDedicatedHostMemory {
+fn h11_four_engines(cache: std.measure.ByteSize, base: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_host_memory.ServingDedicatedHostMemory {
+  let h = gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed
+  gunbc.serving.serving_host_memory.ServingDedicatedHostMemory {
     host: h.host,
     usable_ram: h.usable_ram,
-    overhead: HostFixedOverheadAllowance { bytes: shm_gib(n: 4), reason: "witness fixture" as NonEmptyStr },
+    overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: shm_gib(n: 4), reason: "witness fixture" as std.types.NonEmptyStr },
     shared_resident: h.shared_resident,
     swap_bound: h.swap_bound,
     engines: [
@@ -98,98 +76,75 @@ fn h11_four_engines(cache: ByteSize, base: ServingMemoryReading) -> ServingDedic
   }
 }
 
-// THE RULE FIRES ON WHAT RUNS TODAY: h11's engines are each allowed 32 GiB of swap, past the 2 GiB bound.
 test fn witness_h11_as_launched_is_refused_for_swap() -> Bool {
-  is_may_swap(v: serving_host_memory_verdict(h: host_6ce85c_serving_memory_observed))
+  is_may_swap(v: gunbc.serving.serving_host_memory.serving_host_memory_verdict(h: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed))
 }
 
-// WITH SWAP REMOVED, THE SAME LAYOUT IS OVER BUDGET: six 16 GiB caps plus the 47 GiB locked weights exceed
-// 110 GiB, and that is shown while the host overhead and engine bases are still unread.
 test fn witness_h11_without_swap_is_oversubscribed() -> Bool {
-  is_oversubscribed(v: serving_host_memory_verdict(h: h11_without_swap()))
+  is_oversubscribed(v: gunbc.serving.serving_host_memory.serving_host_memory_verdict(h: h11_without_swap()))
 }
 
 test fn witness_four_engine_layout_fits_and_its_overfull_twin_does_not() -> Bool {
-  is_fits(v: serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 5), base: shm_read(b: shm_gib(n: 6)))))
-    && is_over_cap(v: serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 7), base: shm_read(b: shm_gib(n: 6)))))
+  is_fits(v: gunbc.serving.serving_host_memory.serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 5), base: shm_read(b: shm_gib(n: 6)))))
+    && is_over_cap(v: gunbc.serving.serving_host_memory.serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 7), base: shm_read(b: shm_gib(n: 6)))))
 }
 
-// A LAYOUT THAT WOULD FIT IS NOT CALLED FITS WHILE A FIGURE IT STANDS ON IS UNREAD.
 test fn witness_unread_base_is_undetermined_not_fits() -> Bool {
-  is_undetermined(v: serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 5), base: ServingMemoryUnread { reason: "base unread" as NonEmptyStr })))
+  is_undetermined(v: gunbc.serving.serving_host_memory.serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 5), base: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "base unread" as std.types.NonEmptyStr })))
 }
 
-// FEWER ENGINES, MORE CACHE EACH; TOO MANY ENGINES, NONE. With h11's RAM and locked weights, a 4 GiB host
-// allowance and an 8 GiB engine base: six engines leave under 2 GiB each, four leave over 5 GiB, and a 10
-// GiB base leaves six engines nothing at all.
 test fn witness_cache_allowance_trades_engines_for_warm_sessions() -> Bool {
-  let ram = kibibyte_to_byte_size(k: kibibyte(count: 115192288))
-  let shared = host_6ce85c_serving_memory_observed.shared_resident
-  let six = serving_engine_cache_allowance(usable_ram: ram, overhead: shm_gib(n: 4), shared_resident: shared, engines: 6, base: shm_gib(n: 8))
-  let four = serving_engine_cache_allowance(usable_ram: ram, overhead: shm_gib(n: 4), shared_resident: shared, engines: 4, base: shm_gib(n: 8))
-  let no_cache = serving_engine_cache_allowance(usable_ram: ram, overhead: shm_gib(n: 4), shared_resident: shared, engines: 6, base: shm_gib(n: 10))
+  let ram = std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 115192288))
+  let shared = gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.shared_resident
+  let six = gunbc.serving.serving_host_memory.serving_engine_cache_allowance(usable_ram: ram, overhead: shm_gib(n: 4), shared_resident: shared, engines: 6, base: shm_gib(n: 8))
+  let four = gunbc.serving.serving_host_memory.serving_engine_cache_allowance(usable_ram: ram, overhead: shm_gib(n: 4), shared_resident: shared, engines: 4, base: shm_gib(n: 8))
+  let no_cache = gunbc.serving.serving_host_memory.serving_engine_cache_allowance(usable_ram: ram, overhead: shm_gib(n: 4), shared_resident: shared, engines: 6, base: shm_gib(n: 10))
   match six {
-    Absent => false
-    Present { value: s } =>
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
       match four {
-        Absent => false
-        Present { value: f } =>
-          byte_size_count(b: s) < byte_size_count(b: shm_gib(n: 2)) && byte_size_count(b: f) > byte_size_count(b: shm_gib(n: 5))
-            && (match no_cache { Absent => true  Present { value: _ } => false })
+        std.optional.Absent => false
+        std.optional.Present { value: f } =>
+          std.measure.byte_size_count(b: s) < std.measure.byte_size_count(b: shm_gib(n: 2)) && std.measure.byte_size_count(b: f) > std.measure.byte_size_count(b: shm_gib(n: 5))
+            && (match no_cache { std.optional.Absent => true  std.optional.Present { value: _ } => false })
       }
   }
 }
 
-// AN 8 GiB, 6-SLOT ENGINE KEEPS FIVE 80K SESSIONS WARM AND THREE 176K ONES.
 test fn witness_warm_sessions_of_an_h11_engine() -> Bool {
-  let e = host_6ce85c_engine_as_launched(bus: "87")
-  is_present_count(x: engine_warm_sessions(e: e, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 80000)), n: 5)
-    && is_present_count(x: engine_warm_sessions(e: e, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 176183)), n: 3)
+  let e = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: "87")
+  is_present_count(x: gunbc.serving.serving_host_memory.engine_warm_sessions(e: e, cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost, context: std.measure.token_count(count: 80000)), n: 5)
+    && is_present_count(x: gunbc.serving.serving_host_memory.engine_warm_sessions(e: e, cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost, context: std.measure.token_count(count: 176183)), n: 3)
 }
 
-// THE SNAPSHOT COST IS AN UPPER ENVELOPE OF WHAT THE ENGINE ACTUALLY PARKED (the four h11 log readings).
 test fn witness_snapshot_cost_covers_observed_parks() -> Bool {
-  let cost = strata_iq3_s_snapshot_cost
-  byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: token_count(count: 5701))) >= 405726684
-    && byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: token_count(count: 28477))) >= 729581564
-    && byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: token_count(count: 65410))) >= 1299665064
-    && byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: token_count(count: 176183))) >= 2420042020
+  let cost = gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost
+  std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: std.measure.token_count(count: 5701))) >= 405726684
+    && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: std.measure.token_count(count: 28477))) >= 729581564
+    && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: std.measure.token_count(count: 65410))) >= 1299665064
+    && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: std.measure.token_count(count: 176183))) >= 2420042020
 }
 
-// THE SHARED-HOST ROWS NAME WHAT IS UNREAD, AND AN UNREAD CACHE KEEPS NOTHING WARM; srv4's row is read in
-// full, and srv3 now reads three of its six figures after the 2026-11-09 mmap+cap hand change (the service MemoryHigh
-// cap, the conversation cache, the slots) and states the remaining two -- the base (derived from the live batch-8
-// anon total, the loaded-and-idle anon being the read obligation) and the swap limit (the no-swap convention taken
-// from srv4/h11) -- as bets with read obligations, not gaps, so nothing in srv3's row is left unread. srv1 still
-// names one unread figure.
+fn layout_engine_reads_every_figure(e: gunbc.serving.serving_host_memory.ServingEngineMemory?) -> Bool {
+  match e {
+    std.optional.Present { value: m } => gunbc.serving.serving_host_memory.serving_engine_missing(e: m).length() == 0 && !is_absent_count(x: gunbc.serving.serving_host_memory.engine_warm_sessions(e: m, cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost, context: std.measure.token_count(count: 80000)))
+    std.optional.Absent => false
+  }
+}
+
 test fn witness_shared_host_rows_name_their_unread_figures() -> Bool {
-  serving_engine_missing(e: srv1_vllm_engine_memory).length() == 1
-    && serving_engine_missing(e: srv3_strata_engine_memory).length() == 0
-    && serving_engine_missing(e: srv4_serving_engine_memory).length() == 0
-    && !is_absent_count(x: engine_warm_sessions(e: srv4_serving_engine_memory, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 80000)))
+  gunbc.serving.serving_host_memory.serving_engine_missing(e: gunbc.serving.serving_host_memory.srv1_vllm_engine_memory).length() == 1
+    && layout_engine_reads_every_figure(e: gunbc.serving.serving_replica_profile.qwen4_card_engine_memory(grant: gunbc.serving.serving_layout.srv3_grant, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, layout: gunbc.serving.serving_layout.srv3_layout, group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv3_strata_names, bus: gunbc.serving.serving_layout.srv3_card_0.bus)))
+    && layout_engine_reads_every_figure(e: gunbc.serving.serving_replica_profile.qwen4_card_engine_memory(grant: gunbc.serving.serving_layout.srv4_grant, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, layout: gunbc.serving.serving_layout.srv4_layout, group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: gunbc.serving.serving_layout.srv4_card_1.bus)))
 }
 
-// SRV1'S ENGINE RECORD CITES THE LAUNCH SHAPE IT DESCRIBES — IT NO LONGER ANSWERS FOR THE KV RAM TIER.
-// Until class B4 this row carried its own LMCache L1 figure (100 GB, read 2026-10-30 off
-// ~/strata-test/srv1_lil_serve.sh) and its own container cap (130g), while gunbc.serving.srv1_serving_replica_layout
-// rendered `LMCACHE_L1_GB=12` and `--memory=32g` into the container that actually booted. Two answers to one
-// question, and the row nobody rendered from was the one that read "the engine's cache is 100 GB". Both figures
-// are CITED from the rows that decide them now, so this record moves with the launch shape or not at all.
-// (serving_replica_configuration and serving_replica_profile read the tier through this record, which is why
-// the copy mattered: they were being shown a number no renderer had ever emitted.)
 test fn the_srv1_engine_record_cites_the_launch_shape_it_describes() -> Bool {
-  let e = srv1_vllm_engine_memory
-  serving_reading_bytes_or_zero(r: e.conversation_cache) == srv1_lmcache_l1_bytes
-    // the authority is typed in the unit the engine's knob takes it in (review 98748), and the record
-    // cites the bytes that row derives -- a unit carried only in a name would let this line stay true
-    // while the unit silently moved
-    && gibibyte_count(g: srv1_lmcache_l1_configured) == 48
-    && byte_size_count(b: srv1_lmcache_l1_bytes) == 48 * 1073741824
-    && serving_reading_bytes_or_zero(r: e.memory_cap) == srv1_replica_container_memory_cap
-    && serving_reading_bytes_or_zero(r: e.memory_max) == srv1_replica_container_memory_cap
-    // docker's --memory-swap equals --memory, so the ceiling is absolute: no swap allowance, and the cap the
-    // host budget charges the pair against is the same row.
-    && byte_size_count(b: serving_reading_bytes_or_zero(r: e.swap_cap)) == 0
-    && byte_size_count(b: srv1_lmcache_l1_bytes) > 0
+  let e = gunbc.serving.serving_host_memory.srv1_vllm_engine_memory
+  gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: e.conversation_cache) == gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes
+    && std.measure.gibibyte_count(g: gunbc.serving.serving_host_memory.srv1_lmcache_l1_configured) == 48
+    && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes) == 48 * 1073741824
+    && gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: e.memory_cap) == gunbc.serving.serving_host_memory.srv1_replica_container_memory_cap
+    && gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: e.memory_max) == gunbc.serving.serving_host_memory.srv1_replica_container_memory_cap
+    && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: e.swap_cap)) == 0
+    && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes) > 0
 }
-

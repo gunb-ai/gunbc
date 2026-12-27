@@ -1,89 +1,24 @@
 module gunbc.scm_compatibility.pijul
 
-import std.types { Bytes, List, NonEmptyStr, String }
-import std.content_hash { Fnv1a64Structural }
-import std.integer { UInt8 }
-import std.bytes { bytes_octets }
-import std.optional { Present, Absent }
-import extdeps.pijul {
-  PijulUpstreamVersion,
-  PijulChangeHash,
-  PijulChannelName,
-  PijulChannelStateIdentity,
-  PijulChannel,
-  PijulRepositoryProjection,
-  PijulDecodedRepository,
-  PijulDecodedAvailability,
-  PijulDecodedComplete,
-  PijulDecodedPartial,
-  PijulRepositoryState,
-  PijulVertexId,
-  PijulGraphVertex,
-  PijulGraphEdge,
-  PijulEdgeDisposition,
-  PijulAliveEdge,
-  PijulDeletedEdge,
-  PijulConflictFact,
-  PijulConflictFactFold,
-  PijulTreeEntry,
-  PijulTreeEntryKind,
-  PijulDirectoryEntry,
-  PijulFileEntry,
-  PijulSymlinkEntry,
-  PijulWorkingCopyEntry,
-  PijulWorkingCopyDisposition,
-  PijulWorkingCopyClean,
-  PijulWorkingCopyModified,
-  PijulWorkingCopyUntracked,
-  PijulPath,
-  PijulProjectionRefusal,
-  PijulReadBackObservation,
-  PijulReadBackMismatchAxis,
-  PijulConditionalAdvanceCapability,
-  PijulDecoded,
-  PijulDecodeRefused,
-  PijulReadBackMatches,
-  PijulReadBackMismatch,
-  PijulReadBackInvalid,
-  PijulConditionalAdvanceUnavailable,
-  pijul_decode_projection,
-  pijul_assess_read_back,
-  pijul_find_channel,
-  pijul_conflict_fact_fold,
-  pijul_r0_conditional_advance,
-}
-import gunbc.scm_compatibility_shape {
-  CompatibilityProjectionReceipt,
-  CompatibilityProjectionHandler,
-  CompatibilityFidelityProfile,
-  CompatibilityFidelityPreserved,
-  CompatibilityFidelityDowngraded,
-  CompatibilityFidelityUnavailable,
-  CompatibilityAdvanceUnavailable,
-  compatibility_identity_text,
-  compatibility_identity_sequence,
-  compatibility_projection_handle,
-  compatibility_read_back_handle,
-}
 
-data pijul_compatibility_binding_note: NonEmptyStr = "The Pijul R1 handler consumes Pijul's own projection decoder, channel state identity, recorded changes, dependency/context graph, graph-conflict facts, partial availability, and independent read-back assessment. Those facts remain in PijulCompatibilityReceipt. The shared target and generation handles are opaque projections only; they are not commits, refs, branches, or semantic conflict verdicts, and R0 honestly reports conditional advance as unavailable."
+data pijul_compatibility_binding_note: std.types.NonEmptyStr = "The Pijul R1 handler consumes Pijul's own projection decoder, channel state identity, recorded changes, dependency/context graph, graph-conflict facts, partial availability, and independent read-back assessment. Those facts remain in PijulCompatibilityReceipt. The shared target and generation handles are opaque projections only; they are not commits, refs, branches, or semantic conflict verdicts, and R0 honestly reports conditional advance as unavailable."
 
-data pijul_compatibility_read_back_identity_note: NonEmptyStr = "A PijulCompatibilityReceipt is constructible by this handler only after pijul_assess_read_back proves that the independently decoded observation equals repository. Its common read-back handle fingerprints the decoded repository state and availability plus the observing Pijul version; the producer version never substitutes for state identity."
+data pijul_compatibility_read_back_identity_note: std.types.NonEmptyStr = "A PijulCompatibilityReceipt is constructible by this handler only after pijul_assess_read_back proves that the independently decoded observation equals repository. Its common read-back handle fingerprints the decoded repository state and availability plus the observing Pijul version; the producer version never substitutes for state identity."
 
 type PijulCompatibilityReceipt {
-  target: PijulChannelName
-  generation: PijulChannelStateIdentity
-  repository: PijulDecodedRepository
-  projection: PijulRepositoryProjection
-  read_back: PijulReadBackObservation
-  advance: PijulConditionalAdvanceCapability
+  target: extdeps.pijul.PijulChannelName
+  generation: extdeps.pijul.PijulChannelStateIdentity
+  repository: extdeps.pijul.PijulDecodedRepository
+  projection: extdeps.pijul.PijulRepositoryProjection
+  read_back: extdeps.pijul.PijulReadBackObservation
+  advance: extdeps.pijul.PijulConditionalAdvanceCapability
 }
 
 type PijulCompatibilityRefusal
-  = PijulCompatibilityDecodeRejected { cause: PijulProjectionRefusal }
-  | PijulCompatibilityTargetMissing { target: PijulChannelName }
-  | PijulCompatibilityReadBackMismatch { axis: PijulReadBackMismatchAxis }
-  | PijulCompatibilityReadBackInvalid { cause: PijulProjectionRefusal }
+  = PijulCompatibilityDecodeRejected { cause: extdeps.pijul.PijulProjectionRefusal }
+  | PijulCompatibilityTargetMissing { target: extdeps.pijul.PijulChannelName }
+  | PijulCompatibilityReadBackMismatch { axis: extdeps.pijul.PijulReadBackMismatchAxis }
+  | PijulCompatibilityReadBackInvalid { cause: extdeps.pijul.PijulProjectionRefusal }
 
 type PijulCompatibilityBindingOutcome
   = PijulCompatibilityBound { receipt: PijulCompatibilityReceipt }
@@ -105,30 +40,30 @@ fn pijul_compatibility_binding_outcome_fold<R>(
 }
 
 fn pijul_compatibility_bind(
-  projection: PijulRepositoryProjection,
-  target: PijulChannelName,
-  read_back: PijulReadBackObservation,
+  projection: extdeps.pijul.PijulRepositoryProjection,
+  target: extdeps.pijul.PijulChannelName,
+  read_back: extdeps.pijul.PijulReadBackObservation,
 ) -> PijulCompatibilityBindingOutcome {
-  match pijul_decode_projection(projection: projection) {
-    PijulDecodeRefused { cause } =>
+  match extdeps.pijul.pijul_decode_projection(projection: projection) {
+    extdeps.pijul.PijulDecodeRefused { cause } =>
       PijulCompatibilityBindingRefused {
         cause: PijulCompatibilityDecodeRejected { cause: cause },
       }
-    PijulDecoded { repository } =>
-      match pijul_find_channel(
+    extdeps.pijul.PijulDecoded { repository } =>
+      match extdeps.pijul.pijul_find_channel(
         channels: repository.state.channels,
         name: target,
       ) {
-        Absent =>
+        std.optional.Absent =>
           PijulCompatibilityBindingRefused {
             cause: PijulCompatibilityTargetMissing { target: target },
           }
-        Present { value: channel } =>
-          match pijul_assess_read_back(
+        std.optional.Present { value: channel } =>
+          match extdeps.pijul.pijul_assess_read_back(
             expected: projection,
             observation: read_back,
           ) {
-            PijulReadBackMatches { observation: _ } =>
+            extdeps.pijul.PijulReadBackMatches { observation: _ } =>
               PijulCompatibilityBound {
                 receipt: PijulCompatibilityReceipt {
                   target: target,
@@ -136,14 +71,14 @@ fn pijul_compatibility_bind(
                   repository: repository,
                   projection: projection,
                   read_back: read_back,
-                  advance: pijul_r0_conditional_advance(),
+                  advance: extdeps.pijul.pijul_r0_conditional_advance(),
                 },
               }
-            PijulReadBackMismatch { axis } =>
+            extdeps.pijul.PijulReadBackMismatch { axis } =>
               PijulCompatibilityBindingRefused {
                 cause: PijulCompatibilityReadBackMismatch { axis: axis },
               }
-            PijulReadBackInvalid { cause } =>
+            extdeps.pijul.PijulReadBackInvalid { cause } =>
               PijulCompatibilityBindingRefused {
                 cause: PijulCompatibilityReadBackInvalid { cause: cause },
               }
@@ -152,27 +87,27 @@ fn pijul_compatibility_bind(
   }
 }
 
-fn pijul_compatibility_fidelity() -> CompatibilityFidelityProfile {
-  CompatibilityFidelityProfile {
-    endpoint_state: CompatibilityFidelityPreserved,
-    upstream_change_evidence: CompatibilityFidelityPreserved,
-    native_proposal_contract: CompatibilityFidelityUnavailable {
+fn pijul_compatibility_fidelity() -> gunbc.scm_compatibility_shape.CompatibilityFidelityProfile {
+  gunbc.scm_compatibility_shape.CompatibilityFidelityProfile {
+    endpoint_state: gunbc.scm_compatibility_shape.CompatibilityFidelityPreserved,
+    upstream_change_evidence: gunbc.scm_compatibility_shape.CompatibilityFidelityPreserved,
+    native_proposal_contract: gunbc.scm_compatibility_shape.CompatibilityFidelityUnavailable {
       cause: "Pijul recorded changes retain upstream operations and dependencies, not the native proposal's full reads/frame/ensures contract",
     },
-    history: CompatibilityFidelityPreserved,
-    publication: CompatibilityFidelityDowngraded {
+    history: gunbc.scm_compatibility_shape.CompatibilityFidelityPreserved,
+    publication: gunbc.scm_compatibility_shape.CompatibilityFidelityDowngraded {
       cause: "a Pijul channel is retained as native state, not promoted into the product publication policy",
     },
-    conflict_facts: CompatibilityFidelityPreserved,
-    path_and_mode: CompatibilityFidelityPreserved,
-    availability: CompatibilityFidelityPreserved,
-    native_identity: CompatibilityFidelityPreserved,
+    conflict_facts: gunbc.scm_compatibility_shape.CompatibilityFidelityPreserved,
+    path_and_mode: gunbc.scm_compatibility_shape.CompatibilityFidelityPreserved,
+    availability: gunbc.scm_compatibility_shape.CompatibilityFidelityPreserved,
+    native_identity: gunbc.scm_compatibility_shape.CompatibilityFidelityPreserved,
   }
 }
 
 fn pijul_compatibility_version_text(
-  version: PijulUpstreamVersion,
-) -> NonEmptyStr {
+  version: extdeps.pijul.PijulUpstreamVersion,
+) -> std.types.NonEmptyStr {
   concat(
     to_string(version.major),
     concat(
@@ -192,14 +127,14 @@ fn pijul_compatibility_version_text(
 }
 
 fn pijul_compatibility_octets_identity(
-  tag: NonEmptyStr,
-  octets: List<UInt8>,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  tag: std.types.NonEmptyStr,
+  octets: std.types.List<std.integer.UInt8>,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: tag,
     members: octets
       |> map(octet =>
-        compatibility_identity_text(
+        gunbc.scm_compatibility_shape.compatibility_identity_text(
           tag: "octet",
           value: to_string(octet),
         )
@@ -208,19 +143,19 @@ fn pijul_compatibility_octets_identity(
 }
 
 fn pijul_compatibility_bytes_identity(
-  tag: NonEmptyStr,
+  tag: std.types.NonEmptyStr,
   bytes: Bytes,
-) -> Fnv1a64Structural {
+) -> std.content_hash.Fnv1a64Structural {
   pijul_compatibility_octets_identity(
     tag: tag,
-    octets: bytes_octets(b: bytes),
+    octets: std.bytes.bytes_octets(b: bytes),
   )
 }
 
 fn pijul_compatibility_path_identity(
-  tag: NonEmptyStr,
-  path: PijulPath,
-) -> Fnv1a64Structural {
+  tag: std.types.NonEmptyStr,
+  path: extdeps.pijul.PijulPath,
+) -> std.content_hash.Fnv1a64Structural {
   pijul_compatibility_octets_identity(
     tag: tag,
     octets: path.octets,
@@ -228,17 +163,17 @@ fn pijul_compatibility_path_identity(
 }
 
 fn pijul_compatibility_vertex_identity(
-  tag: NonEmptyStr,
-  vertex: PijulVertexId,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  tag: std.types.NonEmptyStr,
+  vertex: extdeps.pijul.PijulVertexId,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: tag,
     members: [
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "introduced-by",
         value: vertex.introduced_by as String,
       ),
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "position",
         value: to_string(vertex.position.value),
       ),
@@ -247,9 +182,9 @@ fn pijul_compatibility_vertex_identity(
 }
 
 fn pijul_compatibility_graph_vertex_identity(
-  vertex: PijulGraphVertex,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  vertex: extdeps.pijul.PijulGraphVertex,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: "pijul-graph-vertex",
     members: [
       pijul_compatibility_vertex_identity(
@@ -265,22 +200,22 @@ fn pijul_compatibility_graph_vertex_identity(
 }
 
 fn pijul_compatibility_edge_disposition_identity(
-  disposition: PijulEdgeDisposition,
-) -> Fnv1a64Structural {
+  disposition: extdeps.pijul.PijulEdgeDisposition,
+) -> std.content_hash.Fnv1a64Structural {
   let label = match disposition {
-    PijulAliveEdge => "alive"
-    PijulDeletedEdge => "deleted"
+    extdeps.pijul.PijulAliveEdge => "alive"
+    extdeps.pijul.PijulDeletedEdge => "deleted"
   }
-  compatibility_identity_text(
+  gunbc.scm_compatibility_shape.compatibility_identity_text(
     tag: "pijul-edge-disposition",
     value: label,
   )
 }
 
 fn pijul_compatibility_graph_edge_identity(
-  edge: PijulGraphEdge,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  edge: extdeps.pijul.PijulGraphEdge,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: "pijul-graph-edge",
     members: [
       pijul_compatibility_vertex_identity(
@@ -291,7 +226,7 @@ fn pijul_compatibility_graph_edge_identity(
         tag: "target",
         vertex: edge.target,
       ),
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "introduced-by",
         value: edge.introduced_by as String,
       ),
@@ -303,14 +238,14 @@ fn pijul_compatibility_graph_edge_identity(
 }
 
 fn pijul_compatibility_change_hashes_identity(
-  tag: NonEmptyStr,
-  changes: List<PijulChangeHash>,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  tag: std.types.NonEmptyStr,
+  changes: std.types.List<extdeps.pijul.PijulChangeHash>,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: tag,
     members: changes
       |> map(change =>
-        compatibility_identity_text(
+        gunbc.scm_compatibility_shape.compatibility_identity_text(
           tag: "change",
           value: change as String,
         )
@@ -319,10 +254,10 @@ fn pijul_compatibility_change_hashes_identity(
 }
 
 fn pijul_compatibility_vertices_identity(
-  tag: NonEmptyStr,
-  vertices: List<PijulVertexId>,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  tag: std.types.NonEmptyStr,
+  vertices: std.types.List<extdeps.pijul.PijulVertexId>,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: tag,
     members: vertices
       |> map(vertex =>
@@ -335,10 +270,10 @@ fn pijul_compatibility_vertices_identity(
 }
 
 fn pijul_compatibility_paths_identity(
-  tag: NonEmptyStr,
-  paths: List<PijulPath>,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  tag: std.types.NonEmptyStr,
+  paths: std.types.List<extdeps.pijul.PijulPath>,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: tag,
     members: paths
       |> map(path =>
@@ -351,20 +286,20 @@ fn pijul_compatibility_paths_identity(
 }
 
 fn pijul_compatibility_conflict_identity(
-  conflict: PijulConflictFact,
-) -> Fnv1a64Structural {
-  pijul_conflict_fact_fold(
+  conflict: extdeps.pijul.PijulConflictFact,
+) -> std.content_hash.Fnv1a64Structural {
+  extdeps.pijul.pijul_conflict_fact_fold(
     conflict: conflict,
-    fold: PijulConflictFactFold {
+    fold: extdeps.pijul.PijulConflictFactFold {
       order: fn(left, right, at) {
-        compatibility_identity_sequence(
+        gunbc.scm_compatibility_shape.compatibility_identity_sequence(
           tag: "pijul-order-conflict",
           members: [
-            compatibility_identity_text(
+            gunbc.scm_compatibility_shape.compatibility_identity_text(
               tag: "left",
               value: left as String,
             ),
-            compatibility_identity_text(
+            gunbc.scm_compatibility_shape.compatibility_identity_text(
               tag: "right",
               value: right as String,
             ),
@@ -376,7 +311,7 @@ fn pijul_compatibility_conflict_identity(
         )
       },
       cycle: fn(changes, vertices) {
-        compatibility_identity_sequence(
+        gunbc.scm_compatibility_shape.compatibility_identity_sequence(
           tag: "pijul-cycle-conflict",
           members: [
             pijul_compatibility_change_hashes_identity(
@@ -391,10 +326,10 @@ fn pijul_compatibility_conflict_identity(
         )
       },
       zombie: fn(introduced_by, vertex) {
-        compatibility_identity_sequence(
+        gunbc.scm_compatibility_shape.compatibility_identity_sequence(
           tag: "pijul-zombie-conflict",
           members: [
-            compatibility_identity_text(
+            gunbc.scm_compatibility_shape.compatibility_identity_text(
               tag: "introduced-by",
               value: introduced_by as String,
             ),
@@ -406,14 +341,14 @@ fn pijul_compatibility_conflict_identity(
         )
       },
       name: fn(left, right, path) {
-        compatibility_identity_sequence(
+        gunbc.scm_compatibility_shape.compatibility_identity_sequence(
           tag: "pijul-name-conflict",
           members: [
-            compatibility_identity_text(
+            gunbc.scm_compatibility_shape.compatibility_identity_text(
               tag: "left",
               value: left as String,
             ),
-            compatibility_identity_text(
+            gunbc.scm_compatibility_shape.compatibility_identity_text(
               tag: "right",
               value: right as String,
             ),
@@ -425,14 +360,14 @@ fn pijul_compatibility_conflict_identity(
         )
       },
       move: fn(changes, inode, paths) {
-        compatibility_identity_sequence(
+        gunbc.scm_compatibility_shape.compatibility_identity_sequence(
           tag: "pijul-move-conflict",
           members: [
             pijul_compatibility_change_hashes_identity(
               tag: "changes",
               changes: changes,
             ),
-            compatibility_identity_text(
+            gunbc.scm_compatibility_shape.compatibility_identity_text(
               tag: "inode",
               value: inode as String,
             ),
@@ -448,26 +383,26 @@ fn pijul_compatibility_conflict_identity(
 }
 
 fn pijul_compatibility_tree_entry_kind_identity(
-  kind: PijulTreeEntryKind,
-) -> Fnv1a64Structural {
+  kind: extdeps.pijul.PijulTreeEntryKind,
+) -> std.content_hash.Fnv1a64Structural {
   let label = match kind {
-    PijulDirectoryEntry => "directory"
-    PijulFileEntry => "file"
-    PijulSymlinkEntry => "symlink"
+    extdeps.pijul.PijulDirectoryEntry => "directory"
+    extdeps.pijul.PijulFileEntry => "file"
+    extdeps.pijul.PijulSymlinkEntry => "symlink"
   }
-  compatibility_identity_text(
+  gunbc.scm_compatibility_shape.compatibility_identity_text(
     tag: "pijul-tree-entry-kind",
     value: label,
   )
 }
 
 fn pijul_compatibility_tree_entry_identity(
-  entry: PijulTreeEntry,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  entry: extdeps.pijul.PijulTreeEntry,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: "pijul-tree-entry",
     members: [
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "inode",
         value: entry.inode as String,
       ),
@@ -476,7 +411,7 @@ fn pijul_compatibility_tree_entry_identity(
         path: entry.path,
       ),
       pijul_compatibility_tree_entry_kind_identity(kind: entry.kind),
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "introduced-by",
         value: entry.introduced_by as String,
       ),
@@ -485,23 +420,23 @@ fn pijul_compatibility_tree_entry_identity(
 }
 
 fn pijul_compatibility_working_copy_disposition_identity(
-  disposition: PijulWorkingCopyDisposition,
-) -> Fnv1a64Structural {
+  disposition: extdeps.pijul.PijulWorkingCopyDisposition,
+) -> std.content_hash.Fnv1a64Structural {
   let label = match disposition {
-    PijulWorkingCopyClean => "clean"
-    PijulWorkingCopyModified => "modified"
-    PijulWorkingCopyUntracked => "untracked"
+    extdeps.pijul.PijulWorkingCopyClean => "clean"
+    extdeps.pijul.PijulWorkingCopyModified => "modified"
+    extdeps.pijul.PijulWorkingCopyUntracked => "untracked"
   }
-  compatibility_identity_text(
+  gunbc.scm_compatibility_shape.compatibility_identity_text(
     tag: "pijul-working-copy-disposition",
     value: label,
   )
 }
 
 fn pijul_compatibility_working_copy_entry_identity(
-  entry: PijulWorkingCopyEntry,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  entry: extdeps.pijul.PijulWorkingCopyEntry,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: "pijul-working-copy-entry",
     members: [
       pijul_compatibility_path_identity(
@@ -520,16 +455,16 @@ fn pijul_compatibility_working_copy_entry_identity(
 }
 
 fn pijul_compatibility_channel_identity(
-  channel: PijulChannel,
-) -> Fnv1a64Structural {
-  compatibility_identity_sequence(
+  channel: extdeps.pijul.PijulChannel,
+) -> std.content_hash.Fnv1a64Structural {
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: "pijul-channel",
     members: [
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "name",
         value: channel.name as String,
       ),
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "state",
         value: channel.state_identity.state as String,
       ),
@@ -543,20 +478,20 @@ fn pijul_compatibility_channel_identity(
 }
 
 fn pijul_compatibility_availability_identity(
-  availability: PijulDecodedAvailability,
-) -> Fnv1a64Structural {
+  availability: extdeps.pijul.PijulDecodedAvailability,
+) -> std.content_hash.Fnv1a64Structural {
   match availability {
-    PijulDecodedComplete =>
-      compatibility_identity_sequence(
+    extdeps.pijul.PijulDecodedComplete =>
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "pijul-complete",
         members: [],
       )
-    PijulDecodedPartial {
+    extdeps.pijul.PijulDecodedPartial {
       missing_changes,
       missing_vertices,
       missing_paths,
     } =>
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "pijul-partial",
         members: [
           pijul_compatibility_change_hashes_identity(
@@ -577,58 +512,58 @@ fn pijul_compatibility_availability_identity(
 }
 
 fn pijul_compatibility_observed_state_identity(
-  repository: PijulDecodedRepository,
-) -> Fnv1a64Structural {
+  repository: extdeps.pijul.PijulDecodedRepository,
+) -> std.content_hash.Fnv1a64Structural {
   let state = repository.state
-  compatibility_identity_sequence(
+  gunbc.scm_compatibility_shape.compatibility_identity_sequence(
     tag: "pijul-readback-state-v1",
     members: [
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "changes",
         members: state.changes
           |> map(change =>
-            compatibility_identity_text(
+            gunbc.scm_compatibility_shape.compatibility_identity_text(
               tag: "change",
               value: change.identity.hash as String,
             )
           ),
       ),
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "vertices",
         members: state.pristine.vertices
           |> map(vertex =>
             pijul_compatibility_graph_vertex_identity(vertex: vertex)
           ),
       ),
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "edges",
         members: state.pristine.edges
           |> map(edge =>
             pijul_compatibility_graph_edge_identity(edge: edge)
           ),
       ),
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "conflicts",
         members: state.pristine.conflicts
           |> map(conflict =>
             pijul_compatibility_conflict_identity(conflict: conflict)
           ),
       ),
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "tree",
         members: state.tree.entries
           |> map(entry =>
             pijul_compatibility_tree_entry_identity(entry: entry)
           ),
       ),
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "working-copy",
         members: state.working_copy.entries
           |> map(entry =>
             pijul_compatibility_working_copy_entry_identity(entry: entry)
           ),
       ),
-      compatibility_identity_sequence(
+      gunbc.scm_compatibility_shape.compatibility_identity_sequence(
         tag: "channels",
         members: state.channels
           |> map(channel =>
@@ -636,7 +571,7 @@ fn pijul_compatibility_observed_state_identity(
           )
           |> sort_by(identity => identity.digest),
       ),
-      compatibility_identity_text(
+      gunbc.scm_compatibility_shape.compatibility_identity_text(
         tag: "current-channel",
         value: state.current_channel as String,
       ),
@@ -649,37 +584,37 @@ fn pijul_compatibility_observed_state_identity(
 
 fn pijul_compatibility_projection_receipt(
   receipt: PijulCompatibilityReceipt,
-) -> CompatibilityProjectionReceipt {
-  let generation = receipt.generation.state as NonEmptyStr
+) -> gunbc.scm_compatibility_shape.CompatibilityProjectionReceipt {
+  let generation = receipt.generation.state as std.types.NonEmptyStr
   let state = pijul_compatibility_observed_state_identity(
     repository: receipt.repository,
   )
   match receipt.advance {
-    PijulConditionalAdvanceUnavailable { reason } =>
-      CompatibilityProjectionReceipt {
+    extdeps.pijul.PijulConditionalAdvanceUnavailable { reason } =>
+      gunbc.scm_compatibility_shape.CompatibilityProjectionReceipt {
         realization: "pijul-r0",
-        target: receipt.target as NonEmptyStr,
+        target: receipt.target as std.types.NonEmptyStr,
         generation_evidence: generation,
-        projection: compatibility_projection_handle(
+        projection: gunbc.scm_compatibility_shape.compatibility_projection_handle(
           realization: "pijul-r0",
           state: state,
         ),
-        read_back: compatibility_read_back_handle(
+        read_back: gunbc.scm_compatibility_shape.compatibility_read_back_handle(
           realization: "pijul-r0",
           producer: pijul_compatibility_version_text(
             version: receipt.read_back.pijul_version,
           ),
           state: state,
         ),
-        advance: CompatibilityAdvanceUnavailable { cause: reason },
+        advance: gunbc.scm_compatibility_shape.CompatibilityAdvanceUnavailable { cause: reason },
         fidelity: pijul_compatibility_fidelity(),
       }
   }
 }
 
 fn pijul_compatibility_projection_handler(
-) -> CompatibilityProjectionHandler<PijulCompatibilityReceipt> {
-  CompatibilityProjectionHandler {
+) -> gunbc.scm_compatibility_shape.CompatibilityProjectionHandler<PijulCompatibilityReceipt> {
+  gunbc.scm_compatibility_shape.CompatibilityProjectionHandler {
     project: fn(receipt) {
       pijul_compatibility_projection_receipt(receipt: receipt)
     },

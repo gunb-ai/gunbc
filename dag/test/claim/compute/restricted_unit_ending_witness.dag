@@ -1,0 +1,270 @@
+module test.claim.compute.restricted_unit_ending_witness
+
+
+fn w_ending(service_result: String, exit_code: String, exit_status: String) -> gunbc.compute.restricted_compile_serve.RestrictedUnitEnding? {
+  match gunbc.compute.restricted_compile_serve.restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingUnread { reason: _ } => none
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingRead { ending } => std.optional.Present { value: ending }
+  }
+}
+
+fn w_class(service_result: String, exit_code: String, exit_status: String) -> String {
+  match w_ending(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    std.optional.Absent => "unread"
+    std.optional.Present { value: e } => match gunbc.compute.restricted_compile_serve.restricted_unit_ending_class(ending: e) {
+      gunbc.compute.restricted_compile_serve.RestrictedUnitAnsweredWhole => "answered"
+      gunbc.compute.restricted_compile_serve.RestrictedUnitCommandFailed { runner } => concat("command-failed:", extdeps.tools.findutils.xargs_exit_status_word(s: runner))
+      gunbc.compute.restricted_compile_serve.RestrictedUnitOverMemoryGrant => "over-memory"
+      gunbc.compute.restricted_compile_serve.RestrictedUnitOverTimeGrant => "over-time"
+      gunbc.compute.restricted_compile_serve.RestrictedUnitStoppedOtherwise => "stopped-otherwise"
+    }
+  }
+}
+
+test fn each_ending_of_the_build_unit_is_one_class() -> Bool {
+  w_class(service_result: "success", exit_code: "exited", exit_status: "0") == "answered"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "123") == "command-failed:command-exited-1-to-125"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "124") == "command-failed:command-exited-255"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "125") == "command-failed:command-killed-by-signal"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "126") == "command-failed:command-cannot-run"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "127") == "command-failed:command-not-found"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "1") == "command-failed:xargs-failed"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "7") == "command-failed:undocumented-7"
+    && w_class(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL") == "over-memory"
+    && w_class(service_result: "timeout", exit_code: "killed", exit_status: "TERM") == "over-time"
+    && w_class(service_result: "signal", exit_code: "killed", exit_status: "TERM") == "stopped-otherwise"
+    && w_class(service_result: "core-dump", exit_code: "dumped", exit_status: "SEGV") == "stopped-otherwise"
+    && w_class(service_result: "success", exit_code: "exited", exit_status: "1") == "stopped-otherwise"
+    && w_class(service_result: "exit-code", exit_code: "killed", exit_status: "TERM") == "stopped-otherwise"
+    && w_class(service_result: "sideways", exit_code: "exited", exit_status: "0") == "stopped-otherwise"
+}
+
+fn w_time() -> gunbc.compute.restricted_compile_serve.RestrictedUnitTimeGrant {
+  gunbc.compute.restricted_compile_serve.RestrictedUnitTimeGrant { per_command_seconds: 932, elapsed_upper_seconds: std.optional.Present { value: 1292 } }
+}
+
+data w_body: String = "    Finished `release` profile [optimized] target(s) in 5m 57s\n✓ compile.frontend done in 22 seconds\n✓ compile.normalize done in 5 seconds"
+
+fn w_subject() -> gunbc.compute.work_request.WorkSubject? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "6f452c49a7c4f39b46a61c73f3912a5375097ea7") {
+    std.optional.Absent => none
+    std.optional.Present { value: tree } => match std.content_hash.sha256_hex_digest(hex: "f1e4dfddc267e9ac55aff90a3cff81f73b8fa631802c720cb2a6a17a6974fbd9") {
+      std.optional.Absent => none
+      std.optional.Present { value: manifest } => std.optional.Present { value: gunbc.compute.work_request.WorkSubject { manifest: manifest, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: tree } } }
+    }
+  }
+}
+
+data w_entry: String = "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag"
+
+fn w_entry_receipt(service_result: String, exit_code: String, exit_status: String) -> String {
+  w_entry_receipt_of(service_result: service_result, exit_code: exit_code, exit_status: exit_status, body: w_body)
+}
+
+fn w_entry_receipt_of(service_result: String, exit_code: String, exit_status: String, body: String) -> String {
+  w_entry_receipt_with(service_result: service_result, exit_code: exit_code, exit_status: exit_status, body: body, peak: gunbc.compute.work_request.UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" })
+}
+
+fn w_entry_receipt_with(service_result: String, exit_code: String, exit_status: String, body: String, peak: gunbc.compute.work_request.UnitMemoryPeakReading) -> String {
+  match w_subject() {
+    std.optional.Absent => "fixture-unread"
+    std.optional.Present { value: subject } => match w_ending(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+      std.optional.Absent => "fixture-unread"
+      std.optional.Present { value: e } =>
+        match gunbc.compute.restricted_compile_serve.restricted_compile_entry_unanswered(identity: "w-identity", subject: subject, compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed, op: (gunbc.compute.work_request.CompileEntry { entry: w_entry }), entry: w_entry, unit: none, ending: e, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), time: w_time(), peak: peak, body: body, consumption: "invocation w") {
+          std.optional.Absent => "answered-whole"
+          std.optional.Present { value: built } => match built.ending {
+            gunbc.compute.restricted_compile_serve.RestrictedCompileBuildFailed { document, output } => gunbc.compute.restricted_compile_serve.restricted_compile_failed_answer_text(document: document, output: output)
+            _ => "another-ending"
+          }
+        }
+    }
+  }
+}
+
+fn w_refusal(receipt: String) -> String {
+  match gunbc.compute.remote_build_client.remote_build_work_refusal_word(receipt: receipt) { std.optional.Present { value: w } => w  std.optional.Absent => "none" }
+}
+
+fn w_work_ending(receipt: String) -> String {
+  match split(s: receipt, delimiter: "\n") |> first {
+    std.optional.Absent => "none"
+    std.optional.Present { value: line } => match gunbc.compute.work_request.stored_outcome_decode(text: line) {
+      gunbc.compute.work_request.StoredOutcomeFound { ending, identity: _, document: _ } => ending
+      gunbc.compute.work_request.StoredOutcomeUnreadable { reason: _ } => "none"
+    }
+  }
+}
+
+test fn a_build_stopped_at_its_time_grant_is_answered_as_the_time_grant_exceeded_and_keeps_its_output() -> Bool {
+  let timed = w_entry_receipt(service_result: "timeout", exit_code: "killed", exit_status: "TERM")
+  let refused = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_compile_refusal], status: 1))
+  let oom = w_entry_receipt(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL")
+  let signalled = w_entry_receipt(service_result: "signal", exit_code: "killed", exit_status: "TERM")
+  w_work_ending(receipt: timed) == "refused_by_infrastructure" && w_refusal(receipt: timed) == "time-grant-exceeded"
+    && std.algebra.string_contains(s: timed, pattern: "stopped at its time grant") && std.algebra.string_contains(s: timed, pattern: "932 s") && std.algebra.string_contains(s: timed, pattern: "1292 s")
+    && std.algebra.string_contains(s: timed, pattern: "compile.normalize done in 5 seconds")
+    && w_work_ending(receipt: refused) == "failed" && w_refusal(receipt: refused) == "none"
+    && w_refusal(receipt: oom) == "memory-grant-exceeded" && std.algebra.string_contains(s: oom, pattern: "compile.normalize done in 5 seconds")
+    && w_refusal(receipt: signalled) == "unit-ended-without-result"
+    && w_entry_receipt(service_result: "success", exit_code: "exited", exit_status: "0") == "answered-whole"
+}
+
+fn w_elapsed(launched: extdeps.clock.ClockUnixMillisRead, answered: extdeps.clock.ClockUnixMillisRead) -> String {
+  match gunbc.compute.restricted_compile_serve.restricted_unit_elapsed_upper_seconds(launched: launched, answered: answered) { std.optional.Present { value: s } => to_string(value: s)  std.optional.Absent => "none" }
+}
+
+test fn the_elapsed_time_is_two_clock_readings_rounded_up_or_unobserved() -> Bool {
+  w_elapsed(launched: extdeps.clock.ClockUnixMillisObserved { millis: 1797511380000 }, answered: extdeps.clock.ClockUnixMillisObserved { millis: 1797512672000 }) == "1292"
+    && w_elapsed(launched: extdeps.clock.ClockUnixMillisObserved { millis: 1000 }, answered: extdeps.clock.ClockUnixMillisObserved { millis: 2001 }) == "2"
+    && w_elapsed(launched: extdeps.clock.ClockUnixMillisObserved { millis: 2001 }, answered: extdeps.clock.ClockUnixMillisObserved { millis: 1000 }) == "none"
+    && w_elapsed(launched: extdeps.clock.ClockUnixMillisRefused { detail: "no clock" }, answered: extdeps.clock.ClockUnixMillisObserved { millis: 1000 }) == "none"
+    && w_elapsed(launched: extdeps.clock.ClockUnixMillisObserved { millis: 1000 }, answered: extdeps.clock.ClockUnixMillisRefused { detail: "no clock" }) == "none"
+}
+
+fn w_recorded(command: String, prefix: std.types.List<String>, status: Int, rss_kib: Int) -> String {
+  join(concat(prefix, [extdeps.tools.gnu_time.gnu_time_command_being_timed_line(command: [command]), concat("\tMaximum resident set size (kbytes): ", to_string(value: rss_kib)), concat("\tExit status: ", to_string(value: status))]), "\n")
+}
+
+fn w_exited(status: Int) -> std.types.List<String> {
+  if status == 0 { [] } else { [concat("Command exited with non-zero status ", to_string(value: status))] }
+}
+
+fn w_compiled(lines: std.types.List<String>, status: Int) -> String {
+  join(concat(concat([w_body], lines), [w_recorded(command: gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry), prefix: w_exited(status: status), status: status, rss_kib: 5242880)]), "\n")
+}
+
+data w_cargo_build_line: String = "/usr/bin/env f1e4dfdd /opt/bundle/rust/bin/cargo build --release --offline"
+
+data w_compile_refusal: String = "gunbc compile: refused at emit: compile of dag/gunbc/roadmap/roadmap_belt_tick_cli.dag [dag] produced 1 hard diagnostic(s):\nerror[dag/gunbc/roadmap/roadmap_belt_tick_cli.dag:4:3]: function 'tick' not found in scope"
+
+fn w_built_cargo(status: Int) -> String {
+  join([w_body, w_recorded(command: w_cargo_build_line, prefix: w_exited(status: status), status: status, rss_kib: 900000)], "\n")
+}
+
+fn w_exit_code_of(receipt: String) -> String {
+  match split(s: receipt, delimiter: "\n") |> first {
+    std.optional.Absent => "none"
+    std.optional.Present { value: line } => if std.algebra.string_contains(s: line, pattern: "\"exit_code\": 101") { "101" }
+      else if std.algebra.string_contains(s: line, pattern: "\"exit_code\": 123") { "123" }
+      else if std.algebra.string_contains(s: line, pattern: "\"exit_code\": 1,") || std.algebra.string_contains(s: line, pattern: "\"exit_code\": 1}") { "1" }
+      else { "other" }
+  }
+}
+
+test fn a_compile_that_exits_is_answered_by_its_own_status_and_its_own_verdict() -> Bool {
+  let refused = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_compile_refusal], status: 1))
+  let silent = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [], status: 1))
+  let killed = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_body, w_recorded(command: gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry), prefix: ["Command terminated by signal 6"], status: 0, rss_kib: 5300000)], "\n"))
+  let unrecorded = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_body)
+  let stopped = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "124", body: w_compiled(lines: [], status: 255))
+  let unrunnable = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "127", body: w_body)
+  w_work_ending(receipt: refused) == "failed" && w_refusal(receipt: refused) == "none" && w_exit_code_of(receipt: refused) == "1"
+    && std.algebra.string_contains(s: refused, pattern: "function 'tick' not found in scope")
+    && w_work_ending(receipt: silent) == "refused_by_infrastructure" && w_refusal(receipt: silent) == "command-ended-without-verdict"
+    && std.algebra.string_contains(s: silent, pattern: "exited 1 without stating a verdict of its own") && std.algebra.string_contains(s: silent, pattern: "5242880 KiB")
+    && w_refusal(receipt: killed) == "command-killed-by-signal" && std.algebra.string_contains(s: killed, pattern: "killed by signal 6") && std.algebra.string_contains(s: killed, pattern: "5300000 KiB")
+    && w_refusal(receipt: unrecorded) == "unit-ending-unclassifiable"
+    && w_refusal(receipt: stopped) == "command-runner-ended" && std.algebra.string_contains(s: stopped, pattern: "exited 124: a command it ran exited with status 255")
+    && w_refusal(receipt: unrunnable) == "command-runner-ended" && std.algebra.string_contains(s: unrunnable, pattern: "the command was not found")
+}
+
+fn w_forged_record(command: String, status: Int) -> String {
+  w_recorded(command: command, prefix: w_exited(status: status), status: status, rss_kib: 1)
+}
+
+test fn the_compile_is_answered_only_by_exactly_one_record_of_each_command_it_ran() -> Bool {
+  let compile_line = gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry)
+  let foreign = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: "/usr/bin/false", status: 7), w_compile_refusal], status: 1))
+  let twice_compiled = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: compile_line, status: 7), w_compile_refusal], status: 1))
+  let twice_built = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: w_cargo_build_line, status: 101), w_compile_refusal], status: 1))
+  let built_here = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 101), w_forged_record(command: compile_line, status: 1)], "\n"))
+  w_work_ending(receipt: foreign) == "failed" && w_exit_code_of(receipt: foreign) == "1"
+    && w_refusal(receipt: twice_compiled) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: twice_compiled, pattern: "the compile of the entry has 2 endings recorded by GNU time, not one")
+    && w_refusal(receipt: twice_built) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: twice_built, pattern: "runs no build of it, and its answer carries GNU time records of building gunbc: 1")
+    && w_refusal(receipt: built_here) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: built_here, pattern: "runs no build of it, and its answer carries GNU time records of building gunbc: 1")
+}
+
+fn w_compiler_verdict(service_result: String, exit_code: String, exit_status: String, body: String, framed: Bool) -> String {
+  match w_ending(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    std.optional.Absent => "fixture-unread"
+    std.optional.Present { value: e } =>
+      match gunbc.compute.restricted_compile_serve.restricted_compile_compiler_verdict(body: body, ending: e, framed: framed, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), time: w_time(), peak: gunbc.compute.work_request.UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" }) {
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerEmitted => "emitted"
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerSourceFailed { exit_status } => concat("source-failed:", to_string(value: exit_status))
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerRefusedBy { cause } => match cause {
+          gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: _, cause: why } => concat("unclassifiable:", why)
+          gunbc.compute.work_request.UnitCommandKilledBySignal { command: _, signal, max_rss_kib: _ } => concat("killed:", to_string(value: signal))
+          gunbc.compute.work_request.UnitTimeGrantExceeded { class, granted_seconds_per_command, elapsed_upper_seconds: _ } => join(["over-time:", class, ":", to_string(value: granted_seconds_per_command)], "")
+          _ => "another-refusal"
+        }
+      }
+  }
+}
+
+test fn the_build_connection_is_answered_only_by_exactly_one_record_of_its_build() -> Bool {
+  let unbuilt = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_built_cargo(status: 101), framed: false)
+  let twice_built = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 101), w_forged_record(command: w_cargo_build_line, status: 101)], "\n"), framed: false)
+  let killed = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_body, w_recorded(command: w_cargo_build_line, prefix: ["Command terminated by signal 9"], status: 0, rss_kib: 4100000)], "\n"), framed: false)
+  let emission = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_built_cargo(status: 0), framed: false)
+  w_compiler_verdict(service_result: "success", exit_code: "exited", exit_status: "0", body: w_built_cargo(status: 0), framed: true) == "emitted"
+    && std.algebra.string_contains(s: w_compiler_verdict(service_result: "success", exit_code: "exited", exit_status: "0", body: w_built_cargo(status: 0), framed: false), pattern: "unclassifiable:the compiler build unit ended whole and its answer carries no built compiler")
+    && unbuilt == "source-failed:101"
+    && std.algebra.string_contains(s: twice_built, pattern: "unclassifiable:") && std.algebra.string_contains(s: twice_built, pattern: "the build of gunbc has 2 endings recorded by GNU time, not one")
+    && killed == "killed:9"
+    && std.algebra.string_contains(s: emission, pattern: "so the failing command is the compiler's emission")
+    && w_compiler_verdict(service_result: "timeout", exit_code: "killed", exit_status: "TERM", body: w_body, framed: false) == join(["over-time:", gunbc.compute.work_class_grant.work_class_wire(c: gunbc.compute.work_class_grant.work_class_of(op: gunbc.compute.work_request.work_default_build())), ":932"], "")
+}
+
+test fn the_check_refuses_a_host_whose_status_recorder_does_not_run_or_report() -> Bool {
+  let report = join(["\tCommand being timed: \"/usr/bin/true\"", "\tMaximum resident set size (kbytes): 1024", "\tExit status: 0"], "\n")
+  let present = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: report })
+  let absent = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 127, stdout: "", stderr: "/usr/bin/env: '/usr/bin/time': No such file or directory" })
+  let silent = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "0.00user 0.00system 0:00.00elapsed" })
+  let other = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: join(["Command exited with non-zero status 1", "\tCommand being timed: \"/usr/bin/true\"", "\tExit status: 1"], "\n") })
+  present.holds && present.subject == "command status recorder /usr/bin/time"
+    && !absent.holds && std.algebra.string_contains(s: absent.detail, pattern: "No such file or directory")
+    && !silent.holds && !other.holds && std.algebra.string_contains(s: other.detail, pattern: "exit status 1")
+}
+
+fn w_peak(lines: std.types.List<String>, body: String) -> gunbc.compute.work_request.UnitMemoryPeakReading {
+  gunbc.compute.restricted_compile_serve.restricted_unit_memory_peak(memory: gunbc.compute.restricted_compile_serve.restricted_unit_memory_of_lines(lines: lines), body: body, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
+}
+
+fn w_peak_words(peak: gunbc.compute.work_request.UnitMemoryPeakReading) -> String {
+  match peak {
+    gunbc.compute.work_request.UnitMemoryPeakAtMost { upper } => concat("at-most ", to_string(value: std.measure.kibibyte_count(k: upper)))
+    gunbc.compute.work_request.UnitMemoryPeakAtLeast { lower, source } => match source {
+      gunbc.compute.work_request.UnitOwnCgroupPeak { own_limit_reached } => join(["own ", if own_limit_reached { "reached " } else { "below " }, to_string(value: std.measure.kibibyte_count(k: lower))], "")
+      gunbc.compute.work_request.CommandMaxResidentSet { command } => join(["rss ", to_string(value: std.measure.kibibyte_count(k: lower)), " ", command], "")
+    }
+    gunbc.compute.work_request.UnitMemoryPeakUnread { reason } => concat("unread ", reason)
+  }
+}
+
+data w_quiet_events: std.types.List<String> = ["low 0", "high 0", "max 0", "oom 0", "oom_kill 0", "oom_group_kill 0"]
+data w_own_oom_events: std.types.List<String> = ["low 0", "high 0", "max 3", "oom 1", "oom_kill 1", "oom_group_kill 0"]
+
+test fn the_peak_keeps_its_direction_and_names_where_it_was_read() -> Bool {
+  let grant = std.measure.byte_size_count(b: gunbc.compute.restricted_compile_capacity.restricted_compile_memory_bytes(memory: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums().memory))
+  let grant_kib = to_string(value: grant / 1024)
+  let compile_line = gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry)
+  w_peak_words(peak: w_peak(lines: concat([to_string(value: grant)], w_quiet_events), body: w_body)) == concat("own reached ", grant_kib)
+    && w_peak_words(peak: w_peak(lines: concat(["1048576"], w_own_oom_events), body: w_body)) == concat("own reached ", grant_kib)
+    && w_peak_words(peak: w_peak(lines: concat(["1048576"], w_quiet_events), body: w_body)) == "own below 1024"
+    && w_peak_words(peak: w_peak(lines: [], body: w_compiled(lines: [], status: 0))) == concat("rss 5242880 ", compile_line)
+    && w_peak_words(peak: w_peak(lines: [], body: w_built_cargo(status: 0))) == concat("rss 900000 ", w_cargo_build_line)
+    && w_peak_words(peak: w_peak(lines: [], body: join([w_built_cargo(status: 0), w_compiled(lines: [w_forged_record(command: compile_line, status: 0)], status: 0)], "\n"))) == concat("rss 900000 ", w_cargo_build_line)
+    && std.algebra.string_contains(s: w_peak_words(peak: w_peak(lines: [], body: w_compiled(lines: [w_forged_record(command: compile_line, status: 0)], status: 0))), pattern: "and GNU time kept no command's single record of a resident set")
+    && starts_with(s: w_peak_words(peak: w_peak(lines: [], body: w_body)), prefix: "unread the unit's stop command printed neither its own memory.peak nor its memory.events.local; and GNU time kept no")
+}
+
+test fn an_oom_kill_below_the_units_own_limit_is_reported_as_an_enclosing_kill() -> Bool {
+  let below = w_entry_receipt_with(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL", body: w_body, peak: w_peak(lines: concat(["1048576"], w_quiet_events), body: w_body))
+  let reached = w_entry_receipt_with(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL", body: w_body, peak: w_peak(lines: concat(["1048576"], w_own_oom_events), body: w_body))
+  w_refusal(receipt: below) == "memory-grant-exceeded" && std.algebra.string_contains(s: below, pattern: "own memory.peak read 1024 KiB, below the grant")
+    && std.algebra.string_contains(s: below, pattern: "the kill did not come from the unit's own limit but from an enclosing limit")
+    && !std.algebra.string_contains(s: below, pattern: "at least the grant")
+    && w_refusal(receipt: reached) == "memory-grant-exceeded" && std.algebra.string_contains(s: reached, pattern: "its peak was at least the grant")
+    && !std.algebra.string_contains(s: reached, pattern: "enclosing")
+}

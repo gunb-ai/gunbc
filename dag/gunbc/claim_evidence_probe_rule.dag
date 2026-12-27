@@ -1,47 +1,26 @@
 module gunbc.claim_evidence_probe_rule
 
-import std.types { NonEmptyStr }
-import std.claim_evidence {
-  RecordedFact,
-  InferenceRuleId,
-  EvidenceProvenance,
-  EvidenceFreshness,
-  EvidenceFidelity,
-  EvidenceDirection,
-  EvidenceDirectionFold,
-  EvidenceLink,
-  EvidenceInsufficiency,
-  EvidenceInference,
-  evidence_direction_fold,
-  applicable_evidence_inference,
-  insufficient_evidence_inference,
-}
-import gunbc.readback_independence {
-  ReadBackProbe,
-  ProbeEffectOnSubjectFold,
-  probe_effect_on_subject_fold,
-}
 
 fn infer_probe_evidence<F, C, A, FidelityBoundary>(
-  fact: RecordedFact<F>,
-  direction: EvidenceDirection,
-  inference_rule: InferenceRuleId,
+  fact: std.claim_evidence.RecordedFact<F>,
+  direction: std.claim_evidence.EvidenceDirection,
+  inference_rule: std.claim_evidence.InferenceRuleId,
   authority: A,
-  provenance: EvidenceProvenance,
-  freshness: EvidenceFreshness<C>,
-  fidelity: EvidenceFidelity<FidelityBoundary>,
-  probe: ReadBackProbe,
-) -> EvidenceInference<F, C, A, FidelityBoundary, ReadBackProbe> {
-  let supports = evidence_direction_fold(
+  provenance: std.claim_evidence.EvidenceProvenance,
+  freshness: std.claim_evidence.EvidenceFreshness<C>,
+  fidelity: std.claim_evidence.EvidenceFidelity<FidelityBoundary>,
+  probe: gunbc.readback_independence.ReadBackProbe,
+) -> std.claim_evidence.EvidenceInference<F, C, A, FidelityBoundary, gunbc.readback_independence.ReadBackProbe> {
+  let supports = std.claim_evidence.evidence_direction_fold(
     direction: direction,
-    fold: EvidenceDirectionFold {
+    fold: std.claim_evidence.EvidenceDirectionFold {
       supports: true,
       challenges: false,
     },
   )
-  let probe_is_independent = probe_effect_on_subject_fold(
+  let probe_is_independent = gunbc.readback_independence.probe_effect_on_subject_fold(
     effect: probe.effect_on_subject,
-    fold: ProbeEffectOnSubjectFold {
+    fold: gunbc.readback_independence.ProbeEffectOnSubjectFold {
       inert: true,
       may_establish: fn(_) { false },
       answers_without_subject: fn(_) { false },
@@ -49,8 +28,8 @@ fn infer_probe_evidence<F, C, A, FidelityBoundary>(
     },
   )
   if supports && !probe_is_independent {
-    insufficient_evidence_inference(
-      insufficiency: EvidenceInsufficiency {
+    std.claim_evidence.insufficient_evidence_inference(
+      insufficiency: std.claim_evidence.EvidenceInsufficiency {
         fact: fact,
         claim: freshness.maximum_conclusion,
         inference_rule: inference_rule,
@@ -59,8 +38,8 @@ fn infer_probe_evidence<F, C, A, FidelityBoundary>(
       },
     )
   } else {
-    applicable_evidence_inference(
-      link: EvidenceLink {
+    std.claim_evidence.applicable_evidence_inference(
+      link: std.claim_evidence.EvidenceLink {
         fact: fact,
         direction: direction,
         inference_rule: inference_rule,

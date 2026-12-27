@@ -1,76 +1,73 @@
 module std.fermi
 
-import std.types { FermiDepth, L, List, M, Milliseconds, S, Xl, Xs }
-import std.algebra { BoundedLattice, fold_list, list_head }
-import std.optional { Absent, Present }
 
-fn fermi_ordinal(depth: FermiDepth) -> Int {
+fn fermi_ordinal(depth: std.types.FermiDepth) -> Int {
   match depth {
-    Xs => 0
-    S  => 1
-    M  => 2
-    L  => 3
-    Xl => 4
+    std.types.Xs => 0
+    std.types.S  => 1
+    std.types.M  => 2
+    std.types.L  => 3
+    std.types.Xl => 4
   }
 }
 
-fn fermi_gt(lhs: FermiDepth, rhs: FermiDepth) -> Bool {
+fn fermi_gt(lhs: std.types.FermiDepth, rhs: std.types.FermiDepth) -> Bool {
   fermi_ordinal(depth: lhs) > fermi_ordinal(depth: rhs)
 }
 
-fn fermi_gte(lhs: FermiDepth, rhs: FermiDepth) -> Bool {
+fn fermi_gte(lhs: std.types.FermiDepth, rhs: std.types.FermiDepth) -> Bool {
   fermi_ordinal(depth: lhs) >= fermi_ordinal(depth: rhs)
 }
 
-fn fermi_eq(lhs: FermiDepth, rhs: FermiDepth) -> Bool {
+fn fermi_eq(lhs: std.types.FermiDepth, rhs: std.types.FermiDepth) -> Bool {
   fermi_ordinal(depth: lhs) == fermi_ordinal(depth: rhs)
 }
 
-fn fermi_lattice_meet(lhs: FermiDepth, rhs: FermiDepth) -> FermiDepth {
+fn fermi_lattice_meet(lhs: std.types.FermiDepth, rhs: std.types.FermiDepth) -> std.types.FermiDepth {
   if fermi_gt(lhs: lhs, rhs: rhs) { rhs } else { lhs }
 }
 
-fn fermi_lattice_join(lhs: FermiDepth, rhs: FermiDepth) -> FermiDepth {
+fn fermi_lattice_join(lhs: std.types.FermiDepth, rhs: std.types.FermiDepth) -> std.types.FermiDepth {
   if fermi_gt(lhs: lhs, rhs: rhs) { lhs } else { rhs }
 }
 
-data fermi_bounded_lattice: BoundedLattice<FermiDepth> = {
+data fermi_bounded_lattice: std.algebra.BoundedLattice<std.types.FermiDepth> = {
   meet: fermi_lattice_meet
   join: fermi_lattice_join
-  top: Xl
-  bottom: Xs
+  top: std.types.Xl
+  bottom: std.types.Xs
 }
 
-fn fermi_max(lhs: FermiDepth, rhs: FermiDepth) -> FermiDepth {
+fn fermi_max(lhs: std.types.FermiDepth, rhs: std.types.FermiDepth) -> std.types.FermiDepth {
   fermi_lattice_join(lhs: lhs, rhs: rhs)
 }
 
-fn fermi_max_of(depths: List<FermiDepth>) -> FermiDepth {
-  fold_list(xs: depths, empty: Xs, cons: (acc, d) => fermi_lattice_join(lhs: acc, rhs: d))
+fn fermi_max_of(depths: std.types.List<std.types.FermiDepth>) -> std.types.FermiDepth {
+  std.algebra.fold_list(xs: depths, empty: std.types.Xs, cons: (acc, d) => fermi_lattice_join(lhs: acc, rhs: d))
 }
 
-fn fermi_within_budget(depth: FermiDepth, budget: FermiDepth) -> Bool {
+fn fermi_within_budget(depth: std.types.FermiDepth, budget: std.types.FermiDepth) -> Bool {
   fermi_ordinal(depth: depth) <= fermi_ordinal(depth: budget)
 }
 
 type FermiTimeout {
-  depth: FermiDepth
-  timeout_ms: Milliseconds
+  depth: std.types.FermiDepth
+  timeout_ms: std.types.Milliseconds
   label: String
 }
 
-data fermi_timeouts: List<FermiTimeout> = [
-  FermiTimeout { depth: Xs, timeout_ms: 30000,    label: "30 seconds" },
-  FermiTimeout { depth: S,  timeout_ms: 300000,   label: "5 minutes" },
-  FermiTimeout { depth: M,  timeout_ms: 600000,   label: "10 minutes" },
-  FermiTimeout { depth: L,  timeout_ms: 1800000,  label: "30 minutes" },
-  FermiTimeout { depth: Xl, timeout_ms: 3600000,  label: "60 minutes" },
+data fermi_timeouts: std.types.List<FermiTimeout> = [
+  FermiTimeout { depth: std.types.Xs, timeout_ms: 30000,    label: "30 seconds" },
+  FermiTimeout { depth: std.types.S,  timeout_ms: 300000,   label: "5 minutes" },
+  FermiTimeout { depth: std.types.M,  timeout_ms: 600000,   label: "10 minutes" },
+  FermiTimeout { depth: std.types.L,  timeout_ms: 1800000,  label: "30 minutes" },
+  FermiTimeout { depth: std.types.Xl, timeout_ms: 3600000,  label: "60 minutes" },
 ]
 
-fn timeout_for_depth(depth: FermiDepth) -> Milliseconds? {
+fn timeout_for_depth(depth: std.types.FermiDepth) -> std.types.Milliseconds? {
   let matches = filter(fermi_timeouts, t => t.depth == depth)
-  match list_head(xs: matches) {
-    Present { value: t } => Present { value: t.timeout_ms }
-    Absent => none
+  match std.algebra.list_head(xs: matches) {
+    std.optional.Present { value: t } => std.optional.Present { value: t.timeout_ms }
+    std.optional.Absent => none
   }
 }

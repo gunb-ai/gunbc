@@ -1,0 +1,22 @@
+module gunbc.planning.piece.v1_tlc_field_calls
+
+
+data v1_tlc_field_calls_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.v1_tlc_field_calls_witness")
+
+data v1_tlc_field_calls: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v1-tlc-field-calls"),
+  identity: gunbc.planning.piece.minted(s: "rn_67IL2NOKCFGPLCXJQG2EJVC7XA"),
+  owner: gunbc.planning.piece.SelfHostOwner,
+  name: "A callable field is rendered once before method fallback",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "rust_callable_field_method_call"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
+    gunbc.planning.piece.creates(module_path: v1_tlc_field_calls_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.infer_callable_type_argument_witness", anchor: "unbound_callee_in_the_same_lambda_still_refuses"),
+    gunbc.planning.piece.owed_tests(module_path: v1_tlc_field_calls_witness_module),
+  ],
+}

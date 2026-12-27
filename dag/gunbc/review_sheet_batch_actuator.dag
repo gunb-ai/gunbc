@@ -1,124 +1,24 @@
 module gunbc.review_sheet_batch_actuator
 
-import std.optional { Absent, Present }
-import std.types { NonEmptyStr, String, Bool, List, Int, HttpStatus }
-import std.resources { Network }
-import std.decl_ref { decl_ref }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestMutationExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import extdeps.google.sheets
-import extdeps.google.sheets {
-  ValueRange,
-  ValueRangeWrite,
-  SheetsValueInputOption,
-  A1RangeEncoding,
-  A1RangeEncoded,
-  A1TitleApostropheUnsupported,
-}
-import gunbc.review_sheet_projection {
-  ObservedSheet,
-  ReviewSheetProjection,
-  DerivedPayloadErasure,
-  ReviewSheetConverged,
-  ReviewSheetNeedsWrite,
-  ReviewSheetConflict,
-  ReviewSheetUnreadable,
-  conflict_reason,
-}
-import gunbc.review_sheet_sheets {
-  TabBoundWritePlan,
-  WritePlanLowering,
-  WritePlanLowered,
-  WritePlanUnlowerable,
-  WritePlanRefusal,
-  lower_write_plan,
-  write_plan_refusal_text,
-  ReviewSheetEnsureAssessment,
-  ReviewSheetRequestRejected,
-  ReviewSheetReadbackRejected,
-  ReviewSheetProjectionClassified,
-  review_sheet_ensure_assess,
-  review_sheet_get_values_request,
-  review_sheet_batch_value_input_option,
-  sheet_request_cause_text,
-  sheet_a1_range_wire,
-  TitleNotEncodable,
-}
-import gunbc.review_sheet_values_actuator {
-  ValuesReadOutcome,
-  ValuesRead,
-  ValuesUnreadable,
-  read_values,
-}
-
-// THE WHOLE-PLAN WRITE. gunbc.review_sheet_values_actuator perform_values_write takes ONE A1 range
-// and ONE desired range; an admitted TabBoundWritePlan holds several patches and append runs, and
-// looping that primitive over them would leave a prefix applied when a later call failed. Sheets
-// values.batchUpdate takes every range in one request, so the plan goes out as ONE call and the
-// standing that comes back is one fact about one mutation. Nothing here is routed through
-// perform_values_write or converge_sheet_values: those stay for their recorded private consumer
-// (strategy.ci_prospect_sheet_write) until that consumer is censused, and this module is the route
-// an admitted plan takes.
-//
-// WHAT THE PRIMITIVE TAKES, AND WHY NOT LESS. perform_batch_write takes the admitted plan with its
-// tab binding and the spreadsheet id, and it lowers the plan itself. It does not take a
-// List<ValueRangeWrite>: a caller handed that seam could author ranges no classification chose,
-// and the identity join between plan and request would be the caller's word. The request record
-// this module builds (BatchValuesRequest) is public so a witness can assert on it, but the
-// network primitive does not accept one. WHAT REMAINS THE CALLER'S: the write permit that decides
-// WHO may hand this module a plan is buyer-specific and private, and wraps this primitive; nothing
-// here checks that the plan came from review_sheet_ensure rather than from a hand, because a
-// TabBoundWritePlan is an ordinary record and the corpus cannot yet make its constructor private.
-//
-// MUTATION STANDING IS TWO LEVELS, AND THE LEVELS ARE THE POINT. extdeps.transports.rest already
-// rules that a mutation with no response, a 5xx, or an undecodable body is
-// RestExchangeCommitAmbiguous: the write may have landed. This module consumes that ruling rather
-// than re-deciding it. The top level says whether the sheet MAY have changed: BatchMayHaveCommitted
-// carries a BatchCommitStanding (committed, or ambiguous), and both oblige a fresh read;
-// BatchDidNotCommit carries a BatchNonCommitStanding (a 4xx decision before commit, or a plan that
-// could not be lowered so nothing was sent -- the one arm in which the sheet is untouched by
-// CONSTRUCTION). The receipt's verified and unverified arms take a BatchCommitStanding and nothing
-// wider, so "refused, but the readback converged" is not a value this module can build: an earlier
-// cut matched only the readback and would have minted WriteVerifiedConverged over a refused write.
-//
-// VERIFICATION IS A WHOLE-TAB REASSESSMENT, NOT A PER-RANGE ECHO. Reading back each written range
-// and comparing it to what was sent proves the request was applied; it does not prove the sheet
-// now converges to the projection. It misses a range the lowering dropped (it would never be read
-// back), an append at the wrong frontier (the range reads back what it wrote, one row too low),
-// and a stale assessment whose selected ranges happen to match. So the authority is a FRESH
-// whole-tab FORMATTED_VALUE read run through review_sheet_ensure_assess with the SAME requested
-// tab, projection and erasures the plan came from, and success is exactly
-// ReviewSheetProjectionClassified { classification: ReviewSheetConverged }. Anything else carries
-// the assessment itself -- a NeedsWrite with the residual plan, a conflict, an unreadable readback
-// -- so the caller sees what the sheet is, never a sentence about it.
 
 type BatchValuesRequest {
-  spreadsheet_id: NonEmptyStr
-  value_input_option: SheetsValueInputOption
-  data: List<ValueRangeWrite>
+  spreadsheet_id: std.types.NonEmptyStr
+  value_input_option: extdeps.google.sheets.SheetsValueInputOption
+  data: std.types.List<extdeps.google.sheets.ValueRangeWrite>
 }
 
 type BatchValuesRequestStanding
   = BatchRequestBuilt { request: BatchValuesRequest }
-  | BatchRequestUnlowerable { refusals: List<WritePlanRefusal> }
+  | BatchRequestUnlowerable { refusals: std.types.List<gunbc.review_sheet_sheets.WritePlanRefusal> }
 
-fn batch_values_request(spreadsheet_id: NonEmptyStr, bound: TabBoundWritePlan) -> BatchValuesRequestStanding {
-  match lower_write_plan(bound: bound) {
-    WritePlanUnlowerable { refusals: rs } => BatchRequestUnlowerable { refusals: rs }
-    WritePlanLowered { ranges: rs } =>
+fn batch_values_request(spreadsheet_id: std.types.NonEmptyStr, bound: gunbc.review_sheet_sheets.TabBoundWritePlan) -> BatchValuesRequestStanding {
+  match gunbc.review_sheet_sheets.lower_write_plan(bound: bound) {
+    gunbc.review_sheet_sheets.WritePlanUnlowerable { refusals: rs } => BatchRequestUnlowerable { refusals: rs }
+    gunbc.review_sheet_sheets.WritePlanLowered { ranges: rs } =>
       BatchRequestBuilt {
         request: BatchValuesRequest {
           spreadsheet_id: spreadsheet_id,
-          value_input_option: review_sheet_batch_value_input_option(),
+          value_input_option: gunbc.review_sheet_sheets.review_sheet_batch_value_input_option(),
           data: rs,
         }
       }
@@ -127,65 +27,58 @@ fn batch_values_request(spreadsheet_id: NonEmptyStr, bound: TabBoundWritePlan) -
 
 type BatchCommitStanding
   = BatchCommitted { total_updated_cells: Int? }
-  | BatchCommitAmbiguous { detail: NonEmptyStr }
+  | BatchCommitAmbiguous { detail: std.types.NonEmptyStr }
 
 type BatchNonCommitStanding
-  = BatchRefused { status: HttpStatus, body: String }
-  | BatchNotIssued { refusals: List<WritePlanRefusal> }
+  = BatchRefused { status: std.types.HttpStatus, body: String }
+  | BatchNotIssued { refusals: std.types.List<gunbc.review_sheet_sheets.WritePlanRefusal> }
 
 type BatchMutationStanding
   = BatchMayHaveCommitted { commit: BatchCommitStanding }
   | BatchDidNotCommit { cause: BatchNonCommitStanding }
 
 fn perform_batch_write(
-  spreadsheet_id: NonEmptyStr,
-  bound: TabBoundWritePlan,
-) -> BatchMutationStanding uses net: Network {
+  spreadsheet_id: std.types.NonEmptyStr,
+  bound: gunbc.review_sheet_sheets.TabBoundWritePlan,
+) -> BatchMutationStanding uses net: std.resources.Network {
   match batch_values_request(spreadsheet_id: spreadsheet_id, bound: bound) {
     BatchRequestUnlowerable { refusals: rs } => BatchDidNotCommit { cause: BatchNotIssued { refusals: rs } }
     BatchRequestBuilt { request: req } => issue_batch_request(request: req)
   }
 }
 
-// SEALED TO ITS ONE CALLER. This is the function that puts bytes on the wire, and it takes the
-// request record; unsealed, any module could build a BatchValuesRequest of its own ranges and skip
-// lower_write_plan. admit_callers confines the call edge to perform_batch_write, which takes only a
-// plan, so the only route to the wire runs through the lowering. The witness compiles an outside
-// caller and asserts ConstructorCallAdmissionRefused at this callee by name.
-fn issue_batch_request(request: BatchValuesRequest) -> BatchMutationStanding uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.review_sheet_batch_actuator", decl_name: "perform_batch_write")
+fn issue_batch_request(request: BatchValuesRequest) -> BatchMutationStanding uses net: std.resources.Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_batch_actuator", decl_name: "perform_batch_write")
 ] {
-  match sheets.Spreadsheets.BatchUpdateValues(
+  match extdeps.google.sheets.sheets.Spreadsheets.BatchUpdateValues(
     spreadsheet_id: request.spreadsheet_id as String,
     value_input_option: request.value_input_option,
     data: request.data,
     include_values_in_response: false,
   ) {
-    RestAnswered { answer: written } =>
+    extdeps.transports.rest.RestAnswered { answer: written } =>
       BatchMayHaveCommitted { commit: BatchCommitted { total_updated_cells: written.total_updated_cells } }
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         BatchDidNotCommit { cause: BatchRefused { status: status, body: body } }
-      RestExchangeCommitAmbiguous { detail } =>
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         BatchMayHaveCommitted { commit: BatchCommitAmbiguous { detail: detail } }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         BatchMayHaveCommitted {
           commit: BatchCommitAmbiguous {
-            detail: join(["classify_rest_refusal answered Unreached for a mutation exchange, which its own ruling maps to ambiguity: ", cause as String], "") as NonEmptyStr
+            detail: join(["classify_rest_refusal answered Unreached for a mutation exchange, which its own ruling maps to ambiguity: ", cause as String], "") as std.types.NonEmptyStr
           }
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         BatchMayHaveCommitted {
           commit: BatchCommitAmbiguous {
-            detail: join(["classify_rest_refusal answered Undecodable(", to_string(status), ") for a mutation exchange, which its own ruling maps to ambiguity: ", cause as String], "") as NonEmptyStr
+            detail: join(["classify_rest_refusal answered Undecodable(", to_string(status), ") for a mutation exchange, which its own ruling maps to ambiguity: ", cause as String], "") as std.types.NonEmptyStr
           }
         }
     }
   }
 }
 
-// THE DISPATCH AFTER THE MUTATION, pure: a standing that may have committed owes a readback and
-// hands the commit standing forward; one that did not is settled here, with no read.
 type WriteDispatch
   = ReadbackOwed { commit: BatchCommitStanding }
   | ReceiptSettled { receipt: ReviewSheetWriteReceipt }
@@ -198,63 +91,50 @@ fn write_dispatch(standing: BatchMutationStanding) -> WriteDispatch {
 }
 
 type ReviewSheetWriteReceipt
-  = WriteVerifiedConverged { commit: BatchCommitStanding, observed: ObservedSheet }
+  = WriteVerifiedConverged { commit: BatchCommitStanding, observed: gunbc.review_sheet_projection.ObservedSheet }
   | WriteUnverified {
       commit: BatchCommitStanding
-      readback_assessment: ReviewSheetEnsureAssessment
+      readback_assessment: gunbc.review_sheet_sheets.ReviewSheetEnsureAssessment
     }
   | WriteNotCommitted { cause: BatchNonCommitStanding }
 
-// THE PURE HALF OF VERIFICATION: given a commit standing and the fresh whole-tab assessment,
-// decide. Converged is the only success. Committed or CommitAmbiguous rides inside the receipt
-// either way, so a consumer that wants to know whether the success rests on an ambiguous commit
-// reads it there. A refused or not-issued write cannot reach this function: its input is
-// BatchCommitStanding, and write_dispatch settles the other level without a read.
 fn review_sheet_write_receipt(
   commit: BatchCommitStanding,
-  readback_assessment: ReviewSheetEnsureAssessment,
+  readback_assessment: gunbc.review_sheet_sheets.ReviewSheetEnsureAssessment,
 ) -> ReviewSheetWriteReceipt {
   match readback_assessment {
-    ReviewSheetProjectionClassified { observed: o, tab: _, classification: c } =>
+    gunbc.review_sheet_sheets.ReviewSheetProjectionClassified { observed: o, tab: _, classification: c } =>
       match c {
-        ReviewSheetConverged => WriteVerifiedConverged { commit: commit, observed: o }
-        ReviewSheetNeedsWrite { plan: _ } =>
+        gunbc.review_sheet_projection.ReviewSheetConverged => WriteVerifiedConverged { commit: commit, observed: o }
+        gunbc.review_sheet_projection.ReviewSheetNeedsWrite { plan: _ } =>
           WriteUnverified { commit: commit, readback_assessment: readback_assessment }
-        ReviewSheetConflict { conflict: _ } =>
+        gunbc.review_sheet_projection.ReviewSheetConflict { conflict: _ } =>
           WriteUnverified { commit: commit, readback_assessment: readback_assessment }
-        ReviewSheetUnreadable { reason: _ } =>
+        gunbc.review_sheet_projection.ReviewSheetUnreadable { reason: _ } =>
           WriteUnverified { commit: commit, readback_assessment: readback_assessment }
       }
-    ReviewSheetRequestRejected { cause: _ } =>
+    gunbc.review_sheet_sheets.ReviewSheetRequestRejected { cause: _ } =>
       WriteUnverified { commit: commit, readback_assessment: readback_assessment }
-    ReviewSheetReadbackRejected { reason: _ } =>
+    gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: _ } =>
       WriteUnverified { commit: commit, readback_assessment: readback_assessment }
   }
 }
 
-// THE FRESH READ. The whole tab, FORMATTED_VALUE, the same request the next ensure pass would
-// issue -- review_sheet_get_values_request over the plan's tab -- so the assessment here is the
-// assessment the next pass would reach. A read that fails is carried as ReviewSheetReadbackRejected
-// with the read's cause, which is the assessment arm for a readback that could not be observed.
-// The request range is the A1 codec's encoding, never a raw concat; a title the codec refuses is
-// the same TitleNotEncodable review_sheet_ensure_assess answers before any read. On this route
-// that arm is unreachable in practice -- the lowering already carried the codec's refusal as
-// BatchNotIssued, and write_dispatch settles that without a read -- but the fold stays total.
 fn reassess_after_write(
-  spreadsheet_id: NonEmptyStr,
-  tab: NonEmptyStr,
-  projection: ReviewSheetProjection,
-  erasures: List<DerivedPayloadErasure>,
-) -> ReviewSheetEnsureAssessment uses net: Network {
-  let requested = review_sheet_get_values_request(tab: tab)
-  match sheet_a1_range_wire(range: requested) {
-    A1TitleApostropheUnsupported { title: _ } =>
-      ReviewSheetRequestRejected { cause: TitleNotEncodable { range: requested } }
-    A1RangeEncoded { wire: a1 } =>
-      match read_values(spreadsheet_id: spreadsheet_id, a1: a1) {
-        ValuesUnreadable { cause: c } => ReviewSheetReadbackRejected { reason: c }
-        ValuesRead { range: got } =>
-          review_sheet_ensure_assess(
+  spreadsheet_id: std.types.NonEmptyStr,
+  tab: std.types.NonEmptyStr,
+  projection: gunbc.review_sheet_projection.ReviewSheetProjection,
+  erasures: std.types.List<gunbc.review_sheet_projection.DerivedPayloadErasure>,
+) -> gunbc.review_sheet_sheets.ReviewSheetEnsureAssessment uses net: std.resources.Network {
+  let requested = gunbc.review_sheet_sheets.review_sheet_get_values_request(tab: tab)
+  match gunbc.review_sheet_sheets.sheet_a1_range_wire(range: requested) {
+    extdeps.google.sheets.A1TitleApostropheUnsupported { title: _ } =>
+      gunbc.review_sheet_sheets.ReviewSheetRequestRejected { cause: gunbc.review_sheet_sheets.TitleNotEncodable { range: requested } }
+    extdeps.google.sheets.A1RangeEncoded { wire: a1 } =>
+      match gunbc.review_sheet_values_actuator.read_values(spreadsheet_id: spreadsheet_id, a1: a1) {
+        gunbc.review_sheet_values_actuator.ValuesUnreadable { cause: c } => gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: c }
+        gunbc.review_sheet_values_actuator.ValuesRead { range: got } =>
+          gunbc.review_sheet_sheets.review_sheet_ensure_assess(
             requested: requested,
             range: got,
             projection: projection,
@@ -264,16 +144,12 @@ fn reassess_after_write(
   }
 }
 
-// THE ONE ROUTE: lower, issue once, re-read the whole tab, reassess. The projection and erasures
-// are the ones the plan was classified against; handing this fold a different projection would
-// verify the write against a goal it was not derived from, and that is the caller's obligation to
-// keep, since the plan record does not carry its own projection.
 fn write_and_verify_review_sheet(
-  spreadsheet_id: NonEmptyStr,
-  bound: TabBoundWritePlan,
-  projection: ReviewSheetProjection,
-  erasures: List<DerivedPayloadErasure>,
-) -> ReviewSheetWriteReceipt uses net: Network {
+  spreadsheet_id: std.types.NonEmptyStr,
+  bound: gunbc.review_sheet_sheets.TabBoundWritePlan,
+  projection: gunbc.review_sheet_projection.ReviewSheetProjection,
+  erasures: std.types.List<gunbc.review_sheet_projection.DerivedPayloadErasure>,
+) -> ReviewSheetWriteReceipt uses net: std.resources.Network {
   match write_dispatch(standing: perform_batch_write(spreadsheet_id: spreadsheet_id, bound: bound)) {
     ReceiptSettled { receipt: r } => r
     ReadbackOwed { commit: c } =>
@@ -293,8 +169,8 @@ fn batch_commit_standing_text(commit: BatchCommitStanding) -> String {
   match commit {
     BatchCommitted { total_updated_cells: n } =>
       match n {
-        Present { value: c } => join(["values.batchUpdate committed, ", to_string(c), " cells updated"], "")
-        Absent => "values.batchUpdate committed, no cell count reported"
+        std.optional.Present { value: c } => join(["values.batchUpdate committed, ", to_string(c), " cells updated"], "")
+        std.optional.Absent => "values.batchUpdate committed, no cell count reported"
       }
     BatchCommitAmbiguous { detail: d } => join(["values.batchUpdate left the write ambiguous: ", d as String], "")
   }
@@ -305,21 +181,21 @@ fn batch_non_commit_standing_text(cause: BatchNonCommitStanding) -> String {
     BatchRefused { status: s, body: b } =>
       join(["values.batchUpdate refused with status ", to_string(s), ": ", b], "")
     BatchNotIssued { refusals: rs } =>
-      join(["the plan could not be lowered, nothing was sent: ", join(map(rs, r => write_plan_refusal_text(refusal: r)), "; ")], "")
+      join(["the plan could not be lowered, nothing was sent: ", join(map(rs, r => gunbc.review_sheet_sheets.write_plan_refusal_text(refusal: r)), "; ")], "")
   }
 }
 
-fn readback_assessment_text(a: ReviewSheetEnsureAssessment) -> String {
+fn readback_assessment_text(a: gunbc.review_sheet_sheets.ReviewSheetEnsureAssessment) -> String {
   match a {
-    ReviewSheetRequestRejected { cause: c } => sheet_request_cause_text(cause: c)
-    ReviewSheetReadbackRejected { reason: r } => r as String
-    ReviewSheetProjectionClassified { observed: _, tab: _, classification: c } =>
+    gunbc.review_sheet_sheets.ReviewSheetRequestRejected { cause: c } => gunbc.review_sheet_sheets.sheet_request_cause_text(cause: c)
+    gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: r } => r as String
+    gunbc.review_sheet_sheets.ReviewSheetProjectionClassified { observed: _, tab: _, classification: c } =>
       match c {
-        ReviewSheetConverged => "readback converges to the projection"
-        ReviewSheetNeedsWrite { plan: p } =>
+        gunbc.review_sheet_projection.ReviewSheetConverged => "readback converges to the projection"
+        gunbc.review_sheet_projection.ReviewSheetNeedsWrite { plan: p } =>
           join(["readback still needs a write: ", to_string(count(p.patches)), " patches and ", to_string(count(p.appends)), " appends remain"], "")
-        ReviewSheetConflict { conflict: k } => conflict_reason(conflict: k) as String
-        ReviewSheetUnreadable { reason: r } => r as String
+        gunbc.review_sheet_projection.ReviewSheetConflict { conflict: k } => gunbc.review_sheet_projection.conflict_reason(conflict: k) as String
+        gunbc.review_sheet_projection.ReviewSheetUnreadable { reason: r } => r as String
       }
   }
 }
@@ -333,4 +209,3 @@ fn review_sheet_write_receipt_text(receipt: ReviewSheetWriteReceipt) -> String {
     WriteNotCommitted { cause: k } => join(["NOT COMMITTED: ", batch_non_commit_standing_text(cause: k)], "")
   }
 }
-

@@ -1,23 +1,6 @@
 module gunbc.live_deploy.serve_binary_build
 
-import std.types { List, String }
-import std.algebra { trim, list_append }
-import std.measure { ByteSize, byte_size, byte_size_count, second, second_count }
 
-// HOW A SERVE BINARY IS BUILT FROM THE ADMITTED REVISION (live_deploy models install and verify, never the
-// build; member_observe and member_identity assume "the deploying checkout's build"). The admitted revision is
-// the single authority for WHICH binary (gunbc.design_argument::single_authority): the build runs IN PLACE in the instance source
-// repo after convergence has reset it to that revision. No worktree (a linked worktree of the lab source repo
-// trips tree-sync) and no `git archive` copy (a second copy of the source, section 2). The cargo target dir is
-// outside the repo, under the instance root, so a build never dirties the checkout and stays incremental.
-//
-// The build embeds `<commit>` (or `<commit>-dirty` from `git status --porcelain`) as its version identity
-// (src/v1/stage0/build.rs, reported by loyal-deer-449), so the readback requires the revision and refuses
-// `-dirty`: a binary built from a tree that differs from the admitted revision does not name it.
-
-// THE BUILD'S VERSION IDENTITY PRECONDITION (src/v1/stage0/build.rs, reported by loyal-deer-449): the build
-// script runs `git rev-parse HEAD`, so a source with no .git panics unless GUNBC_MATERIALIZED_TREE_IDENTITY
-// names the tree. The source's identity is therefore a typed input of the build, never an ambient assumption.
 type BuildSourceIdentity
   = BuildFromGitCheckout
   | BuildFromMaterializedTree { tree_sha1: String }
@@ -28,32 +11,25 @@ type ServeBinaryBuild {
   target_dir: String,
   install_path: String,
   source_identity: BuildSourceIdentity,
-  // THE TOOLCHAIN'S DECLARED HOME, never the caller's PATH (loyal-deer-449's srv1 run: a bare `cargo` resolved from
-  // ambient PATH). The apply passes instance.toolchain.cargo, the machine-level fact the execution environment also reads.
   cargo_path: String,
 }
 
-// The target dir hangs under the instance root, outside the repo.
 fn serve_binary_build_target_dir_under(instance_root: String) -> String {
   join([instance_root, "/serve-build-target"], "")
 }
 
-fn serve_binary_identity_env(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_identity_env(build: ServeBinaryBuild) -> std.types.List<String> {
   match build.source_identity {
     BuildFromGitCheckout => []
     BuildFromMaterializedTree { tree_sha1 } => [join(["GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha1:", tree_sha1], "")]
   }
 }
 
-// MEMORY BOUND: the 16 GiB scope loyal-deer-449's measured srv1 build ran under (BUILD_RC=0, about 556 s wall,
-// cold 9-10 min). The peak resident set was NOT measured, so the bound is an admitted ceiling, not a fit;
-// swap is denied so an overrun is refused rather than paged (gunbc.design_document::ci_contract_blocks, the memory envelope).
-data serve_binary_build_memory_max: ByteSize = byte_size(17179869184)
-data serve_binary_build_memory_swap_max: ByteSize = byte_size(0)
+data serve_binary_build_memory_max: std.measure.ByteSize = std.measure.byte_size(17179869184)
+data serve_binary_build_memory_swap_max: std.measure.ByteSize = std.measure.byte_size(0)
 
-// THIRTY MINUTES is about three times the measured cold build; a stuck build fails the scope, never holds.
-fn serve_binary_build_runtime_max_seconds() -> String {
-  to_string(second_count(s: second(count: 1800)))
+fn serve_binary_work_runtime_max_seconds(programs: Int) -> String {
+  to_string(std.measure.second_count(s: std.measure.second(count: 1800 * programs)))
 }
 
 fn serve_binary_built_path(build: ServeBinaryBuild) -> String {
@@ -68,43 +44,51 @@ fn serve_binary_previous_path(build: ServeBinaryBuild) -> String {
   join([build.install_path, ".prev"], "")
 }
 
-// HEAD of the instance repo; read immediately before AND after the build.
-fn serve_binary_head_argv(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_previous_receipt_slot(build: ServeBinaryBuild) -> String {
+  let sibling = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
+  if sibling == "" { "" } else { join([sibling, ".prev"], "") }
+}
+
+fn serve_binary_head_argv(build: ServeBinaryBuild) -> std.types.List<String> {
   ["-C", build.repo_root, "rev-parse", "HEAD"]
 }
 
-// systemd-run scope args (program: systemd-run), run with the repo as workdir.
-fn serve_binary_build_argv(build: ServeBinaryBuild) -> List<String> {
-  list_append(
-    list_append(
-      [
-        "--user", "--scope", "--quiet",
-        join(["-p", "MemoryMax=", to_string(byte_size_count(b: serve_binary_build_memory_max))], ""),
-        join(["-p", "MemorySwapMax=", to_string(byte_size_count(b: serve_binary_build_memory_swap_max))], ""),
-        join(["-p", "RuntimeMaxSec=", serve_binary_build_runtime_max_seconds()], ""),
-        "env", join(["CARGO_TARGET_DIR=", build.target_dir], ""),
-      ],
+fn serve_binary_work_scope_argv(programs: Int) -> std.types.List<String> {
+  [
+    "--user", "--scope", "--quiet",
+    join(["-p", "MemoryMax=", to_string(std.measure.byte_size_count(b: serve_binary_build_memory_max))], ""),
+    join(["-p", "MemorySwapMax=", to_string(std.measure.byte_size_count(b: serve_binary_build_memory_swap_max))], ""),
+    join(["-p", "RuntimeMaxSec=", serve_binary_work_runtime_max_seconds(programs: programs)], ""),
+  ]
+}
+
+fn serve_binary_build_argv(build: ServeBinaryBuild) -> std.types.List<String> {
+  std.algebra.list_append(
+    std.algebra.list_append(
+      concat(serve_binary_work_scope_argv(programs: 1), ["env", join(["CARGO_TARGET_DIR=", build.target_dir], "")]),
       serve_binary_identity_env(build: build),
     ),
     [
-      build.cargo_path, "build", "--release", "--manifest-path", join([build.repo_root, "/Cargo.toml"], ""),
+      build.cargo_path, "build", "--locked", "--release", "--manifest-path", join([build.repo_root, "/Cargo.toml"], ""),
       "-p", "v1-compiler", "--bin", "gunbc",
     ],
   )
 }
 
-// Install: stage beside the destination, keep the previous bin as a hard link, then one atomic rename. The old
-// bin keeps serving until the rename; a failure before it leaves it untouched.
-fn serve_binary_stage_argv(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_stage_argv(build: ServeBinaryBuild) -> std.types.List<String> {
   [serve_binary_built_path(build: build), serve_binary_staged_path(build: build)]
 }
 
-fn serve_binary_keep_previous_argv(build: ServeBinaryBuild) -> List<String> {
-  ["-f", build.install_path, serve_binary_previous_path(build: build)]
+fn serve_binary_keep_previous_argv(build: ServeBinaryBuild) -> std.types.List<String> {
+  ["-f", "-T", "--", build.install_path, serve_binary_previous_path(build: build)]
 }
 
-fn serve_binary_rename_argv(build: ServeBinaryBuild) -> List<String> {
-  ["-f", serve_binary_staged_path(build: build), build.install_path]
+fn serve_binary_keep_previous_if_absent_argv(build: ServeBinaryBuild) -> std.types.List<String> {
+  ["-T", "--", build.install_path, serve_binary_previous_path(build: build)]
+}
+
+fn serve_binary_rename_argv(build: ServeBinaryBuild) -> std.types.List<String> {
+  ["-f", "-T", "--", serve_binary_staged_path(build: build), build.install_path]
 }
 
 type ServeBinaryBuildVerdict
@@ -115,33 +99,29 @@ type ServeBinaryBuildVerdict
   | ServeBinaryRefusedHeadDriftAfter { found: String }
   | ServeBinaryRefusedDigestUnread
   | ServeBinaryRefusedInstalledDigestDiffers
-  | ServeBinaryRefusedVersionDoesNotNameRevision { version_text: String }
+  | ServeBinaryRefusedCompilerMismatch
+  | ServeBinaryRefusedReceiptSwap { detail: String }
+  | ServeBinaryRefusedBinaryMove { detail: String }
+  | ServeBinaryRefusedPairNotEstablished { detail: String }
 
-// THE LAST 2000 CHARACTERS of the build's stderr, where cargo and rustc put the cause; a refusal that drops it is
-// "failed" with no location (DESIGN section 5). Empty stderr stays empty and is stated as such by the detail.
 fn serve_binary_stderr_tail(stderr: String) -> String {
-  let t = trim(s: stderr)
+  let t = std.algebra.trim(s: stderr)
   let n = length(t)
   if n <= 2000 { t } else { substring(s: t, start: n - 2000, end: n) }
 }
 
-// Before the install: HEAD == the admitted revision immediately before and after the build, and the build
-// succeeded. A refusal here leaves the old bin untouched because nothing has been staged.
 fn serve_binary_pre_install_verdict(build: ServeBinaryBuild, head_before: String, build_succeeded: Bool, build_stderr: String, head_after: String) -> ServeBinaryBuildVerdict {
-  if trim(s: head_before) != build.revision {
-    ServeBinaryRefusedHeadDriftBefore { found: trim(s: head_before) }
+  if std.algebra.trim(s: head_before) != build.revision {
+    ServeBinaryRefusedHeadDriftBefore { found: std.algebra.trim(s: head_before) }
   } else if !build_succeeded {
     ServeBinaryRefusedBuildFailed { stderr_tail: serve_binary_stderr_tail(stderr: build_stderr) }
-  } else if trim(s: head_after) != build.revision {
-    ServeBinaryRefusedHeadDriftAfter { found: trim(s: head_after) }
+  } else if std.algebra.trim(s: head_after) != build.revision {
+    ServeBinaryRefusedHeadDriftAfter { found: std.algebra.trim(s: head_after) }
   } else {
     ServeBinaryReadyToInstall
   }
 }
 
-// After the install: the installed bytes are the built bytes, and the binary names the admitted revision.
-// The digest comparison has its own outcome: "ready to install" is the pre-install verdict's meaning and is
-// false after the rename. An empty digest is a failed read, never a value: two failed reads must not agree.
 type ServeBinaryDigestFault
   = ServeBinaryDigestUnread
   | ServeBinaryDigestsDiffer
@@ -151,9 +131,9 @@ type ServeBinaryDigestCheck
   | ServeBinaryDigestFaulted { fault: ServeBinaryDigestFault }
 
 fn serve_binary_digest_check(built_sha256: String, installed_sha256: String) -> ServeBinaryDigestCheck {
-  if trim(s: built_sha256) == "" || trim(s: installed_sha256) == "" {
+  if std.algebra.trim(s: built_sha256) == "" || std.algebra.trim(s: installed_sha256) == "" {
     ServeBinaryDigestFaulted { fault: ServeBinaryDigestUnread }
-  } else if trim(s: built_sha256) != trim(s: installed_sha256) {
+  } else if std.algebra.trim(s: built_sha256) != std.algebra.trim(s: installed_sha256) {
     ServeBinaryDigestFaulted { fault: ServeBinaryDigestsDiffer }
   } else {
     ServeBinaryDigestsAgree
@@ -167,19 +147,21 @@ fn serve_binary_digest_refusal(fault: ServeBinaryDigestFault) -> ServeBinaryBuil
   }
 }
 
-fn serve_binary_post_install_verdict(build: ServeBinaryBuild, built_sha256: String, installed_sha256: String, version_text: String) -> ServeBinaryBuildVerdict {
-  match serve_binary_digest_check(built_sha256: built_sha256, installed_sha256: installed_sha256) {
-    ServeBinaryDigestsAgree => serve_binary_version_verdict(build: build, version_text: version_text)
-    ServeBinaryDigestFaulted { fault: f } => serve_binary_digest_refusal(fault: f)
-  }
+fn serve_binary_compiler_argv(repo_root: String, rustc: String) -> std.types.List<String> {
+  ["stage0", "verify-compiler", repo_root, rustc]
 }
 
-fn serve_binary_version_verdict(build: ServeBinaryBuild, version_text: String) -> ServeBinaryBuildVerdict {
-  if !string_contains(s: version_text, pattern: build.revision)
-    || string_contains(s: version_text, pattern: join([build.revision, "-dirty"], "")) {
-    ServeBinaryRefusedVersionDoesNotNameRevision { version_text: version_text }
-  } else {
-    ServeBinaryBuilt { revision: build.revision }
+fn serve_binary_compiler_verified(success: Bool, stdout: String) -> Bool {
+  let stamp = std.algebra.trim(s: stdout)
+  success && starts_with(s: stamp, prefix: "sha256:") && string_length(s: stamp) == 71
+    && std.content_hash.lower_hex_64(value: substring(s: stamp, start: 7, end: 71))
+}
+
+fn serve_binary_post_install_verdict(build: ServeBinaryBuild, built_sha256: String, installed_sha256: String, compiler_verified: Bool) -> ServeBinaryBuildVerdict {
+  match serve_binary_digest_check(built_sha256: built_sha256, installed_sha256: installed_sha256) {
+    ServeBinaryDigestsAgree =>
+      if compiler_verified { ServeBinaryBuilt { revision: build.revision } } else { ServeBinaryRefusedCompilerMismatch }
+    ServeBinaryDigestFaulted { fault: f } => serve_binary_digest_refusal(fault: f)
   }
 }
 
@@ -192,6 +174,9 @@ fn serve_binary_refusal_detail(verdict: ServeBinaryBuildVerdict) -> String {
     ServeBinaryRefusedHeadDriftAfter { found } => join(["serve build refused: HEAD moved to ", found, " during the build"], "")
     ServeBinaryRefusedDigestUnread => "serve build refused: a sha256 read failed, so the built and installed binaries cannot be compared"
     ServeBinaryRefusedInstalledDigestDiffers => "serve build refused: the installed binary's digest differs from the built one"
-    ServeBinaryRefusedVersionDoesNotNameRevision { version_text } => join(["serve build refused: --version does not name the admitted revision: ", version_text], "")
+    ServeBinaryRefusedCompilerMismatch => "the staged compiler did not verify the admitted build inputs and Rust toolchain"
+    ServeBinaryRefusedReceiptSwap { detail } => join(["serve install refused: the pair receipt could not take its place beside the serve binary at the switch: ", detail], "")
+    ServeBinaryRefusedBinaryMove { detail } => join(["serve install refused at the binary move step: ", detail], "")
+    ServeBinaryRefusedPairNotEstablished { detail } => join(["serve install refused: the installed binary and its receipt could not be established together at the final check: ", detail], "")
   }
 }

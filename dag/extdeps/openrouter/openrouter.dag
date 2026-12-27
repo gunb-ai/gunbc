@@ -1,111 +1,70 @@
 module extdeps.openrouter.openrouter
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.ietf.http_semantics {
-  HttpRetryAfter, RetryAfterUnread, http_retry_after_wire,
-}
-import extdeps.http.header_dump { HttpHeaderDump, HeaderDumpRead, HeaderDumpUnread, http_header_dump_retry_after, http_header_dump_field }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.api_rate_limit { UpstreamRateLimit, PerMinute, PerDay }
-import extdeps.languages.json.emit { JsonValue, JsonObject, JsonNumber, JsonNull, JsonBool, JsonString, JsonArray }
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document, json_document_gap_text,
-  JsonFieldRead, FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string, json_field_int, json_field_bool,
-}
 
-// OPENROUTER, as its own extdeps authority: an independently governed router that relays an
-// OpenAI-compatible chat-completions request to one of several providers. It is not OpenAI (its
-// errors, limits, reasoning parameter and key surface are its own), so it does not live in
-// extdeps.llm.openai_rest, and it is not any provider it relays to. A model OpenRouter lists is a row in
-// its own module beside this one (extdeps.openrouter.nvidia_nemotron_3_ultra_free), so a second listing
-// is a new file rather than an edit here.
-//
-// READ 2026-10-05: the API reference overview (the anchor), the limits page and the errors page. The
-// facts below cite which.
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "openrouter.ai/docs/api-reference/overview",
   }
 }
 
-data openrouter_limits_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data openrouter_limits_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "openrouter.ai/docs/api-reference/limits",
   }
 }
 
-data openrouter_reasoning_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data openrouter_reasoning_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "openrouter.ai/docs/guides/best-practices/reasoning-tokens",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.openrouter.openrouter",
       decl_name: "openrouter_chat_completions_url",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [openrouter_limits_authority, openrouter_reasoning_authority],
 }
 
-// THE TWO ENDPOINTS THIS REPOSITORY CALLS. Chat completions is OpenAI-compatible in shape; the key read
-// answers what the presented key may still spend. Both authenticate with `Authorization: Bearer <key>`,
-// and both are HTTPS -- there is no plain-http door.
-data openrouter_chat_completions_url: NonEmptyStr = "https://openrouter.ai/api/v1/chat/completions" as NonEmptyStr
+data openrouter_chat_completions_url: std.types.NonEmptyStr = "https://openrouter.ai/api/v1/chat/completions" as std.types.NonEmptyStr
 
-data openrouter_key_url: NonEmptyStr = "https://openrouter.ai/api/v1/key" as NonEmptyStr
+data openrouter_key_url: std.types.NonEmptyStr = "https://openrouter.ai/api/v1/key" as std.types.NonEmptyStr
 
-fn openrouter_authorization_header_line(key: NonEmptyStr) -> String {
+fn openrouter_authorization_header_line(key: std.types.NonEmptyStr) -> String {
   join(["Authorization: Bearer ", key as String, "\n"], "")
 }
 
-// ── THE FREE-MODEL LIMITS, FROM THE LIMITS PAGE ───────────────────────────────────────────────
-//
-// Free variants (model ids ending in ":free") are limited to 20 requests per minute, and per day to 50
-// when the account has purchased fewer than 10 credits all-time or 1000 when it has purchased at least
-// 10. Both limits bind at once, so a caller leases BOTH pools before each request.
-//
-// THE DAILY TIER IS SELECTED BY A TYPED FACT, NOT CHOSEN AS A LITERAL. Which row applies is a property
-// of the account, and the account says which: the key read below returns free_model_daily_requests.limit,
-// so the fact is DERIVED from what OpenRouter reports for the presented key rather than asserted beside
-// it. Both tiers share one scope and therefore one quota partition, because they are one pool on the
-// upstream whose ceiling moves with the account -- two scopes would let a caller spend both.
 type OpenRouterCreditsPurchased
   = CreditsPurchasedBelowTen
   | CreditsPurchasedAtLeastTen
 
-data openrouter_free_models_per_minute: UpstreamRateLimit = UpstreamRateLimit {
-  upstream: "openrouter" as NonEmptyStr,
-  scope: "free-models-minute" as NonEmptyStr,
+data openrouter_free_models_per_minute: extdeps.api_rate_limit.UpstreamRateLimit = extdeps.api_rate_limit.UpstreamRateLimit {
+  upstream: "openrouter" as std.types.NonEmptyStr,
+  scope: "free-models-minute" as std.types.NonEmptyStr,
   requests: 20,
-  period: PerMinute,
+  period: extdeps.api_rate_limit.PerMinute,
 }
 
-fn openrouter_free_models_per_day(credits: OpenRouterCreditsPurchased) -> UpstreamRateLimit {
-  UpstreamRateLimit {
-    upstream: "openrouter" as NonEmptyStr,
-    scope: "free-models-day" as NonEmptyStr,
+fn openrouter_free_models_per_day(credits: OpenRouterCreditsPurchased) -> extdeps.api_rate_limit.UpstreamRateLimit {
+  extdeps.api_rate_limit.UpstreamRateLimit {
+    upstream: "openrouter" as std.types.NonEmptyStr,
+    scope: "free-models-day" as std.types.NonEmptyStr,
     requests: match credits {
       CreditsPurchasedBelowTen => 50
       CreditsPurchasedAtLeastTen => 1000
     },
-    period: PerDay,
+    period: extdeps.api_rate_limit.PerDay,
   }
 }
 
-// THE TIER IS READ OFF THE DAILY LIMIT THE KEY REPORTS, and a limit that is neither published tier is a
-// refusal rather than the nearer one: a third tier is a change to the limits page this module has not
-// read, and guessing it would lease against a ceiling nobody published.
 type OpenRouterCreditsReading
   = CreditsTierObserved { credits: OpenRouterCreditsPurchased }
   | CreditsTierUnrecognized { daily_limit: Int }
@@ -120,22 +79,6 @@ fn openrouter_credits_from_daily_limit(daily_limit: Int) -> OpenRouterCreditsRea
   }
 }
 
-// ── THE KEY READ ─────────────────────────────────────────────────────────────────────────────
-//
-// GET /api/v1/key answers data.{limit, limit_remaining, usage, is_free_tier, free_model_daily_requests
-// {used, limit, remaining}}. Only the members a consumer reads are decoded: whether the key is accepted
-// at all (a 200 that decodes), the key's own credit limit, and the free-model daily counters the tier
-// is derived from.
-//
-// THE KEY'S CREDIT LIMIT IS A DIFFERENT FACT FROM THE ACCOUNT'S TIER. data.limit is a per-KEY spending
-// cap set on the key (null when the key has none); the daily free-model ceiling is per ACCOUNT, set by
-// credits purchased. A key capped at zero credits can spend nothing on a priced model and is still
-// metered by the account's free tier, which is exactly the guard a free-only caller wants: a request
-// that reaches a priced model answers 402 from openrouter_key_limit instead of charging anything.
-//
-// ZERO IS READ OFF THE LEXEME, NOT A FLOAT. The wire carries a JSON number ("0", "0.0"); a lexeme whose
-// digits are all zero is zero in every notation JSON admits for it, and anything else is a positive cap
-// a free-only caller must refuse.
 type OpenRouterKeySpendLimit
   = KeySpendUncapped
   | KeySpendCappedAtZero
@@ -149,19 +92,19 @@ fn trim_zero_digits(s: String) -> String {
   replace(s: replace(s: replace(s: replace(s: replace(s: replace(s: s, from: "0", to: ""), from: ".", to: ""), from: "-", to: ""), from: "+", to: ""), from: "e", to: ""), from: "E", to: "")
 }
 
-fn openrouter_decode_key_spend_limit(key_data: JsonValue) -> OpenRouterKeySpendLimit? {
-  match json_field(obj: key_data, key: "limit") {
-    FieldAbsent => Present { value: KeySpendUncapped }
-    FieldMalformed { cause: _ } => none
-    FieldRead { value: v } =>
+fn openrouter_decode_key_spend_limit(key_data: extdeps.languages.json.emit.JsonValue) -> OpenRouterKeySpendLimit? {
+  match extdeps.languages.json.parse.json_field(obj: key_data, key: "limit") {
+    extdeps.languages.json.parse.FieldAbsent => Present { value: KeySpendUncapped }
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonNumber { lexeme: lx } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: lx } =>
           if openrouter_lexeme_is_zero(lexeme: lx) { Present { value: KeySpendCappedAtZero } } else { Present { value: KeySpendCappedAbove { lexeme: lx } } }
-        JsonNull => Present { value: KeySpendUncapped }
-        JsonBool { value: _ } => none
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => Present { value: KeySpendUncapped }
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
   }
 }
@@ -186,31 +129,31 @@ type OpenRouterKeyDecode
   = OpenRouterKeyDecoded { key: OpenRouterKeyRead }
   | OpenRouterKeyUndecodable { cause: String }
 
-fn openrouter_int_member(obj: JsonValue, key: String, subject: String) -> JsonFieldRead<Int> {
-  match json_field_int(obj: obj, key: key) {
-    FieldAbsent => FieldMalformed { cause: join([subject, " carries no ", key], "") }
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: n } => FieldRead { value: n }
+fn openrouter_int_member(obj: extdeps.languages.json.emit.JsonValue, key: String, subject: String) -> extdeps.languages.json.parse.JsonFieldRead<Int> {
+  match extdeps.languages.json.parse.json_field_int(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldMalformed { cause: join([subject, " carries no ", key], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: n } => extdeps.languages.json.parse.FieldRead { value: n }
   }
 }
 
-fn openrouter_decode_key_daily(key_data: JsonValue, is_free_tier: Bool, spend_limit: OpenRouterKeySpendLimit) -> OpenRouterKeyDecode {
-  match json_field(obj: key_data, key: "free_model_daily_requests") {
-    FieldAbsent => OpenRouterKeyUndecodable { cause: "the key read carries no free_model_daily_requests" }
-    FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
-    FieldRead { value: daily } =>
+fn openrouter_decode_key_daily(key_data: extdeps.languages.json.emit.JsonValue, is_free_tier: Bool, spend_limit: OpenRouterKeySpendLimit) -> OpenRouterKeyDecode {
+  match extdeps.languages.json.parse.json_field(obj: key_data, key: "free_model_daily_requests") {
+    extdeps.languages.json.parse.FieldAbsent => OpenRouterKeyUndecodable { cause: "the key read carries no free_model_daily_requests" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: daily } =>
       match openrouter_int_member(obj: daily, key: "used", subject: "free_model_daily_requests") {
-        FieldAbsent => OpenRouterKeyUndecodable { cause: "free_model_daily_requests carries no used" }
-        FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
-        FieldRead { value: used } =>
+        extdeps.languages.json.parse.FieldAbsent => OpenRouterKeyUndecodable { cause: "free_model_daily_requests carries no used" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
+        extdeps.languages.json.parse.FieldRead { value: used } =>
           match openrouter_int_member(obj: daily, key: "limit", subject: "free_model_daily_requests") {
-            FieldAbsent => OpenRouterKeyUndecodable { cause: "free_model_daily_requests carries no limit" }
-            FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
-            FieldRead { value: limit } =>
+            extdeps.languages.json.parse.FieldAbsent => OpenRouterKeyUndecodable { cause: "free_model_daily_requests carries no limit" }
+            extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
+            extdeps.languages.json.parse.FieldRead { value: limit } =>
               match openrouter_int_member(obj: daily, key: "remaining", subject: "free_model_daily_requests") {
-                FieldAbsent => OpenRouterKeyUndecodable { cause: "free_model_daily_requests carries no remaining" }
-                FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
-                FieldRead { value: remaining } =>
+                extdeps.languages.json.parse.FieldAbsent => OpenRouterKeyUndecodable { cause: "free_model_daily_requests carries no remaining" }
+                extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
+                extdeps.languages.json.parse.FieldRead { value: remaining } =>
                   OpenRouterKeyDecoded { key: OpenRouterKeyRead { is_free_tier: is_free_tier, spend_limit: spend_limit, free_daily_used: used, free_daily_limit: limit, free_daily_remaining: remaining } }
               }
           }
@@ -219,17 +162,17 @@ fn openrouter_decode_key_daily(key_data: JsonValue, is_free_tier: Bool, spend_li
 }
 
 fn openrouter_decode_key_read(body: String) -> OpenRouterKeyDecode {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } => OpenRouterKeyUndecodable { cause: join(["the key read is not a JSON document: ", json_document_gap_text(gap: g)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_field(obj: doc, key: "data") {
-        FieldAbsent => OpenRouterKeyUndecodable { cause: "the key read carries no data member" }
-        FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
-        FieldRead { value: key_data } =>
-          match json_field_bool(obj: key_data, key: "is_free_tier") {
-            FieldAbsent => OpenRouterKeyUndecodable { cause: "the key read carries no is_free_tier" }
-            FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
-            FieldRead { value: free } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => OpenRouterKeyUndecodable { cause: join(["the key read is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field(obj: doc, key: "data") {
+        extdeps.languages.json.parse.FieldAbsent => OpenRouterKeyUndecodable { cause: "the key read carries no data member" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
+        extdeps.languages.json.parse.FieldRead { value: key_data } =>
+          match extdeps.languages.json.parse.json_field_bool(obj: key_data, key: "is_free_tier") {
+            extdeps.languages.json.parse.FieldAbsent => OpenRouterKeyUndecodable { cause: "the key read carries no is_free_tier" }
+            extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterKeyUndecodable { cause: c }
+            extdeps.languages.json.parse.FieldRead { value: free } =>
               match openrouter_decode_key_spend_limit(key_data: key_data) {
                 Absent => OpenRouterKeyUndecodable { cause: "the key read's limit member is not a number or null" }
                 Present { value: spend } => openrouter_decode_key_daily(key_data: key_data, is_free_tier: free, spend_limit: spend)
@@ -239,30 +182,16 @@ fn openrouter_decode_key_read(body: String) -> OpenRouterKeyDecode {
   }
 }
 
-// ── THE ERROR BODY, FROM THE ERRORS AND LIMITS PAGES ──────────────────────────────────────────
-//
-// Every error is {error: {code, message, metadata?}}. Two codes carry metadata a caller must branch on:
-//
-//   - 402: metadata.limit_source names WHICH budget refused -- openrouter_in_flight_budget,
-//     openrouter_key_limit or openrouter_credits -- and metadata.reason refines the in-flight case as
-//     in_flight_budget_exhausted or weight_exceeds_budget. metadata.remedy_hint is documented as
-//     log-only, so it is carried as text and never branched on. Free models are exempt from the
-//     in-flight budget, but a negative balance still answers 402 from openrouter_credits.
-//   - 429: metadata.error_type is rate_limit_exceeded, with provider_code when the limit was the
-//     provider's rather than OpenRouter's own.
-//
-// THE ENUMS ARE CLOSED AND AN UNKNOWN SPELLING REFUSES. A fourth limit_source decoded as the nearest of
-// three would send a caller to repair the wrong budget, which is the whole reason the field exists.
 type OpenRouterLimitSource
   = InFlightBudgetLimit
   | KeySpendLimit
   | CreditsLimit
 
-fn openrouter_limit_source_wire(s: OpenRouterLimitSource) -> NonEmptyStr {
+fn openrouter_limit_source_wire(s: OpenRouterLimitSource) -> std.types.NonEmptyStr {
   match s {
-    InFlightBudgetLimit => "openrouter_in_flight_budget" as NonEmptyStr
-    KeySpendLimit => "openrouter_key_limit" as NonEmptyStr
-    CreditsLimit => "openrouter_credits" as NonEmptyStr
+    InFlightBudgetLimit => "openrouter_in_flight_budget" as std.types.NonEmptyStr
+    KeySpendLimit => "openrouter_key_limit" as std.types.NonEmptyStr
+    CreditsLimit => "openrouter_credits" as std.types.NonEmptyStr
   }
 }
 
@@ -270,10 +199,10 @@ type OpenRouterLimitReason
   = InFlightBudgetExhausted
   | WeightExceedsBudget
 
-fn openrouter_limit_reason_wire(r: OpenRouterLimitReason) -> NonEmptyStr {
+fn openrouter_limit_reason_wire(r: OpenRouterLimitReason) -> std.types.NonEmptyStr {
   match r {
-    InFlightBudgetExhausted => "in_flight_budget_exhausted" as NonEmptyStr
-    WeightExceedsBudget => "weight_exceeds_budget" as NonEmptyStr
+    InFlightBudgetExhausted => "in_flight_budget_exhausted" as std.types.NonEmptyStr
+    WeightExceedsBudget => "weight_exceeds_budget" as std.types.NonEmptyStr
   }
 }
 
@@ -307,11 +236,11 @@ type OpenRouterLimitReasonRead
   | LimitReasonRead { reason: OpenRouterLimitReason }
   | LimitReasonUnrecognized { wire: String }
 
-fn openrouter_limit_reason_from_field(field: JsonFieldRead<String>) -> OpenRouterLimitReasonRead {
+fn openrouter_limit_reason_from_field(field: extdeps.languages.json.parse.JsonFieldRead<String>) -> OpenRouterLimitReasonRead {
   match field {
-    FieldAbsent => LimitReasonAbsent
-    FieldMalformed { cause: c } => LimitReasonUnrecognized { wire: c }
-    FieldRead { value: w } =>
+    extdeps.languages.json.parse.FieldAbsent => LimitReasonAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => LimitReasonUnrecognized { wire: c }
+    extdeps.languages.json.parse.FieldRead { value: w } =>
       if w == "in_flight_budget_exhausted" {
         LimitReasonRead { reason: InFlightBudgetExhausted }
       } else if w == "weight_exceeds_budget" {
@@ -322,52 +251,52 @@ fn openrouter_limit_reason_from_field(field: JsonFieldRead<String>) -> OpenRoute
   }
 }
 
-fn openrouter_optional_string(field: JsonFieldRead<String>) -> String? {
+fn openrouter_optional_string(field: extdeps.languages.json.parse.JsonFieldRead<String>) -> String? {
   match field {
-    FieldRead { value: s } => Present { value: s }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldRead { value: s } => Present { value: s }
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
-fn openrouter_decode_402(message: String, metadata: JsonValue) -> OpenRouterErrorDecode {
-  match json_field_string(obj: metadata, key: "limit_source") {
-    FieldAbsent => OpenRouterErrorUndecodable { cause: "a 402 whose metadata carries no limit_source names no budget to repair" }
-    FieldMalformed { cause: c } => OpenRouterErrorUndecodable { cause: join(["the 402 limit_source is unreadable: ", c], "") }
-    FieldRead { value: source_wire } =>
+fn openrouter_decode_402(message: String, metadata: extdeps.languages.json.emit.JsonValue) -> OpenRouterErrorDecode {
+  match extdeps.languages.json.parse.json_field_string(obj: metadata, key: "limit_source") {
+    extdeps.languages.json.parse.FieldAbsent => OpenRouterErrorUndecodable { cause: "a 402 whose metadata carries no limit_source names no budget to repair" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterErrorUndecodable { cause: join(["the 402 limit_source is unreadable: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: source_wire } =>
       match openrouter_limit_source_from_wire(wire: source_wire) {
         LimitSourceUnrecognized { wire: w } => OpenRouterErrorUndecodable { cause: join(["the 402 names an unpublished limit_source '", w, "'"], "") }
         LimitSourceRead { source: source } =>
-          match openrouter_limit_reason_from_field(field: json_field_string(obj: metadata, key: "reason")) {
+          match openrouter_limit_reason_from_field(field: extdeps.languages.json.parse.json_field_string(obj: metadata, key: "reason")) {
             LimitReasonUnrecognized { wire: w } => OpenRouterErrorUndecodable { cause: join(["the 402 names an unpublished reason '", w, "'"], "") }
             LimitReasonAbsent =>
-              OpenRouterErrorDecoded { error: OpenRouterPaymentRequired { limit_source: source, reason: none, message: message, remedy_hint: openrouter_optional_string(field: json_field_string(obj: metadata, key: "remedy_hint")) } }
+              OpenRouterErrorDecoded { error: OpenRouterPaymentRequired { limit_source: source, reason: none, message: message, remedy_hint: openrouter_optional_string(field: extdeps.languages.json.parse.json_field_string(obj: metadata, key: "remedy_hint")) } }
             LimitReasonRead { reason: r } =>
-              OpenRouterErrorDecoded { error: OpenRouterPaymentRequired { limit_source: source, reason: Present { value: r }, message: message, remedy_hint: openrouter_optional_string(field: json_field_string(obj: metadata, key: "remedy_hint")) } }
+              OpenRouterErrorDecoded { error: OpenRouterPaymentRequired { limit_source: source, reason: Present { value: r }, message: message, remedy_hint: openrouter_optional_string(field: extdeps.languages.json.parse.json_field_string(obj: metadata, key: "remedy_hint")) } }
           }
       }
   }
 }
 
-fn openrouter_decode_error_fields(error: JsonValue) -> OpenRouterErrorDecode {
-  match json_field_int(obj: error, key: "code") {
-    FieldAbsent => OpenRouterErrorUndecodable { cause: "the error object carries no code" }
-    FieldMalformed { cause: c } => OpenRouterErrorUndecodable { cause: c }
-    FieldRead { value: code } => {
-      let message = match json_field_string(obj: error, key: "message") {
-        FieldRead { value: m } => m
-        FieldAbsent => ""
-        FieldMalformed { cause: c } => c
+fn openrouter_decode_error_fields(error: extdeps.languages.json.emit.JsonValue) -> OpenRouterErrorDecode {
+  match extdeps.languages.json.parse.json_field_int(obj: error, key: "code") {
+    extdeps.languages.json.parse.FieldAbsent => OpenRouterErrorUndecodable { cause: "the error object carries no code" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterErrorUndecodable { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: code } => {
+      let message = match extdeps.languages.json.parse.json_field_string(obj: error, key: "message") {
+        extdeps.languages.json.parse.FieldRead { value: m } => m
+        extdeps.languages.json.parse.FieldAbsent => ""
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => c
       }
-      let metadata = match json_field(obj: error, key: "metadata") {
-        FieldRead { value: m } => m
-        FieldAbsent => JsonObject { members: [] }
-        FieldMalformed { cause: _ } => JsonObject { members: [] }
+      let metadata = match extdeps.languages.json.parse.json_field(obj: error, key: "metadata") {
+        extdeps.languages.json.parse.FieldRead { value: m } => m
+        extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.emit.JsonObject { members: [] }
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => extdeps.languages.json.emit.JsonObject { members: [] }
       }
       if code == 402 {
         openrouter_decode_402(message: message, metadata: metadata)
       } else if code == 429 {
-        OpenRouterErrorDecoded { error: OpenRouterRateLimited { message: message, provider_code: openrouter_optional_string(field: json_field_string(obj: metadata, key: "provider_code")) } }
+        OpenRouterErrorDecoded { error: OpenRouterRateLimited { message: message, provider_code: openrouter_optional_string(field: extdeps.languages.json.parse.json_field_string(obj: metadata, key: "provider_code")) } }
       } else {
         OpenRouterErrorDecoded { error: OpenRouterOtherError { code: code, message: message } }
       }
@@ -376,21 +305,17 @@ fn openrouter_decode_error_fields(error: JsonValue) -> OpenRouterErrorDecode {
 }
 
 fn openrouter_decode_error_body(body: String) -> OpenRouterErrorDecode {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } => OpenRouterErrorUndecodable { cause: join(["the error body is not a JSON document: ", json_document_gap_text(gap: g)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_field(obj: doc, key: "error") {
-        FieldAbsent => OpenRouterErrorUndecodable { cause: "the body carries no error member" }
-        FieldMalformed { cause: c } => OpenRouterErrorUndecodable { cause: c }
-        FieldRead { value: e } => openrouter_decode_error_fields(error: e)
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => OpenRouterErrorUndecodable { cause: join(["the error body is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field(obj: doc, key: "error") {
+        extdeps.languages.json.parse.FieldAbsent => OpenRouterErrorUndecodable { cause: "the body carries no error member" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => OpenRouterErrorUndecodable { cause: c }
+        extdeps.languages.json.parse.FieldRead { value: e } => openrouter_decode_error_fields(error: e)
       }
   }
 }
 
-// WHAT A 402'S SOURCE MEANS FOR A FREE-ONLY KEY. openrouter_key_limit on a key capped at zero credits
-// is not a budget to top up: it says the request reached a PRICED model, which a free-only caller must
-// refuse and never retry -- retrying sends the same paid request again. The other two sources keep
-// their published meaning.
 fn openrouter_limit_source_meaning(s: OpenRouterLimitSource) -> String {
   match s {
     KeySpendLimit => "a priced model was requested through a key whose credit limit forbids spending (never retried); "
@@ -399,49 +324,32 @@ fn openrouter_limit_source_meaning(s: OpenRouterLimitSource) -> String {
   }
 }
 
-// ── A 429 IS A TYPED REFUSAL THAT CARRIES THE UPSTREAM'S OWN RETRY HINTS ──────────────────────────
-//
-// The limits page says an error OpenRouter itself returns for a platform limit carries X-RateLimit-Limit,
-// X-RateLimit-Remaining and X-RateLimit-Reset, and that Retry-After is added when every attempted provider
-// returned a retry hint. The headers are the upstream's word about when it will answer again, so they ride
-// the refusal instead of being dropped with the transport.
-//
-// WHAT IS NOT PUBLISHED IS NOT ASSERTED (gunbc.design_argument::epistemic_humility). The page gives neither the unit of
-// X-RateLimit-Reset nor says Retry-After is seconds rather than an HTTP date (RFC 9110 allows both). So
-// Retry-After is read as delta-seconds only when it is all digits and otherwise carried as the text it
-// was; and the reset value is carried VERBATIM, never converted to an instant. A consumer that waits
-// computes its wait from Retry-After alone; the reset is evidence for the operator, with a live reading
-// the thing that would ground its unit.
-// Retry-After is RFC 9110 (extdeps.ietf.http_semantics HttpRetryAfter). The dump shape is
-// extdeps.http.header_dump. OpenRouter's own facts on a 429 are X-RateLimit-Limit / Remaining / Reset.
 type OpenRouterRateLimitHints {
-  retry_after: HttpRetryAfter
+  retry_after: extdeps.ietf.http_semantics.HttpRetryAfter
   reset: String?
   limit: String?
   remaining: String?
 }
 
-fn openrouter_rate_limit_hints(dump: HttpHeaderDump) -> OpenRouterRateLimitHints {
+fn openrouter_rate_limit_hints(dump: extdeps.http.header_dump.HttpHeaderDump) -> OpenRouterRateLimitHints {
   match dump {
-    HeaderDumpUnread { cause: c } => OpenRouterRateLimitHints { retry_after: RetryAfterUnread { cause: c }, reset: none, limit: none, remaining: none }
-    HeaderDumpRead { text: _ } => OpenRouterRateLimitHints {
-      retry_after: http_header_dump_retry_after(dump: dump),
-      reset: http_header_dump_field(dump: dump, name: "x-ratelimit-reset"),
-      limit: http_header_dump_field(dump: dump, name: "x-ratelimit-limit"),
-      remaining: http_header_dump_field(dump: dump, name: "x-ratelimit-remaining"),
+    extdeps.http.header_dump.HeaderDumpUnread { cause: c } => OpenRouterRateLimitHints { retry_after: extdeps.ietf.http_semantics.RetryAfterUnread { cause: c }, reset: none, limit: none, remaining: none }
+    extdeps.http.header_dump.HeaderDumpRead { text: _ } => OpenRouterRateLimitHints {
+      retry_after: extdeps.http.header_dump.http_header_dump_retry_after(dump: dump),
+      reset: extdeps.http.header_dump.http_header_dump_field(dump: dump, name: "x-ratelimit-reset"),
+      limit: extdeps.http.header_dump.http_header_dump_field(dump: dump, name: "x-ratelimit-limit"),
+      remaining: extdeps.http.header_dump.http_header_dump_field(dump: dump, name: "x-ratelimit-remaining"),
     }
   }
 }
 
-// THE REFUSAL ITSELF: an OpenRouter 429 with its hints. It is never retried by the code that decodes it;
-// carrying the hint is how a caller that CHOOSES to wait learns how long.
 type OpenRouterRateLimitRefusal {
   message: String
   provider_code: String?
   hints: OpenRouterRateLimitHints
 }
 
-fn openrouter_decode_rate_limited(body: String, header_dump: HttpHeaderDump) -> OpenRouterRateLimitRefusal? {
+fn openrouter_decode_rate_limited(body: String, header_dump: extdeps.http.header_dump.HttpHeaderDump) -> OpenRouterRateLimitRefusal? {
   match openrouter_decode_error_body(body: body) {
     OpenRouterErrorUndecodable { cause: _ } => none
     OpenRouterErrorDecoded { error: e } =>
@@ -458,7 +366,7 @@ fn openrouter_rate_limit_wire(r: OpenRouterRateLimitRefusal) -> String {
   join([
     "OpenRouter answered 429 rate_limit_exceeded",
     match r.provider_code { Present { value: pc } => join([" from provider ", pc], "")  Absent => " from OpenRouter" },
-    ": ", r.message, "; ", http_retry_after_wire(r: r.hints.retry_after),
+    ": ", r.message, "; ", extdeps.ietf.http_semantics.http_retry_after_wire(r: r.hints.retry_after),
     match r.hints.reset { Present { value: v } => join(["; X-RateLimit-Reset=", v, " (unit not documented; carried verbatim)"], "")  Absent => "" },
     match r.hints.remaining { Present { value: v } => join(["; X-RateLimit-Remaining=", v], "")  Absent => "" },
     "; the request was NOT retried",
@@ -480,12 +388,6 @@ fn openrouter_error_wire(e: OpenRouterError) -> String {
   }
 }
 
-// ── THE REASONING PARAMETER, FROM THE REASONING-TOKENS GUIDE ─────────────────────────────────
-//
-// reasoning.effort is one of max, xhigh, high, medium, low, minimal or none; reasoning.enabled false
-// turns reasoning off where the model does not make it mandatory. Which efforts a given model honours
-// is published per model in GET /api/v1/models as reasoning.supported_efforts -- so the vocabulary is
-// OpenRouter's and the admitted subset is each listing's row, never this module's guess.
 type OpenRouterReasoningEffort
   = EffortMax
   | EffortXhigh
@@ -495,15 +397,15 @@ type OpenRouterReasoningEffort
   | EffortMinimal
   | EffortNone
 
-fn openrouter_reasoning_effort_wire(e: OpenRouterReasoningEffort) -> NonEmptyStr {
+fn openrouter_reasoning_effort_wire(e: OpenRouterReasoningEffort) -> std.types.NonEmptyStr {
   match e {
-    EffortMax => "max" as NonEmptyStr
-    EffortXhigh => "xhigh" as NonEmptyStr
-    EffortHigh => "high" as NonEmptyStr
-    EffortMedium => "medium" as NonEmptyStr
-    EffortLow => "low" as NonEmptyStr
-    EffortMinimal => "minimal" as NonEmptyStr
-    EffortNone => "none" as NonEmptyStr
+    EffortMax => "max" as std.types.NonEmptyStr
+    EffortXhigh => "xhigh" as std.types.NonEmptyStr
+    EffortHigh => "high" as std.types.NonEmptyStr
+    EffortMedium => "medium" as std.types.NonEmptyStr
+    EffortLow => "low" as std.types.NonEmptyStr
+    EffortMinimal => "minimal" as std.types.NonEmptyStr
+    EffortNone => "none" as std.types.NonEmptyStr
   }
 }
 
@@ -511,14 +413,11 @@ fn openrouter_effort_eq(a: OpenRouterReasoningEffort, b: OpenRouterReasoningEffo
   (openrouter_reasoning_effort_wire(e: a) as String) == (openrouter_reasoning_effort_wire(e: b) as String)
 }
 
-// AN EFFORT OUTSIDE THE LISTING'S SUPPORTED SET IS REFUSED, NOT SENT. OpenRouter's own guide shows what
-// an unsupported effort becomes on another provider -- Gemini maps xhigh down to high -- so sending it
-// is not an error the wire reports, it is a different setting the caller never sees.
 type OpenRouterEffortAdmission
   = EffortAdmitted { effort: OpenRouterReasoningEffort }
-  | EffortNotSupported { effort: OpenRouterReasoningEffort, supported: List<OpenRouterReasoningEffort> }
+  | EffortNotSupported { effort: OpenRouterReasoningEffort, supported: std.types.List<OpenRouterReasoningEffort> }
 
-fn openrouter_effort_admitted(effort: OpenRouterReasoningEffort, supported: List<OpenRouterReasoningEffort>) -> OpenRouterEffortAdmission {
+fn openrouter_effort_admitted(effort: OpenRouterReasoningEffort, supported: std.types.List<OpenRouterReasoningEffort>) -> OpenRouterEffortAdmission {
   if count(filter(supported, s => openrouter_effort_eq(a: s, b: effort))) > 0 {
     EffortAdmitted { effort: effort }
   } else {
@@ -526,6 +425,4 @@ fn openrouter_effort_admitted(effort: OpenRouterReasoningEffort, supported: List
   }
 }
 
-// THE MESSAGE MEMBER REASONING RIDES ON. The guide: "Reasoning tokens will appear in the reasoning field
-// of each message", and the same field is how prior reasoning is passed back.
-data openrouter_message_reasoning_field: NonEmptyStr = "reasoning" as NonEmptyStr
+data openrouter_message_reasoning_field: std.types.NonEmptyStr = "reasoning" as std.types.NonEmptyStr

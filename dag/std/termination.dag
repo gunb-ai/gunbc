@@ -1,8 +1,5 @@
 module std.termination
-import std.optional { Absent, Present }
 
-import std.algebra { BoundedLattice, Ordering, map_lookup }
-import std.types { List, Map }
 
 type DescentEvidence
   = Strict
@@ -45,7 +42,7 @@ fn descent_evidence_lattice_join(a: DescentEvidence, b: DescentEvidence) -> Desc
   }
 }
 
-data descent_evidence_bounded_lattice: BoundedLattice<DescentEvidence> = {
+data descent_evidence_bounded_lattice: std.algebra.BoundedLattice<DescentEvidence> = {
   meet: descent_evidence_lattice_meet
   join: descent_evidence_lattice_join
   top: Strict
@@ -62,19 +59,19 @@ fn promote_to_strict(evidence: DescentEvidence) -> DescentEvidence {
 
 fn optional_evidence_meet(a: DescentEvidence?, b: DescentEvidence?) -> DescentEvidence? {
   match a {
-    Absent => b
-    Present { value: va } =>
+    std.optional.Absent => b
+    std.optional.Present { value: va } =>
       match b {
-        Absent => a
-        Present { value: vb } => Present { value: descent_evidence_lattice_meet(a: va, b: vb) }
+        std.optional.Absent => a
+        std.optional.Present { value: vb } => std.optional.Present { value: descent_evidence_lattice_meet(a: va, b: vb) }
       }
   }
 }
 
-fn map_evidence_merge_at(base: Map<String, DescentEvidence>, key: String, new_val: DescentEvidence) -> Map<String, DescentEvidence> {
-  match map_lookup(m: base, key: key) {
-    Present { value: existing } => map_insert(base, key, descent_evidence_lattice_meet(a: existing, b: new_val))
-    Absent => map_insert(base, key, new_val)
+fn map_evidence_merge_at(base: std.types.Map<String, DescentEvidence>, key: String, new_val: DescentEvidence) -> std.types.Map<String, DescentEvidence> {
+  match std.algebra.map_lookup(m: base, key: key) {
+    std.optional.Present { value: existing } => map_insert(base, key, descent_evidence_lattice_meet(a: existing, b: new_val))
+    std.optional.Absent => map_insert(base, key, new_val)
   }
 }
 
@@ -114,11 +111,11 @@ fn positive_descent_amount_from_positive_int(k: Int) -> PositiveDescentAmount? {
   else {
     if k > peano_literal_materialization_cap() { none }
     else {
-      if k == 1 { Present { value: OneStep } }
+      if k == 1 { std.optional.Present { value: OneStep } }
       else {
         match positive_descent_amount_from_positive_int(k: k - 1) {
-          Present { value: prev } => Present { value: AdditionalStep { previous: prev } }
-          Absent => none
+          std.optional.Present { value: prev } => std.optional.Present { value: AdditionalStep { previous: prev } }
+          std.optional.Absent => none
         }
       }
     }
@@ -130,11 +127,11 @@ fn proportional_divisor_from_int_at_least_two(k: Int) -> ProportionalDivisor? {
   else {
     if k > peano_literal_materialization_cap() { none }
     else {
-      if k == 2 { Present { value: DivideByTwo } }
+      if k == 2 { std.optional.Present { value: DivideByTwo } }
       else {
         match proportional_divisor_from_int_at_least_two(k: k - 1) {
-          Present { value: prev } => Present { value: StrictlyLarger { inner: prev } }
-          Absent => none
+          std.optional.Present { value: prev } => std.optional.Present { value: StrictlyLarger { inner: prev } }
+          std.optional.Absent => none
         }
       }
     }
@@ -151,11 +148,11 @@ type DescentSource
   | FoldIteration
 
 type TerminationProof {
-  dimensions: List<RankingDimension>
+  dimensions: std.types.List<RankingDimension>
 }
 
 type ProofEdge {
   caller: String
   callee: String
-  evidence: List<DescentEvidence>
+  evidence: std.types.List<DescentEvidence>
 }

@@ -1,12 +1,12 @@
 module test.claim.host.host_converge_delta_witness
 
-import std.algebra { length }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn fixture_srv2_host() -> RunnerHostDeployment {
   RunnerHostDeployment {
     identity: "srv2",
+    memory_admission: MemoryConserves,
     runner_count: 7,
     runner_slice_cap: byte_size(70391285350),
     per_runner_memory_cap: byte_size(30000000000),
@@ -77,7 +77,7 @@ test fn witness_two_key_collection_fold() -> Bool {
   )
   host_converge_knob_in_patch(patch: patch, key: memory_max_key())
     && host_converge_knob_in_patch(patch: patch, key: swap_max_key())
-    && length(xs: patch.entries) == 2
+    && std.algebra.length(xs: patch.entries) == 2
 }
 
 test fn witness_unchanged_knobs_absent_by_monoid_law() -> Bool {

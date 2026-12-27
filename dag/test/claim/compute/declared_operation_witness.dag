@@ -1,0 +1,176 @@
+module test.claim.compute.declared_operation_witness
+
+
+data w_bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle = gunbc.compute.restricted_compile_units.RestrictedCompileBundle {
+  version: "fixture-1",
+  lockfile_sha256: std.content_hash.Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
+}
+
+fn w_jobs() -> String {
+  to_string(value: std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums().cpu) as Int)
+}
+
+test fn the_clippy_row_is_the_ci_lint_with_the_realization_before_its_lint_separator() -> Bool {
+  join(extdeps.exec.command.argv_words(command: gunbc.compute.declared_operation.declared_operation_argv(key: gunbc.compute.declared_operation_key.ClippyAllTargets {}, realization: [])), " ") == gunbc.repo.repo_self_build.repo_self_clippy_command()
+    && gunbc.compute.declared_operation.declared_operation_arguments(key: gunbc.compute.declared_operation_key.ClippyAllTargets {}, realization: ["--locked", "--offline", "--jobs", "8"])
+      == ["clippy", "--all-targets", "--locked", "--offline", "--jobs", "8", "--", "-D", "warnings"]
+}
+
+test fn every_row_word_names_its_row_and_no_other_word_names_one() -> Bool {
+  all(gunbc.compute.declared_operation_key.declared_operation_keys, k => match gunbc.compute.declared_operation_key.declared_operation_of_word(word: gunbc.compute.declared_operation_key.declared_operation_word(key: k) as String) {
+    std.optional.Present { value: back } => (gunbc.compute.declared_operation_key.declared_operation_word(key: back) as String) == (gunbc.compute.declared_operation_key.declared_operation_word(key: k) as String)
+    std.optional.Absent => false
+  })
+    && (match gunbc.compute.declared_operation_key.declared_operation_of_word(word: "rm") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match gunbc.compute.declared_operation_key.declared_operation_of_word(word: "") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+}
+
+fn w_service() -> String {
+  match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: w_bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: 707, slots: 1) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => ""
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } =>
+      match units |> filter(u => u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name) |> first {
+        std.optional.Present { value: u } => u.text
+        std.optional.Absent => ""
+      }
+  }
+}
+
+test fn the_unit_runs_the_clippy_row_once_gated_by_its_own_items_file_after_the_claims() -> Bool {
+  let starts = split(s: w_service(), delimiter: "\n") |> filter(l => starts_with(s: l, prefix: "ExecStart="))
+  let expected = join([
+    "ExecStart=/usr/bin/xargs -0 -a /tmp/.remote-compile/declared-clippy -I {} /usr/bin/time -v /usr/bin/env {}",
+    " /opt/gunbc-compile/bundle/fixture-1/rust/bin/cargo clippy --all-targets",
+    " --config /opt/gunbc-compile/bundle/fixture-1/cargo-config.toml --locked --offline --jobs ", w_jobs(), " -- -D warnings",
+  ], "")
+  let clippy = starts |> filter(l => std.algebra.string_contains(s: l, pattern: " clippy "))
+  let claims = starts |> filter(l => std.algebra.string_contains(s: l, pattern: "/tmp/.remote-compile/claims"))
+  count(clippy) == 1 && count(claims) == 1
+    && clippy == [expected]
+    && (match starts |> skip(n: count(starts) - 1) |> first { std.optional.Present { value: last } => last == expected  std.optional.Absent => false })
+}
+
+data w_identity: String = "GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha256:862ea8d199e1b390deda1a7b9bb7e377814f2c6ff2dea7a14fb652c04dbafd00"
+
+fn w_clippy_words() -> std.types.List<String> {
+  concat(["/usr/bin/env", w_identity], gunbc.compute.restricted_compile_units.restricted_compile_declared_command_after_identity(bundle: w_bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), key: gunbc.compute.declared_operation_key.ClippyAllTargets {}))
+}
+
+fn w_nth_or_empty(xs: std.types.List<String>, n: Int) -> String {
+  match xs |> skip(n: n) |> first {
+    std.optional.Present { value: x } => x
+    std.optional.Absent => ""
+  }
+}
+
+test fn the_bundle_cargo_config_reaches_clippys_own_check_after_the_subcommand() -> Bool {
+  let around = split(s: join(w_clippy_words(), " "), delimiter: " clippy ")
+  let options = w_nth_or_empty(xs: split(s: w_nth_or_empty(xs: around, n: 1), delimiter: " -- "), n: 0)
+  count(around) == 2
+    && !std.algebra.string_contains(s: w_nth_or_empty(xs: around, n: 0), pattern: "--config")
+    && std.algebra.string_contains(s: options, pattern: "--config /opt/gunbc-compile/bundle/fixture-1/cargo-config.toml")
+}
+
+data w_listed: std.types.List<String> = ["Cargo.toml", "dag/a.dag", "src/main.rs", "tools/whole_corpus_compile_measured_root_demands.json"]
+
+fn w_local_manifest(op: gunbc.compute.work_request.WorkOperation, listed: std.types.List<String>) -> String {
+  let composition = gunbc.compute.work_provider_local.compute_operation_composition(op: op)
+  let paths = gunbc.compute.work_provider_local.compute_composed_paths(composition: composition, listed: listed, gone: [])
+  match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: map(paths, p => extdeps.crypto.hash.sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111"))) {
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => manifest.hex as String
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => concat("refused: ", detail)
+  }
+}
+
+test fn a_change_outside_dag_and_src_moves_a_declared_rows_local_key_and_not_a_compiles() -> Bool {
+  let without = w_listed |> filter(p => p != "tools/whole_corpus_compile_measured_root_demands.json")
+  let clippy = gunbc.compute.work_request.RunDeclared { row: gunbc.compute.declared_operation_key.ClippyAllTargets {} }
+  let compile = gunbc.compute.work_request.CompileEntry { entry: "dag/a.dag" as std.types.FilePath }
+  let clippy_with = w_local_manifest(op: clippy, listed: w_listed)
+  let clippy_without = w_local_manifest(op: clippy, listed: without)
+  !starts_with(s: clippy_with, prefix: "refused") && !starts_with(s: clippy_without, prefix: "refused")
+    && clippy_with != clippy_without
+    && w_local_manifest(op: compile, listed: w_listed) == w_local_manifest(op: compile, listed: without)
+    && any(gunbc.compute.work_provider_local.compute_composed_paths(composition: gunbc.compute.work_provider_local.compute_operation_composition(op: clippy), listed: w_listed, gone: []), p => p == "tools/whole_corpus_compile_measured_root_demands.json")
+}
+
+fn w_record(command: std.types.List<String>, status: Int, signal: Int?) -> String {
+  let ended = match signal {
+    std.optional.Present { value: n } => [concat("Command terminated by signal ", to_string(value: n))]
+    std.optional.Absent => if status == 0 { [] } else { [concat("Command exited with non-zero status ", to_string(value: status))] }
+  }
+  join(concat(ended, [extdeps.tools.gnu_time.gnu_time_command_being_timed_line(command: command), "\tMaximum resident set size (kbytes): 3145728", concat("\tExit status: ", to_string(value: status))]), "\n")
+}
+
+data w_lint: String = "error: this expression creates a reference which is immediately dereferenced by the compiler\n  --> src/v1/stage0/src/lib.rs:1:1"
+
+fn w_read(runner: Int, records: std.types.List<String>) -> String {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_declared_failure(row: (gunbc.compute.declared_operation_key.ClippyAllTargets {}), bundle: w_bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), runner: extdeps.tools.findutils.xargs_exit_status_of(status: runner), body: join(concat(["    Checking v1-compiler v0.1.0", w_lint], records), "\n")) {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileEntryFailed { exit_status } => concat("failed ", to_string(value: exit_status))
+    gunbc.compute.restricted_compile_serve.RestrictedCompileEntryRefused { cause } => concat("refused ", gunbc.compute.work_request.work_refusal_kind_word(r: cause))
+  }
+}
+
+test fn a_clippy_ending_is_read_from_exactly_one_record_of_its_own_line() -> Bool {
+  let line = w_clippy_words()
+  w_read(runner: 123, records: [w_record(command: line, status: 101, signal: none)]) == "failed 101"
+    && w_read(runner: 123, records: [w_record(command: ["/usr/bin/false"], status: 7, signal: none), w_record(command: line, status: 101, signal: none)]) == "failed 101"
+    && w_read(runner: 123, records: [w_record(command: line, status: 1, signal: none)]) == "refused command-ended-without-verdict"
+    && w_read(runner: 123, records: [w_record(command: line, status: 0, signal: std.optional.Present { value: 9 })]) == "refused command-killed-by-signal"
+    && w_read(runner: 123, records: [w_record(command: line, status: 0, signal: none)]) == "refused unit-ending-unclassifiable"
+    && w_read(runner: 123, records: []) == "refused unit-ending-unclassifiable"
+    && w_read(runner: 123, records: [w_record(command: line, status: 101, signal: none), w_record(command: line, status: 101, signal: none)]) == "refused unit-ending-unclassifiable"
+    && w_read(runner: 125, records: [w_record(command: line, status: 101, signal: none)]) == "refused command-runner-ended"
+}
+
+test fn cargo_statuses_are_the_cargo_books_and_only_101_is_a_red() -> Bool {
+  extdeps.rust.cargo_build.cargo_exit_status_code(s: extdeps.rust.cargo_build.cargo_exit_status_of(status: 0)) == 0
+    && (match extdeps.rust.cargo_build.cargo_exit_status_of(status: 101) { extdeps.rust.cargo_build.CargoFailedToComplete => true  _ => false })
+    && (match extdeps.rust.cargo_build.cargo_exit_status_of(status: 1) { extdeps.rust.cargo_build.CargoStatusUndocumented { status } => status == 1  _ => false })
+    && (match gunbc.compute.declared_operation.declared_operation_verdict(reading: gunbc.compute.declared_operation.declared_operation_reading(key: (gunbc.compute.declared_operation_key.ClippyAllTargets {})), exit_status: 0) { gunbc.compute.declared_operation.DeclaredOperationHeld => true  _ => false })
+    && (match gunbc.compute.declared_operation.declared_operation_verdict(reading: gunbc.compute.declared_operation.declared_operation_reading(key: (gunbc.compute.declared_operation_key.ClippyAllTargets {})), exit_status: 101) { gunbc.compute.declared_operation.DeclaredOperationRed { exit_status } => exit_status == 101  _ => false })
+    && (match gunbc.compute.declared_operation.declared_operation_verdict(reading: gunbc.compute.declared_operation.declared_operation_reading(key: (gunbc.compute.declared_operation_key.ClippyAllTargets {})), exit_status: 2) { gunbc.compute.declared_operation.DeclaredOperationEndedWithoutVerdict { exit_status } => exit_status == 2  _ => false })
+}
+
+test fn the_rows_argv_words_enter_its_key_and_its_work_class() -> Bool {
+  let preimage = std.materialization_provider.compute_work_operation_preimage(operation: gunbc.compute.work_request.RunDeclared { row: gunbc.compute.declared_operation_key.ClippyAllTargets {} }) as String
+  std.algebra.string_contains(s: preimage, pattern: std.judgment_contract.length_prefixed_encode(s: "declared"))
+    && std.algebra.string_contains(s: preimage, pattern: join([std.judgment_contract.length_prefixed_encode(s: "clippy"), std.judgment_contract.length_prefixed_encode(s: "--all-targets"), std.judgment_contract.length_prefixed_encode(s: "--"), std.judgment_contract.length_prefixed_encode(s: "-D"), std.judgment_contract.length_prefixed_encode(s: "warnings")], ""))
+    && preimage != (std.materialization_provider.compute_work_operation_preimage(operation: gunbc.compute.work_request.CompileEntry { entry: "clippy" }) as String)
+    && gunbc.compute.work_class_grant.work_class_wire(c: gunbc.compute.work_class_grant.work_class_of(op: gunbc.compute.work_request.RunDeclared { row: gunbc.compute.declared_operation_key.ClippyAllTargets {} })) == "declared-clippy"
+}
+
+fn w_words(operation: std.types.List<String>) -> std.types.List<String> {
+  concat([gunbc.compute.remote_build_wire.remote_build_protocol_word as String, "c0ffee", "probe.1", "bundle", "shared-os"], operation)
+}
+
+test fn the_restricted_door_admits_a_declared_row_and_nothing_else_under_that_word() -> Bool {
+  (match gunbc.compute.remote_build_wire.remote_build_restricted_words_refusal(words: w_words(operation: ["declared", "clippy"])) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.compute.remote_build_wire.remote_build_restricted_declared_row(words: w_words(operation: ["declared", "clippy"])) { std.optional.Present { value: row } => (gunbc.compute.declared_operation_key.declared_operation_word(key: row) as String) == "clippy"  std.optional.Absent => false })
+    && (match gunbc.compute.remote_build_wire.remote_build_restricted_words_refusal(words: w_words(operation: ["declared", "rm"])) { std.optional.Present { value: r } => std.algebra.string_contains(s: r, pattern: "not a row this host renders: rm")  std.optional.Absent => false })
+    && (match gunbc.compute.remote_build_wire.remote_build_restricted_words_refusal(words: w_words(operation: ["declared", "clippy", "--fix"])) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+    && (match gunbc.compute.remote_build_wire.remote_build_restricted_words_refusal(words: w_words(operation: ["declared"])) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+}
+
+test fn a_declared_operation_round_trips_through_the_request_words() -> Bool {
+  let words = gunbc.compute.remote_build.remote_build_operation_words(op: gunbc.compute.remote_build.RemoteRunDeclared { row: gunbc.compute.declared_operation_key.ClippyAllTargets {} })
+  words == ["declared", "clippy"]
+    && (match gunbc.compute.remote_build.remote_build_decode_operation(words: words) {
+      gunbc.compute.remote_build.RemoteBuildOperationDecoded { operation } => (match operation { gunbc.compute.remote_build.RemoteRunDeclared { row } => (gunbc.compute.declared_operation_key.declared_operation_word(key: row) as String) == "clippy"  _ => false })
+      _ => false
+    })
+    && (match gunbc.compute.remote_build.remote_build_decode_operation(words: ["declared", "rm"]) {
+      gunbc.compute.remote_build.RemoteBuildOperationRefused { cause } => (match cause { gunbc.compute.remote_build.RequestDeclaredRowUnknown { word } => word == "rm"  _ => false })
+      _ => false
+    })
+    && (match gunbc.compute.remote_build.remote_build_decode_operation(words: ["declared", "clippy", "--fix"]) {
+      gunbc.compute.remote_build.RemoteBuildOperationRefused { cause } => (match cause { gunbc.compute.remote_build.RequestDeclaredTakesOneRow { word_count } => word_count == 3  _ => false })
+      _ => false
+    })
+}
+
+test fn a_clippy_answer_is_bounded_by_the_frame_its_allowance_and_the_refusal_allowance() -> Bool {
+  gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.DeclaredAnswerShape { row: gunbc.compute.declared_operation_key.ClippyAllTargets {} })
+    == gunbc.compute.restricted_compile_units.restricted_compile_answer_frame_bytes() + gunbc.compute.restricted_compile_units.restricted_compile_answer_clippy_allowance.bytes + gunbc.compute.restricted_compile_units.restricted_compile_answer_refusal_allowance_bytes
+}

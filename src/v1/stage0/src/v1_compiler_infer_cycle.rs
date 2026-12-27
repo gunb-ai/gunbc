@@ -141,6 +141,43 @@ pub fn kahn_remove_loop(
 pub struct KahnState {
     pub in_degree: Rc<HashMap<String, i64>>,
     pub removed_count: i64,
+    pub next_queue: Rc<Vec<String>>,
+}
+
+pub fn kahn_release_dependent(state: Rc<KahnState>, dep: String) -> Rc<KahnState> {
+    {
+        let old = match v1_rt::map_get(&state.in_degree.clone(), dep.clone()) {
+            Some(d) => d.clone(),
+            std::option::Option::None => 0,
+        };
+        let lowered = v1_rt::int_sub(old.clone(), 1);
+        {
+            let __rb_0_0 =
+                v1_rt::rc_map_insert(state.in_degree.clone(), dep.clone(), lowered.clone());
+            let __rb_1_0 = state.removed_count.clone();
+            let __rb_2_0 = if (lowered.clone() == 0) {
+                v1_rt::rc_list_push(state.next_queue.clone(), dep.clone())
+            } else {
+                state.next_queue.clone()
+            };
+            let mut __rb_h = state;
+            match Rc::get_mut(&mut __rb_h) {
+                Some(__rb_r) => {
+                    __rb_r.in_degree = __rb_0_0;
+                    __rb_r.removed_count = __rb_1_0;
+                    __rb_r.next_queue = __rb_2_0;
+                }
+                None => {
+                    __rb_h = Rc::new(KahnState {
+                        in_degree: __rb_0_0,
+                        removed_count: __rb_1_0,
+                        next_queue: __rb_2_0,
+                    });
+                }
+            }
+            __rb_h
+        }
+    }
 }
 
 pub fn kahn_cycle_drain(
@@ -166,66 +203,35 @@ pub fn kahn_cycle_drain(
                 return Rc::new(KahnState {
                     in_degree: in_degree.clone(),
                     removed_count: removed_count.clone(),
+                    next_queue: Rc::new(vec![]),
                 });
             }
             let result = queue.iter().cloned().fold(
                 Rc::new(KahnState {
                     in_degree: in_degree.clone(),
                     removed_count: removed_count.clone(),
+                    next_queue: Rc::new(vec![]),
                 }),
                 |state: Rc<KahnState>, node: String| {
-                    let state = v1_rt::take_owned(state);
-                    {
-                        let dependents = match v1_rt::map_get(&reverse_adj, node.clone()) {
-                            Some(v) => v.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        };
-                        let new_deg = dependents.iter().cloned().fold(
-                            state.in_degree,
-                            |deg_acc: Rc<HashMap<String, i64>>, dep: String| {
-                                let old = match v1_rt::map_get(&deg_acc, dep.clone()) {
-                                    Some(d) => d.clone(),
-                                    std::option::Option::None => 0,
-                                };
-                                v1_rt::rc_map_insert(
-                                    deg_acc.clone(),
-                                    dep.clone(),
-                                    v1_rt::int_sub(old.clone(), 1),
-                                )
-                            },
-                        );
-                        Rc::new(KahnState {
-                            in_degree: new_deg.clone(),
-                            removed_count: v1_rt::int_add(state.removed_count, 1),
-                        })
-                    }
-                },
-            );
-            let next_queue = queue.iter().cloned().fold(
-                Rc::new(vec![]),
-                |acc: Rc<Vec<String>>, node: String| {
                     let dependents = match v1_rt::map_get(&reverse_adj, node.clone()) {
                         Some(v) => v.clone(),
                         std::option::Option::None => Rc::new(vec![]),
                     };
-                    dependents.iter().cloned().fold(
-                        acc,
-                        |inner_acc: Rc<Vec<String>>, dep: String| {
-                            let deg = match v1_rt::map_get(&result.in_degree.clone(), dep.clone()) {
-                                Some(d) => d.clone(),
-                                std::option::Option::None => 0,
-                            };
-                            if (deg.clone() == 0) {
-                                v1_rt::rc_list_push(inner_acc.clone(), dep.clone())
-                            } else {
-                                inner_acc.clone()
-                            }
-                        },
-                    )
+                    let released = dependents
+                        .iter()
+                        .cloned()
+                        .fold(state, |acc: Rc<KahnState>, dep: String| {
+                            kahn_release_dependent(acc, dep.clone())
+                        });
+                    Rc::new(KahnState {
+                        in_degree: released.in_degree.clone(),
+                        removed_count: v1_rt::int_add(released.removed_count.clone(), 1),
+                        next_queue: released.next_queue.clone(),
+                    })
                 },
             );
             {
-                let __tco_0 = next_queue;
+                let __tco_0 = result.next_queue.clone();
                 let __tco_1 = result.in_degree.clone();
                 let __tco_2 = reverse_adj;
                 let __tco_3 = result.removed_count.clone();

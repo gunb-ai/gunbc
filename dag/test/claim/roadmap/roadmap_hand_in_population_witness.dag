@@ -1,0 +1,1674 @@
+module test.claim.roadmap.roadmap_hand_in_population_witness
+
+
+fn population_ran() -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  test.claim.roadmap.roadmap_verification_receipt_witness.exact_head_receipt(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a).executed
+}
+
+fn population_nothing_ran() -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  gunbc.roadmap.roadmap_verification_receipt.ExecutedNothingRan {
+    established_by: "no run started: the node verifies 41 entries, past the declared per-attempt ceiling of 12",
+  }
+}
+
+fn population_ran_computed() -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  gunbc.roadmap.roadmap_verification_receipt.ExecutedRan { ran: [
+    gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
+      validation: gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+        entry: "dag/test/claim/exact_head_test.dag" as std.types.FilePath,
+        function: "exact_head_holds" as std.types.NonEmptyStr,
+      },
+      command: gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+        label: "gunbc-claim" as std.types.NonEmptyStr,
+        program: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
+        args: ["test", "--source-root", "dag"],
+      },
+      exit_code: 0,
+      stdout: "true\n",
+      stderr: "",
+      computation: std.optional.Present {
+        value: gunbc.roadmap.roadmap_verification_receipt.SharedComputationCitation {
+          request_key: "provide-request-1" as std.types.NonEmptyStr,
+          outcome_identity: "outcome-1",
+          subject_tree: "tree-1" as std.types.NonEmptyStr,
+          origin: gunbc.roadmap.roadmap_verification_receipt.ComputationComputed,
+        },
+      },
+    },
+  ] }
+}
+
+fn population_unreadable() -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulationUnreadable {
+    reason: "the compute provider refused a validation submission without witnessing its cause, so what that submission did is unknown",
+  }
+}
+
+fn receipt_with(
+  population: gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation,
+  verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict,
+) -> gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
+    subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+    oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+    executed: population,
+    verdict: verdict,
+  }
+}
+
+fn text_with(
+  population: gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation,
+  verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict,
+) -> String {
+  gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: receipt_with(population: population, verdict: verdict))
+}
+
+fn present(text: String) -> gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptSource {
+  gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent { text: text }
+}
+
+fn present_file(text: String) -> gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptFileSource {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptPresent { text: text }
+}
+
+fn one_execution() -> gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
+  gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
+    validation: gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+      entry: "dag/test/claim/exact_head_test.dag" as std.types.FilePath,
+      function: "exact_head_holds" as std.types.NonEmptyStr,
+    },
+    command: gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+      label: "gunbc-claim" as std.types.NonEmptyStr,
+      program: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
+      args: ["test", "--source-root", "dag"],
+    },
+    exit_code: 0,
+    stdout: "true\n",
+    stderr: "",
+    computation: none,
+  }
+}
+
+fn infrastructure_refusal() -> gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict {
+  gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+    cause: gunbc.roadmap.roadmap_validation_oracle.ValidationComputeInfrastructureRefused {
+      reason: "the claim run ended refused_by_infrastructure: dependency <build:release:gunbc,claim_batch> ended failed",
+    },
+  }
+}
+
+fn exact_head_document(
+  population: gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation,
+  verdict: extdeps.languages.json.emit.JsonValue,
+) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(
+      key: "subject",
+      value: gunbc.roadmap.roadmap_verification_receipt.verification_subject_json(subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a)),
+    ),
+    extdeps.languages.json.emit.json_kv(
+      key: "oracle_identity",
+      value: extdeps.languages.json.emit.json_string(
+        s: std.content_hash.serialize_content_hash(
+          hash: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+        ) as String,
+      ),
+    ),
+    extdeps.languages.json.emit.json_kv(
+      key: gunbc.roadmap.roadmap_verification_receipt.executed_population_member,
+      value: gunbc.roadmap.roadmap_verification_receipt.executed_population_json(population: population),
+    ),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: verdict),
+  ]))
+}
+
+fn refused_verdict_without_cause() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: "refused")),
+  ])
+}
+
+fn refused_verdict_with_cause(reason: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: "refused")),
+    extdeps.languages.json.emit.json_kv(key: "cause_kind", value: extdeps.languages.json.emit.json_string(s: "compute-infrastructure-refused")),
+    extdeps.languages.json.emit.json_kv(key: "cause_detail", value: extdeps.languages.json.emit.json_string(s: reason)),
+    extdeps.languages.json.emit.json_kv(
+      key: "cause_fields",
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
+      ]),
+    ),
+  ])
+}
+
+test fn nothing_ran_and_could_not_be_read_are_read_apart() -> Bool {
+  let nothing_ran = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(
+    source: present(text: text_with(
+      population: population_nothing_ran(),
+      verdict: infrastructure_refusal(),
+    )),
+  )
+  let could_not_read = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(
+    source: present(text: text_with(
+      population: population_unreadable(),
+      verdict: infrastructure_refusal(),
+    )),
+  )
+  let ran = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(
+    source: present(text: text_with(
+      population: population_ran(),
+      verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
+        command: "/opt/gunbc/bin/gunbc test",
+        oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+      },
+    )),
+  )
+  gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: nothing_ran)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_was_unreadable(observation: nothing_ran)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: could_not_read)
+    && gunbc.roadmap.roadmap_verification_receipt.hand_in_population_was_unreadable(observation: could_not_read)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: ran)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_was_unreadable(observation: ran)
+    && count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: population_nothing_ran())) == 0
+    && count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: population_unreadable())) == 0
+    && count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: population_ran())) == 1
+    && string_contains(
+      s: gunbc.roadmap.roadmap_verification_receipt.hand_in_executed_population_text(observation: nothing_ran),
+      pattern: "nothing executed",
+    )
+    && string_contains(
+      s: gunbc.roadmap.roadmap_verification_receipt.hand_in_executed_population_text(observation: nothing_ran),
+      pattern: "per-attempt ceiling of 12",
+    )
+    && string_contains(
+      s: gunbc.roadmap.roadmap_verification_receipt.hand_in_executed_population_text(observation: could_not_read),
+      pattern: "without witnessing its cause",
+    )
+    && (gunbc.roadmap.roadmap_verification_receipt.hand_in_executed_population_text(observation: nothing_ran)
+      != gunbc.roadmap.roadmap_verification_receipt.hand_in_executed_population_text(observation: could_not_read))
+}
+
+test fn an_absent_hand_in_is_neither_nothing_ran_nor_unreadable() -> Bool {
+  let absent_observation = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(source: gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptAbsent)
+  let lost = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(
+    source: gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable { detail: "the file exists and is empty" },
+  )
+  !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: absent_observation)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_was_unreadable(observation: absent_observation)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: lost)
+    && gunbc.roadmap.roadmap_verification_receipt.hand_in_population_was_unreadable(observation: lost)
+    && (match absent_observation {
+      gunbc.roadmap.roadmap_verification_receipt.HandInPopulationAbsent { reason: _ } => true
+      _ => false
+    })
+    && (match lost {
+      gunbc.roadmap.roadmap_verification_receipt.HandInPopulationUnreadable { reason: _ } => true
+      _ => false
+    })
+    && string_contains(
+      s: gunbc.roadmap.roadmap_verification_receipt.hand_in_executed_population_text(observation: absent_observation),
+      pattern: "nothing has been handed in",
+    )
+}
+
+test fn an_empty_ran_array_is_not_read_as_a_nothing_ran_claim() -> Bool {
+  let document = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(
+      key: "subject",
+      value: gunbc.roadmap.roadmap_verification_receipt.verification_subject_json(subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a)),
+    ),
+    extdeps.languages.json.emit.json_kv(
+      key: "oracle_identity",
+      value: extdeps.languages.json.emit.json_string(
+        s: std.content_hash.serialize_content_hash(
+          hash: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+        ) as String,
+      ),
+    ),
+    extdeps.languages.json.emit.json_kv(
+      key: gunbc.roadmap.roadmap_verification_receipt.executed_population_member,
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: gunbc.roadmap.roadmap_verification_receipt.executed_population_state_member, value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_verification_receipt.executed_ran_word)),
+        extdeps.languages.json.emit.json_kv(key: gunbc.roadmap.roadmap_verification_receipt.executed_ran_member, value: extdeps.languages.json.emit.json_array(elements: [])),
+      ]),
+    ),
+    extdeps.languages.json.emit.json_kv(
+      key: "verdict",
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: "passed")),
+        extdeps.languages.json.emit.json_kv(key: "command", value: extdeps.languages.json.emit.json_string(s: "gunbc test")),
+        extdeps.languages.json.emit.json_kv(
+          key: "oracle_identity",
+          value: extdeps.languages.json.emit.json_string(
+            s: std.content_hash.serialize_content_hash(
+              hash: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+            ) as String,
+          ),
+        ),
+      ]),
+    ),
+  ]))
+  let observation = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(source: present(text: document))
+  gunbc.roadmap.roadmap_verification_receipt.hand_in_population_was_unreadable(observation: observation)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: observation)
+    && (match observation {
+      gunbc.roadmap.roadmap_verification_receipt.HandInPopulationUnreadable { reason } =>
+        string_contains(s: reason, pattern: "nothing_ran")
+      _ => false
+    })
+}
+
+test fn a_population_less_receipt_reads_as_no_readable_population() -> Bool {
+  let document = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-verification-receipt/v2")),
+    extdeps.languages.json.emit.json_kv(
+      key: "subject",
+      value: gunbc.roadmap.roadmap_verification_receipt.verification_subject_json(subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a)),
+    ),
+    extdeps.languages.json.emit.json_kv(
+      key: "oracle_identity",
+      value: extdeps.languages.json.emit.json_string(
+        s: std.content_hash.serialize_content_hash(
+          hash: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+        ) as String,
+      ),
+    ),
+    extdeps.languages.json.emit.json_kv(key: "executions", value: extdeps.languages.json.emit.json_array(elements: [])),
+  ]))
+  let observation = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(source: present(text: document))
+  gunbc.roadmap.roadmap_verification_receipt.hand_in_population_was_unreadable(observation: observation)
+    && !gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: observation)
+    && (match observation {
+      gunbc.roadmap.roadmap_verification_receipt.HandInPopulationUnreadable { reason } =>
+        string_contains(s: reason, pattern: "a list is not a population")
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present(text: document),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: document),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.VerificationFileLegacyShape { shape_key, reason: _ } =>
+        shape_key == (gunbc.roadmap.roadmap_verification_receipt.verification_file_legacy_shape_without_population_word as String)
+      _ => false
+    })
+}
+
+test fn the_three_population_arms_have_a_disjoint_truth_table() -> Bool {
+  let ran = population_ran()
+  let nothing = population_nothing_ran()
+
+  let unreadable = population_unreadable()
+  (gunbc.roadmap.roadmap_verification_receipt.executed_population_key(population: ran) == gunbc.roadmap.roadmap_verification_receipt.executed_ran_word)
+    && (gunbc.roadmap.roadmap_verification_receipt.executed_population_key(population: nothing) == gunbc.roadmap.roadmap_verification_receipt.executed_nothing_ran_word)
+    && (gunbc.roadmap.roadmap_verification_receipt.executed_population_key(population: unreadable) == gunbc.roadmap.roadmap_verification_receipt.executed_population_unreadable_word)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: ran)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: nothing)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: unreadable)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: nothing)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: ran)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: unreadable)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: unreadable)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: ran)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: nothing)
+    && (gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: ran)
+      != gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: nothing))
+    && (gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: nothing)
+      != gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: unreadable))
+}
+
+test fn a_population_appends_ran_and_joins_unreadable_downward() -> Bool {
+  let one = test.claim.roadmap.roadmap_verification_receipt_witness.exact_head_receipt(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a)
+  let execution = match gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: one.executed).first() {
+    std.optional.Present { value: e } => e
+    std.optional.Absent => one_execution()
+  }
+  let after_one = gunbc.roadmap.roadmap_verification_receipt.executed_population_ran_one(
+    population: population_nothing_ran(),
+    execution: execution,
+  )
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: after_one)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: after_one)
+    && (count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: after_one)) == 1)
+    && (match gunbc.roadmap.roadmap_verification_receipt.executed_population_join(
+      earlier: population_nothing_ran(),
+      later: population_unreadable(),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulationUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.executed_population_join(
+      earlier: population_ran(),
+      later: population_nothing_ran(),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.ExecutedRan { ran: back } => count(back) == 1
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.executed_population_ran_one(
+      population: population_unreadable(),
+      execution: execution,
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulationUnreadable { reason } => reason == (match population_unreadable() {
+        gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulationUnreadable { reason: r } => r
+        _ => ""
+      })
+      _ => false
+    })
+}
+
+test fn the_shared_computation_reader_forks_on_the_population() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.shared_computation_reading_of_population(population: population_nothing_ran()) {
+    gunbc.roadmap.roadmap_belt_actuate.SharedComputationPopulationEstablishesNone =>
+      match gunbc.roadmap.roadmap_belt_actuate.shared_computation_reading_of_population(population: population_unreadable()) {
+        gunbc.roadmap.roadmap_belt_actuate.SharedComputationPopulationUnreadable { reason } =>
+          string_contains(s: reason, pattern: "could not be read")
+            && (count(gunbc.roadmap.roadmap_belt_actuate.shared_computation_citations_of(population: population_unreadable())) == 0)
+            && (count(gunbc.roadmap.roadmap_belt_actuate.shared_computation_citations_of(population: population_ran_computed())) == 1)
+            && (match gunbc.roadmap.roadmap_belt_actuate.shared_computation_reading_of_population(population: population_ran_computed()) {
+              gunbc.roadmap.roadmap_belt_actuate.SharedComputationPopulationCitations { citations } =>
+                count(citations) == 1
+                && (match gunbc.roadmap.roadmap_belt_actuate.shared_computation_reading_of_population(population: population_ran()) {
+                  gunbc.roadmap.roadmap_belt_actuate.SharedComputationPopulationEstablishesNone => true
+                  _ => false
+                })
+              _ => false
+            })
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_refusal_without_a_cause_does_not_parse() -> Bool {
+  let without_cause = exact_head_document(
+    population: population_nothing_ran(),
+    verdict: refused_verdict_without_cause(),
+  )
+  let with_cause = exact_head_document(
+    population: population_nothing_ran(),
+    verdict: refused_verdict_with_cause(
+      reason: "dependency <build:release:gunbc,claim_batch> ended failed",
+    ),
+  )
+  (match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: without_cause) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: _ } => false
+  })
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_text_classify(receipt: without_cause) {
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptTextUndecodable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present(text: without_cause),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: without_cause),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.VerificationFileUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_refused_cause(source: present(text: without_cause)) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: with_cause) {
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: decoded } =>
+        match decoded.verdict {
+          gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause } =>
+            gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause) == "compute-infrastructure-refused"
+              && gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: cause)
+                == "dependency <build:release:gunbc,claim_batch> ended failed"
+          _ => false
+        }
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present(text: with_cause),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_refused_cause(source: present(text: with_cause)) {
+      std.optional.Present { value: cause } =>
+        gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause) == "compute-infrastructure-refused"
+      std.optional.Absent => false
+    })
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: exact_head_document(
+      population: population_nothing_ran(),
+      verdict: refused_verdict_with_cause(reason: "   "),
+    )) {
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: _ } => false
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => true
+    })
+}
+
+test fn an_attempt_level_refusal_without_a_cause_does_not_parse() -> Bool {
+  let base: List<extdeps.languages.json.emit.JsonKeyValue> = [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_validation_oracle.validation_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "refused")),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "validation refused with an empty host record")),
+  ]
+  let no_cause_members = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: base))
+  let empty_cause = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(base, [
+    extdeps.languages.json.emit.json_kv(key: "cause_kind", value: extdeps.languages.json.emit.json_string(s: "")),
+    extdeps.languages.json.emit.json_kv(key: "cause_detail", value: extdeps.languages.json.emit.json_string(s: "   ")),
+    extdeps.languages.json.emit.json_kv(key: "cause_fields", value: extdeps.languages.json.emit.json_object(members: [])),
+  ])))
+  let unknown_cause = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(base, [
+    extdeps.languages.json.emit.json_kv(key: "cause_kind", value: extdeps.languages.json.emit.json_string(s: "caused-by-the-wind")),
+    extdeps.languages.json.emit.json_kv(key: "cause_detail", value: extdeps.languages.json.emit.json_string(s: "something happened")),
+    extdeps.languages.json.emit.json_kv(key: "cause_fields", value: extdeps.languages.json.emit.json_object(members: [])),
+  ])))
+  let with_cause = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(base, [
+    extdeps.languages.json.emit.json_kv(key: "cause_kind", value: extdeps.languages.json.emit.json_string(s: "command-refused")),
+    extdeps.languages.json.emit.json_kv(key: "cause_detail", value: extdeps.languages.json.emit.json_string(s: "gunbc-claim: the program refused to start")),
+    extdeps.languages.json.emit.json_kv(
+      key: "cause_fields",
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: "gunbc-claim")),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: "the program refused to start")),
+      ]),
+    ),
+  ])))
+  (match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: no_cause_members) {
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record: _ } => false
+  })
+    && (match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: empty_cause) {
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => true
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record: _ } => false
+    })
+    && (match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: unknown_cause) {
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason } =>
+        string_contains(s: reason, pattern: "caused-by-the-wind")
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record: _ } => false
+    })
+    && (match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: with_cause) {
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record } =>
+        gunbc.roadmap.roadmap_validation_oracle.legacy_attempt_record_key(record: record) == "refused"
+          && (match gunbc.roadmap.roadmap_validation_oracle.legacy_attempt_refusal_cause(record: record) {
+            std.optional.Present { value: cause } =>
+              gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause) == "command-refused"
+                && gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: cause)
+                  == "gunbc-claim: the program refused to start"
+            std.optional.Absent => false
+          })
+          && string_contains(
+            s: gunbc.roadmap.roadmap_validation_oracle.legacy_attempt_record_detail(record: record),
+            pattern: "command-refused",
+          )
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => false
+    })
+}
+
+test fn a_legacy_refusal_reaches_the_renderer_with_its_cause() -> Bool {
+  let document = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_validation_oracle.validation_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "refused")),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "the change window could not be written")),
+    extdeps.languages.json.emit.json_kv(key: "cause_kind", value: extdeps.languages.json.emit.json_string(s: "change-window-refused")),
+    extdeps.languages.json.emit.json_kv(
+      key: "cause_detail",
+      value: extdeps.languages.json.emit.json_string(s: "git diff window receipt could not be written at /tmp/w.json: merge-base failed"),
+    ),
+    extdeps.languages.json.emit.json_kv(
+      key: "cause_fields",
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "refusal_kind", value: extdeps.languages.json.emit.json_string(s: "persistence-refused")),
+          extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: "/tmp/w.json")),
+          extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: "merge-base failed")),
+        ])),
+      ]),
+    ),
+  ]))
+  let segment = gunbc.roadmap.roadmap_workflow_progress.verification_evidence_segment(
+    evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: document),
+    ),
+  )
+  string_contains(s: segment.detail, pattern: "change-window-refused")
+    && string_contains(s: segment.detail, pattern: "merge-base failed")
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: document),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.VerificationFileDecoded { evidence: _ } => true
+      _ => false
+    })
+}
+
+test fn the_renderer_says_what_ran_from_the_field() -> Bool {
+  let passed = gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
+    command: "/opt/gunbc/bin/gunbc test",
+    oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+  }
+  let ran_segment = gunbc.roadmap.roadmap_workflow_progress.verification_evidence_segment(
+    evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: text_with(population: population_ran(), verdict: passed)),
+    ),
+  )
+  let nothing_segment = gunbc.roadmap.roadmap_workflow_progress.verification_evidence_segment(
+    evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(
+        text: text_with(population: population_nothing_ran(), verdict: infrastructure_refusal()),
+      ),
+    ),
+  )
+  let unreadable_segment = gunbc.roadmap.roadmap_workflow_progress.verification_evidence_segment(
+    evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(
+        text: text_with(population: population_unreadable(), verdict: infrastructure_refusal()),
+      ),
+    ),
+  )
+  string_contains(s: ran_segment.detail, pattern: "ran ")
+    && string_contains(s: nothing_segment.detail, pattern: "nothing executed")
+    && string_contains(s: nothing_segment.detail, pattern: "per-attempt ceiling of 12")
+    && string_contains(s: unreadable_segment.detail, pattern: "without witnessing its cause")
+    && (nothing_segment.detail != unreadable_segment.detail)
+}
+
+test fn every_refusal_cause_round_trips_through_the_wire() -> Bool {
+  let expected = std.content_hash.content_hash_of_value(value: "pinned-structural-oracle")
+  let observed = std.content_hash.content_hash_of_value(value: "observed-structural-oracle")
+  let causes: List<gunbc.roadmap.roadmap_validation_oracle.ValidationRefusalCause> = [
+    gunbc.roadmap.roadmap_validation_oracle.ValidationContractUnspecified,
+    gunbc.roadmap.roadmap_validation_oracle.ValidationContractClosesNothing,
+    gunbc.roadmap.roadmap_validation_oracle.ValidationCommandUnrealized,
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnable { validation_label: "gunbc-claim", reason: "no oracle file" },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMissing {
+      entry: "dag/test/claim/x_test.dag",
+      function: "x_holds",
+      detail: "the entry declares no oracle",
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAmbiguous {
+      entry: "dag/test/claim/x_test.dag",
+      function: "x_holds",
+      declaration_count: 3,
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnedDependency {
+      entry: "dag/test/claim/x_test.dag",
+      imports: ["gunbc.roadmap.roadmap_model", "std.types"],
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMoved { expected: expected, observed: observed },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleCrossFamilyIdentityIncomparable {
+      expected: expected,
+      observed: observed,
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOraclePinUnrecorded { channel: "origin/main" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationPinReceiptUnreadable { detail: "the pin file is empty" },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationSubjectUnnameable {
+      entry: "dag/test/claim/x_test.dag",
+      function: "x_holds",
+      reason: "the function is not a claim",
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused {
+      program: "gunbc-claim",
+      reason: "the program refused to start",
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationComputeInfrastructureRefused { reason: "dependency ended failed" },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationChangeWindowRefused {
+      cause: gunbc.git_diff_change_window.ChangeWindowPersistenceRefused {
+        path: "/tmp/attempt/verification/window.json",
+        cause: "merge-base observation failed (exit 128)",
+      },
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationChangeWindowRefused {
+      cause: gunbc.git_diff_change_window.ChangeWindowMergeBaseRefused {
+        observation: gunbc.git_diff_change_window.GitMergeBaseExecutionFailed {
+          program: "git",
+          exit_code: 128,
+          stdout: "",
+          stderr: "fatal: Not a valid object name",
+        },
+      },
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationChangeWindowRefused {
+      cause: gunbc.git_diff_change_window.ChangeWindowTargetGenerationRefused {
+        observation: gunbc.git_diff_change_window.GitTargetGenerationOutputMalformed { stdout: "not-a-generation" },
+      },
+    },
+    gunbc.roadmap.roadmap_validation_oracle.ValidationChangeWindowRefused {
+      cause: gunbc.git_diff_change_window.ChangeWindowHeadObjectIdRefused { head_hex: "zzz" },
+    },
+  ]
+  all(causes, cause => cause_round_trips(cause: cause))
+    && count(causes) == 19
+}
+
+fn cause_round_trips(cause: gunbc.roadmap.roadmap_validation_oracle.ValidationRefusalCause) -> Bool {
+  let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_fields(cause: cause))
+  match extdeps.languages.json.parse.parse_json_document(s: wire) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: fields } =>
+      match gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_decode(
+        cause_kind: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause),
+        cause_fields: fields,
+      ) {
+        std.optional.Absent => false
+        std.optional.Present { value: read_back } =>
+          gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: read_back)
+            == gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause)
+            && gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: read_back)
+              == gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: cause)
+            && (extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_fields(cause: read_back)) == wire)
+      }
+  }
+}
+
+test fn the_dispatch_receipt_states_that_nothing_had_run() -> Bool {
+  let text = text_with(population: population_nothing_ran(), verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun)
+  let observation = gunbc.roadmap.roadmap_verification_receipt.belt_hand_in_executed_population(source: present(text: text))
+  gunbc.roadmap.roadmap_verification_receipt.hand_in_population_establishes_nothing_ran(observation: observation)
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present(text: text),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.shared_computation_reading_of_population(population: population_nothing_ran()) {
+      gunbc.roadmap.roadmap_belt_actuate.SharedComputationPopulationEstablishesNone => true
+      _ => false
+    })
+}
+
+test fn an_attempt_level_record_leaves_the_hand_off_outstanding() -> Bool {
+  let document = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_validation_oracle.validation_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "refused")),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "the oracle was not pinned")),
+    extdeps.languages.json.emit.json_kv(key: "cause_kind", value: extdeps.languages.json.emit.json_string(s: "pin-receipt-unreadable")),
+    extdeps.languages.json.emit.json_kv(key: "cause_detail", value: extdeps.languages.json.emit.json_string(s: "the pin file could not be read")),
+    extdeps.languages.json.emit.json_kv(
+      key: "cause_fields",
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "the pin file could not be read")),
+      ]),
+    ),
+  ]))
+  match gunbc.roadmap.roadmap_workflow_progress.handoff_verification_standing(
+    verification_subject: (gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObserved { subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a) }),
+    verification_source: present_file(text: document),
+  ) {
+    gunbc.roadmap.roadmap_submission.VerificationOutstanding => true
+    _ => false
+  }
+}
+
+fn claim_validation(name: String) -> gunbc.roadmap.roadmap_execution_contract.ValidationOperation {
+  gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+    entry: "dag/test/claim/roadmap/roadmap_hand_in_population_witness.dag" as std.types.FilePath,
+    function: name as std.types.NonEmptyStr,
+  }
+}
+
+fn covered_two() -> List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation> {
+  [claim_validation(name: "alpha_holds"), claim_validation(name: "beta_holds")]
+}
+
+fn alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+fn beta_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+fn beta_failed_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=0"
+}
+fn beta_unobserved_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0"
+}
+fn foreign_alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+
+fn claim_run_population_of(
+  document: String,
+  prior: gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation,
+  covered: List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation>,
+) -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: prior,
+    evidence: gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence(
+      document: document,
+      covered: covered,
+      command: one_execution().command,
+      citation: none,
+      record: gunbc.compute.work_provider_local.HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: document),
+  )
+}
+
+fn provider_before_turn_document() -> String {
+  gunbc.compute.work_request.work_outcome_wire_unresolved(
+    o: gunbc.compute.work_request.WorkRefusedByInfrastructure {
+      identity: "outcome-dependency-refused",
+      cause: gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: "build:release:gunbc", ending: "failed" },
+    },
+    op: gunbc.compute.work_request.work_default_build(),
+  )
+}
+
+fn refusal_document(kind: String, detail: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "ending", value: extdeps.languages.json.emit.json_string(s: "refused_by_infrastructure")),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "outcome-refused")),
+    extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: kind)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: detail)),
+  ]))
+}
+
+test fn the_claim_run_population_is_decided_on_what_the_document_attests() -> Bool {
+  let covered = covered_two()
+  let both_ran = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence_of(
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
+      covered: covered,
+      command: one_execution().command,
+      citation: none,
+      record: gunbc.compute.work_provider_local.HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-witness\"}"),
+  )
+  let half_evidence = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence_of(
+    output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness-half.log", text: alpha_line() },
+    covered: covered,
+    command: one_execution().command,
+    citation: none,
+    record: gunbc.compute.work_provider_local.HostRecordWritten,
+    run_exit: 0,
+  )
+  let half_spoke = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: half_evidence,
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-half\"}"),
+  )
+  let never_invoked = claim_run_population_of(
+    document: provider_before_turn_document(),
+    prior: population_nothing_ran(),
+    covered: covered,
+  )
+  let refused_after_turn = claim_run_population_of(
+    document: refusal_document(kind: "memory-grant-exceeded", detail: "the unit outgrew its grant"),
+    prior: population_nothing_ran(),
+    covered: covered,
+  )
+  let silence = claim_run_population_of(
+    document: "the provider said nothing about this request",
+    prior: population_nothing_ran(),
+    covered: covered,
+  )
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: both_ran)
+    && (count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: both_ran)) == 2)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: half_spoke)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: half_spoke)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: half_spoke)
+    && (match half_evidence {
+      gunbc.roadmap.roadmap_belt_actuate.ClaimRunEvidencePartialAttestation { attested_count, unattested } =>
+        attested_count == 1 && count(unattested) == 1 && count(filter(unattested, u => u == "beta_holds")) == 1
+      _ => false
+    })
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: never_invoked)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: never_invoked)
+    && string_contains(s: gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: never_invoked), pattern: "dependency-not-succeeded")
+    && string_contains(s: gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: never_invoked), pattern: "build:release:gunbc")
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: refused_after_turn)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: silence)
+}
+
+test fn the_population_join_never_lets_a_nothing_ran_erase_a_ran_unit() -> Bool {
+  let covered = covered_two()
+  let prior_ran = gunbc.roadmap.roadmap_verification_receipt.ExecutedRan { ran: [one_execution()] }
+  let ran_then_nothing = claim_run_population_of(
+    document: provider_before_turn_document(),
+    prior: prior_ran,
+    covered: covered,
+  )
+  let ran_then_half_evidence = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence_of(
+    output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness-half.log", text: alpha_line() },
+    covered: covered,
+    command: one_execution().command,
+    citation: none,
+    record: gunbc.compute.work_provider_local.HostRecordWritten,
+    run_exit: 0,
+  )
+  let ran_then_half = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: prior_ran,
+    evidence: ran_then_half_evidence,
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-join-half\"}"),
+  )
+  let prior_unreadable = gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulationUnreadable {
+    reason: "an earlier run of this subject reported no citable outcome",
+  }
+  let later_all_evidence = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence_of(
+    output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness-both.log", text: join([alpha_line(), beta_line()], "\n") },
+    covered: covered,
+    command: one_execution().command,
+    citation: none,
+    record: gunbc.compute.work_provider_local.HostRecordWritten,
+    run_exit: 0,
+  )
+  let later_ran = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: later_all_evidence,
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-join-ran\"}"),
+  )
+  let unreadable_then_ran = gunbc.roadmap.roadmap_verification_receipt.executed_population_join(earlier: prior_unreadable, later: later_ran)
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: ran_then_nothing)
+    && (count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: ran_then_nothing)) == 1)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: ran_then_nothing)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: ran_then_half)
+    && (match ran_then_half_evidence {
+      gunbc.roadmap.roadmap_belt_actuate.ClaimRunEvidencePartialAttestation { attested_count, unattested } =>
+        attested_count == 1 && count(unattested) == 1 && count(filter(unattested, u => u == "beta_holds")) == 1
+      _ => false
+    })
+    && (match later_all_evidence {
+      gunbc.roadmap.roadmap_belt_actuate.ClaimRunEvidenceAllAttested { executions } => count(executions) == 2
+      _ => false
+    })
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: later_ran)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: unreadable_then_ran)
+}
+
+test fn an_uncorroborated_claim_run_leaves_no_earlier_confidence() -> Bool {
+  let cited_submission = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence_of(
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
+      covered: covered_two(),
+      command: one_execution().command,
+      citation: present_citation(),
+      record: gunbc.compute.work_provider_local.HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-cited\"}"),
+  )
+  let lost_citation = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_uncorroborated(
+    prior: population_ran(),
+    gap: "the claim ran as compute work but its shared computation could not be cited (no subject tree or identity in the outcome), so what ran is not readable",
+  )
+  let lost_host_record = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_uncorroborated(
+    prior: population_nothing_ran(),
+    gap: "the claim run ended refused_by_infrastructure without a written host record, so its executions could not be recorded",
+  )
+  let unreadable_ending = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_uncorroborated(
+    prior: population_ran(),
+    gap: "the claim run reported ending banana, which the compute ending vocabulary does not read, so no execution of this run can be corroborated",
+  )
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: cited_submission)
+    && (count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: cited_submission)) == 2)
+    && all(
+      gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: cited_submission),
+      e => match e.computation {
+        std.optional.Present { value: c } =>
+          (c.outcome_identity == "outcome-cited")
+            && ((c.request_key as String) == "request-key-cited")
+            && ((c.subject_tree as String) == "tree-cited")
+        std.optional.Absent => false
+      },
+    )
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: lost_citation)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: lost_citation)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: lost_citation)
+    && string_contains(s: gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: lost_citation), pattern: "could not be cited")
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: lost_host_record)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: lost_host_record)
+    && string_contains(s: gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: lost_host_record), pattern: "without a written host record")
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: unreadable_ending)
+    && string_contains(s: gunbc.roadmap.roadmap_verification_receipt.executed_population_text(population: unreadable_ending), pattern: "does not read")
+}
+
+fn present_citation() -> gunbc.roadmap.roadmap_verification_receipt.SharedComputationCitation? {
+  std.optional.Present {
+    value: gunbc.roadmap.roadmap_verification_receipt.SharedComputationCitation {
+      request_key: "request-key-cited" as std.types.NonEmptyStr,
+      outcome_identity: "outcome-cited",
+      subject_tree: "tree-cited" as std.types.NonEmptyStr,
+      origin: gunbc.roadmap.roadmap_verification_receipt.ComputationComputed,
+    },
+  }
+}
+
+test fn the_provider_document_is_read_as_the_refusal_it_is() -> Bool {
+  (match gunbc.compute.work_request.provider_refusal_observation(document: provider_before_turn_document()) {
+    gunbc.compute.work_request.ProviderRefusalReported { kind, detail, standing } =>
+      (kind == "dependency-not-succeeded")
+        && string_contains(s: detail, pattern: "build:release:gunbc")
+        && (match standing {
+          gunbc.compute.work_request.RefusalEstablishesNeverInvoked => true
+          gunbc.compute.work_request.RefusalReportsWorkRan { ended_as: _ } => false
+          gunbc.compute.work_request.RefusalLeavesInvocationUnestablished { reason: _ } => false
+        })
+    _ => false
+  })
+    && (match gunbc.compute.work_request.provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-1\"}") {
+      gunbc.compute.work_request.ProviderRefusalNotReported => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.provider_refusal_observation(document: "not a document") {
+      gunbc.compute.work_request.ProviderRefusalUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.provider_refusal_observation(
+      document: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "checkout-unavailable")),
+      ])),
+    ) {
+      gunbc.compute.work_request.ProviderRefusalUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.provider_refusal_observation(
+      document: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "checkout-unavailable")),
+        extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: "the checkout was held elsewhere")),
+        extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: "the checkout was held elsewhere too")),
+      ])),
+    ) {
+      gunbc.compute.work_request.ProviderRefusalUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.provider_refusal_observation(
+      document: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "checkout-unavailable")),
+        extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_int(n: 7)),
+      ])),
+    ) {
+      gunbc.compute.work_request.ProviderRefusalUnreadable { reason: _ } => true
+      _ => false
+    })
+    && !matches_never_invoked(document: refusal_document(kind: "brand-new-refusal-kind", detail: "a kind nobody classified"))
+}
+
+fn matches_never_invoked(document: String) -> Bool {
+  match gunbc.compute.work_request.provider_refusal_observation(document: document) {
+    gunbc.compute.work_request.ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        gunbc.compute.work_request.RefusalEstablishesNeverInvoked => true
+        gunbc.compute.work_request.RefusalReportsWorkRan { ended_as: _ } => false
+        gunbc.compute.work_request.RefusalLeavesInvocationUnestablished { reason: _ } => false
+      }
+    _ => false
+  }
+}
+
+fn cause_decodes(kind: String, fields_text: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: fields_text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: fields } =>
+      match gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_decode(cause_kind: kind, cause_fields: fields) {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
+      }
+  }
+}
+
+test fn a_refusal_cause_whose_fields_are_not_an_object_does_not_parse() -> Bool {
+  !cause_decodes(kind: "contract-unspecified", fields_text: "null")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "\"fields\"")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "[]")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "[1, 2]")
+    && cause_decodes(kind: "contract-unspecified", fields_text: "{}")
+    && !cause_decodes(kind: "compute-infrastructure-refused", fields_text: "null")
+    && !cause_decodes(kind: "pin-receipt-unreadable", fields_text: "\"the pin file is empty\"")
+    && cause_decodes(kind: "pin-receipt-unreadable", fields_text: "{\"detail\": \"the pin file is empty\"}")
+}
+
+test fn the_unpinned_imports_field_is_the_list_it_was_or_the_cause_refuses() -> Bool {
+  let cause = gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnedDependency {
+    entry: "dag/test/claim/x_test.dag",
+    imports: ["std.types", "gunbc.std.map", "extdeps.pin"],
+  }
+  let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_fields(cause: cause))
+  (match extdeps.languages.json.parse.parse_json_document(s: wire) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: fields } =>
+      match gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_decode(
+        cause_kind: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause),
+        cause_fields: fields,
+      ) {
+        std.optional.Absent => false
+        std.optional.Present { value: read_back } =>
+          match read_back {
+            gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnedDependency { entry: e, imports } =>
+              (e == "dag/test/claim/x_test.dag")
+                && (count(imports) == 3)
+                && (count(filter(imports, i => i == "std.types")) == 1)
+                && (count(filter(imports, i => i == "gunbc.std.map")) == 1)
+                && (count(filter(imports, i => i == "extdeps.pin")) == 1)
+            _ => false
+          }
+      }
+  })
+    && !unpinned_cause_decodes(extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: "dag/test/claim/x_test.dag")),
+    ])))
+    && !unpinned_cause_decodes(extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: "dag/test/claim/x_test.dag")),
+      extdeps.languages.json.emit.json_kv(key: "imports", value: extdeps.languages.json.emit.json_string(s: "std.types\ngunbc.std.map")),
+    ])))
+    && !unpinned_cause_decodes(extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: "dag/test/claim/x_test.dag")),
+      extdeps.languages.json.emit.json_kv(key: "imports", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "std.types"), extdeps.languages.json.emit.json_int(n: 1)])),
+    ])))
+    && !unpinned_cause_decodes(extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: "dag/test/claim/x_test.dag")),
+      extdeps.languages.json.emit.json_kv(key: "imports", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "std.types")])),
+      extdeps.languages.json.emit.json_kv(key: "imports", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "extdeps.pin")])),
+    ])))
+}
+
+fn unpinned_cause_decodes(document: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: fields } =>
+      match gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_decode(cause_kind: "oracle-unpinned-dependency", cause_fields: fields) {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
+      }
+  }
+}
+
+test fn a_moved_cause_carries_both_hash_families_over_the_wire() -> Bool {
+  match std.content_hash.sha256_hex_digest(hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+      let cause = gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMoved {
+        expected: std.content_hash.as_content_hash_cryptographic(digest: digest),
+        observed: std.content_hash.content_hash_of_value(value: "observed-structural-oracle"),
+      }
+      let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_fields(cause: cause))
+      string_contains(s: wire, pattern: "sha256:")
+        && (match extdeps.languages.json.parse.parse_json_document(s: wire) {
+          extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+          extdeps.languages.json.parse.JsonDocumentParsed { value: fields } =>
+            match gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_decode(cause_kind: "oracle-moved", cause_fields: fields) {
+              std.optional.Absent => false
+              std.optional.Present { value: read_back } =>
+                extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_fields(cause: read_back)) == wire
+            }
+        })
+        && !hash_cause_decodes(extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: "not-a-hash")),
+          extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: "0123456789abcdef")),
+        ])))
+    }
+  }
+}
+
+fn hash_cause_decodes(document: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: fields } =>
+      match gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_decode(cause_kind: "oracle-moved", cause_fields: fields) {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
+      }
+  }
+}
+
+fn receipt_at(
+  head: std.types.CommitSha,
+  population: gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation,
+  verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict,
+) -> gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
+    subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: head),
+    oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+    executed: population,
+    verdict: verdict,
+  }
+}
+
+fn text_at(
+  head: std.types.CommitSha,
+  population: gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation,
+  verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict,
+) -> String {
+  gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: receipt_at(head: head, population: population, verdict: verdict))
+}
+
+fn passed_v2_text() -> String {
+  text_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a, population: population_ran(), verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
+    command: "gunbc test //test/claim/roadmap/roadmap_hand_in_population_witness:all",
+    oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+  })
+}
+
+fn refused_v2_text() -> String {
+  text_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a, population: population_ran(), verdict: infrastructure_refusal())
+}
+
+fn populationless_document_at(head: std.types.CommitSha) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-verification-receipt/v2")),
+    extdeps.languages.json.emit.json_kv(key: "subject", value: gunbc.roadmap.roadmap_verification_receipt.verification_subject_json(subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: head))),
+    extdeps.languages.json.emit.json_kv(
+      key: "oracle_identity",
+      value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: "pinned-oracle")) as String),
+    ),
+    extdeps.languages.json.emit.json_kv(key: "executions", value: extdeps.languages.json.emit.json_array(elements: [])),
+  ]))
+}
+
+fn attempt_level_document() -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_validation_oracle.validation_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "refused")),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "the oracle was not pinned")),
+    extdeps.languages.json.emit.json_kv(key: "cause_kind", value: extdeps.languages.json.emit.json_string(s: "pin-receipt-unreadable")),
+    extdeps.languages.json.emit.json_kv(key: "cause_detail", value: extdeps.languages.json.emit.json_string(s: "the pin file could not be read")),
+    extdeps.languages.json.emit.json_kv(
+      key: "cause_fields",
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "the pin file could not be read")),
+      ]),
+    ),
+  ]))
+}
+
+fn gate_refuses(document: String, expecting: String) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+    evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: document),
+    ),
+  )) {
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneRefuse { reason } => expecting == "" || string_contains(s: reason, pattern: expecting)
+    _ => false
+  }
+}
+
+fn gate_for(document: String) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+    evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: document),
+    ),
+  )) {
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneRun => true
+    _ => false
+  }
+}
+
+test fn the_matching_population_less_receipt_re_establishes_through_the_gate() -> Bool {
+  gate_for(document: populationless_document_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a))
+    && (match gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: populationless_document_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a)),
+    ) {
+      gunbc.roadmap.roadmap_verification_receipt.VerificationFileLegacyShape { shape_key, reason } =>
+        shape_key == (gunbc.roadmap.roadmap_verification_receipt.verification_file_legacy_shape_without_population_word as String)
+          && string_contains(s: reason, pattern: "THIS subject")
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+      evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+        expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+        source: present_file(text: populationless_document_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a)),
+      ),
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.VerifyOneReceiptLegacyAtThisAddress { shape_key, reason } =>
+        shape_key == (gunbc.roadmap.roadmap_verification_receipt.verification_file_legacy_shape_without_population_word as String)
+          && string_contains(s: reason, pattern: "no executed population")
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+      evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+        expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+        source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent,
+      ),
+    )) {
+      gunbc.roadmap.roadmap_belt_actuate.VerifyOneRun => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+      evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+        expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+        source: present_file(text: populationless_document_at(head: head_b)),
+      ),
+    )) {
+      gunbc.roadmap.roadmap_belt_actuate.VerifyOneRefuse { reason } => string_contains(s: reason, pattern: "another subject")
+      _ => false
+    })
+}
+test fn the_verify_one_gate_refuses_every_shape_it_cannot_attribute_without_overwrite() -> Bool {
+  (gate_refuses(document: text_at(head: head_b, population: population_ran(), verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
+    command: "gunbc test",
+    oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+  }), expecting: "another subject"))
+    && (gate_refuses(document: "{\"schema\": ", expecting: ""))
+    && (gate_refuses(document: populationless_document_at(head: head_b), expecting: "another subject"))
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+      evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+        expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+        source: present_file(text: attempt_level_document()),
+      ),
+    )) {
+      gunbc.roadmap.roadmap_belt_actuate.VerifyOneRefuse { reason } =>
+        string_contains(s: reason, pattern: "attempt-level")
+          && string_contains(s: reason, pattern: "will not overwrite it")
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+      evidence: (gunbc.roadmap.roadmap_verification_receipt.VerificationFileDecoded {
+        evidence: (gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceV1LegacyExactHead {
+          legacy: (gunbc.roadmap.roadmap_verification_receipt.LegacyExactHeadVerificationReceipt {
+            subject: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+            oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+            executions: [one_execution()],
+            verdict: (gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
+              command: "gunbc test",
+              oracle_identity: std.content_hash.content_hash_of_value(value: "pinned-oracle"),
+            }),
+          }),
+        }),
+      }),
+    )) {
+      gunbc.roadmap.roadmap_belt_actuate.VerifyOneRefuse { reason } =>
+        string_contains(s: reason, pattern: "v1 exact-head") && string_contains(s: reason, pattern: "change-window identity")
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+      evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+        expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+        source: present_file(text: attempt_level_document()),
+      ),
+    ) {
+      VerifyOneReceiptNotAttributable { shape_key, reason: _ } =>
+        shape_key == (gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_legacy_shape_attempt_level_word as String)
+      _ => false
+    })
+}
+
+test fn the_composed_continuation_is_the_only_road_to_the_writer() -> Bool {
+  let refused_source = present_file(text: refused_v2_text())
+  let passed_source = present_file(text: passed_v2_text())
+  (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_continuation(
+    gate: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: VerifyOneReceiptNotAttributable {
+      shape_key: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_legacy_shape_attempt_level_word as String,
+      reason: "an attempt-level receipt names an attempt",
+    }),
+    mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt,
+    source: refused_source,
+  ) {
+    gunbc.roadmap.roadmap_belt_actuate.ContinueAnswers { result: VerifyOneRefused { reason: _ } } => true
+    gunbc.roadmap.roadmap_belt_actuate.ContinueAnswers { result: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.ContinueRun => false
+  })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_continuation(
+      gate: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: (gunbc.roadmap.roadmap_belt_actuate.VerifyOneReceiptUnreadable { reason: "malformed" })),
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume,
+      source: refused_source,
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.ContinueAnswers { result: VerifyOneRefused { reason: _ } } => true
+      gunbc.roadmap.roadmap_belt_actuate.ContinueRun => false
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_continuation(
+      gate: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: (gunbc.roadmap.roadmap_belt_actuate.VerifyOneReceiptLegacyAtThisAddress {
+        shape_key: gunbc.roadmap.roadmap_verification_receipt.verification_file_legacy_shape_without_population_word as String,
+        reason: "population-less for this subject",
+      })),
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt,
+      source: refused_source,
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.ContinueRun => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_continuation(
+      gate: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: (gunbc.roadmap.roadmap_belt_actuate.VerifyOneReceiptRecorded { verdict_key: "passed", detail: "gunbc test" })),
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume,
+      source: passed_source,
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.ContinueAnswers { result: gunbc.roadmap.roadmap_belt_actuate.VerifyOneAlreadyRecorded { verdict_key, detail: _ } } => verdict_key == "passed"
+      gunbc.roadmap.roadmap_belt_actuate.ContinueRun => false
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_continuation(
+      gate: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: (gunbc.roadmap.roadmap_belt_actuate.VerifyOneReceiptRecorded { verdict_key: "refused", detail: "the claim run ended refused_by_infrastructure" })),
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume,
+      source: refused_source,
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.ContinueRun => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_continuation(
+      gate: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: (gunbc.roadmap.roadmap_belt_actuate.VerifyOneReceiptRecorded { verdict_key: "refused", detail: "the claim run ended refused_by_infrastructure" })),
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt,
+      source: refused_source,
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.ContinueAnswers { result: gunbc.roadmap.roadmap_belt_actuate.VerifyOneAlreadyRecorded { verdict_key, detail: _ } } => verdict_key == "refused"
+      gunbc.roadmap.roadmap_belt_actuate.ContinueRun => false
+      _ => false
+    })
+}
+
+
+test fn the_recorded_route_answers_by_mode_through_the_gate() -> Bool {
+  let passed = passed_v2_text()
+  let refused = refused_v2_text()
+  (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_gate(observation: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_receipt_observation_of(
+    evidence: gunbc.roadmap.roadmap_verification_receipt.verification_file_evidence_for(
+      expected: test.claim.roadmap.roadmap_verification_receipt_witness.subject_at(head: test.claim.roadmap.roadmap_verification_receipt_witness.head_a),
+      source: present_file(text: passed),
+    ),
+  )) {
+    gunbc.roadmap.roadmap_belt_actuate.VerifyOneNoOp { verdict_key, detail: _ } => verdict_key == "passed"
+    _ => false
+  })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt,
+      verdict_key: "passed",
+      detail: "gunbc test",
+      source: present_file(text: passed),
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.RecordedAnswers { result: gunbc.roadmap.roadmap_belt_actuate.VerifyOneAlreadyRecorded { verdict_key, detail: _ } } => verdict_key == "passed"
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume,
+      verdict_key: "passed",
+      detail: "gunbc test",
+      source: present_file(text: passed),
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.RecordedAnswers { result: _ } => true
+      gunbc.roadmap.roadmap_belt_actuate.RecordedReruns => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt,
+      verdict_key: "refused",
+      detail: "the claim run ended refused_by_infrastructure",
+      source: present_file(text: refused),
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.RecordedAnswers { result: _ } => true
+      gunbc.roadmap.roadmap_belt_actuate.RecordedReruns => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(
+      mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume,
+      verdict_key: "refused",
+      detail: "the claim run ended refused_by_infrastructure",
+      source: present_file(text: refused),
+    ) {
+      gunbc.roadmap.roadmap_belt_actuate.RecordedReruns => true
+      gunbc.roadmap.roadmap_belt_actuate.RecordedAnswers { result: _ } => false
+    })
+}
+
+fn ambiguous_word_reads_unreadable(word: String) -> Bool {
+  let document = refusal_document(kind: word, detail: join(["the seat is STILL CHARGED and the ledger cannot discharge it: witness for ", word], ""))
+  let population = claim_run_population_of(document: document, prior: population_nothing_ran(), covered: covered_two())
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: population)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: population)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: population)
+}
+
+test fn an_after_execution_capacity_refusal_never_establishes_a_nothing_ran() -> Bool {
+  all(gunbc.compute.work_request.work_refusal_ambiguous_invocation_words, word => ambiguous_word_reads_unreadable(word))
+    && all(gunbc.compute.work_request.work_refusal_ambiguous_invocation_words, w => gunbc.compute.work_request.work_refusal_ambiguously_follows_execution(word: w))
+    && !gunbc.compute.work_request.work_refusal_ambiguously_follows_execution(word: "dependency-not-succeeded")
+    && !gunbc.compute.work_request.work_refusal_ambiguously_follows_execution(word: "memory-grant-exceeded")
+}
+
+fn witness_subject() -> gunbc.compute.work_request.WorkSubject {
+  gunbc.compute.work_request.WorkSubject {
+    manifest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+    provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id },
+  }
+}
+
+fn after_run_refusal_document(ended_as: String, log_path: String) -> String {
+  gunbc.compute.work_request.work_outcome_wire_refused_after_run(
+    o: gunbc.compute.work_request.WorkRefusedByInfrastructure {
+      identity: "outcome-after-run",
+      cause: gunbc.compute.work_request.ComputeCapacityLedgerUnavailable { detail: "the seat for witness-ref is STILL CHARGED and this provider has no way to discharge it" },
+    },
+    subject: witness_subject(),
+    op: gunbc.compute.work_request.work_default_build(),
+    ended_as: ended_as,
+    log_path: log_path,
+  )
+}
+
+fn after_run_without_output_is_unreadable(document: String) -> Bool {
+  let population = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence_of(
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputUnreadable {
+        path: "target/wb850-witness-never-written.log",
+        error: "the referenced log could not be read",
+      },
+      covered: covered_two(),
+      command: one_execution().command,
+      citation: none,
+      record: gunbc.compute.work_provider_local.HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: document),
+  )
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: population)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: population)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: population)
+}
+
+fn after_run_with_spoken_output_is_ran(document: String) -> Bool {
+  let population = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence_of(
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
+      covered: covered_two(),
+      command: one_execution().command,
+      citation: none,
+      record: gunbc.compute.work_provider_local.HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: document),
+  )
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: population)
+    && (count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: population)) == 2)
+}
+
+test fn the_provider_says_its_refusal_followed_a_run_and_the_reader_believes_it() -> Bool {
+  let document = after_run_refusal_document(ended_as: "succeeded", log_path: "target/wb850-witness-never-written.log")
+  (match gunbc.compute.work_request.provider_refusal_reports_work_ran(observation: gunbc.compute.work_request.provider_refusal_observation(document: document)) {
+      std.optional.Present { value: ended_as } => ended_as == "succeeded"
+      std.optional.Absent => false
+    })
+    && (match gunbc.compute.work_request.provider_refusal_observation(document: document) {
+      gunbc.compute.work_request.ProviderRefusalReported { kind, detail: _, standing } =>
+        (kind == "capacity-ledger-unavailable")
+          && (match standing {
+            gunbc.compute.work_request.RefusalReportsWorkRan { ended_as } => ended_as == "succeeded"
+            _ => false
+          })
+      _ => false
+    })
+    && after_run_with_spoken_output_is_ran(document: document)
+    && after_run_without_output_is_unreadable(document: document)
+}
+
+fn phase_value(extra: List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "ending", value: extdeps.languages.json.emit.json_string(s: "refused_by_infrastructure")),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "outcome-phase")),
+    extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "host-capacity-full")),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: "the pool had no seat for this request")),
+  ], extra))
+}
+
+fn phase_document(extra: List<extdeps.languages.json.emit.JsonKeyValue>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: phase_value(extra: extra))
+}
+
+test fn the_invocation_phase_member_is_read_as_the_evidence_it_is() -> Bool {
+  (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [])) {
+    gunbc.compute.work_request.PhaseNotStated => true
+    _ => false
+  })
+    && (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "attempt-ran")),
+      extdeps.languages.json.emit.json_kv(key: "attempt_ended_as", value: extdeps.languages.json.emit.json_string(s: "failed")),
+    ])) {
+      gunbc.compute.work_request.PhaseAttemptRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "attempt-ran")),
+    ])) {
+      gunbc.compute.work_request.PhaseUnreadable { reason } => string_contains(s: reason, pattern: "attempt_ended_as")
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "attempt-ran")),
+      extdeps.languages.json.emit.json_kv(key: "attempt_ended_as", value: extdeps.languages.json.emit.json_string(s: "")),
+    ])) {
+      gunbc.compute.work_request.PhaseUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "maybe-ran-ish")),
+    ])) {
+      gunbc.compute.work_request.PhaseUnreadable { reason } => string_contains(s: reason, pattern: "maybe-ran-ish")
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "before-invocation")),
+    ])) {
+      gunbc.compute.work_request.PhaseBeforeInvocation => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "attempt-ran")),
+      extdeps.languages.json.emit.json_kv(key: "attempt_ended_as", value: extdeps.languages.json.emit.json_string(s: "succeeded")),
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "before-invocation")),
+    ])) {
+      gunbc.compute.work_request.PhaseUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_invocation_phase_decode(doc: phase_value(extra: [
+      extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_int(n: 1)),
+    ])) {
+      gunbc.compute.work_request.PhaseUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_refusal_invocation_standing(word: "host-capacity-full", phase: (gunbc.compute.work_request.PhaseAttemptRan { ended_as: "failed" })) {
+      gunbc.compute.work_request.RefusalReportsWorkRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_refusal_invocation_standing(word: "brand-new-refusal-kind", phase: gunbc.compute.work_request.PhaseBeforeInvocation) {
+      gunbc.compute.work_request.RefusalEstablishesNeverInvoked => true
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_refusal_invocation_standing(word: "host-capacity-full", phase: gunbc.compute.work_request.PhaseNotStated) {
+      gunbc.compute.work_request.RefusalLeavesInvocationUnestablished { reason } => string_contains(s: reason, pattern: "host-capacity-full")
+      _ => false
+    })
+    && (match gunbc.compute.work_request.work_refusal_invocation_standing(word: "brand-new-refusal-kind", phase: (gunbc.compute.work_request.PhaseUnreadable { reason: "the phase member is not a string" })) {
+      gunbc.compute.work_request.RefusalLeavesInvocationUnestablished { reason } => string_contains(s: reason, pattern: "not a string")
+      _ => false
+    })
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(
+      population: claim_run_population_of(document: phase_document(extra: [
+        extdeps.languages.json.emit.json_kv(key: "invocation_phase", value: extdeps.languages.json.emit.json_string(s: "before-invocation")),
+      ]), prior: population_nothing_ran(), covered: covered_two()),
+    )
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(
+      population: claim_run_population_of(document: phase_document(extra: []), prior: population_nothing_ran(), covered: covered_two()),
+    )
+}
+
+test fn an_ending_only_reports_a_run_when_a_unit_had_to_have_run() -> Bool {
+  gunbc.compute.work_request.work_outcome_ended_after_execution(o: gunbc.compute.work_request.WorkSucceeded { identity: "i", outputs: [], log_path: "target/wb850-settled.log" })
+    && gunbc.compute.work_request.work_outcome_ended_after_execution(o: gunbc.compute.work_request.WorkFailed { identity: "i", exit_code: 1, log_path: "target/wb850-failed.log" })
+    && gunbc.compute.work_request.work_outcome_ended_after_execution(o: gunbc.compute.work_request.WorkOutputMismatch { identity: "i", detail: "d" })
+    && gunbc.compute.work_request.work_outcome_ended_after_execution(o: gunbc.compute.work_request.WorkLeaseExpired { identity: "i", stage: gunbc.compute.work_request.ExpiredWhileRunning, detail: "d" })
+    && !gunbc.compute.work_request.work_outcome_ended_after_execution(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "i", cause: gunbc.compute.work_request.ComputeCapacityLedgerUnavailable { detail: "d" } })
+    && !gunbc.compute.work_request.work_outcome_ended_after_execution(o: gunbc.compute.work_request.WorkCancelled { identity: "i", detail: "d" })
+    && gunbc.compute.work_request.work_outcome_ended_log(o: gunbc.compute.work_request.WorkSucceeded { identity: "i", outputs: [], log_path: "target/wb850-settled.log" }) == "target/wb850-settled.log"
+    && gunbc.compute.work_request.work_outcome_ended_log(o: gunbc.compute.work_request.WorkFailed { identity: "i", exit_code: 1, log_path: "target/wb850-failed.log" }) == "target/wb850-failed.log"
+    && gunbc.compute.work_request.work_outcome_ended_log(o: gunbc.compute.work_request.WorkOutputMismatch { identity: "i", detail: "d" }) == ""
+}
+
+test fn a_document_that_mimics_result_lines_attests_nothing() -> Bool {
+  let mimic = join(["not-an-envelope at all but PASS alpha_holds", "PASS beta_holds"], "\n")
+  let population = claim_run_population_of(document: mimic, prior: population_nothing_ran(), covered: covered_two())
+  !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: population)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: population)
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: population)
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_output(document: mimic) {
+      gunbc.roadmap.roadmap_belt_actuate.RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+}
+
+test fn the_output_resolver_reads_the_reference_not_the_envelope() -> Bool {
+  (match gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_output(document: "{\"ending\":\"refused_by_infrastructure\",\"identity\":\"o\"}") {
+      gunbc.roadmap.roadmap_belt_actuate.RunOutputAbsent { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_output(document: "{\"ending\":\"succeeded\",\"log_path\":\"\"}") {
+      gunbc.roadmap.roadmap_belt_actuate.RunOutputAbsent { reason: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_output(document: "{\"log_path\":7}") {
+      gunbc.roadmap.roadmap_belt_actuate.RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_output(document: "[1, 2]") {
+      gunbc.roadmap.roadmap_belt_actuate.RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_output(document: "not json") {
+      gunbc.roadmap.roadmap_belt_actuate.RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+}
+
+test fn a_pass_is_read_from_the_output_and_never_from_the_envelope() -> Bool {
+  gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed_output(
+    covered: covered_two(),
+    output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
+  )
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness", text: join([alpha_line(), beta_failed_line()], "\n") },
+    )
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: "witness", text: alpha_line() },
+    )
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputAbsent { reason: "the envelope names no log" },
+    )
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: gunbc.roadmap.roadmap_belt_actuate.RunOutputUnreadable { path: "target/gone.log", error: "no such file" },
+    )
+}

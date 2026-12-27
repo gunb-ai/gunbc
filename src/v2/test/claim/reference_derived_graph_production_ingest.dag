@@ -1,66 +1,7 @@
 module v2.test.claim.reference_derived_graph_production_ingest
 
-import std.types { Int, List }
-import v2.compiler.reference_site_collector { collect_module_reference_sites }
-import v2.lens.module_graph {
-  LocatedModuleRoot,
-  ModuleDependencyEdge,
-  reference_derived_edges_for_importer_over_population
-}
-import std.algebra { length }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node {
-  Arrow,
-  Atom,
-  ComputationNode,
-  Conj,
-  Disj,
-  Instantiation,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  node_subtree_nodes,
-  fold_node,
-  NodeFold,
-  StructuralLabel
-}
-import std.optional { Absent, Optional, Present }
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.std.text { String }
-import v2.test.claim.reference_derived_graph_fixture {
-  consumer_both_path,
-  consumer_call_only_path,
-  consumer_callee_only_path,
-  consumer_field_bare_local_path,
-  consumer_import_only_path,
-  consumer_reference_only_path,
-  consumer_type_bare_local_path,
-  consumer_type_imported_path,
-  consumer_type_only_path,
-  provider_module,
-  xl4_fixture_trees,
-  xl4_item_at,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-// MEASUREMENTS OF TODAY'S XL-4 ROUTE over the shared ingest xl4_fixture_trees.located.
-// The collector and edge fold stay per claim. Call-argument and callee: tree-side.
-// Qualified mentions: the SITE reaches since the dotted-reference lowering (2026-09-18); the EDGE
-// waits on declaration grafting for type/data targets. Bare field-type: tree-side census.
-//
-// EXECUTION STATUS: UNEXECUTED. These fold claims build their located roots through the fixture's
-// parse-only ingest (fixture_read -> filesystem_read), which needs the Filesystem.Read capability.
-// The interpreter run route does not supply it, and importing extdeps.filesystem.filesystem_io here
-// is a new import the series rule forbids; the required CI workflow has no assertion executor for
-// this module either. No green verdict may be claimed for them until a harness with Filesystem.Read
-// runs them. The fold now checks totality: a fold that refused yields the refused marker
-// (production_ingest_refused_count), never a silent 0, so no zero-edge negative can pass vacuously.
-// The EXECUTED evidence for the resolved-reference fold (route 2) is v2.test.claim.reference_derived_graph_witness
-// (rd_* census route, Filesystem.Read not needed), run green incl. its discriminating import-list mutant.
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data provided_marker_dotted: String = "test.fixture.reference_derived_graph.provider.ProvidedMarker"
 
@@ -72,35 +13,31 @@ data local_field_only_bare: String = "LocalFieldOnly"
 
 data local_param_marker_bare: String = "LocalParamMarker"
 
-data local_wrapper_sym: Symbol = ^LocalWrapper
+data local_wrapper_sym: v2.std.node.Symbol = ^LocalWrapper
 
-data local_field_only_sym: Symbol = ^LocalFieldOnly
+data local_field_only_sym: v2.std.node.Symbol = ^LocalFieldOnly
 
-data local_param_marker_sym: Symbol = ^LocalParamMarker
+data local_param_marker_sym: v2.std.node.Symbol = ^LocalParamMarker
 
-data local_wrapper_field_name_sym: Symbol = ^f
+data local_wrapper_field_name_sym: v2.std.node.Symbol = ^f
 
 data production_ingest_refused_count: Int = -1
 
 fn production_edge_count(path: String, target: String) -> Int {
-  match xl4_fixture_trees().located {
-    Rejected { diagnostics: _ } => production_ingest_refused_count
-    Accepted { value: items, diagnostics: _ } =>
-      // Pool over the WHOLE support population (the eleven fixtures PLUS std.types), fold ONLY the
-      // named importer. std.types must be in the pool so the importer's std.types references resolve
-      // under NamespaceOnlyY, but it is never folded as an importer (its own std.optional/std.algebra
-      // references would refuse and poison the fold). A fold that refused is non-total -> refused marker,
-      // never a silent 0 (manager msg_a4950ed1 item 3; msg_c2517407 #3).
-      match reference_derived_edges_for_importer_over_population(
+  match v2.test.claim.reference_derived_graph_fixture.xl4_fixture_trees().located {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => production_ingest_refused_count
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+      match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
         population: items,
-        importer_path: path
+        importer_path: path,
+        pool_roots: ["dag"]
       ) {
-        Rejected { diagnostics: _ } => production_ingest_refused_count
-        Accepted { value: fold, diagnostics: _ } =>
-          if length(xs: fold.unreadable_roots) != 0 {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => production_ingest_refused_count
+        v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
+          if std.algebra.length(xs: fold.unreadable_roots) != 0 {
             production_ingest_refused_count
           } else {
-            length(
+            std.algebra.length(
               xs: fold.edges |> filter(e => e.path == path && e.target_module == target)
             )
           }
@@ -109,41 +46,41 @@ fn production_edge_count(path: String, target: String) -> Int {
 }
 
 fn site_spelling_count(path: String, needle: String) -> Int {
-  match xl4_fixture_trees().located {
-    Rejected { diagnostics: _ } => production_ingest_refused_count
-    Accepted { value: items, diagnostics: _ } =>
-      match xl4_item_at(items: items, path: path) {
-        Absent => production_ingest_refused_count
-        Present { value: item } =>
-          length(
-            xs: collect_module_reference_sites(root: item.root).sites
-              |> filter(site => qualified_name_to_dotted_string(qn: site.spelling) == needle)
+  match v2.test.claim.reference_derived_graph_fixture.xl4_fixture_trees().located {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => production_ingest_refused_count
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+      match v2.test.claim.reference_derived_graph_fixture.xl4_item_at(items: items, path: path) {
+        std.optional.Absent => production_ingest_refused_count
+        std.optional.Present { value: item } =>
+          std.algebra.length(
+            xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: item.root).sites
+              |> filter(site => v2.std.qualified_name.qualified_name_to_dotted_string(qn: site.spelling) == needle)
           )
       }
   }
 }
 
-fn node_atom_is(n: Node, needle: Symbol) -> Bool {
+fn node_atom_is(n: v2.std.node.Node, needle: v2.std.node.Symbol) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => id == needle
-    TypeNode { connective: Conj } => false
-    TypeNode { connective: Disj } => false
-    TypeNode { connective: Arrow } => false
-    TypeNode { connective: Instantiation } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == needle
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn tree_named_edge_count_in_root(root: Node, needle: Symbol) -> Int {
-  fold_node(
+fn tree_named_edge_count_in_root(root: v2.std.node.Node, needle: v2.std.node.Symbol) -> Int {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(_) { 0 },
       step: fn(acc, edge, child_count) {
         let here = match edge.label {
-          StructuralLabel { label: _ } => 0
-          Authored { name: nm } => if nm == needle { 1 } else { 0 }
-          Positional => 0
+          v2.std.node.StructuralLabel { label: _ } => 0
+          v2.std.node.Authored { name: nm } => if nm == needle { 1 } else { 0 }
+          v2.std.node.Positional => 0
         }
         acc + here + child_count
       }
@@ -151,116 +88,95 @@ fn tree_named_edge_count_in_root(root: Node, needle: Symbol) -> Int {
   )
 }
 
-fn tree_atom_count(path: String, needle: Symbol) -> Int {
-  match xl4_fixture_trees().located {
-    Rejected { diagnostics: _ } => production_ingest_refused_count
-    Accepted { value: items, diagnostics: _ } =>
-      match xl4_item_at(items: items, path: path) {
-        Absent => production_ingest_refused_count
-        Present { value: item } =>
-          length(xs: node_subtree_nodes(root: item.root) |> filter(n => node_atom_is(n: n, needle: needle)))
+fn tree_atom_count(path: String, needle: v2.std.node.Symbol) -> Int {
+  match v2.test.claim.reference_derived_graph_fixture.xl4_fixture_trees().located {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => production_ingest_refused_count
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+      match v2.test.claim.reference_derived_graph_fixture.xl4_item_at(items: items, path: path) {
+        std.optional.Absent => production_ingest_refused_count
+        std.optional.Present { value: item } =>
+          std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: item.root) |> filter(n => node_atom_is(n: n, needle: needle)))
       }
   }
 }
 
-fn tree_named_edge_count(path: String, needle: Symbol) -> Int {
-  match xl4_fixture_trees().located {
-    Rejected { diagnostics: _ } => production_ingest_refused_count
-    Accepted { value: items, diagnostics: _ } =>
-      match xl4_item_at(items: items, path: path) {
-        Absent => production_ingest_refused_count
-        Present { value: item } =>
+fn tree_named_edge_count(path: String, needle: v2.std.node.Symbol) -> Int {
+  match v2.test.claim.reference_derived_graph_fixture.xl4_fixture_trees().located {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => production_ingest_refused_count
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+      match v2.test.claim.reference_derived_graph_fixture.xl4_item_at(items: items, path: path) {
+        std.optional.Absent => production_ingest_refused_count
+        std.optional.Present { value: item } =>
           tree_named_edge_count_in_root(root: item.root, needle: needle)
       }
   }
 }
 
-fn tree_atom_and_label_absent(path: String, needle: Symbol) -> Bool {
+fn tree_atom_and_label_absent(path: String, needle: v2.std.node.Symbol) -> Bool {
   tree_atom_count(path: path, needle: needle) == 0
     && tree_named_edge_count(path: path, needle: needle) == 0
 }
 
-// FLIPPED 2026-09-19 (gunbc.design_argument::guarantee_ladder (dissolution on climb)): these four were expecting-red while the graft
-// rehomed only fn declarations, so a qualified or imported mention of a provider TYPE or
-// DATA declaration resolved to nothing and yielded no edge. gunbc#11574 Names type and
-// data declarations at the graft; the edge now exists, and the rows stand as permanent
-// regression controls. The frontier rows they instrumented in v2.lens.module_graph
-// (reference_derived_qualified_mention_frontier,
-// reference_derived_imported_bare_parameter_edge_frontier) are retired with them.
 test fn production_route_reference_only_plain_value_yields_edge_holds() -> Bool {
-  production_edge_count(path: consumer_reference_only_path, target: provider_module) > 0
+  production_edge_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_reference_only_path, target: v2.test.claim.reference_derived_graph_fixture.provider_module) > 0
 }
 
 test fn production_route_import_only_has_no_reference_edge_holds() -> Bool {
-  production_edge_count(path: consumer_import_only_path, target: provider_module) == 0
+  production_edge_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_import_only_path, target: v2.test.claim.reference_derived_graph_fixture.provider_module) == 0
 }
 
 test fn production_route_both_plain_value_yields_edge_holds() -> Bool {
-  production_edge_count(path: consumer_both_path, target: provider_module) > 0
+  production_edge_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_both_path, target: v2.test.claim.reference_derived_graph_fixture.provider_module) > 0
 }
 
-// FLIPPED 2026-10-01 (gunbc.design_argument::guarantee_ladder (dissolution on climb)): a call argument's value lowers whole and its named label is
-// conserved on the application (body_lowering_fold body_lower_call_arg_edge), so the qualified
-// mention inside `sink(x: ...)` reaches the production route's edge. Permanent control.
 test fn production_route_call_argument_reference_yields_edge_holds() -> Bool {
-  production_edge_count(path: consumer_call_only_path, target: provider_module) > 0
+  production_edge_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_call_only_path, target: v2.test.claim.reference_derived_graph_fixture.provider_module) > 0
 }
 
-// FLIPPED 2026-09-18: enrolled as "site is missing today", it went red when v2 body lowering
-// began building the qualified-name spine for a multi-segment type-position name
-// (gunbc.recurring_failure_mode dotted_reference_truncated_at_v2_body_lowering). The site now
-// reaches as ONE spelling of the whole chain; the EDGE row beside it stays missing because
-// ProvidedMarker is a type declaration the graft never rehomes, so the site resolves to nothing.
 test fn production_route_type_position_qualified_site_is_present_holds() -> Bool {
-  site_spelling_count(path: consumer_type_only_path, needle: provided_marker_dotted) == 1
+  site_spelling_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_type_only_path, needle: provided_marker_dotted) == 1
 }
 
 test fn production_route_type_position_qualified_edge_is_present_holds() -> Bool {
-  production_edge_count(path: consumer_type_only_path, target: provider_module) > 0
+  production_edge_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_type_only_path, target: v2.test.claim.reference_derived_graph_fixture.provider_module) > 0
 }
 
 test fn production_route_type_imported_bare_site_is_present_holds() -> Bool {
-  site_spelling_count(path: consumer_type_imported_path, needle: provided_marker_bare) > 0
+  site_spelling_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_type_imported_path, needle: provided_marker_bare) > 0
 }
 
 test fn production_route_type_imported_site_yields_edge_holds() -> Bool {
-  production_edge_count(path: consumer_type_imported_path, target: provider_module) > 0
+  production_edge_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_type_imported_path, target: v2.test.claim.reference_derived_graph_fixture.provider_module) > 0
 }
 
 test fn production_route_bare_local_type_position_site_is_present_holds() -> Bool {
-  site_spelling_count(path: consumer_type_bare_local_path, needle: local_marker_bare) > 0
+  site_spelling_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_type_bare_local_path, needle: local_marker_bare) > 0
 }
 
 test fn production_route_bare_param_type_in_field_fixture_is_present_holds() -> Bool {
-  site_spelling_count(path: consumer_field_bare_local_path, needle: local_param_marker_bare) > 0
+  site_spelling_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_field_bare_local_path, needle: local_param_marker_bare) > 0
 }
 
 test fn production_route_bare_field_type_site_is_present_holds() -> Bool {
-  site_spelling_count(path: consumer_field_bare_local_path, needle: local_field_only_bare) > 0
+  site_spelling_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_field_bare_local_path, needle: local_field_only_bare) > 0
 }
 
 test fn production_tree_field_fixture_param_type_atom_is_present_holds() -> Bool {
-  tree_atom_count(path: consumer_field_bare_local_path, needle: local_param_marker_sym) > 0
+  tree_atom_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_field_bare_local_path, needle: local_param_marker_sym) > 0
 }
 
 test fn production_tree_field_fixture_wrapper_name_survives_today_holds() -> Bool {
-  !tree_atom_and_label_absent(path: consumer_field_bare_local_path, needle: local_wrapper_sym)
+  !tree_atom_and_label_absent(path: v2.test.claim.reference_derived_graph_fixture.consumer_field_bare_local_path, needle: local_wrapper_sym)
 }
 
 test fn production_tree_field_fixture_field_name_survives_today_holds() -> Bool {
-  !tree_atom_and_label_absent(path: consumer_field_bare_local_path, needle: local_wrapper_field_name_sym)
+  !tree_atom_and_label_absent(path: v2.test.claim.reference_derived_graph_fixture.consumer_field_bare_local_path, needle: local_wrapper_field_name_sym)
 }
 
 test fn production_tree_field_fixture_field_type_survives_today_holds() -> Bool {
-  !tree_atom_and_label_absent(path: consumer_field_bare_local_path, needle: local_field_only_sym)
+  !tree_atom_and_label_absent(path: v2.test.claim.reference_derived_graph_fixture.consumer_field_bare_local_path, needle: local_field_only_sym)
 }
 
-// FLIPPED 2026-09-19: enrolled as "callee is missing today", it went red when v2 body lowering
-// began lowering a call through a dotted chain to a Transform whose operator is the whole
-// qualified-name spine (gunbc#11683; gunbc.recurring_failure_mode
-// call_expression_erased_at_v2_body_lowering, callee half). The callee now reaches the edge fold
-// as one mention of the provider module. The call-CONTENTS row above stays missing: the argument
-// half of that class is untouched.
 test fn production_route_callee_with_no_arguments_reaches_holds() -> Bool {
-  production_edge_count(path: consumer_callee_only_path, target: provider_module) == 1
+  production_edge_count(path: v2.test.claim.reference_derived_graph_fixture.consumer_callee_only_path, target: v2.test.claim.reference_derived_graph_fixture.provider_module) == 1
 }

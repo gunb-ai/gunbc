@@ -1,0 +1,202 @@
+module test.claim.compute.restricted_compile_build_receipt_wet_witness
+
+
+data rc_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+
+data rc_bad_hex: String = "not-a-sha"
+
+data rc_manifest_hex: String = "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0"
+
+fn rc_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "rc-build-receipt-wet" as std.types.NonEmptyStr),
+    instance_id: "rc-build-receipt-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
+    listen_port: 18098,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
+  )
+}
+
+fn rc_commit(hex: String) -> extdeps.git.object_store.GitObjectId {
+  extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: hex } }
+}
+
+fn rc_work(commit_hex: String, source: gunbc.compute.remote_build.RemoteBuildSourceRef) -> gunbc.compute.remote_build.RemoteBuildWork {
+  gunbc.compute.remote_build.RemoteBuildWork {
+    commit: rc_commit(hex: commit_hex),
+    source: source,
+    isolation: gunbc.compute.remote_build.remote_build_shared_os_isolation,
+    operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" },
+  }
+}
+
+fn rc_bundle() -> gunbc.compute.restricted_compile_units.RestrictedCompileBundle {
+  gunbc.compute.restricted_compile_units.RestrictedCompileBundle {
+    version: "fixture-1",
+    lockfile_sha256: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
+    triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
+  }
+}
+
+fn rc_toolchain_observed() -> gunbc.compute.work_request.WorkToolchainIdentity {
+  gunbc.compute.work_request.work_toolchain_observed_restricted(
+    rustc_verbose: "rustc 1.93.0" as std.types.NonEmptyStr,
+    target_triple: "aarch64-unknown-linux-gnu" as std.types.NonEmptyStr,
+    cargo_version: "cargo 1.93.0" as std.types.NonEmptyStr,
+    service_tree: rc_commit(hex: rc_tree_hex),
+    environment: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
+  )
+}
+
+fn rc_run(scratch: String) -> gunbc.compute.restricted_compile_serve.RestrictedCompileRun? {
+  match gunbc.compute.work_request.work_toolchain_admit(
+    requirement: (gunbc.compute.work_request.WorkToolchainRequirement {
+      target_triple: "aarch64-unknown-linux-gnu" as std.types.NonEmptyStr,
+      rustc_release_prefix: "1.93" as std.types.NonEmptyStr,
+    }),
+    observed: rc_toolchain_observed(),
+  ) {
+    gunbc.compute.work_request.ToolchainAdmitted { admitted: admitted } => std.optional.Present {
+      value: gunbc.compute.restricted_compile_serve.RestrictedClaimRunSet {
+        subject: gunbc.compute.work_request.WorkSubject {
+          manifest: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
+          provenance: gunbc.compute.work_request.WorktreeProvenance { path: scratch },
+        },
+        toolchain: admitted,
+        identity: "rc-build-receipt-wet-1",
+        members: [],
+        attached: [],
+        compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed,
+      },
+    }
+    gunbc.compute.work_request.ToolchainMismatch { field: _field, declared: _declared, observed: _observed } => Absent
+  }
+}
+
+fn rc_attempt() -> gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld {
+  gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld { key: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr, ordinal: 1 }
+}
+
+fn rc_store(scratch: String) -> gunbc.compute.work_provider_local.ComputeStore {
+  gunbc.compute.work_provider_local.ComputeStore { root: std.materialization_store_grant.WitnessScratchRoot { root: scratch }, budgets: [] }
+}
+
+fn rc_receipt_path(src: String) -> String {
+  join([src, "/", gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()], "")
+}
+
+fn rc_expected_receipt_text() -> String {
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(
+    revision_hex: rc_tree_hex,
+    installed_digest: join(["sha256:", rc_manifest_hex], ""),
+    metadata_digest: "",
+  ) {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: body } => body
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => ""
+  }
+}
+
+fn rc_source_ref() -> gunbc.compute.remote_build.RemoteBuildSourceRef? {
+  gunbc.compute.remote_build.remote_build_source_ref(id: "rc-build-receipt-wet")
+}
+
+test fn the_operation_writes_the_minted_tree_receipt_into_its_request_tree() -> Bool {
+  let made_scratch = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rc-build-receipt.XXXXXX")
+  if !made_scratch.success || (made_scratch.path as String) == "" {
+    false
+  } else {
+  let scratch = made_scratch.path as String
+  let src = join([scratch, "/src"], "")
+  let made_src = extdeps.shell.shell.Mkdir.Parents(path: src as std.types.FilePath)
+  match rc_source_ref() {
+    Absent => false
+    std.optional.Present { value: source } => match rc_run(scratch: scratch) {
+      Absent => false
+      std.optional.Present { value: run } => {
+      let built = gunbc.compute.restricted_compile_serve.restricted_compile_operation(
+        instance: rc_instance(root: scratch),
+        attempt: rc_attempt(),
+        work: rc_work(commit_hex: rc_tree_hex, source: source),
+        run: run,
+        bundle: rc_bundle(),
+        limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(),
+        command_seconds: 60,
+        scratch: scratch,
+        src: src,
+        paths: ["definitely-missing-member"],
+        build_manifest: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
+        before: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
+        store: rc_store(scratch: scratch),
+        supplied: none,
+      )
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: rc_receipt_path(src: src))
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: scratch as std.types.FilePath)
+      made_src.success
+        && std.algebra.string_contains(s: built.consumption, pattern: "the archive could not be made")
+        && read.success
+        && rc_expected_receipt_text() != ""
+        && read.content == rc_expected_receipt_text()
+        && removed.success
+      }
+    }
+  }
+  }
+}
+
+test fn the_mint_refusal_returns_the_run_unprepared_without_writing_a_receipt() -> Bool {
+  let made_scratch = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rc-build-receipt-refused.XXXXXX")
+  if !made_scratch.success || (made_scratch.path as String) == "" {
+    false
+  } else {
+  let scratch = made_scratch.path as String
+  let src = join([scratch, "/src"], "")
+  let made_src = extdeps.shell.shell.Mkdir.Parents(path: src as std.types.FilePath)
+  match rc_source_ref() {
+    Absent => false
+    std.optional.Present { value: source } => match rc_run(scratch: scratch) {
+      Absent => false
+      std.optional.Present { value: run } => {
+      let built = gunbc.compute.restricted_compile_serve.restricted_compile_operation(
+        instance: rc_instance(root: scratch),
+        attempt: rc_attempt(),
+        work: rc_work(commit_hex: rc_bad_hex, source: source),
+        run: run,
+        bundle: rc_bundle(),
+        limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(),
+        command_seconds: 60,
+        scratch: scratch,
+        src: src,
+        paths: ["definitely-missing-member"],
+        build_manifest: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
+        before: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
+        store: rc_store(scratch: scratch),
+        supplied: none,
+      )
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: rc_receipt_path(src: src))
+      let absent = match extdeps.filesystem.filesystem_io.filesystem_exact_read(
+        path: rc_receipt_path(src: src),
+        content: read.content,
+        success: read.success,
+        error: read.error,
+        error_kind: read.error_kind,
+      ) {
+        extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _p, content: _c } => false
+        extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _p } => true
+        extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _p, kind: _k, error: _e } => false
+        extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _p, observed: _o, error: _e } => false
+      }
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: scratch as std.types.FilePath)
+      made_src.success
+        && std.algebra.string_contains(s: built.consumption, pattern: "the tree receipt mint refused the pair it was handed")
+        && absent
+        && removed.success
+      }
+    }
+  }
+  }
+}

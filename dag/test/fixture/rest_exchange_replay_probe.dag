@@ -1,13 +1,5 @@
 module test.fixture.rest_exchange_replay_probe
 
-import std.types { Bool, Int, List, String }
-import std.serialization { Text }
-import extdeps.github.workflow_runs { WorkflowRunList }
-import extdeps.cloud.gcp.gcp { WifProviderWire, WifProviderListWire, WifPoolWire }
-import extdeps.transports.rest { RestResult }
-import extdeps.cloud.packet_ai { PacketAiStorefrontProduct, PacketAiStorefrontProducts }
-import extdeps.cloud.vast_ai { VastAiOffer, VastAiOffers }
-import extdeps.github.pulls { PullRequest }
 
 type WireFileShape {
   encoding: String
@@ -18,32 +10,87 @@ type WirePageShape {
   incomplete_results: Bool
 }
 
-// WorkflowRunsPage below serves the real extdeps.github.workflow_runs
-// response type through the replay seam, so a witness exercises the interpreter's type-directed
-// decode with a recorded GitHub body.
-// A nullary coproduct no CoproductWireContract row names and whose module declares no
-// wire_contract: the undeclared-spelling control for the type-directed response decode.
 type UncontractedArm = Alpha | Beta
 
-// The shape of extdeps.google.userinfo GoogleUserInfoWire's email_verified: an optional Bool.
 type WireVerifiedFlag {
   verified: Bool?
+}
+
+type WireIssuerState = IssuerActive | IssuerDeleted
+
+data wire_issuer_state_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.rest_exchange_replay_probe", decl_name: "WireIssuerState", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "Issuer" } }
+}
+
+type WireIssuer {
+  issuer_uri: String from "issuerUri"
+  audience: String
+  state: WireIssuerState
 }
 
 type WireUncontractedShape {
   arm: UncontractedArm
 }
 
-// WifProvidersPage and WifPool carry the OUTPUT SHAPES of extdeps.cloud.gcp.iam_admin
-// ListWorkloadIdentityPoolProviders and GetWorkloadIdentityPool verbatim, so a recorded IAM body
-// reaches the same type-directed decode gunbc.auth.dedicated_federation_provision reads through.
-// TextBody spells response_format as the std.serialization WireFormat variant github.Pulls.Diff
-// uses, so a plain-text body must come back as text through dispatch_rest rather than through the
-// JSON decoder. FormatUnrecognized spells it as no WireFormat variant, which must refuse rather than
-// default to Json.
-// StorefrontProductsPage carries the OUTPUT SHAPE and response type of extdeps.cloud.packet_ai
-// Storefront.ListProducts verbatim, so a recorded dash.packet.ai body reaches the same type-directed
-// decode (the allocation wire contract).
+type WireIssuerAlias1 = test.fixture.rest_exchange_replay_probe.WireIssuer
+
+type WireIssuerAlias2 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias1
+
+type WireIssuerAlias3 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias2
+
+type WireIssuerAlias4 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias3
+
+type WireIssuerAlias5 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias4
+
+type WireMaybeText = std.optional.Optional<String>
+
+type WireMaybeTextAgain = test.fixture.rest_exchange_replay_probe.WireMaybeText
+
+type WireNamedText = String?
+
+type WireStateAgain = test.fixture.rest_exchange_replay_probe.WireIssuerState
+
+type WirePage = std.types.List<test.fixture.rest_exchange_replay_probe.WireIssuer>
+
+type WireAmount = test.fixture.rest_exchange_replay_probe_homonym.ExactDecimal
+
+type WireIssuersByKey = std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireIssuer>
+
+type WireNamedCollections {
+  page: test.fixture.rest_exchange_replay_probe.WirePage
+  by_key: test.fixture.rest_exchange_replay_probe.WireIssuersByKey
+}
+
+type WireSearch {
+  finding: test.fixture.rest_exchange_replay_probe_homonym.Finding?
+  spelled: std.optional.Optional<test.fixture.rest_exchange_replay_probe_homonym.Finding>
+  each: std.types.List<test.fixture.rest_exchange_replay_probe_homonym.Finding?>
+}
+
+type WireSwitch {
+  on: test.fixture.rest_exchange_replay_probe_homonym.Bool
+}
+
+type WirePrices {
+  price: test.fixture.rest_exchange_replay_probe.WireAmount
+}
+
+type WireNotes {
+  note: test.fixture.rest_exchange_replay_probe.WireMaybeText
+  again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain
+  named: test.fixture.rest_exchange_replay_probe.WireNamedText
+  must: String
+}
+
+type WireBox<T> {
+  item: T
+}
+
+type WireBoxedState {
+  wrapped: test.fixture.rest_exchange_replay_probe.WireBox<test.fixture.rest_exchange_replay_probe.WireIssuerState>
+}
+
 service test.RestReplay {
   config { endpoint: "https://rest-replay.invalid" }
 
@@ -55,12 +102,36 @@ service test.RestReplay {
     transport rest { method: GET, path: "/answer" }
   }
 
+  operation QualifiedMethod {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer" }
+  }
+
+  operation QualifiedTls {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: GET, path: "/answer", tls: extdeps.transports.rest.VerifyPeer }
+  }
+
+  operation QualifiedInsecureTls {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer", tls: extdeps.transports.rest.InsecureAcceptAnyCert }
+  }
+
   operation TextBody {
     output {
       text: String
     }
     readonly
-    transport rest { method: GET, path: "/answer", response_format: Text }
+    transport rest { method: GET, path: "/answer", response_format: std.serialization.Text }
     response { 200 => String }
   }
 
@@ -73,13 +144,50 @@ service test.RestReplay {
     response { 200 => String }
   }
 
+  operation FormatOfAnotherModule {
+    output {
+      text: String
+    }
+    readonly
+    transport rest { method: GET, path: "/answer", response_format: test.fixture.rest_exchange_replay_probe_homonym.Text }
+    response { 200 => String }
+  }
+
   operation RootArray {
     output {
-      pulls: List<Int>
+      pulls: std.types.List<Int>
     }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => List<Int> }
+    response { 200 => std.types.List<Int> }
+  }
+
+  operation BindingConditions {
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.iam.GcpPolicy }
+  }
+
+  operation DenialConditions {
+    output { name: String, etag: String, rules: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.iam_deny.GcpDenyPolicyWire }
+  }
+
+  operation BypassActors {
+    output { bypass_actors: std.types.List<extdeps.github.rulesets.RulesetBypassActor>? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.github.rulesets.RulesetWire }
+  }
+
+  operation EnvironmentReviewers {
+    output { protection_rules: std.types.List<extdeps.github.deployment_environments.EnvironmentProtectionRuleWire>? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.github.deployment_environments.EnvironmentWire }
   }
 
   operation RootFile {
@@ -102,56 +210,48 @@ service test.RestReplay {
 
   operation WorkflowRunsPage {
     output {
-      runs: WorkflowRunList
+      runs: extdeps.github.workflow_runs.WorkflowRunList
     }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => WorkflowRunList }
+    response { 200 => extdeps.github.workflow_runs.WorkflowRunList }
   }
 
   operation StorefrontProductsPage {
-    output { products: List<PacketAiStorefrontProduct> from "data" }
+    output { products: std.types.List<extdeps.cloud.packet_ai.PacketAiStorefrontProduct> from "data" }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => PacketAiStorefrontProducts }
+    response { 200 => extdeps.cloud.packet_ai.PacketAiStorefrontProducts }
   }
 
   operation WifProvidersPage {
-    output { providers: List<WifProviderWire>? from "workloadIdentityPoolProviders" }
+    output { providers: std.types.List<extdeps.cloud.gcp.gcp.WifProviderWire>? from "workloadIdentityPoolProviders" }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => WifProviderListWire }
+    response { 200 => extdeps.cloud.gcp.gcp.WifProviderListWire }
   }
 
   operation WifPool {
     output { pool_name: String from "name", display_name: String? from "displayName", disabled: Bool?, state: String? }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => WifPoolWire }
+    response { 200 => extdeps.cloud.gcp.gcp.WifPoolWire }
   }
 
   operation VastOffersPage {
-    output { offers: List<VastAiOffer> from "offers" }
+    output { offers: std.types.List<extdeps.cloud.vast_ai.VastAiOffer> from "offers" }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => VastAiOffers }
+    response { 200 => extdeps.cloud.vast_ai.VastAiOffers }
   }
 
-  // THE PUBLISHER'S OWN RESPONSE CARRIER, SERVED HERMETICALLY. `200 => PullRequest` is verbatim
-  // extdeps.github.pulls `service github.Pulls` `operation Get`'s declared response type -- the type
-  // gunbc.heal_publication ensure_pull_request_open_wet reads through -- so a recorded pull-request body
-  // reaches the interpreter's type-directed decode exactly as it does on the publish path, with no
-  // credential anywhere: the answer comes from the witness frame's recorded fixture. PullRequest's `state`
-  // is the coproduct PullRequestState, whose wire spelling lives only in a CoproductWireContract row in the
-  // sibling module extdeps.github.pulls_contracts; nothing in PullRequest's own row names that row, which
-  // is what dag/test/claim/github_pull_request_decode_witness.dag is for.
   operation PullRequestPage {
     output {
-      pull: PullRequest
+      pull: extdeps.github.pulls.PullRequest
     }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => PullRequest }
+    response { 200 => extdeps.github.pulls.PullRequest }
   }
 
   operation VerifiedFlag {
@@ -159,6 +259,146 @@ service test.RestReplay {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => WireVerifiedFlag }
+  }
+
+  operation IssuerShort {
+    output { issuer: WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => WireIssuer }
+  }
+
+  operation IssuerFull {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation IssuerOther {
+    output { issuer: test.fixture.rest_exchange_replay_probe_homonym.WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe_homonym.WireIssuer }
+  }
+
+  operation IssuerTwoAliases {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuerAlias2 }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuerAlias2 }
+  }
+
+  operation IssuerFiveAliases {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuerAlias5 }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuerAlias5 }
+  }
+
+  operation IssuerNamedList {
+    output { issuer: test.fixture.rest_exchange_replay_probe_homonym.List }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe_homonym.List }
+  }
+
+  operation IssuersById {
+    output { by_id: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireIssuer> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedState {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireBoxedState }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireBoxedState }
+  }
+
+  operation BoxedOptional {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireBox<String?> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedOptionalById {
+    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireBox<String?>> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedOptionalList {
+    output { boxed: std.types.List<test.fixture.rest_exchange_replay_probe.WireBox<String?>> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation NotesById {
+    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireNotes> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation NotesDirect {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireNotes }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation Prices {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WirePrices }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation Switch {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireSwitch }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireSwitch }
+  }
+
+  operation Search {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireSearch }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireSearch }
+  }
+
+  operation RootNote {
+    output { note: test.fixture.rest_exchange_replay_probe.WireNamedText, again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain, must: String }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation NamedCollections {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireNamedCollections }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation PoolOperation {
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.gcp.GcpOperation }
+  }
+
+  operation AccountPolicy {
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.iam.GcpPolicy }
   }
 
   operation RootUncontracted {
@@ -187,4 +427,26 @@ service test.RestReplay {
     transport rest { method: GET, path: "/answer" }
   }
 
+}
+
+data probe_header_name: String = "Authorization"
+
+service test.RestReplayNamedHeader {
+  config {
+    endpoint: "https://rest-replay.invalid"
+    auth: std.types.Header { name: probe_header_name }
+    auth_input: auth_token
+  }
+
+  operation Ask {
+    input {
+      auth_token: Secret?
+      probe_header_name: String
+    }
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer" }
+  }
 }

@@ -1,0 +1,26 @@
+module gunbc.fleet.machine_rename_rehearsal
+
+
+type RenameObservation {
+  machine: product.host_identity.HostIdentity
+  device: gunbc.tailscale_machine_name_converge.TailscaleMachineNameDeviceNames
+  lease: extdeps.dhcp.v4.DhcpLeaseObservation?
+}
+
+fn rehearse_machine_rename(
+  machine: product.host_identity.HostIdentity, direction: gunbc.host.host_hostname_converge.HostnameConvergeDirection, observed: RenameObservation,
+) -> gunbc.fleet.machine_rename_steps.RenameRehearsal {
+  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Rename { machine: machine })) {
+    gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: gunbc.fleet.machine_lifecycle.NameAdvanced { before: old, after: next }, route: _ } =>
+      match observed.device {
+        gunbc.tailscale_machine_name_converge.NamesUnreadable { cause: _ } => gunbc.fleet.machine_rename_steps.RehearsalRefused { reason: "the paired device reading is unavailable" }
+        gunbc.tailscale_machine_name_converge.BothNamesReported { machine_name: name, dns_name: dns, os_name: os } =>
+          gunbc.fleet.machine_rename_steps.rehearse_rename_step(
+            source: match direction { gunbc.host.host_hostname_converge.Forward => old  gunbc.host.host_hostname_converge.Rollback => next },
+            target: match direction { gunbc.host.host_hostname_converge.Forward => next  gunbc.host.host_hostname_converge.Rollback => old },
+            observed: gunbc.fleet.machine_rename_steps.RenameReading { machine: observed.machine, os: os, tail: name, dns: dns, lease: observed.lease },
+          )
+      }
+    _ => gunbc.fleet.machine_rename_steps.RehearsalRefused { reason: "the registry has no admitted rename for this machine" }
+  }
+}

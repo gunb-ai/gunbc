@@ -1,34 +1,15 @@
 module gunbc.recurring_failure_mode.string_literal_lowers_to_one_class_stamped_atom
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data string_literal_lowers_to_one_class_stamped_atom: RecurringFailureMode = RecurringFailureMode {
-  identity: "string_literal_lowers_to_one_class_stamped_atom" as NonEmptyStr,
+data string_literal_lowers_to_one_class_stamped_atom: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "string_literal_lowers_to_one_class_stamped_atom" as std.types.NonEmptyStr,
 
-  // Read at the literal-elaboration climb (main 8a1eb7fa4e1, then this item's head). Before: a
-  //   TypeNode Atom stamped dag_token_string_literal already carried the decoded literal payload, but eval's
-  //   admission predicate did not recognize it as a literal, so evaluation fell through to the binding lookup
-  //   as if it were a name and refused it eval_rejected_runtime_binding_lookup_miss. What is EXECUTED is only the N7 native
-  //   observation: with eval realizing the literal, the 6 string-literal members of
-  //   //v2/test/claim/parse/expression_bodied_fn_decl_parse:all moved off that lookup miss on the native
-  //   route. That is a positive observation, not a gate -- the discriminating RED (a payload-less atom of
-  //   an admitted class still refuses) and the accepted positive control (a string literal evaluates to its
-  //   text) are the direct-call controls in v2.test.claim.callexec.literal_elaboration_controls, and they
-  //   did NOT execute: they refuse at NativeTestStagePrepare on pre-existing name-homing resolve gaps off
-  //   this item. So per rung honesty (gunbc.design_argument::guarantee_ladder) the rung stays Mitigatable
-  //   -- a mitigation, not a mechanically enforced guarantee. The ceiling is StructurallyGuaranteed: the
-  //   crossing is a literal that lowers to a literal carrying its text and scalars (or a structural
-  //   FreeMonoid<Char> exposing characters), the kernel-String-lane authority, not made here.
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "the direct-call controls of v2.test.claim.callexec.literal_elaboration_controls execute natively -- the accepted positive control (a string literal evaluates to its host text) plus the discriminating RED (a payload-less atom of an admitted class still refuses) -- once the v2.std.map_introduction fold and the eval.dag QualifiedName prepare stops clear; at that point a gate reliably blocks the invalid state and the rung may rise from Mitigatable.",
     },
   },
@@ -48,8 +29,8 @@ data string_literal_lowers_to_one_class_stamped_atom: RecurringFailureMode = Rec
   ],
 
   evidence: [
-    DeclarationRef { module_path: "v2.extdeps.languages.dag", decl_name: "dag_canonical_literal_from_node", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.extdeps.languages.dag", decl_name: "dag_string_literal_node", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.body_let_annotation", decl_name: "bla_host_text_literal_at_structural_string_crosses_by_the_unfold", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.extdeps.languages.dag", decl_name: "dag_canonical_literal_from_node", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.extdeps.languages.dag", decl_name: "dag_string_literal_node", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.body_let_annotation", decl_name: "bla_host_text_literal_at_structural_string_crosses_by_the_unfold", field: std.decl_ref.WholeDeclaration },
   ],
 }

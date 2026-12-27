@@ -108,6 +108,33 @@ fn assert_loads(scratch: &Path, revision: &str, which: &str) {
     }
 }
 
+#[test]
+fn the_environment_follows_a_qualified_reference_but_ignores_quoted_text() {
+    let scratch = scratch_repo("qualified");
+    let member = scratch.join(MEMBER_PATH);
+    std::fs::create_dir_all(member.parent().unwrap()).unwrap();
+    std::fs::write(member, MEMBER_SOURCE).unwrap();
+    let entry = scratch.join(ENVIRONMENT_MODULE_PATH);
+    let source = std::fs::read_to_string(&entry).unwrap();
+    let name = "zz_closure_probe.member.zz_closure_probe_marker";
+    std::fs::write(
+        &entry,
+        format!("{source}\nfn probe() -> String {{ \"{name}\" }}\n"),
+    )
+    .unwrap();
+    let quoted = commit(&scratch, "quoted");
+    assert!(!closure(&scratch, &quoted).contains(MEMBER_PATH));
+    std::fs::write(
+        &entry,
+        format!("{source}\nfn probe() -> Int {{ {name} }}\n"),
+    )
+    .unwrap();
+    let referenced = commit(&scratch, "qualified");
+    assert!(closure(&scratch, &referenced).contains(MEMBER_PATH));
+    assert_loads(&scratch, &referenced, "qualified");
+    std::fs::remove_dir_all(scratch).unwrap();
+}
+
 /// RED BEFORE THE FIX: the head adds a closure member the base does not have. The base is asked for
 /// its own closure, which lacks the member, and its environment loads; the head's closure carries it.
 #[test]

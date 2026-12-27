@@ -1,183 +1,62 @@
 module gunbc.serving.serving_capacity_anchor
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat, nat_max }
-import std.optional { Optional, Present, Absent }
-import std.measure { TokensPerSecond, tokens_per_second, tokens_per_second_count, TokenCount, token_count, token_count_value, Permille, permille, permille_count, Millisecond, millisecond, millisecond_count, token_count_duration_at }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
-import product.fabric.serving_throughput { ServingThroughput, ThroughputOperatorReading, ThroughputUnread }
-import gunbc.serving.flash_next_maxq_fork_measurements { fork_prefill_readings, ForkPrefillReading }
-import gunbc.serving.flash_next_topology { topology_dp }
-import gunbc.serving.srv1_topology_comparison { Srv1TopologyReading, srv1_topology_reading, srv1_layout, srv1_tp1_kv_capacity }
-import gunbc.serving.serving_layout { ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, srv3_layout, srv4_layout }
-import gunbc.serving.strata_parked_tier { strata_warm_admission, srv4_strata_rung_admissible }
-import gunbc.serving.serving_warm_admission { ServingWarmAdmission, WarmAdmit, WarmRungUnread, WarmRungRefused }
-import gunbc.serving.serving_host_memory {
-  ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, ServingEngineMemory, ConversationSnapshotCost,
-  conversation_snapshot_bytes, serving_warm_sessions_within, srv4_strata_parked_budget,
-  srv3_strata_engine_memory, srv4_serving_engine_memory, host_6ce85c_engine_as_launched,
-  srv3_strata_snapshot_cost, srv4_strata_snapshot_cost, strata_iq3_s_snapshot_cost, srv1_vllm_disk_snapshot_cost, srv1_vllm_disk_tier,
-}
 
-// ── HOW MANY CONVERSATIONS A DEPLOYMENT HOLDS IS A THROUGHPUT QUESTION, NOT A RESIDENCY ONE ──────────
-//
-// A deployment holds a conversation when it can give that conversation's turns the rate the policy asks
-// for and bring its KV cache back between turns fast enough. Residency in RAM is one way to bring it back,
-// not the measure: a conversation parked on disk and restored to the GPU on its next turn is held as much
-// as one parked in RAM, provided the restore is quick. So the shape of a deployment is derived from three
-// things, each with its own owner:
-//   - the deployment's ANCHOR (a fact about the card and engine): aggregate decode at a context, at a
-//     concurrency, with its standing; the cold prefill rate a store miss pays; and the warm swap tier, if
-//     the engine has one, with its restore time and how many conversations it can keep.
-//   - the CONVERSATION POLICY (a workflow decision, gunbc.design_argument::interface_realization_policy): the
-//     context every anchor is read at, the least decode rate one active turn may get, the share of wall
-//     time a conversation spends in a turn, and the longest swap-in a turn may wait.
-//   - the DERIVATION below, which composes them and owns only the combining rule
-//     (gunbc.design_argument::explicit_composition).
-//
-// THE ANCHORS ARE ROUGH ON PURPOSE (operator, 2026-11-08: "start with a heuristic anchor -- average 100k
-// context -> average throughput for that load per card/deployment, and then derive the config"). Each
-// carries its standing in its type (gunbc.design_argument::epistemic_humility), so a reader can tell a
-// measured row from an operator heuristic, and a measured row replaces a heuristic by editing one anchor.
-
-// WHERE A PARKED CONVERSATION'S KV WAITS BETWEEN TURNS.
 type ServingSwapTier = SwapTierHostRam | SwapTierDisk
 
-// HOW A RUNG PUTS ITS CONVERSATIONS THERE. LMCache evicts to its own tier without being told; Strata's parked
-// conversations are saved and restored by the ROUTER driving the engine's slot-file endpoint
-// (extdeps.strata.session_file, gunbc.serving.strata_checkpoint_transfer). The mechanism is not decoration: it says
-// who pays for the save and what a miss costs the host, and it is what makes the same bytes mean different things.
 type ServingSwapMechanism = SwapByEngineEviction | SwapByRouterSlotFile
 
-// WHAT A RESTART COSTS THE RUNG. Host-RAM conversations die with the process; a saved slot file is on disk and comes
-// back. Whether it CAN come back is not a weaker durability but a restore ADMISSIBILITY question (the model must be
-// immutable while its files are retained, and SessionFileIdentity must match the engine that saved it) -- refused at
-// the rung that realizes it, never softened into a durability arm's name.
-//
-// FRONTIER: mechanism and durability have NO consuming policy in this commit. They are minted now because the Strata
-// disk rung needs a place to state them, and their only declared consumer is gentle-swift-129's follow-up selection
-// profile, which will read durability to decide what a host may still hold across a restart and mechanism to price
-// the save. Until that profile lands they are carried, not branched on -- if no consumer arrives they are the shape-
-// first drift this rule warns against, so that profile is where they must first be read.
 type ServingSwapDurability = LostWithProcess | SurvivesProcessRestart
 
-// WHETHER A COLDER RUNG ADDS CONVERSATIONS OR RE-HOLDS ONES A HOTTER RUNG ALREADY HOLDS. LMCache's L1 is a hot copy
-// of its L2; Strata's RAM cache may still hold a conversation the router has also saved to disk. An inclusive rung
-// contributes max(hotter, itself), an exclusive one adds. Every rung STATES its sharing (review 92669: an optional
-// field let Absent and RungInclusiveOfHotter spell one fold twice and left the add-versus-include decision unmade).
-// Not knowing is its own arm, distinct from knowing the rung is inclusive, and it folds inclusive so a rung whose
-// sharing is unread never enlarges what the deployment promises (gunbc.design_argument::fail_closed,
-// gunbc.design_argument::epistemic_humility).
-type ServingRungSharing = RungAdds | RungInclusiveOfHotter | RungSharingUnread { reason: NonEmptyStr }
+type ServingRungSharing = RungAdds | RungInclusiveOfHotter | RungSharingUnread { reason: std.types.NonEmptyStr }
 
-// ONE RUNG OF THE WARM LADDER, ONE RULE FOR EVERY RUNG. It keeps as many conversations as its warm bytes hold
-// snapshots of the anchor context, capped by its slots where the engine has them: gunbc.serving.serving_host_memory
-// serving_warm_sessions_within over conversation_snapshot_bytes, the same rule engine_warm_sessions applies. Only the
-// inputs differ by rung: a Strata engine's warm bytes and slots are its ServingEngineMemory row (host RAM); srv1's are
-// LMCache's disk tier at its eviction watermark. An unread byte figure is not unbounded: such a rung contributes
-// nothing and carries its obligation.
-//
-// A DEPLOYMENT CARRIES A LADDER OF THESE, HOTTEST FIRST, NOT A SECOND STORE: a host with a small RAM tier and a
-// larger disk tier is one store with two rungs (operator, 2026-11-09: "small RAM L1 + larger disk"), and each rung is
-// judged by the same rule -- a rung whose restore exceeds the policy's swap wait contributes NOTHING (it cannot
-// resume a conversation in time), a rung whose bytes are unread contributes nothing and joins its obligation to the
-// standings so the shape is Estimated, and rungs combine by their sharing, never blindly summed.
 type ServingWarmSwap
-  = WarmSwapRestores { tier: ServingSwapTier, mechanism: ServingSwapMechanism, durability: ServingSwapDurability, sharing: ServingRungSharing, restore: Millisecond, cache: ServingMemoryReading, slots: Nat?, cost: ConversationSnapshotCost, standing: CitedFigureStanding, admission_standings: List<CitedFigureStanding> }
+  = WarmSwapRestores { tier: ServingSwapTier, mechanism: ServingSwapMechanism, durability: ServingSwapDurability, sharing: ServingRungSharing, restore: std.measure.Millisecond, cache: gunbc.serving.serving_host_memory.ServingMemoryReading, slots: std.nat.Nat?, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, standing: extdeps.external_authority.CitedFigureStanding, admission_standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
   | WarmSwapAbsent
-  // A rung the deployment adapter refused outright. Distinct from an unread rung (WarmSwapRestores with an
-  // unread cache): this is not "we have not looked", it is "this store cannot be used here" -- batch disables the
-  // slot endpoint, the model is mutable, the build changed, the disk budget does not fit, or the layout refused.
-  // It contributes nothing to held and is named in the bound (review 92430 / gentle-swift-129), so it can never
-  // masquerade as a read obligation.
-  | WarmSwapRefused { reason: NonEmptyStr, cites: NonEmptyStr }
+  | WarmSwapRefused { reason: std.types.NonEmptyStr, cites: std.types.NonEmptyStr }
 
-// ── THE CARD'S GPU KV POOL: THE MEMORY A LIVE TURN'S KV OCCUPIES, NOT THE PARKED WARM STORE ──────────
-//
-// serving_capacity_anchor is THE cap authority per card: the router's cap/retain already derive from this
-// module (gunbc.serving.router_dev_policy renders its upstreams from the shapes derived here). This adds the
-// SECOND, memory bound the cap must respect. The pool is DISTINCT from the warm store: LMCache L1 is a
-// parked-session budget on host RAM/disk (the `cache` of a WarmSwapRung), while the KV pool is on-GPU and
-// bounds how many live turns' KV fit at once. The srv1 cap-6 trial filled THIS pool to 99% for +2% output
-// with turns 60% slower (operator-observed receipt, ad-hoc engine-log reads) -- a card the count cap admits
-// can still be over its memory cap, which is why the cap keys on the pool and not on a seat count alone.
-//
-// FAIL CLOSED (gunbc.design_argument::fail_closed): the pool is a per-card TYPED reading. A vLLM card reports
-// it (GpuKvPoolRead); a Strata card declares it does not bind (GpuKvPoolNotBinding, with the trigger that
-// would make it bind); a GPU card nobody has read is GpuKvPoolUnread and the cap derivation REFUSES its row --
-// never a free slot, never an assumed capacity.
 type ServingGpuKvPool
-  = GpuKvPoolRead { tokens: TokenCount, standing: CitedFigureStanding, provenance: NonEmptyStr }
-  | GpuKvPoolNotBinding { reason: NonEmptyStr, trigger: NonEmptyStr }
-  | GpuKvPoolUnread { obligation: NonEmptyStr }
+  = GpuKvPoolRead { tokens: std.measure.TokenCount, standing: extdeps.external_authority.CitedFigureStanding, provenance: std.types.NonEmptyStr }
+  | GpuKvPoolNotBinding { reason: std.types.NonEmptyStr, trigger: std.types.NonEmptyStr }
+  | GpuKvPoolUnread { obligation: std.types.NonEmptyStr }
 
-// srv1's GPU KV pool, DERIVED from the row that OWNS the figure -- srv1_topology_comparison's TP=1 KV capacity
-// (kv_tokens_per_replica = 744,477, relayed 2026-11-08) -- together with that row's standing. It is NOT
-// re-literalled here: a second copy of the count could drift from the authority (single_authority /
-// minimize_redundancy). Absent a TP=1 topology row the pool is GpuKvPoolUnread, so the cap derivation refuses
-// rather than inventing a capacity (fail_closed).
 fn srv1_gpu_kv_pool() -> ServingGpuKvPool {
-  match srv1_tp1_kv_capacity() {
-    Present { value: row } => GpuKvPoolRead {
+  match gunbc.serving.srv1_topology_comparison.srv1_tp1_kv_capacity() {
+    std.optional.Present { value: row } => GpuKvPoolRead {
       tokens: row.kv_tokens_per_replica,
       standing: row.standing,
-      provenance: "srv1 TP=1 KV pool per replica, derived from gunbc.serving.srv1_topology_comparison's srv1_topology_kv_capacities (the relayed 2026-11-08 measurement)" as NonEmptyStr,
+      provenance: "srv1 TP=1 KV pool per replica, derived from gunbc.serving.srv1_topology_comparison's srv1_topology_kv_capacities (the relayed 2026-11-08 measurement)" as std.types.NonEmptyStr,
     }
-    Absent => GpuKvPoolUnread { obligation: "No srv1 TP=1 KV pool row in srv1_topology_comparison; the pool is unread. Read the engine's 'GPU KV cache size' log line (num_gpu_blocks x block_size) and add the topology row before rendering this card's cap." as NonEmptyStr }
+    std.optional.Absent => GpuKvPoolUnread { obligation: "No srv1 TP=1 KV pool row in srv1_topology_comparison; the pool is unread. Read the engine's 'GPU KV cache size' log line (num_gpu_blocks x block_size) and add the topology row before rendering this card's cap." as std.types.NonEmptyStr }
   }
 }
-
-// THE POOL FLOOR now folds into the replica's capacity SHAPE, not into a router-only cap: see
-// gunbc.serving.serving_replica_profile::replica_shaped, which calls within_gpu_kv_pool once, at the shared
-// shape builder both the router row's cap and the engine's --parallel read. An earlier serving_card_cap /
-// gpu_kv_floor_cap helper is deleted -- a second application at the router renderer would cap the router while
-// the engine's --parallel (which reads the same shape's turns, not the router) still reserved more slots than
-// the card's pool holds (one-number-two-ends, single_authority; #17060 closed the same split one boundary up).
 
 type ServingWarmStore
-  = WarmStoreKeeps { conversations: Nat }
-  | WarmStoreUnread { obligation: NonEmptyStr }
+  = WarmStoreKeeps { conversations: std.nat.Nat }
+  | WarmStoreUnread { obligation: std.types.NonEmptyStr }
 
-fn serving_warm_store(cache: ServingMemoryReading, slots: Nat?, cost: ConversationSnapshotCost, context: TokenCount) -> ServingWarmStore {
+fn serving_warm_store(cache: gunbc.serving.serving_host_memory.ServingMemoryReading, slots: std.nat.Nat?, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, context: std.measure.TokenCount) -> ServingWarmStore {
   match cache {
-    ServingMemoryRead { bytes: b, provenance: _ } => WarmStoreKeeps { conversations: serving_warm_sessions_within(cache: b, slots: slots, snapshot: conversation_snapshot_bytes(cost: cost, context: context)) }
-    ServingMemoryAssumed { bytes: b, reason: _ } => WarmStoreKeeps { conversations: serving_warm_sessions_within(cache: b, slots: slots, snapshot: conversation_snapshot_bytes(cost: cost, context: context)) }
-    ServingMemoryUnread { reason: r } => WarmStoreUnread { obligation: r }
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: b, provenance: _ } => WarmStoreKeeps { conversations: gunbc.serving.serving_host_memory.serving_warm_sessions_within(cache: b, slots: slots, snapshot: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: context)) }
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: _ } => WarmStoreKeeps { conversations: gunbc.serving.serving_host_memory.serving_warm_sessions_within(cache: b, slots: slots, snapshot: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: context)) }
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r } => WarmStoreUnread { obligation: r }
   }
 }
 
-// A Strata engine's warm tier, read from its memory row so the bytes and slots have one authority. The engine keeps
-// these conversations itself and they die with the process.
-// The engine's RAM cache is the HOTTEST rung: there is nothing hotter for it to re-hold, so it adds to the empty tally.
-fn engine_warm_swap(e: ServingEngineMemory, cost: ConversationSnapshotCost, restore: Millisecond, standing: CitedFigureStanding) -> ServingWarmSwap {
+fn engine_warm_swap(e: gunbc.serving.serving_host_memory.ServingEngineMemory, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, restore: std.measure.Millisecond, standing: extdeps.external_authority.CitedFigureStanding) -> ServingWarmSwap {
   WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: restore, cache: e.conversation_cache, slots: e.conversation_slots, cost: cost, standing: standing, admission_standings: [] }
 }
 
-// A RUNG THE ROUTER REALIZES, NOT THE ENGINE. The bytes are a DECLARED BUDGET (the operator wants capped disk and
-// minimal host impact), never the filesystem's free space: free space is a reading that must ADMIT the budget, and
-// the check that it does belongs to the deployment adapter that knows the host (see gunbc.serving.strata_parked_tier
-// strata_slot_file_admissible). The adapter answers with a ServingWarmAdmission, and the two failure kinds stay
-// distinct through this fold: an outright REFUSAL (batch disables the slot endpoint, mutable model, changed build,
-// free space below the budget, a refused layout) arrives as WarmSwapRefused -- a typed refusal that contributes
-// nothing and is NAMED in the held bound, never folded into a fabricated read obligation; only a genuinely UNREAD
-// figure (budget not declared, free space not read) arrives as an unread rung, carrying its obligation into the
-// standings (review 92430 / gentle-swift-129).
-fn slot_file_warm_swap(admissible: ServingWarmAdmission, budget: ServingMemoryReading, cost: ConversationSnapshotCost, restore: Millisecond, standing: CitedFigureStanding, durability: ServingSwapDurability) -> ServingWarmSwap {
+fn slot_file_warm_swap(admissible: gunbc.serving.serving_warm_admission.ServingWarmAdmission, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, restore: std.measure.Millisecond, standing: extdeps.external_authority.CitedFigureStanding, durability: ServingSwapDurability) -> ServingWarmSwap {
   match admissible {
-    // The disk rung's sharing is UNREAD -- we do not know whether a conversation the router has saved is still
-    // resident in the engine's RAM cache -- so it says so, and the ladder folds it INCLUSIVE (max with the hotter
-    // rung), never a sum: the store never over-promises on an unknown (rule 2, operator's "unknown folds inclusive").
-    WarmAdmit { admission_standings: adm } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: budget, slots: Absent, cost: cost, standing: standing, admission_standings: adm }
-    WarmRungUnread { reason: r } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: ServingMemoryUnread { reason: r }, slots: Absent, cost: cost, standing: standing, admission_standings: [] }
-    WarmRungRefused { reason: r, cites: c } => WarmSwapRefused { reason: r, cites: c }
+    gunbc.serving.serving_warm_admission.WarmAdmit { admission_standings: adm } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: budget, slots: std.optional.Absent, cost: cost, standing: standing, admission_standings: adm }
+    gunbc.serving.serving_warm_admission.WarmRungUnread { reason: r } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r }, slots: std.optional.Absent, cost: cost, standing: standing, admission_standings: [] }
+    gunbc.serving.serving_warm_admission.WarmRungRefused { reason: r, cites: c } => WarmSwapRefused { reason: r, cites: c }
   }
 }
 
-// WHAT THE LADDER FOLDS TO: the conversations it resumes in time, and the standings of what decided that. A rung that
-// read its bytes sets read_any even when it holds none -- a store that is read and empty is a refusal, not an absence.
-type ServingLadderTally { kept: Nat, read_any: Bool, too_slow_any: Bool, used: List<CitedFigureStanding>, unread: List<NonEmptyStr>, refused: List<NonEmptyStr> }
+type ServingLadderTally { kept: std.nat.Nat, read_any: Bool, too_slow_any: Bool, used: std.types.List<extdeps.external_authority.CitedFigureStanding>, unread: std.types.List<std.types.NonEmptyStr>, refused: std.types.List<std.types.NonEmptyStr> }
 
-data strata_slot_file_sharing_unread: NonEmptyStr = "whether a conversation the router saved to a Strata slot file is still resident in the engine's RAM cache is not read" as NonEmptyStr
+data strata_slot_file_sharing_unread: std.types.NonEmptyStr = "whether a conversation the router saved to a Strata slot file is still resident in the engine's RAM cache is not read" as std.types.NonEmptyStr
 
 fn rung_adds_hotter(sh: ServingRungSharing) -> Bool {
   match sh {
@@ -187,28 +66,20 @@ fn rung_adds_hotter(sh: ServingRungSharing) -> Bool {
   }
 }
 
-fn ladder_step(t: ServingLadderTally, rung: ServingWarmSwap, wait: Millisecond, context: TokenCount) -> ServingLadderTally {
+fn ladder_step(t: ServingLadderTally, rung: ServingWarmSwap, wait: std.measure.Millisecond, context: std.measure.TokenCount) -> ServingLadderTally {
   match rung {
     WarmSwapAbsent => t
-    // A rung the deployment adapter REFUSED outright (batch, immutability, build, free space below the budget,
-    // a refused layout) contributes NOTHING and is NOT an unread figure: it is carried in `refused` so the held
-    // bound can NAME why the store cannot hold, rather than the fold inventing a read obligation for it (review
-    // 92430 / gentle-swift-129). A genuinely unread rung (undeclared budget, unread free space) is a different
-    // thing and arrives as WarmSwapRestores with an unread cache below.
     WarmSwapRefused { reason: r, cites: _ } =>
       ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: t.too_slow_any, used: t.used, unread: t.unread, refused: concat(t.refused, [r]) }
     WarmSwapRestores { tier: _, mechanism: _, durability: _, sharing: sh, restore: r, cache: ch, slots: sl, cost: co, standing: st, admission_standings: adm } =>
-      if millisecond_count(m: r) > millisecond_count(m: wait) {
+      if std.measure.millisecond_count(m: r) > std.measure.millisecond_count(m: wait) {
         ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: true, used: concat(concat(t.used, [st]), adm), unread: t.unread, refused: t.refused }
       } else {
         match serving_warm_store(cache: ch, slots: sl, cost: co, context: context) {
           WarmStoreUnread { obligation: o } =>
-            ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: t.too_slow_any, used: concat(concat(t.used, [st, TranscribedUncited { read_obligation: o }]), adm), unread: concat(t.unread, [o]), refused: t.refused }
+            ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: t.too_slow_any, used: concat(concat(t.used, [st, extdeps.external_authority.TranscribedUncited { read_obligation: o }]), adm), unread: concat(t.unread, [o]), refused: t.refused }
           WarmStoreKeeps { conversations: n } => {
-            let grew = if rung_adds_hotter(sh: sh) { t.kept + n } else { nat_max(a: t.kept, b: n) }
-            // The rung's admission standings fold into `used` ONLY (gentle-swift-129, review 92497): an assumed build
-            // match is a bet on ADMISSIBILITY, so its TranscribedUncited reaches `used` (making the shape Estimated);
-            // it never enters `unread`, which means "this rung's bytes were not read" and drives the unread-cache shape.
+            let grew = if rung_adds_hotter(sh: sh) { t.kept + n } else { std.nat.nat_max(a: t.kept, b: n) }
             ServingLadderTally { kept: grew, read_any: true, too_slow_any: t.too_slow_any, used: concat(concat(concat(t.used, [st]), cache_standings(cache: ch)), adm), unread: t.unread, refused: t.refused }
           }
         }
@@ -216,105 +87,67 @@ fn ladder_step(t: ServingLadderTally, rung: ServingWarmSwap, wait: Millisecond, 
   }
 }
 
-fn ladder_tally(rungs: List<ServingWarmSwap>, wait: Millisecond, context: TokenCount) -> ServingLadderTally {
+fn ladder_tally(rungs: std.types.List<ServingWarmSwap>, wait: std.measure.Millisecond, context: std.measure.TokenCount) -> ServingLadderTally {
   fold(rungs, init: ServingLadderTally { kept: 0, read_any: false, too_slow_any: false, used: [], unread: [], refused: [] }, f: (acc, rung) => ladder_step(t: acc, rung: rung, wait: wait, context: context))
 }
 
-fn first_obligation(os: List<NonEmptyStr>) -> NonEmptyStr {
+fn first_obligation(os: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match os |> first() {
-    Present { value: o } => o
-    Absent => "no rung of the warm ladder reported its bytes" as NonEmptyStr
+    std.optional.Present { value: o } => o
+    std.optional.Absent => "no rung of the warm ladder reported its bytes" as std.types.NonEmptyStr
   }
 }
 
-fn first_refusal(os: List<NonEmptyStr>) -> NonEmptyStr {
+fn first_refusal(os: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match os |> first() {
-    Present { value: o } => o
-    Absent => "a rung of the warm ladder was refused" as NonEmptyStr
+    std.optional.Present { value: o } => o
+    std.optional.Absent => "a rung of the warm ladder was refused" as std.types.NonEmptyStr
   }
 }
 
-// THE RESOURCE GRANT A DEPLOYMENT'S RETENTION MAY NOT EXCEED. Where a serving layout configures the replica
-// (gunbc.serving.serving_layout admitted_conversations: retainable as they grow to the context ceiling, within the
-// host's grant), throughput may tighten it and never enlarge it. Where no layout models the replica yet, the
-// derivation is not bounded by one and the result carries that gap as an uncited standing. A layout that REFUSES the
-// deployment (or does not configure the one replica this deployment is) is a refusal, never "unmodeled": it stops the
-// shape and so every router writer.
 type ServingRetentionGrant
-  = GrantAdmits { conversations: Nat }
-  | GrantUnmodeled { obligation: NonEmptyStr }
-  | GrantRefused { reason: NonEmptyStr }
+  = GrantAdmits { conversations: std.nat.Nat }
+  | GrantUnmodeled { obligation: std.types.NonEmptyStr }
+  | GrantRefused { reason: std.types.NonEmptyStr }
 
 type ServingCapacityAnchor {
-  deployment: NonEmptyStr
+  deployment: std.types.NonEmptyStr
   grant: ServingRetentionGrant
-  // The context the throughput reading was taken at. It must be at least the policy's anchor context, so a
-  // short-context reading never stands in for the anchor load.
-  context: TokenCount
-  // Aggregate decode at that context, at the reading's concurrency. The concurrency is also the most turns
-  // the derivation will run at once: beyond it the rate is unread.
-  throughput: ServingThroughput
-  // The rate a store miss re-reads the anchor context at. Absent when unread, never a stand-in zero.
-  cold_prefill: TokensPerSecond?
-  cold_prefill_standing: CitedFigureStanding
-  // THE LADDER, HOTTEST RUNG FIRST. One element is the single-tier case every deployment had before rungs existed;
-  // [] or [WarmSwapAbsent] is no warm path at all, which holds the deployment to its active turns.
-  warm_swap: List<ServingWarmSwap>
+  context: std.measure.TokenCount
+  throughput: product.fabric.serving_throughput.ServingThroughput
+  cold_prefill: std.measure.TokensPerSecond?
+  cold_prefill_standing: extdeps.external_authority.CitedFigureStanding
+  warm_swap: std.types.List<ServingWarmSwap>
 }
 
 type ServingConversationPolicy {
-  anchor_context: TokenCount
-  min_stream_rate: TokensPerSecond
-  active_share: Permille
-  max_swap_wait: Millisecond
+  anchor_context: std.measure.TokenCount
+  min_stream_rate: std.measure.TokensPerSecond
+  active_share: std.measure.Permille
+  max_swap_wait: std.measure.Millisecond
 }
 
-// WHICH TERM BOUND THE CONVERSATIONS HELD, so a reader sees why a deployment holds what it holds.
 type ServingHeldBound
   = HeldByActiveShare
   | HeldBySwapStore
   | HeldToTurnsNoWarmSwap
   | HeldToTurnsSwapTooSlow
-  | HeldToTurnsStoreUnread { obligation: NonEmptyStr }
-  | HeldToTurnsRungRefused { reason: NonEmptyStr }
-  // A rung was READ (so the ladder has a real held figure) AND another rung was REFUSED outright. The held value is
-  // correct (the refused rung contributes nothing), but the bound must still NAME the refusal so a refused disk rung
-  // beside a read RAM rung does not silently vanish from the bound (gentle-swift-129 sign-off, review 92430 fold:
-  // refusals stay typed on every path, never dropped). The limiter (swap store vs active share) is kept.
-  | HeldBySwapStoreRungRefused { reason: NonEmptyStr }
-  | HeldByActiveShareRungRefused { reason: NonEmptyStr }
+  | HeldToTurnsStoreUnread { obligation: std.types.NonEmptyStr }
+  | HeldToTurnsRungRefused { reason: std.types.NonEmptyStr }
+  | HeldBySwapStoreRungRefused { reason: std.types.NonEmptyStr }
+  | HeldByActiveShareRungRefused { reason: std.types.NonEmptyStr }
   | HeldByRetentionGrant
-  // (No GPU-KV arm here. ServingHeldBound answers "WHICH TERM BOUND THE CONVERSATIONS HELD"; the GPU KV pool
-  //  is a TURN-LOWERING term, recorded on ServingTurnsBound. A held binder must never be overwritten by a
-  //  turns binder -- that dropped the real held binder (HeldByRetentionGrant, HeldBySwapStoreRungRefused), the
-  //  very typed refusals that must not vanish (one field, two meanings; single_authority).)
 
-// WHICH TERM BOUND ADMITTED TURNS. turns is min(the reading's concurrency, conversations held, the GPU KV floor);
-// this records which of those was the binding term, SEPARATELY from `bound` (which answers what bound HELD), so a
-// pool-bound turn count can be told from a throughput-bound or held-bound one without overwriting the held binder.
 type ServingTurnsBound
   = TurnsByThroughput
   | TurnsByHeld
-  | TurnsByGpuKvPool { pool_tokens: TokenCount }
+  | TurnsByGpuKvPool { pool_tokens: std.measure.TokenCount }
 
-// THE SHAPE KEEPS THE STANDING OF WHAT IT WAS DERIVED FROM (gunbc.design_argument::epistemic_humility: an inference is
-// typed as a bet, neither deleted nor promoted). ServingShapeDerived is reached only when every figure the derivation
-// actually used is cited or observed; when any is a transcription or an assumption the result is ServingShapeEstimated
-// and carries each such standing, as product.fabric.serving_recipe UnitCostEstimated does. A consumer decides whether
-// it admits an estimate; the derivation never promotes one.
 type ServingCapacityShape
-  = ServingShapeDerived { deployment: NonEmptyStr, turns: Nat, held: Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: Millisecond }
-  | ServingShapeEstimated { deployment: NonEmptyStr, turns: Nat, held: Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: Millisecond, standings: List<CitedFigureStanding> }
-  | ServingShapeRefused { deployment: NonEmptyStr, reason: ServingShapeRefusalReason }
+  = ServingShapeDerived { deployment: std.types.NonEmptyStr, turns: std.nat.Nat, held: std.nat.Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: std.measure.Millisecond }
+  | ServingShapeEstimated { deployment: std.types.NonEmptyStr, turns: std.nat.Nat, held: std.nat.Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: std.measure.Millisecond, standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
+  | ServingShapeRefused { deployment: std.types.NonEmptyStr, reason: ServingShapeRefusalReason }
 
-// WHY a shape was refused, as a FAILURE MODE rather than prose (fail_closed: "a wrong answer is a loud, typed,
-// located error, never a plausible fabrication"). A prose `reason` string let a reader RE-DECIDE a case by
-// comparing the string -- a second home for the fact (single_authority): the router once matched the exact text
-// "the anchor's aggregate throughput is unread" that this file minted, so the two could drift apart and the
-// router would silently stop naming unread replicas not-in-service. The unread-throughput case is its own
-// constructor, so the router names a never-read replica by matching THIS constructor; every other case is a
-// fault, carried with the detail that named it. The prose lives only in `serving_shape_refusal_message`, which
-// renders a refusal for a diagnostic -- it is not a second source of truth.
 type ServingShapeRefusalReason
   = ShapeThroughputUnread
   | ShapeAnchorContextShorterThanPolicy
@@ -324,15 +157,10 @@ type ServingShapeRefusalReason
   | ShapeColdPrefillZero
   | ShapeLeastRateBelowPolicyAtConcurrency
   | ShapeNoResumableConversation
-  | ShapeGrantRefused { detail: NonEmptyStr }
-  // The GPU KV pool bounds admitted concurrency: a pool below one conversation at the policy context, or an
-  // unread pool on a GPU card, is a typed refusal -- never a shape with 0 turns (fail_closed; the zero-floor
-  // refusal that lived in the router path moves here, to where the bound is stated).
-  | ShapeGpuKvPoolTooSmall { pool_tokens: TokenCount, context: TokenCount }
-  | ShapeGpuKvPoolUnread { obligation: NonEmptyStr }
+  | ShapeGrantRefused { detail: std.types.NonEmptyStr }
+  | ShapeGpuKvPoolTooSmall { pool_tokens: std.measure.TokenCount, context: std.measure.TokenCount }
+  | ShapeGpuKvPoolUnread { obligation: std.types.NonEmptyStr }
 
-// Render a refusal for a diagnostic. Total over the failure modes; each names its fault. This is the ONLY home
-// for the wording; callers decide a case by matching the constructors above, never this string.
 fn serving_shape_refusal_message(reason: ServingShapeRefusalReason) -> String {
   match reason {
     ShapeThroughputUnread => "the anchor's aggregate throughput is unread"
@@ -344,7 +172,7 @@ fn serving_shape_refusal_message(reason: ServingShapeRefusalReason) -> String {
     ShapeLeastRateBelowPolicyAtConcurrency => "at its measured concurrency the anchor gives each turn less than the policy's least stream rate, and no reading at a lower concurrency is supplied"
     ShapeNoResumableConversation => "the deployment can keep no conversation of the anchor context resumable within the swap wait"
     ShapeGrantRefused { detail: d } => concat("the grant refused: ", d as String)
-    ShapeGpuKvPoolTooSmall { pool_tokens: p, context: c } => concat("the GPU KV pool holds fewer than one conversation at the policy context (pool ", concat(to_string(token_count_value(t: p) as Int), concat(" tokens below the ", concat(to_string(token_count_value(t: c) as Int), " token context"))))
+    ShapeGpuKvPoolTooSmall { pool_tokens: p, context: c } => concat("the GPU KV pool holds fewer than one conversation at the policy context (pool ", concat(to_string(std.measure.token_count_value(t: p) as Int), concat(" tokens below the ", concat(to_string(std.measure.token_count_value(t: c) as Int), " token context"))))
     ShapeGpuKvPoolUnread { obligation: o } => concat("the GPU KV pool is unread: ", o as String)
   }
 }
@@ -353,13 +181,12 @@ fn shape_refused(a: ServingCapacityAnchor, reason: ServingShapeRefusalReason) ->
   ServingShapeRefused { deployment: a.deployment, reason: reason }
 }
 
-// The figures serving_held settles on, and the standings of the inputs that decided them.
-type ServingHeldFigures { turns: Nat, held: Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: Millisecond, used: List<CitedFigureStanding> }
+type ServingHeldFigures { turns: std.nat.Nat, held: std.nat.Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: std.measure.Millisecond, used: std.types.List<extdeps.external_authority.CitedFigureStanding> }
 
-fn standing_is_uncited(s: CitedFigureStanding) -> Bool {
-  match cited_figure_read_obligation(standing: s) {
-    Present { value: _ } => true
-    Absent => false
+fn standing_is_uncited(s: extdeps.external_authority.CitedFigureStanding) -> Bool {
+  match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -372,58 +199,37 @@ fn shape_of(a: ServingCapacityAnchor, f: ServingHeldFigures) -> ServingCapacityS
   }
 }
 
-// The grant tightens what throughput and the warm store derived and never enlarges it.
 fn within_grant(a: ServingCapacityAnchor, f: ServingHeldFigures) -> ServingCapacityShape {
   match a.grant {
     GrantRefused { reason: r } => ServingShapeRefused { deployment: a.deployment, reason: ShapeGrantRefused { detail: r } }
-    GrantUnmodeled { obligation: o } => turns_within_held(a: a, f: ServingHeldFigures { turns: f.turns, held: f.held, bound: f.bound, turns_bound: f.turns_bound, cold_reread: f.cold_reread, used: concat(f.used, [TranscribedUncited { read_obligation: o }]) })
+    GrantUnmodeled { obligation: o } => turns_within_held(a: a, f: ServingHeldFigures { turns: f.turns, held: f.held, bound: f.bound, turns_bound: f.turns_bound, cold_reread: f.cold_reread, used: concat(f.used, [extdeps.external_authority.TranscribedUncited { read_obligation: o }]) })
     GrantAdmits { conversations: n } =>
       if n >= f.held { turns_within_held(a: a, f: f) }
       else { turns_within_held(a: a, f: ServingHeldFigures { turns: f.turns, held: n, bound: HeldByRetentionGrant, turns_bound: f.turns_bound, cold_reread: f.cold_reread, used: f.used }) }
   }
 }
 
-// NO MORE TURNS THAN CONVERSATIONS HELD. Whatever bound held (the warm store or the grant), a deployment cannot run more
-// turns at once than it can resume, since each turn's conversation must come back within the wait. When held falls
-// below the reading's concurrency the turns fall with it, and the rate at that concurrency was never read: the lowered
-// figure is carried as an explicit extrapolation, so the shape is an estimate, never a derived figure at an unmeasured
-// point. Held of zero resumes nothing and refuses.
 fn turns_within_held(a: ServingCapacityAnchor, f: ServingHeldFigures) -> ServingCapacityShape {
   if f.held == 0 {
     ServingShapeRefused { deployment: a.deployment, reason: ShapeNoResumableConversation }
   } else if f.held >= f.turns {
     shape_of(a: a, f: f)
   } else {
-    shape_of(a: a, f: ServingHeldFigures { turns: f.held, held: f.held, bound: f.bound, turns_bound: TurnsByHeld, cold_reread: f.cold_reread, used: concat(f.used, [TranscribedUncited { read_obligation: ("held conversations lower turns from " + to_string(f.turns as Int) + " to " + to_string(f.held as Int) + "; no throughput reading exists at the lower concurrency, so its rate is extrapolated from the reading's") as NonEmptyStr }]) })
+    shape_of(a: a, f: ServingHeldFigures { turns: f.held, held: f.held, bound: f.bound, turns_bound: TurnsByHeld, cold_reread: f.cold_reread, used: concat(f.used, [extdeps.external_authority.TranscribedUncited { read_obligation: ("held conversations lower turns from " + to_string(f.turns as Int) + " to " + to_string(f.held as Int) + "; no throughput reading exists at the lower concurrency, so its rate is extrapolated from the reading's") as std.types.NonEmptyStr }]) })
   }
 }
 
-// THE GPU KV POOL BOUNDS ADMITTED CONCURRENCY, AS A TURN-LOWERING TERM ON THE SHAPE. This is the earliest boundary
-// where the bound can be stated, so BOTH consumers -- the router's OwnedCap and the engine's --parallel -- take the
-// floored number from the ONE joined admission rather than the router applying a floor the engine never sees (the B3
-// class, one boundary later). It is the min(throughput_turns, grant_held, floor(gpu_kv_pool_tokens / policy context))
-// term: like within_grant and turns_within_held it lowers turns and records WHICH term won, and it refuses rather
-// than widening (fail_closed).
-//   * A shape already refused by an earlier term passes through unchanged -- the KV term never un-refuses a shape.
-//   * GpuKvPoolNotBinding (a Strata card parks idle sessions in host RAM) -- the pool does not bind; the shape is
-//     returned untouched so the card keeps its throughput/grant bound.
-//   * GpuKvPoolUnread on a card that must be bounded refuses with its own typed reason -- never a free cap.
-//   * GpuKvPoolRead: floor = pool_tokens / policy context (divided at the measure boundary -- both terms are
-//     TokenCount; the quotient is a dimensionless turn count). floor == 0 (fewer than one conversation fits) refuses --
-//     never a shape with 0 turns; floor below the derived turns lowers turns to floor, records TurnsByGpuKvPool on
-//     turns_bound (the held `bound` is left untouched), and carries the pool figure's standing (an uncited pool
-//     figure makes the shape an estimate, never promotes it); floor at or above turns leaves the shape untouched.
-fn within_gpu_kv_pool(shape: ServingCapacityShape, pool: ServingGpuKvPool, context: TokenCount) -> ServingCapacityShape {
+fn within_gpu_kv_pool(shape: ServingCapacityShape, pool: ServingGpuKvPool, context: std.measure.TokenCount) -> ServingCapacityShape {
   match shape {
     ServingShapeRefused { deployment: d, reason: r } => ServingShapeRefused { deployment: d, reason: r }
     _ => match pool {
       GpuKvPoolNotBinding { reason: _, trigger: _ } => shape
       GpuKvPoolUnread { obligation: o } => ServingShapeRefused { deployment: shape_deployment(s: shape), reason: ShapeGpuKvPoolUnread { obligation: o } }
       GpuKvPoolRead { tokens: tokens, standing: st, provenance: _ } => {
-        let ctx = token_count_value(t: context)
-        let pool_tokens = token_count_value(t: tokens)
+        let ctx = std.measure.token_count_value(t: context)
+        let pool_tokens = std.measure.token_count_value(t: tokens)
         if ctx == 0 {
-          ServingShapeRefused { deployment: shape_deployment(s: shape), reason: ShapeGpuKvPoolUnread { obligation: "policy anchor_context is zero, so the GPU KV pool floor (pool tokens / context) is undefined and the pool was never consulted; the serving_conversation_policy anchor_context must be read before this card's cap renders" as NonEmptyStr } }
+          ServingShapeRefused { deployment: shape_deployment(s: shape), reason: ShapeGpuKvPoolUnread { obligation: "policy anchor_context is zero, so the GPU KV pool floor (pool tokens / context) is undefined and the pool was never consulted; the serving_conversation_policy anchor_context must be read before this card's cap renders" as std.types.NonEmptyStr } }
         } else {
           let floor = pool_tokens / ctx
           if floor == 0 {
@@ -439,12 +245,7 @@ fn within_gpu_kv_pool(shape: ServingCapacityShape, pool: ServingGpuKvPool, conte
   }
 }
 
-// Lower the shape's turns to the KV floor and record it on turns_bound. The held `bound` is left EXACTLY as the
-// earlier term set it (active share, swap store, retention grant, a named rung refusal): a turns binder never
-// overwrites the held binder, or the real reason conversations are held at h would vanish. The pool figure rides
-// on the shape: an uncited standing makes the result an estimate carrying it (never a derived figure leaning on a
-// transcription); a cited standing keeps a derived shape derived and adds nothing to an estimate's standings.
-fn lower_turns_to_gpu_kv_floor(shape: ServingCapacityShape, floor: Nat, pool_tokens: TokenCount, standing: CitedFigureStanding) -> ServingCapacityShape {
+fn lower_turns_to_gpu_kv_floor(shape: ServingCapacityShape, floor: std.nat.Nat, pool_tokens: std.measure.TokenCount, standing: extdeps.external_authority.CitedFigureStanding) -> ServingCapacityShape {
   match shape {
     ServingShapeDerived { deployment: d, turns: _, held: h, bound: bnd, cold_reread: c } =>
       if standing_is_uncited(s: standing) {
@@ -458,12 +259,11 @@ fn lower_turns_to_gpu_kv_floor(shape: ServingCapacityShape, floor: Nat, pool_tok
       } else {
         ServingShapeEstimated { deployment: d, turns: floor, held: h, bound: bnd, turns_bound: TurnsByGpuKvPool { pool_tokens: pool_tokens }, cold_reread: c, standings: ss }
       }
-    // Never reached: the caller passes refusals through before calling this.
     ServingShapeRefused { deployment: d, reason: r } => ServingShapeRefused { deployment: d, reason: r }
   }
 }
 
-fn shape_deployment(s: ServingCapacityShape) -> NonEmptyStr {
+fn shape_deployment(s: ServingCapacityShape) -> std.types.NonEmptyStr {
   match s {
     ServingShapeDerived { deployment: d, turns: _, held: _, bound: _, cold_reread: _ } => d
     ServingShapeEstimated { deployment: d, turns: _, held: _, bound: _, cold_reread: _, standings: _ } => d
@@ -471,7 +271,7 @@ fn shape_deployment(s: ServingCapacityShape) -> NonEmptyStr {
   }
 }
 
-fn shape_turns(s: ServingCapacityShape) -> Nat {
+fn shape_turns(s: ServingCapacityShape) -> std.nat.Nat {
   match s {
     ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => t
     ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } => t
@@ -479,76 +279,47 @@ fn shape_turns(s: ServingCapacityShape) -> Nat {
   }
 }
 
-// (single_replica_grant is GONE -- B4a per-replica cutover, review 93413. A per-host grant could not say WHICH
-// replica it granted, so a second engine on a host was ungrantable. Production reads the per-replica fold
-// `serving_replica_grants` and the group-keyed `serving_replica_grant_for` below.)
-
-// A PER-REPLICA RETENTION GRANT (B4a): which replica the grant is for, and what it admits. Keyed by the
-// layout's own group name -- the replica's identity -- so a host running N engines yields N grants, each
-// bounded by that replica's own admitted conversations.
 type ServingReplicaGrant {
-  group: NonEmptyStr
+  group: std.types.NonEmptyStr
   grant: ServingRetentionGrant
 }
 
-// THE GRANT, FOLDED PER REPLICA RATHER THAN PER HOST (B4a). `single_replica_grant` above refuses any layout
-// that is not exactly one replica, because a per-host grant cannot say WHICH replica it grants -- so a
-// second engine on a host was ungrantable, not merely unmodeled. This folds the layout's replicas: every
-// configured replica gets its own grant of its own admitted conversations, and a refused layout grants
-// nothing (the empty fold is the refusal -- a refused layout has no replica whose conversations could be
-// admitted, and nothing here defaults a grant). N replicas per host is a row-per-replica fact now, so the
-// grant is too (gunbc.design_argument::root_generalization: the derivation counts over replicas, it does
-// not branch on a fixed count).
-fn serving_replica_grants(layout: ServingLayoutResult, deployment: String) -> List<ServingReplicaGrant> {
+fn serving_replica_grants(layout: gunbc.serving.serving_layout.ServingLayoutResult, deployment: String) -> std.types.List<ServingReplicaGrant> {
   match layout {
-    ServingLayoutRefused { refusal: _ } => [] as List<ServingReplicaGrant>
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
-      fold(rs, init: [] as List<ServingReplicaGrant>, f: (acc, c) =>
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => [] as std.types.List<ServingReplicaGrant>
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+      fold(rs, init: [] as std.types.List<ServingReplicaGrant>, f: (acc, c) =>
         concat(acc, [ServingReplicaGrant { group: c.group, grant: GrantAdmits { conversations: c.admitted_conversations } }]))
   }
 }
 
-// THE GRANT FOR ONE NAMED REPLICA (B4a per-replica cutover, review 93413): the per-replica fold's grant for the
-// device-group this profile models. Production (serving_replica_profile's srv3/srv4 rows) reads THIS -- and the
-// fold it wraps -- never the deleted per-host single_replica_grant: a host running N replicas yields N grants and
-// each per-replica profile row asks for its own by group. A refused layout, or a group the fold does not carry,
-// refuses with the missing group named (fail_closed: a decision about this deployment, not an absent model).
-fn serving_replica_grant_for(layout: ServingLayoutResult, deployment: String, group: NonEmptyStr) -> ServingRetentionGrant {
+fn serving_replica_grant_for(layout: gunbc.serving.serving_layout.ServingLayoutResult, deployment: String, group: std.types.NonEmptyStr) -> ServingRetentionGrant {
   match filter(serving_replica_grants(layout, deployment), g => (g.group as String) == (group as String)) |> first() {
-    Present { value: g } => g.grant
-    Absent => GrantRefused { reason: ("no replica group " + (group as String) + " is granted by " + deployment) as NonEmptyStr }
+    std.optional.Present { value: g } => g.grant
+    std.optional.Absent => GrantRefused { reason: ("no replica group " + (group as String) + " is granted by " + deployment) as std.types.NonEmptyStr }
   }
 }
 
-// Holding exactly the active turns' conversations when no warm path qualifies assumes their KV stays resident on the
-// GPU between turns; nothing here reads that, so it is carried as a bet.
-fn gpu_resident_turns() -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: "the active turns' KV is assumed to stay GPU-resident between turns; read the engine's KV pool against the turns at the anchor context" as NonEmptyStr }
+fn gpu_resident_turns() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: "the active turns' KV is assumed to stay GPU-resident between turns; read the engine's KV pool against the turns at the anchor context" as std.types.NonEmptyStr }
 }
 
-// An assumed byte figure is a bet too: its reason is the read that would ground it.
-fn cache_standings(cache: ServingMemoryReading) -> List<CitedFigureStanding> {
+fn cache_standings(cache: gunbc.serving.serving_host_memory.ServingMemoryReading) -> std.types.List<extdeps.external_authority.CitedFigureStanding> {
   match cache {
-    ServingMemoryRead { bytes: _, provenance: _ } => []
-    ServingMemoryAssumed { bytes: _, reason: r } => [TranscribedUncited { read_obligation: r }]
-    ServingMemoryUnread { reason: _ } => []
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: _, provenance: _ } => []
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: r } => [extdeps.external_authority.TranscribedUncited { read_obligation: r }]
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => []
   }
 }
 
-// A STORE MISS RE-READS THE WHOLE ANCHOR CONTEXT COLD. When that is within the wait, the warm tier's size
-// does not bound what the deployment holds; otherwise only a fast warm tier with a known size lets it hold
-// more conversations than it runs at once.
-fn serving_held(turns: Nat, by_share: Nat, cold: Millisecond, a: ServingCapacityAnchor, p: ServingConversationPolicy) -> ServingHeldFigures {
-  let wait = millisecond_count(m: p.max_swap_wait)
-  if millisecond_count(m: cold) <= wait {
+fn serving_held(turns: std.nat.Nat, by_share: std.nat.Nat, cold: std.measure.Millisecond, a: ServingCapacityAnchor, p: ServingConversationPolicy) -> ServingHeldFigures {
+  let wait = std.measure.millisecond_count(m: p.max_swap_wait)
+  if std.measure.millisecond_count(m: cold) <= wait {
     ServingHeldFigures { turns: turns, held: by_share, bound: HeldByActiveShare, turns_bound: TurnsByThroughput, cold_reread: cold, used: [] }
   } else {
     let t = ladder_tally(rungs: a.warm_swap, wait: p.max_swap_wait, context: p.anchor_context)
     if t.read_any {
       if count(t.refused) > 0 {
-        // A rung was read AND another was refused: keep the correct held value, but the bound names the refusal so it
-        // does not disappear beside a read rung (gentle-swift-129). The limiter is preserved: swap store if the read
-        // rungs alone are the smaller figure, active share if the cap binds.
         if t.kept < by_share {
           ServingHeldFigures { turns: turns, held: t.kept, bound: HeldBySwapStoreRungRefused { reason: first_refusal(os: t.refused) }, turns_bound: TurnsByThroughput, cold_reread: cold, used: t.used }
         } else {
@@ -560,9 +331,6 @@ fn serving_held(turns: Nat, by_share: Nat, cold: Millisecond, a: ServingCapacity
         ServingHeldFigures { turns: turns, held: by_share, bound: HeldByActiveShare, turns_bound: TurnsByThroughput, cold_reread: cold, used: t.used }
       }
     } else if count(t.refused) > 0 {
-      // The store could not be used at all and the reason is a REFUSAL, not an absence of reading: the bound names
-      // it (batch disables the slot endpoint, the model is mutable, the build changed, the budget does not fit, the
-      // layout refused) so a reader is never handed a fabricated read obligation (fail_closed / review 92430).
       ServingHeldFigures { turns: turns, held: turns, bound: HeldToTurnsRungRefused { reason: first_refusal(os: t.refused) }, turns_bound: TurnsByThroughput, cold_reread: cold, used: concat(t.used, [gpu_resident_turns()]) }
     } else if count(t.unread) > 0 {
       ServingHeldFigures { turns: turns, held: turns, bound: HeldToTurnsStoreUnread { obligation: first_obligation(os: t.unread) }, turns_bound: TurnsByThroughput, cold_reread: cold, used: concat(t.used, [gpu_resident_turns()]) }
@@ -574,16 +342,13 @@ fn serving_held(turns: Nat, by_share: Nat, cold: Millisecond, a: ServingCapacity
   }
 }
 
-// THE DERIVATION. turns = the most turns that each still get the policy's least rate, capped at the reading's
-// concurrency; held = turns over the active share, bounded by the swap path as serving_held states. Every
-// input that would make a figure meaningless refuses with its reason; none is defaulted.
 fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy) -> ServingCapacityShape {
-  let stream = tokens_per_second_count(r: p.min_stream_rate)
-  let share = permille_count(p: p.active_share)
+  let stream = std.measure.tokens_per_second_count(r: p.min_stream_rate)
+  let share = std.measure.permille_count(p: p.active_share)
   match a.throughput {
-    ThroughputUnread => shape_refused(a: a, reason: ShapeThroughputUnread)
-    ThroughputOperatorReading { tokens_per_second: agg, at_concurrency: c, standing: st } =>
-      if token_count_value(t: a.context) < token_count_value(t: p.anchor_context) {
+    product.fabric.serving_throughput.ThroughputUnread => shape_refused(a: a, reason: ShapeThroughputUnread)
+    product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: agg, at_concurrency: c, standing: st } =>
+      if std.measure.token_count_value(t: a.context) < std.measure.token_count_value(t: p.anchor_context) {
         shape_refused(a: a, reason: ShapeAnchorContextShorterThanPolicy)
       } else if stream == 0 {
         shape_refused(a: a, reason: ShapeLeastStreamRateZero)
@@ -591,11 +356,11 @@ fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy
         shape_refused(a: a, reason: ShapeActiveShareOutsidePermille)
       } else {
         match a.cold_prefill {
-          Absent => shape_refused(a: a, reason: ShapeColdPrefillUnread)
-          Present { value: rate } => match token_count_duration_at(tokens: p.anchor_context, rate: rate) {
-            Absent => shape_refused(a: a, reason: ShapeColdPrefillZero)
-            Present { value: cold } =>
-              if c == 0 || tokens_per_second_count(r: agg) / c < stream {
+          std.optional.Absent => shape_refused(a: a, reason: ShapeColdPrefillUnread)
+          std.optional.Present { value: rate } => match std.measure.token_count_duration_at(tokens: p.anchor_context, rate: rate) {
+            std.optional.Absent => shape_refused(a: a, reason: ShapeColdPrefillZero)
+            std.optional.Present { value: cold } =>
+              if c == 0 || std.measure.tokens_per_second_count(r: agg) / c < stream {
                 shape_refused(a: a, reason: ShapeLeastRateBelowPolicyAtConcurrency)
               } else {
                 let f = serving_held(turns: c, by_share: c * 1000 / share, cold: cold, a: a, p: p)
@@ -607,21 +372,9 @@ fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy
   }
 }
 
-// ── THE POLICY (operator proposal 2026-11-08, to be tuned) ────────────────────────────────────────────
-// 100k context is the anchor load. A turn should decode at 10 tok/s or better. An agent conversation is in a
-// turn a quarter of its wall time (tool calls and idle are the rest). A swap-in may delay a turn by 5 s.
 data serving_conversation_policy: ServingConversationPolicy = ServingConversationPolicy {
-  anchor_context: token_count(count: 100000),
-  min_stream_rate: tokens_per_second(count: 10),
-  active_share: permille(count: 250),
-  max_swap_wait: millisecond(count: 5000),
+  anchor_context: std.measure.token_count(count: 100000),
+  min_stream_rate: std.measure.tokens_per_second(count: 10),
+  active_share: std.measure.permille(count: 250),
+  max_swap_wait: std.measure.millisecond(count: 5000),
 }
-
-// ── THE ANCHORS LIVE IN THE ROSTER NOW ────────────────────────────────────────────────────────────
-//
-// The per-replica anchor rows that stood below (srv1's two vLLM replicas, srv3, srv4, h11) are now the
-// profile rows of gunbc.serving.serving_replica_profile -- the ONE roster every consumer reads -- and this
-// module supplies their machinery: the ladder types and constructors above, the shape derivation, the
-// conversation policy and the grant fold. A replica's host, engine, context, cold prefill, ladder and grant
-// stand in its row there; nothing here restates them.
-

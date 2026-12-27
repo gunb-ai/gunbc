@@ -1,35 +1,21 @@
 module extdeps.standards.x690_der
 
-import std.types { Int, String, List }
-import std.logic { Bool }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.algebra { collection_count_shape, collection_map_shape, collection_join_shape, list_push }
 
-// ITU-T X.690 (02/2021), ASN.1 encoding rules: BER (§8) and the DER restrictions (§10). Every
-// element is identifier octets (§8.1.2), length octets (§8.1.3) and contents octets. This module
-// reads the DER profile X.509 certificates are written in and refuses the rest: a multi-octet
-// identifier (tag number ≥ 31, §8.1.2.4) refuses, the indefinite length form (§8.1.3.6) refuses,
-// and a long-form length that is not minimal (§10.1) refuses, because DER admits exactly one
-// encoding and a reader that accepts two lets one signed byte sequence be read as another.
-data x690_der_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data x690_der_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.itu.int/rec/T-REC-X.690-202102-I/en"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = x690_der_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = x690_der_external_authority_anchor
 
-// Identifier octet bits 8-7 (§8.1.2.2, Table 1).
 type DerTagClass
   = DerUniversal
   | DerApplication
   | DerContextSpecific
   | DerPrivate
 
-// Universal tag numbers this profile reads (§8.1.2.4, Table 2 -- the numbers are the standard's);
-// a tag no reader consumes is not rostered here (review 69676 of gunbc#11975).
 data der_tag_boolean: Int = 1
 data der_tag_integer: Int = 2
 data der_tag_bit_string: Int = 3
@@ -39,9 +25,6 @@ data der_tag_utc_time: Int = 23
 data der_tag_generalized_time: Int = 24
 data der_tag_sequence: Int = 16
 
-// One element located in its buffer: where its contents start and how long they are, and where
-// the next element begins. The contents are not copied out; readers slice on demand, and the
-// whole TLV (header_at .. next) is what a signature is verified over.
 type DerElement {
   tag_class: DerTagClass
   constructed: Bool
@@ -52,9 +35,6 @@ type DerElement {
   next: Int
 }
 
-// DerTrailingOctets carries OCTET OFFSETS (what was consumed, out of what total);
-// DerChildCountUnexpected carries CHILD COUNTS for a structure whose arity the profile fixes. Two
-// facts, two names (review 69699 of gunbc#11975: one constructor had been carrying both).
 type DerRefusal
   = DerTruncated { at: Int, needed: Int, available: Int }
   | DerHighTagNumberRefused { at: Int }
@@ -76,14 +56,14 @@ type DerRead
   = DerElementRead { element: DerElement }
   | DerRefused { cause: DerRefusal }
 
-fn der_octet(octets: List<Int>, at: Int) -> Int? {
+fn der_octet(octets: std.types.List<Int>, at: Int) -> Int? {
   match octets |> get(at) {
     null => none
     o => Present { value: o }
   }
 }
 
-fn der_slice(octets: List<Int>, at: Int, n: Int) -> List<Int> {
+fn der_slice(octets: std.types.List<Int>, at: Int, n: Int) -> std.types.List<Int> {
   octets |> skip(at) |> take(n)
 }
 
@@ -92,7 +72,7 @@ fn der_class_of(identifier: Int) -> DerTagClass {
   if c == 0 { DerUniversal } else if c == 1 { DerApplication } else if c == 2 { DerContextSpecific } else { DerPrivate }
 }
 
-fn der_big_endian(octets: List<Int>, at: Int, n: Int, acc: Int) -> Int {
+fn der_big_endian(octets: std.types.List<Int>, at: Int, n: Int, acc: Int) -> Int {
   if n <= 0 { acc } else {
     match der_octet(octets: octets, at: at) {
       Absent => acc
@@ -105,11 +85,7 @@ type DerLength
   = DerLengthRead { length: Int, next: Int }
   | DerLengthRefused { cause: DerRefusal }
 
-// §8.1.3: short form (bit 8 clear) carries the length directly; long form (bit 8 set) says how
-// many following octets carry it. 0x80 is the indefinite form; lengths wider than four octets
-// name a value no certificate has; a long form for a value under 128, or with a leading zero
-// octet, is not minimal (§10.1).
-fn der_read_length(octets: List<Int>, at: Int) -> DerLength {
+fn der_read_length(octets: std.types.List<Int>, at: Int) -> DerLength {
   match der_octet(octets: octets, at: at) {
     Absent => DerLengthRefused { cause: DerTruncated { at: at, needed: 1, available: 0 } }
     Present { value: first } =>
@@ -135,8 +111,7 @@ fn der_read_length(octets: List<Int>, at: Int) -> DerLength {
   }
 }
 
-// ONE ELEMENT AT ONE OFFSET.
-fn der_read_element(octets: List<Int>, at: Int) -> DerRead {
+fn der_read_element(octets: std.types.List<Int>, at: Int) -> DerRead {
   match der_octet(octets: octets, at: at) {
     Absent => DerRefused { cause: DerTruncated { at: at, needed: 1, available: 0 } }
     Present { value: identifier } => {
@@ -166,8 +141,7 @@ fn der_read_element(octets: List<Int>, at: Int) -> DerRead {
   }
 }
 
-// An element that must carry a given class, tag and form.
-fn der_expect(octets: List<Int>, at: Int, class: DerTagClass, tag_number: Int, constructed: Bool) -> DerRead {
+fn der_expect(octets: std.types.List<Int>, at: Int, class: DerTagClass, tag_number: Int, constructed: Bool) -> DerRead {
   match der_read_element(octets: octets, at: at) {
     DerRefused { cause: c } => DerRefused { cause: c }
     DerElementRead { element: e } =>
@@ -178,8 +152,6 @@ fn der_expect(octets: List<Int>, at: Int, class: DerTagClass, tag_number: Int, c
   }
 }
 
-// The same expectation over an element already read (a positional child), so a reader that walks
-// a SEQUENCE's children can assert each one's type before interpreting it.
 fn der_element_expect(e: DerElement, class: DerTagClass, tag_number: Int, constructed: Bool) -> DerRefusal? {
   if e.tag_class != class { Present { value: DerClassUnexpected { at: e.header_at } } }
   else if e.tag_number != tag_number { Present { value: DerTagUnexpected { at: e.header_at, expected: tag_number, found: e.tag_number } } }
@@ -195,16 +167,15 @@ fn der_element_expect_universal(e: DerElement, tag_number: Int) -> DerRefusal? {
   der_element_expect(e: e, class: DerUniversal, tag_number: tag_number, constructed: false)
 }
 
-fn der_expect_sequence(octets: List<Int>, at: Int) -> DerRead {
+fn der_expect_sequence(octets: std.types.List<Int>, at: Int) -> DerRead {
   der_expect(octets: octets, at: at, class: DerUniversal, tag_number: der_tag_sequence, constructed: true)
 }
 
-// The elements inside a constructed element, in order, consuming exactly its contents.
 type DerChildren
-  = DerChildrenRead { elements: List<DerElement> }
+  = DerChildrenRead { elements: std.types.List<DerElement> }
   | DerChildrenRefused { cause: DerRefusal }
 
-fn der_children_from(octets: List<Int>, at: Int, end: Int, acc: List<DerElement>) -> DerChildren {
+fn der_children_from(octets: std.types.List<Int>, at: Int, end: Int, acc: std.types.List<DerElement>) -> DerChildren {
   if at >= end {
     if at == end { DerChildrenRead { elements: acc } } else { DerChildrenRefused { cause: DerTrailingOctets { consumed: at, total: end } } }
   } else {
@@ -217,35 +188,30 @@ fn der_children_from(octets: List<Int>, at: Int, end: Int, acc: List<DerElement>
   }
 }
 
-fn der_children(octets: List<Int>, parent: DerElement) -> DerChildren {
+fn der_children(octets: std.types.List<Int>, parent: DerElement) -> DerChildren {
   der_children_from(octets: octets, at: parent.value_at, end: parent.next, acc: [])
 }
 
-fn der_child_at(children: List<DerElement>, i: Int, at: Int) -> DerRead {
+fn der_child_at(children: std.types.List<DerElement>, i: Int, at: Int) -> DerRead {
   match children |> get(i) {
     null => DerRefused { cause: DerElementAbsent { at: at } }
     e => DerElementRead { element: e }
   }
 }
 
-fn der_value(octets: List<Int>, e: DerElement) -> List<Int> {
+fn der_value(octets: std.types.List<Int>, e: DerElement) -> std.types.List<Int> {
   der_slice(octets: octets, at: e.value_at, n: e.value_len)
 }
 
-// The whole TLV, header included: what a signature over a DER structure is computed over.
-fn der_tlv(octets: List<Int>, e: DerElement) -> List<Int> {
+fn der_tlv(octets: std.types.List<Int>, e: DerElement) -> std.types.List<Int> {
   der_slice(octets: octets, at: e.header_at, n: e.next - e.header_at)
 }
 
-// ── Primitive contents ───────────────────────────────────────────────────────────────────────
-// INTEGER (§8.3): two's complement, big-endian, minimal (§8.3.2: the first nine bits are not all
-// ones or all zeros). Only NON-NEGATIVE integers are read here -- serial numbers, ECDSA r and s --
-// so a leading bit set refuses, and a single 0x00 pad before a high-bit magnitude is stripped.
 type DerUnsigned
-  = DerUnsignedRead { magnitude: List<Int> }
+  = DerUnsignedRead { magnitude: std.types.List<Int> }
   | DerUnsignedRefused { cause: DerRefusal }
 
-fn der_unsigned_integer(octets: List<Int>, e: DerElement) -> DerUnsigned {
+fn der_unsigned_integer(octets: std.types.List<Int>, e: DerElement) -> DerUnsigned {
   let v = der_value(octets: octets, e: e)
   if count(v) == 0 { DerUnsignedRefused { cause: DerIntegerMalformed { at: e.value_at } } }
   else {
@@ -266,23 +232,20 @@ fn der_unsigned_integer(octets: List<Int>, e: DerElement) -> DerUnsigned {
   }
 }
 
-// OBJECT IDENTIFIER (§8.19): the first subidentifier encodes the first two components as
-// 40 * X + Y; each subidentifier is base-128 with bit 8 as continuation. Rendered dotted, which is
-// how RFC 5280 and the IANA registries name them.
+data der_oid_arc_bound: Int = 4294967295
+
 type DerOidFold {
-  components: List<Int>
+  components: std.types.List<Int>
   pending: Int
   in_progress: Bool
   first: Bool
   malformed: Bool
 }
 
-// §8.19.2: each subidentifier is encoded in the fewest octets, so its first octet is never 0x80
-// -- a leading continuation octet carrying zero would give one value two encodings, which is
-// exactly what DER forbids (review 69597 of gunbc#11975). Refused at the octet, before it folds.
 fn der_oid_step(f: DerOidFold, o: Int) -> DerOidFold {
   if f.malformed { f }
   else if !f.in_progress && o == 128 { DerOidFold { components: f.components, pending: 0, in_progress: false, first: f.first, malformed: true } }
+  else if f.pending > (der_oid_arc_bound - (o % 128)) / 128 { DerOidFold { components: f.components, pending: 0, in_progress: false, first: f.first, malformed: true } }
   else {
     let value = f.pending * 128 + (o % 128)
     if o >= 128 {
@@ -301,7 +264,7 @@ type DerOid
   = DerOidRead { dotted: String }
   | DerOidRefused { cause: DerRefusal }
 
-fn der_object_identifier(octets: List<Int>, e: DerElement) -> DerOid {
+fn der_object_identifier(octets: std.types.List<Int>, e: DerElement) -> DerOid {
   let v = der_value(octets: octets, e: e)
   if count(v) == 0 { DerOidRefused { cause: DerObjectIdentifierMalformed { at: e.value_at } } }
   else {
@@ -311,15 +274,11 @@ fn der_object_identifier(octets: List<Int>, e: DerElement) -> DerOid {
   }
 }
 
-// BIT STRING (§8.6): the first contents octet counts unused trailing bits (§8.6.2.3: the contents
-// are at least that octet, so an empty contents field refuses BEFORE anything is read -- a read
-// at value_at with no contents would be the next element's identifier, review 69616 of
-// gunbc#11975). Keys and signatures are whole octets, so any unused count but zero refuses.
 type DerBits
-  = DerBitsRead { octets: List<Int> }
+  = DerBitsRead { octets: std.types.List<Int> }
   | DerBitsRefused { cause: DerRefusal }
 
-fn der_bit_string_octets(octets: List<Int>, e: DerElement) -> DerBits {
+fn der_bit_string_octets(octets: std.types.List<Int>, e: DerElement) -> DerBits {
   if e.value_len < 1 { DerBitsRefused { cause: DerTruncated { at: e.value_at, needed: 1, available: 0 } } } else {
   match der_octet(octets: octets, at: e.value_at) {
     Absent => DerBitsRefused { cause: DerTruncated { at: e.value_at, needed: 1, available: 0 } }
@@ -330,12 +289,11 @@ fn der_bit_string_octets(octets: List<Int>, e: DerElement) -> DerBits {
   }
 }
 
-// BOOLEAN (§8.2, DER §11.1): one octet, 0x00 false, 0xFF true, nothing else.
 type DerBool
   = DerBoolRead { value: Bool }
   | DerBoolRefused { cause: DerRefusal }
 
-fn der_boolean(octets: List<Int>, e: DerElement) -> DerBool {
+fn der_boolean(octets: std.types.List<Int>, e: DerElement) -> DerBool {
   if e.value_len != 1 { DerBoolRefused { cause: DerBooleanMalformed { at: e.value_at } } }
   else {
     match der_octet(octets: octets, at: e.value_at) {
@@ -348,12 +306,11 @@ fn der_boolean(octets: List<Int>, e: DerElement) -> DerBool {
   }
 }
 
-// A document is one element consuming every octet.
 type DerDocument
   = DerDocumentRead { element: DerElement }
   | DerDocumentRefused { cause: DerRefusal }
 
-fn der_read_document(octets: List<Int>) -> DerDocument {
+fn der_read_document(octets: std.types.List<Int>) -> DerDocument {
   match der_read_element(octets: octets, at: 0) {
     DerRefused { cause: c } => DerDocumentRefused { cause: c }
     DerElementRead { element: e } =>

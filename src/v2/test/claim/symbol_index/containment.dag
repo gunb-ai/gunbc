@@ -1,6 +1,5 @@
 module v2.test.claim.symbol_index.containment
 
-import v2.std.node { node_same_occurrence, NotADeclaration }
 
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -55,13 +54,13 @@ fn si_type_with_variants(type_sym: Symbol, variants: List<Symbol>) -> Edge {
               children: [],
               occurrence_id: OccurrenceSynthetic
             },
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ])
       }),
       occurrence_id: OccurrenceSynthetic
     },
-    declaration: NotADeclaration
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
@@ -243,12 +242,6 @@ test fn symbol_index_unique_variant_alias_at_module_holds() -> Bool {
   }
 }
 
-// THE COUNT RULE IS THE WITHOUT SIDE. The module-level variant alias exists only where the tag is
-// declared by ONE coproduct in the module (disj_variant_counts_in_module): this module declares
-// ^Yes twice (^Mood and ^Classical), so the fused containment walk mints nothing for it — the
-// WITHOUT side — while the unique module mints for ^Yes — the WITH side. A fill that minted a
-// module alias for a twice-declared tag reds the first arm; a containment walk that stopped
-// minting reds the second. THE PAIR IS THE EVIDENCE, NOT EITHER ARM.
 test fn symbol_index_module_variant_alias_requires_a_unique_count_holds() -> Bool {
   match symbol_index_lexical_lookup(
     index: si_index,
@@ -341,7 +334,7 @@ test fn symbol_index_lexical_lookup_chain_unique_hit_holds() -> Bool {
     position: si_shadow_module_qn,
     name: ^ShadowDup
   ) {
-    LexicalHit { node: hit, path: _ } => node_same_occurrence(a: hit, b: si_shadow_outer_node)
+    LexicalHit { node: hit, path: _ } => v2.std.node.node_same_occurrence(a: hit, b: si_shadow_outer_node)
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound => false
   }
@@ -361,7 +354,7 @@ data si_orphan_module_root_node: Node = si_module_root(
         children: [],
         occurrence_id: OccurrenceSynthetic
       },
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ]
 )
@@ -439,7 +432,7 @@ test fn symbol_index_track_global_bare_idempotent_on_same_node_holds() -> Bool {
   let once = symbol_index_insert(index: empty_symbol_index(), qualified_path: path, resolved: bound)
   let twice = symbol_index_insert(index: once, qualified_path: path, resolved: bound)
   match symbol_index_global_unique_lookup(index: twice, name: ^OrphanPilotOnly) {
-    GlobalBareHit { node: hit, path: _ } => node_same_occurrence(a: hit, b: bound)
+    GlobalBareHit { node: hit, path: _ } => v2.std.node.node_same_occurrence(a: hit, b: bound)
     _ => false
   }
 }
@@ -511,7 +504,7 @@ data si_alias_module_root_node: Node = si_module_root(
     Edge {
       label: Authored { name: ^AliasTargetType },
       target: si_alias_target_node,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     },
     Edge {
       label: Authored { name: ^dag_surface_top_level_item },
@@ -519,7 +512,7 @@ data si_alias_module_root_node: Node = si_module_root(
         binding: ^AliasBinding,
         target_qn: si_alias_target_qn
       ),
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ]
 )
@@ -536,7 +529,7 @@ test fn symbol_index_alias_binding_lexical_lookup_holds() -> Bool {
     position: si_alias_module_qn,
     name: ^AliasBinding
   ) {
-    LexicalHit { node: hit, path: _ } => node_same_occurrence(a: hit, b: si_alias_target_node)
+    LexicalHit { node: hit, path: _ } => v2.std.node.node_same_occurrence(a: hit, b: si_alias_target_node)
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound => false
   }
@@ -555,7 +548,7 @@ test fn symbol_index_alias_unresolved_target_red_control_holds() -> Bool {
           binding: ^OrphanAlias,
           target_qn: orphan_target_qn
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )

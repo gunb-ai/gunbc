@@ -1,0 +1,375 @@
+module test.claim.roadmap.roadmap_population_probe_wb850
+
+
+fn probe_claim(name: String) -> gunbc.roadmap.roadmap_execution_contract.ValidationOperation {
+  gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+    entry: "dag/test/claim/roadmap/roadmap_population_probe_wb850.dag" as std.types.FilePath,
+    function: name as std.types.NonEmptyStr,
+  }
+}
+
+fn probe_covered() -> List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation> {
+  [probe_claim(name: "alpha_holds"), probe_claim(name: "beta_holds")]
+}
+
+fn probe_command() -> gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+  gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+    label: "gunbc-claim" as std.types.NonEmptyStr,
+    program: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
+    args: ["test", "--source-root", "dag"],
+  }
+}
+
+fn nothing_prior() -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  gunbc.roadmap.roadmap_verification_receipt.ExecutedNothingRan { established_by: "probe: an earlier claim of this subject ran nothing" }
+}
+
+fn probe_refusal_document(kind: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "ending", value: extdeps.languages.json.emit.json_string(s: "refused_by_infrastructure")),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "outcome-probe")),
+    extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: kind)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: "the probe names its cause")),
+  ]))
+}
+
+fn probe_evidence_none() -> gunbc.roadmap.roadmap_belt_actuate.BeltClaimRunEvidence {
+  gunbc.roadmap.roadmap_belt_actuate.ClaimRunEvidenceNoneAttested { covered_count: 2 }
+}
+
+fn probe_population_of(refusal_document: String) -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: probe_evidence_none(),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: refusal_document),
+  )
+}
+
+fn probe_alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_population_probe_wb850:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+fn probe_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_population_probe_wb850:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+fn probe_beta_unobserved_line() -> String {
+  "//test/claim/roadmap/roadmap_population_probe_wb850:beta_holds UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0"
+}
+fn probe_foreign_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_belt_actuate_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+
+fn probe_envelope(log_path: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "ending", value: extdeps.languages.json.emit.json_string(s: "succeeded")),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "outcome-probe-run")),
+    extdeps.languages.json.emit.json_kv(key: "outputs", value: extdeps.languages.json.emit.json_array(elements: [])),
+    extdeps.languages.json.emit.json_kv(key: "log_path", value: extdeps.languages.json.emit.json_string(s: log_path)),
+  ]))
+}
+
+test fn a_capacity_refusal_emitted_after_execution_never_establishes_a_nothing_ran() -> Bool {
+  let words = [
+    "capacity-ledger-unavailable",
+    "host-capacity-full",
+    "host-below-memory-floor",
+    "dedicated-kernel-refused",
+  ]
+  let verdicts = fold(
+    words,
+    init: true,
+    f: fn(acc, w) {
+            let population = probe_population_of(probe_refusal_document(w))
+      acc
+        && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: population)
+        && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: population)
+        && gunbc.roadmap.roadmap_verification_receipt.executed_population_was_unreadable(population: population)
+    },
+  )
+  verdicts
+}
+
+test fn the_prerequisite_refusal_still_establishes_a_nothing_ran() -> Bool {
+  gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(
+    population: probe_population_of(probe_refusal_document("dependency-not-succeeded"))
+  )
+}
+
+test fn a_real_success_is_read_from_the_log_its_envelope_references() -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: log,
+    content: join([probe_alpha_line(), probe_beta_line(), ""], "\n"),
+  )
+  let document = probe_envelope(log_path: log)
+  let evidence = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence(
+    document: document,
+    covered: probe_covered(),
+    command: probe_command(),
+    citation: none,
+    record: gunbc.compute.work_provider_local.HostRecordWritten,
+    run_exit: 0,
+  )
+  let all_attested = match evidence {
+    gunbc.roadmap.roadmap_belt_actuate.ClaimRunEvidenceAllAttested { executions } => count(executions) == 2
+    _ => false
+  }
+  let population = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: evidence,
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: document),
+  )
+  let result = wrote.success
+    && all_attested
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: population)
+    && (count(gunbc.roadmap.roadmap_verification_receipt.executed_ran_executions(population: population)) == 2)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: population)
+  let gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+test fn the_settled_release_record_is_not_an_established_nothing_ran() -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe_settled.XXXXXX").path
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "wb850-probe-wet" as std.types.NonEmptyStr),
+    instance_id: "wb850-probe-wet" as std.types.NonEmptyStr,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: dir as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
+    listen_port: 18098,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
+  )
+  let log = join([dir as String, "/settled.log"], "")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: log,
+    content: join([probe_alpha_line(), probe_beta_line(), ""], "\n"),
+  )
+  let record = gunbc.compute.work_provider_local.compute_unreleased_record(
+    layout: gunbc.compute.work_provider_local.ComputeLayout {
+      root: join([dir as String, "/layout"], ""),
+      work_dir: join([dir as String, "/layout/work"], ""),
+      checkout: join([dir as String, "/layout/checkout"], ""),
+      out_dir: join([dir as String, "/layout/out"], ""),
+      leases: gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: "probe: this record consults no lease directory" },
+      producer_hold: none,
+      identity_hex: "wb850probe",
+      staging_dir: join([dir as String, "/layout/staging"], ""),
+      target_dir: join([dir as String, "/layout/target"], ""),
+      records: gunbc.compute.compute_work_records.compute_work_records(instance: instance, identity: "outcome-probe-settled"),
+    },
+    identity: "outcome-probe-settled",
+    subject: gunbc.compute.work_request.WorkSubject {
+      manifest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+      provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id },
+    },
+    op: gunbc.compute.work_request.work_default_build(),
+    outcome: gunbc.compute.work_request.WorkSucceeded { identity: "outcome-probe-settled", outputs: [], log_path: log },
+    reservation: gunbc.compute.host_capacity.ComputeReservationRefused { detail: "probe: the reservation was held; this record reports its release" },
+    returned: gunbc.compute.host_capacity.ComputeReleaseRefused { detail: "the ledger could not be reached to discharge the charge" },
+    reference: "outcome-probe-settled#w1" as std.types.NonEmptyStr,
+    termination: gunbc.compute.work_provider_local.UnitAttemptCompleted { detail: "the unit reported its exit before the release was attempted" },
+  )
+  let document = gunbc.compute.work_provider_local.provide_result_document(r: record)
+  let fresh_with_record = match record { gunbc.compute.work_provider_local.ProvideFresh { host_record: gunbc.compute.work_provider_local.HostRecordWritten } => true  _ => false }
+  let population = probe_population_of(document)
+  let result = wrote.success
+    && fresh_with_record
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: population)
+  let gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+fn probe_written_log_reads(lines: List<String>) -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe_neg.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: log, content: join(concat(lines, [""]), "\n")).success
+  let document = probe_envelope(log_path: log)
+  let population = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence(
+      document: document,
+      covered: probe_covered(),
+      command: probe_command(),
+      citation: none,
+      record: gunbc.compute.work_provider_local.HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: document),
+  )
+  let gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  if wrote && gone.success { population } else {
+    gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+      prior: nothing_prior(),
+      evidence: gunbc.roadmap.roadmap_belt_actuate.ClaimRunEvidenceOutputUnreadable { reason: "probe: the fixture log could not be written" },
+      refusal: gunbc.compute.work_request.provider_refusal_observation(document: document),
+    )
+  }
+}
+
+test fn a_log_the_route_never_printed_for_this_identity_establishes_no_population() -> Bool {
+  let one_line = probe_written_log_reads(lines: [probe_alpha_line()])
+  let stranger = probe_written_log_reads(lines: [probe_alpha_line(), probe_foreign_beta_line()])
+  let unattempted = probe_written_log_reads(lines: [probe_alpha_line(), probe_beta_unobserved_line()])
+  !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: one_line)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: one_line)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: stranger)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: stranger)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: unattempted)
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: unattempted)
+}
+
+fn probe_instance(dir: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "wb850-probe-wet" as std.types.NonEmptyStr),
+    instance_id: "wb850-probe-wet" as std.types.NonEmptyStr,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: dir as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
+    listen_port: 18098,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
+  )
+}
+
+fn probe_record(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  dir: String,
+  identity: String,
+  outcome: gunbc.compute.work_request.WorkOutcome,
+) -> gunbc.compute.work_provider_local.ProvideResult {
+  gunbc.compute.work_provider_local.compute_unreleased_record(
+    layout: gunbc.compute.work_provider_local.ComputeLayout {
+      root: join([dir as String, "/layout"], ""),
+      work_dir: join([dir as String, "/layout/work"], ""),
+      checkout: join([dir as String, "/layout/checkout"], ""),
+      out_dir: join([dir as String, "/layout/out"], ""),
+      leases: gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: "probe: this record consults no lease directory" },
+      producer_hold: none,
+      identity_hex: "wb850probe",
+      staging_dir: join([dir as String, "/layout/staging"], ""),
+      target_dir: join([dir as String, "/layout/target"], ""),
+      records: gunbc.compute.compute_work_records.compute_work_records(instance: instance, identity: identity),
+    },
+    identity: identity,
+    subject: gunbc.compute.work_request.WorkSubject {
+      manifest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+      provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id },
+    },
+    op: gunbc.compute.work_request.work_default_build(),
+    outcome: outcome,
+    reservation: gunbc.compute.host_capacity.ComputeReservationRefused { detail: "probe: the reservation was held; this record reports its release" },
+    returned: gunbc.compute.host_capacity.ComputeReleaseRefused { detail: "the ledger could not be reached to discharge the charge" },
+    reference: "outcome-probe-settled#w1" as std.types.NonEmptyStr,
+    termination: gunbc.compute.work_provider_local.UnitAttemptCompleted { detail: "the unit reported its exit before the release was attempted" },
+  )
+}
+
+fn probe_phase(document: String) -> gunbc.compute.work_request.WorkInvocationPhase {
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => gunbc.compute.work_request.work_invocation_phase_decode(doc: value)
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => gunbc.compute.work_request.PhaseUnreadable { reason: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+  }
+}
+
+fn probe_document_population(document: String) -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
+  gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_evidence(
+      document: document,
+      covered: probe_covered(),
+      command: probe_command(),
+      citation: none,
+      record: gunbc.compute.work_provider_local.HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: gunbc.compute.work_request.provider_refusal_observation(document: document),
+  )
+}
+
+test fn the_release_after_an_attempt_that_never_got_its_turn_reports_no_run() -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe_expiry.XXXXXX").path
+  let instance = probe_instance(dir: dir as String)
+  let log = join([dir as String, "/expiry-run.log"], "")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: log,
+    content: join([probe_alpha_line(), probe_beta_line(), ""], "\n"),
+  ).success
+  let launch_doc = gunbc.compute.work_provider_local.provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-expired-launch",
+      outcome: gunbc.compute.work_request.WorkLeaseExpired {
+        identity: "outcome-probe-expired-launch",
+        stage: gunbc.compute.work_request.ExpiredBeforeLaunch,
+        detail: "the seat's term ended before the unit was submitted",
+      },
+    ),
+  )
+  let start_doc = gunbc.compute.work_provider_local.provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-expired-start",
+      outcome: gunbc.compute.work_request.WorkLeaseExpired {
+        identity: "outcome-probe-expired-start",
+        stage: gunbc.compute.work_request.ExpiredBeforeStart,
+        detail: "the unit started; the command was skipped at its start check",
+      },
+    ),
+  )
+  let running_doc = gunbc.compute.work_provider_local.provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-expired-running",
+      outcome: gunbc.compute.work_request.WorkLeaseExpired {
+        identity: "outcome-probe-expired-running",
+        stage: gunbc.compute.work_request.ExpiredWhileRunning,
+        detail: "the manager stopped the unit at its RuntimeMaxSec",
+      },
+    ),
+  )
+  let failed_doc = gunbc.compute.work_provider_local.provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-failed",
+      outcome: gunbc.compute.work_request.WorkFailed { identity: "outcome-probe-failed", exit_code: 1, log_path: log },
+    ),
+  )
+  let result = wrote
+    && (match probe_phase(document: launch_doc) { gunbc.compute.work_request.PhaseNotStated => true  _ => false })
+    && (match probe_phase(document: start_doc) { gunbc.compute.work_request.PhaseNotStated => true  _ => false })
+    && (match gunbc.compute.work_request.provider_refusal_reports_work_ran(observation: gunbc.compute.work_request.provider_refusal_observation(document: launch_doc)) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    })
+    && (match gunbc.compute.work_request.provider_refusal_reports_work_ran(observation: gunbc.compute.work_request.provider_refusal_observation(document: start_doc)) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    })
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: probe_document_population(document: launch_doc))
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: probe_document_population(document: start_doc))
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: probe_document_population(document: launch_doc))
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: probe_document_population(document: start_doc))
+    && (match probe_phase(document: running_doc) {
+      gunbc.compute.work_request.PhaseAttemptRan { ended_as } => ended_as == "lease_expired"
+      _ => false
+    })
+    && (match probe_phase(document: failed_doc) {
+      gunbc.compute.work_request.PhaseAttemptRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && !gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_nothing_ran(population: probe_document_population(document: running_doc))
+    && (match gunbc.compute.work_request.provider_refusal_reports_work_ran(observation: gunbc.compute.work_request.provider_refusal_observation(document: failed_doc)) {
+      std.optional.Present { value: ended_as } => ended_as == "failed"
+      std.optional.Absent => false
+    })
+    && gunbc.roadmap.roadmap_verification_receipt.executed_population_establishes_ran(population: probe_document_population(document: failed_doc))
+  let gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}

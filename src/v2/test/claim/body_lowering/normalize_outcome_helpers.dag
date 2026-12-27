@@ -1,12 +1,9 @@
 module v2.test.claim.body_lowering.normalize_outcome_helpers
 
-import v2.compiler.reference_conservation_admission { conserved_normalize_of_text  }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Symbol, symbol_lexeme }
 
-fn body_lowering_normalize_outcome(src: String, file: Symbol) -> String {
-  match conserved_normalize_of_text(path: symbol_lexeme(sym: file), text: src) {
-    Rejected { diagnostics: ds } => symbol_lexeme(sym: ds.head.reason)
-    Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+fn body_lowering_normalize_outcome(src: String, file: v2.std.node.Symbol) -> String {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: v2.std.node.symbol_lexeme(sym: file), text: src) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.node.symbol_lexeme(sym: ds.head.reason)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
   }
 }

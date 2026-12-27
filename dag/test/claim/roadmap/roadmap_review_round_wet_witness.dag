@@ -1,0 +1,694 @@
+module test.claim.roadmap.roadmap_review_round_wet_witness
+
+
+data witness_node: String = "node-review-round-wet"
+data witness_attempt: String = "a1"
+data witness_round: Int = 1
+data witness_workspace_root: String = git_out_in(dir: ".", args: ["rev-parse", "--show-toplevel"])
+data leasing_key: String = "conformance-leasing"
+data defect_path: String = "dag/gunbc/witness_round/change.dag"
+data defect_reason: String = "the change reaches leasing without stating the lease discipline"
+
+fn wet_argv(program: String, arguments: std.types.List<String>) -> String {
+  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  match read.outcome {
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => ""
+    extdeps.transports.shell.ShellExited => std.algebra.trim(s: read.stdout)
+  }
+}
+
+fn wet_argv_ok(program: String, arguments: std.types.List<String>) -> Bool {
+  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  match read.outcome {
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+    extdeps.transports.shell.ShellExited => read.exit_code == 0
+  }
+}
+
+fn git_in(dir: String, args: std.types.List<String>) -> Bool {
+  wet_argv_ok(program: "git", arguments: concat(["-C", dir], args))
+}
+
+fn git_out_in(dir: String, args: std.types.List<String>) -> String {
+  wet_argv(program: "git", arguments: concat(["-C", dir], args))
+}
+
+fn parent_of(path: String) -> String {
+  join(std.algebra.take_prefix(xs: split(s: path, delimiter: "/"), n: count(split(s: path, delimiter: "/")) - 1), "/")
+}
+
+fn write_file(path: String, content: String) -> Bool {
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content).success
+}
+
+fn wet_principal() -> test.claim.roadmap.witness_supplied_instance.WitnessSuppliedPrincipal {
+  match test.claim.roadmap.witness_supplied_instance.witness_principal_from_texts(
+    uid_text: test.claim.roadmap.witness_supplied_instance.wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_uid_command()),
+    gid_text: test.claim.roadmap.witness_supplied_instance.wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_gid_command()),
+    user_text: test.claim.roadmap.witness_supplied_instance.wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_effective_user_command()),
+    group_text: test.claim.roadmap.witness_supplied_instance.wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_group_name_command()),
+  ) {
+    std.optional.Present { value: principal } => principal
+    std.optional.Absent => test.claim.roadmap.witness_supplied_instance.witness_unnameable_principal()
+  }
+}
+
+type RoundFixture {
+  ok: Bool
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance
+  candidate: String
+  base_a: String
+  base_b: String
+  head: String
+}
+
+fn round_fixture(tag: String) -> RoundFixture {
+  round_fixture_at(tag: tag, parent: test.claim.roadmap.witness_supplied_instance.wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_scratch_parent_command()))
+}
+
+fn round_fixture_at(tag: String, parent: String) -> RoundFixture {
+  let scratch = parent
+  let candidate = join([scratch, "/candidate-", tag], "")
+  let repo = join([scratch, "/source-", tag], "")
+  let usable = std.algebra.trim(s: scratch) != ""
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", repo])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", candidate])
+  let supplied = test.claim.roadmap.witness_supplied_instance.witness_supplied_instance(scratch_parent: scratch as std.types.FilePath, repo: repo as std.types.FilePath, principal: wet_principal())
+  let instance = if test.claim.roadmap.witness_supplied_instance.witness_supplied_root_is_refused(scratch) || test.claim.roadmap.witness_supplied_instance.witness_supplied_root_is_refused(repo) || !test.claim.roadmap.witness_supplied_instance.witness_supplied_roots_are_off_the_live_host(instance: supplied) {
+    test.claim.roadmap.witness_supplied_instance.witness_refused_instance(repo: repo as std.types.FilePath)
+  } else {
+    supplied
+  }
+  if !usable || !plant_candidate_fixture(dir: candidate) {
+    RoundFixture { ok: false, instance: instance, candidate: candidate, base_a: "", base_b: "", head: "" }
+  } else {
+    let base_a = git_out_in(dir: candidate, args: ["rev-parse", "HEAD~2"])
+    let base_b = git_out_in(dir: candidate, args: ["rev-parse", "HEAD~1"])
+    let head = git_out_in(dir: candidate, args: ["rev-parse", "HEAD"])
+    RoundFixture {
+      ok: base_a != "" && base_b != "" && head != "" && base_a != base_b && base_b != head,
+      instance: instance,
+      candidate: candidate,
+      base_a: base_a,
+      base_b: base_b,
+      head: head,
+    }
+  }
+}
+
+fn plant_candidate_fixture(dir: String) -> Bool {
+  git_in(dir: dir, args: ["init", "-q"])
+    && git_in(dir: dir, args: ["config", "user.name", "witness"])
+    && git_in(dir: dir, args: ["config", "user.email", "witness@invalid"])
+    && write_file(path: join([dir, "/dag/std/types.dag"], ""), content: "module std.types\n")
+    && write_file(path: join([dir, "/dag/std/temporal_effect.dag"], ""), content: "module std.temporal_effect\nimport std.types { String }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/helper.dag"], ""), content: "module gunbc.witness_round.helper\nimport std.temporal_effect { HeldLease }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/change.dag"], ""), content: "module gunbc.witness_round.change\nimport std.temporal_effect { HeldLease }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\n")
+    && write_file(path: join([dir, "/src/v2/witness/leaf.dag"], ""), content: "module v2.witness.leaf\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "the candidate, over window A"])
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\nimport std.types { String }\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "a second revision, the base of window B"])
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/change.dag"], ""), content: "module gunbc.witness_round.change\nimport std.temporal_effect { HeldLease }\nimport gunbc.witness_round.helper { helper_uses_leasing }\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "the head both windows review"])
+}
+
+fn subject_over(fixture: RoundFixture, base: String, detail: String) -> gunbc.roadmap.roadmap_review_function.ReviewSubject {
+  subject_of_evidence(fixture: fixture, base: base, detail: detail, evidence: gunbc.roadmap.roadmap_belt_actuate.belt_window_evidence(workspace_root: witness_workspace_root, worktree: fixture.candidate, git: "git", base_sha: base, head_sha: fixture.head))
+}
+
+fn subject_of_evidence(fixture: RoundFixture, base: String, detail: String, evidence: gunbc.roadmap.roadmap_review_function.BeltWindowEvidence) -> gunbc.roadmap.roadmap_review_function.ReviewSubject {
+  gunbc.roadmap.roadmap_review_function.ReviewSubject {
+    node_id: witness_node,
+    boundary: "the review roster is the change's dependency closure, not the full criteria list",
+    red_control: "a reused review with changed inputs is invalidated",
+    acceptance_command: "gunbc test --source-root dag --source-root src/v1 --source-root src/v2 //test/claim/roadmap/roadmap_review_round_wet_witness:all",
+    base_sha: base,
+    head_sha: fixture.head,
+    verification_detail: detail,
+    closure: evidence.closure,
+    base_reach: evidence.base,
+    head_reach: evidence.head,
+  }
+}
+
+fn spawn_verdict(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, head: String, plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, call_key: String, round: Int, verdict: String) -> Bool {
+  let path = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: instance, node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptReviewVerdict { head_sha: head, criterion_key: call_key })
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
+    && wet_argv_ok(program: "sh", arguments: ["-c", "printf %s \"$2\" > \"$1\"", "sh", path, verdict])
+}
+
+fn spawn_verdicts(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, head: String, plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, round: Int, defect_for: std.types.List<String>) -> Bool {
+  all(plan.calls, call =>
+    spawn_verdict(
+      instance: instance,
+      nid: witness_node,
+      head: head,
+      plan: plan,
+      call_key: gunbc.roadmap.roadmap_belt_actuate.belt_review_call_key(plan: plan, call: call, round: round),
+      round: round,
+      verdict: if any(defect_for, k => k == call.id) { defect_verdict_text() } else { approve_verdict_text() },
+    ))
+}
+
+fn approve_verdict_text() -> String {
+  "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"approve\", \"summary\": \"the reviewer read the window and found nothing this criterion owes\", \"reasons\": []}"
+}
+
+fn defect_verdict_text() -> String {
+  join(["{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"request_changes\", \"reasons\": [{\"path\": \"", defect_path, "\", \"reason\": \"", defect_reason, "\"}]}"], "")
+}
+
+fn receipt_is_present(source: gunbc.roadmap.roadmap_review_role.ReviewReceiptSource) -> Bool {
+  match source { gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: _ } => true  gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => false  gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail: _ } => false }
+}
+
+fn receipt_is_absent(source: gunbc.roadmap.roadmap_review_role.ReviewReceiptSource) -> Bool {
+  match source { gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: _ } => false  gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true  gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail: _ } => false }
+}
+
+fn plan_call_keys(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan) -> std.types.List<String> { map(plan.calls, c => c.id) }
+
+fn same_keys(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  count(a) == count(b) && all(a, k => any(b, x => x == k))
+}
+
+fn observation_for(observations: std.types.List<gunbc.roadmap.roadmap_review_function.ReviewObservation>, key: String) -> gunbc.roadmap.roadmap_review_function.ReviewObservation? {
+  (filter(observations, o => o.call_id == key)).first()
+}
+
+fn joined_keys(join_result: gunbc.roadmap.roadmap_review_function.ReviewJoin) -> std.types.List<String> {
+  match join_result {
+    gunbc.roadmap.roadmap_review_function.ReviewJoinRefused { cause: _ } => []
+    gunbc.roadmap.roadmap_review_function.ReviewJoined { standings } => map(standings, s => gunbc.roadmap.roadmap_review_function.standing_key(standing: s))
+  }
+}
+
+fn all_approved(join_result: gunbc.roadmap.roadmap_review_function.ReviewJoin) -> Bool {
+  match join_result {
+    gunbc.roadmap.roadmap_review_function.ReviewJoinRefused { cause: _ } => false
+    gunbc.roadmap.roadmap_review_function.ReviewJoined { standings } => count(standings) > 0 && all(standings, s => std.algebra.string_contains(s: gunbc.roadmap.roadmap_review_function.criterion_standing_text_of(standing: s), pattern: "approved"))
+  }
+}
+
+fn standing_text_for(join_result: gunbc.roadmap.roadmap_review_function.ReviewJoin, key: String) -> String {
+  match join_result {
+    gunbc.roadmap.roadmap_review_function.ReviewJoinRefused { cause: _ } => "the join refused"
+    gunbc.roadmap.roadmap_review_function.ReviewJoined { standings } =>
+      match (filter(standings, s => gunbc.roadmap.roadmap_review_function.standing_key(standing: s) == key)).first() {
+        std.optional.Present { value: s } => gunbc.roadmap.roadmap_review_function.criterion_standing_text_of(standing: s)
+        std.optional.Absent => "no standing"
+      }
+  }
+}
+
+data witness_verification_detail: String = "the attempt's own verification text, held identical across both arms"
+
+fn call_of(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, key: String) -> std.types.List<gunbc.roadmap.roadmap_review_function.ReviewCall> {
+  filter(plan.calls, c => c.id == key)
+}
+
+test fn a_review_recorded_over_one_window_is_refused_when_the_base_moves_though_the_roster_is_unchanged() -> Bool {
+  let fixture = round_fixture(tag: "reuse")
+  let nid = witness_node as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let plan_a = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: witness_verification_detail))
+  let plan_b = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject_over(fixture: fixture, base: fixture.base_b, detail: witness_verification_detail))
+  let wrote = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: plan_a, round: witness_round, defect_for: [])
+  let a_call = call_of(plan: plan_a, key: leasing_key)
+  let b_call = call_of(plan: plan_b, key: leasing_key)
+  let a_receipt = match a_call.first() {
+    std.optional.Present { value: c } => gunbc.roadmap.roadmap_belt_actuate.belt_review_receipt_source(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, criterion_key: gunbc.roadmap.roadmap_belt_actuate.belt_review_call_key(plan: plan_a, call: c, round: witness_round))
+    std.optional.Absent => gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent
+  }
+  let b_receipt = match b_call.first() {
+    std.optional.Present { value: c } => gunbc.roadmap.roadmap_belt_actuate.belt_review_receipt_source(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, criterion_key: gunbc.roadmap.roadmap_belt_actuate.belt_review_call_key(plan: plan_b, call: c, round: witness_round))
+    std.optional.Absent => gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent
+  }
+  let a_launch = match a_call.first() {
+    std.optional.Present { value: c } => gunbc.roadmap.roadmap_belt_actuate.belt_review_call_needs_launch(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt, head: fixture.head, plan: plan_a, call: c, round: witness_round)
+    std.optional.Absent => true
+  }
+  let b_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: plan_b, round: witness_round)
+  let b_join = gunbc.roadmap.roadmap_review_function.review_join(plan: plan_b, observations: b_observations)
+  let a_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: plan_a, round: witness_round)
+  let stale = match observation_for(observations: a_observations, key: leasing_key) { std.optional.Present { value: o } => [ o ]  std.optional.Absent => [] }
+  fixture.ok
+    && gunbc.roadmap.roadmap_review_criteria.dependency_closure_is_decided(closure: plan_a.subject.closure)
+    && gunbc.roadmap.roadmap_review_criteria.dependency_closure_is_decided(closure: plan_b.subject.closure)
+    && any(plan_call_keys(plan: plan_a), k => k == leasing_key)
+    && wrote
+    && gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan_a.subject) == gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan_b.subject)
+    && same_keys(a: plan_call_keys(plan: plan_a), b: plan_call_keys(plan: plan_b))
+    && plan_a.revision != plan_b.revision
+    && gunbc.roadmap.roadmap_review_function.review_reuse_is_permitted(plan: plan_a)
+    && gunbc.roadmap.roadmap_review_function.review_reuse_is_permitted(plan: plan_b)
+    && receipt_is_present(source: a_receipt)
+    && !a_launch
+    && all_approved(join_result: gunbc.roadmap.roadmap_review_function.review_join(plan: plan_a, observations: a_observations))
+    && receipt_is_absent(source: b_receipt)
+    && count(joined_keys(join_result: b_join)) == count(plan_b.calls)
+    && !std.algebra.string_contains(s: standing_text_for(join_result: b_join, key: leasing_key), pattern: "approved")
+    && !std.computation_identity.identity_permits_share(gunbc.roadmap.roadmap_review_function.review_reuse_identity(candidate: plan_a.subject, current: plan_b.subject))
+    && (match gunbc.roadmap.roadmap_review_function.review_join(plan: plan_b, observations: stale) {
+         gunbc.roadmap.roadmap_review_function.ReviewJoinRefused { cause: gunbc.roadmap.roadmap_review_function.ReviewObservationForOtherRevision { call_id: _, expected: _, observed: _ } } => true
+         _ => false
+       })
+}
+
+test fn both_rosters_review_the_same_candidate_and_the_omitted_reviewers_defect_is_reported() -> Bool {
+  let fixture = round_fixture(tag: "compare")
+  let nid = witness_node as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let subject = subject_over(fixture: fixture, base: fixture.base_a, detail: "the comparison, both arms")
+  let derived = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject)
+  let full = gunbc.roadmap.roadmap_review_function.review_plan(subject: gunbc.roadmap.roadmap_review_function.full_reach_subject(s: subject))
+  let dropped = filter(plan_call_keys(plan: full), k => !any(plan_call_keys(plan: derived), x => x == k))
+  let omitted = match dropped.first() { std.optional.Present { value: k } => k  std.optional.Absent => "" }
+  let wrote_derived = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: derived, round: witness_round, defect_for: [])
+  let wrote_full = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: full, round: witness_round, defect_for: [ omitted ])
+  let derived_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: derived, round: witness_round)
+  let full_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: full, round: witness_round)
+  let withheld_full = filter(full_observations, o => o.call_id != omitted)
+  let derived_join = gunbc.roadmap.roadmap_review_function.review_join(plan: derived, observations: derived_observations)
+  let full_join = gunbc.roadmap.roadmap_review_function.review_join(plan: full, observations: full_observations)
+  let findings = map(full.calls, c =>
+    match observation_for(observations: full_observations, key: c.id) {
+      std.optional.Present { value: o } => gunbc.roadmap.roadmap_review_function.CandidateFinding { criterion_key: c.id, source: o.source, process: o.process }
+      std.optional.Absent => gunbc.roadmap.roadmap_review_function.CandidateFinding { criterion_key: c.id, source: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent, process: gunbc.worker_lifecycle.WorkerProcessAbsent }
+    })
+  let comparison = gunbc.roadmap.roadmap_review_function.compare_one_review_against_the_full_roster(closure: derived.subject.closure, subject: derived.subject, findings: findings)
+  let report = gunbc.roadmap.roadmap_review_function.roster_findings_report_text(comparison: comparison)
+  fixture.ok
+    && wrote_derived
+    && wrote_full
+    && gunbc.roadmap.roadmap_review_criteria.dependency_closure_is_decided(closure: derived.subject.closure)
+    && full.subject.node_id == derived.subject.node_id
+    && full.subject.base_sha == derived.subject.base_sha
+    && full.subject.head_sha == derived.subject.head_sha
+    && full.subject.verification_detail == derived.subject.verification_detail
+    && full.subject.boundary == derived.subject.boundary
+    && full.subject.red_control == derived.subject.red_control
+    && full.subject.acceptance_command == derived.subject.acceptance_command
+    && count(plan_call_keys(plan: derived)) < count(plan_call_keys(plan: full))
+    && count(dropped) > 0
+    && any(plan_call_keys(plan: derived), k => k == leasing_key)
+    && count(plan_call_keys(plan: full)) == count(gunbc.roadmap.roadmap_review_criteria.review_criteria)
+    && all_approved(join_result: derived_join)
+    && same_keys(a: joined_keys(join_result: derived_join), b: plan_call_keys(plan: derived))
+    && !any(joined_keys(join_result: derived_join), k => k == omitted)
+    && std.algebra.string_contains(s: standing_text_for(join_result: full_join, key: omitted), pattern: "changes requested")
+    && std.algebra.string_contains(s: standing_text_for(join_result: full_join, key: omitted), pattern: defect_reason)
+    && count(comparison.omitted_defects) == 1
+    && (match comparison.omitted_defects.first() { std.optional.Present { value: d } => gunbc.roadmap.roadmap_review_function.standing_key(standing: d) == omitted  std.optional.Absent => false })
+    && std.algebra.string_contains(s: report, pattern: omitted)
+    && std.algebra.string_contains(s: report, pattern: defect_reason)
+    && gunbc.roadmap.roadmap_review_function.roster_findings_comparison_loses_nothing(comparison: comparison)
+    && count(comparison.unreviewed) == 0
+    && count(gunbc.roadmap.roadmap_review_function.comparison_arm_verdict_gaps(arm: "derived", plan: derived, observations: derived_observations)) == 0
+    && count(gunbc.roadmap.roadmap_review_function.comparison_arm_verdict_gaps(arm: "full", plan: full, observations: full_observations)) == 0
+    && count(gunbc.roadmap.roadmap_review_function.comparison_arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full)) == 1
+    && (match gunbc.roadmap.roadmap_review_function.comparison_arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full).first() {
+         std.optional.Present { value: g } => std.algebra.string_contains(s: g, pattern: omitted)
+         std.optional.Absent => false
+       })
+    && count(gunbc.roadmap.roadmap_review_function.comparison_arm_verdict_gaps(arm: "full", plan: full, observations: derived_observations)) == count(plan_call_keys(plan: full))
+    && count(gunbc.roadmap.roadmap_review_function.comparison_candidate_input_differences(full: full.subject, derived: derived.subject)) == 0
+    && count(gunbc.roadmap.roadmap_review_function.comparison_candidate_input_differences(full: full.subject, derived: subject_over(fixture: fixture, base: fixture.base_b, detail: "the comparison, both arms"))) > 0
+}
+
+test fn the_comparison_document_the_entry_writes_names_the_reviewer_and_the_reason_it_gave() -> Bool {
+  let subject = gunbc.roadmap.roadmap_review_function.ReviewSubject {
+    node_id: witness_node,
+    boundary: "the review roster is the change's dependency closure, not the full criteria list",
+    red_control: "a reused review with changed inputs is invalidated",
+    acceptance_command: "gunbc test --source-root dag //test/claim/roadmap/roadmap_review_round_wet_witness:all",
+    base_sha: "aaa",
+    head_sha: "bbb",
+    verification_detail: "the renderers only",
+    closure: gunbc.roadmap.roadmap_review_criteria.all_homes_dependency_closure(),
+    base_reach: gunbc.roadmap.roadmap_review_function.unestablished_reach(revision: "aaa", cause: "witness: the renderers claim opened no graph", reads: 0),
+    head_reach: gunbc.roadmap.roadmap_review_function.unestablished_reach(revision: "bbb", cause: "witness: the renderers claim opened no graph", reads: 0),
+  }
+  let plan = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject)
+  let observations = map(plan.calls, call =>
+    gunbc.roadmap.roadmap_review_function.ReviewObservation {
+      call_id: call.id,
+      subject_id: gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan.subject),
+      plan_revision: plan.revision,
+      source: if call.id == leasing_key { gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: defect_verdict_text() } } else { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent },
+      process: gunbc.worker_lifecycle.WorkerProcessAbsent,
+    })
+  let findings = gunbc.roadmap.roadmap_review_compare_cli.arm_findings(observations: observations, plan: plan)
+  let document = gunbc.roadmap.roadmap_review_compare_cli.review_join_standings(plan: plan, observations: observations)
+  count(findings) == count(plan.calls)
+    && all(findings, f => f.criterion_key != "")
+    && std.algebra.string_contains(s: document, pattern: "changes requested")
+    && std.algebra.string_contains(s: document, pattern: defect_reason)
+    && std.algebra.string_contains(s: document, pattern: leasing_key)
+    && std.algebra.string_contains(s: document, pattern: "awaiting")
+    && !std.algebra.string_contains(s: document, pattern: join([leasing_key, ": approved"], ""))
+}
+
+test fn the_belts_membership_answer_distinguishes_a_refused_lookup_from_an_established_absence() -> Bool {
+  let fx = round_fixture(tag: "membership")
+  if !fx.ok {
+    false
+  } else {
+    match gunbc.roadmap.roadmap_belt_actuate.belt_revision_graph(workspace_root: witness_workspace_root, repo_root: fx.candidate, git: "git", revision: fx.head) {
+      gunbc.roadmap.roadmap_belt_actuate.GraphRefused { revision: _, cause: _ } => false
+      gunbc.roadmap.roadmap_belt_actuate.GraphReady { graph: graph, source: _ } => {
+        let held = gunbc.roadmap.roadmap_belt_actuate.belt_module_text(worktree: fx.candidate, git: "git", revision: fx.head, graph: graph, module_name: "gunbc.witness_round.helper")
+        let missing = gunbc.roadmap.roadmap_belt_actuate.belt_module_text(worktree: fx.candidate, git: "git", revision: fx.head, graph: graph, module_name: "gunbc.witness_round.never_planted")
+        let refused = gunbc.roadmap.roadmap_belt_actuate.belt_module_text(worktree: fx.candidate, git: "git", revision: "not-a-revision-in-this-repository", graph: graph, module_name: "gunbc.witness_round.helper")
+        let held_is_bytes = match held {
+          gunbc.roadmap.roadmap_review_function.ModuleTextAvailable { module_name: name, source: source } =>
+            name == "gunbc.witness_round.helper" && std.algebra.string_contains(s: source, pattern: "import std.temporal_effect { HeldLease }")
+          _ => false
+        }
+        let missing_is_absence = match missing {
+          gunbc.roadmap.roadmap_review_function.ModuleTextAbsent { module_name: name } => name == "gunbc.witness_round.never_planted"
+          _ => false
+        }
+        let refused_is_carried = match refused {
+          gunbc.roadmap.roadmap_review_function.ModuleTextUnreadable { module_name: name, cause: cause } =>
+            name == "gunbc.witness_round.helper" && std.algebra.string_contains(s: cause, pattern: "ls-tree") && count(cause) > 8
+          _ => false
+        }
+        held_is_bytes && missing_is_absence && refused_is_carried
+      }
+    }
+  }
+}
+
+test fn no_review_route_computes_a_plan_on_an_unestablished_verification_detail() -> Bool {
+  let fixture = round_fixture(tag: "one_identity")
+  let nid = witness_node as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let detail = gunbc.roadmap.roadmap_belt_actuate.belt_review_verification_detail(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt)
+  let computation = gunbc.roadmap.roadmap_belt_actuate.belt_review_computation_for_window(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let planned = gunbc.roadmap.roadmap_belt_actuate.belt_review_plan_for_head(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head)
+  let reported = gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt)
+  let resumed = gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt)
+  let with_detail = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: "the attempt's own verification text"))
+  let without_detail = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: ""))
+  fixture.ok
+    && (match detail {
+         gunbc.roadmap.roadmap_belt_actuate.VerificationDetailUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "verification detail") && count(std.algebra.trim(reason)) > 8
+         gunbc.roadmap.roadmap_belt_actuate.VerificationDetailObserved { detail: _ } => false
+       })
+    && (match computation {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason } => std.algebra.string_contains(s: reason, pattern: "verification detail")
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: _ } => false
+       })
+    && (match planned {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanRefused { reason } => count(std.algebra.trim(reason)) > 0
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanned { plan: _ } => false
+       })
+    && !gunbc.roadmap.roadmap_review_function.review_report_approved(report: reported)
+    && (match resumed {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeRefused { reason } => count(std.algebra.trim(reason)) > 0
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
+       })
+    && with_detail.revision != without_detail.revision
+    && with_detail.revision != ""
+}
+
+data identity_node: String = "derived-reviewers-skip-only-on-established-reach"
+data witness_oracle_wire: String = "0123456789abcdef"
+data witness_verification_command: String = "gunbc test --wet //test/claim/roadmap/roadmap_review_round_wet_witness:all"
+
+fn lower_hex_16(text: String) -> Bool {
+  std.content_hash.content_hash_validate_lower_hex_length(text: text, expected_hex_digits: 16)
+}
+
+fn instance_automatic(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+    deployment: instance.deployment,
+    instance_id: instance.instance_id,
+    stage: instance.stage,
+    host_identity: instance.host_identity,
+    provision_parent_root: instance.provision_parent_root,
+    instance_root: instance.instance_root,
+    local_origin_root: instance.local_origin_root,
+    local_origin_publish_ref: instance.local_origin_publish_ref,
+    repo_root: instance.repo_root,
+    dispatch_base_ref: instance.dispatch_base_ref,
+    publication_base_branch: instance.publication_base_branch,
+    dispatch_state_scope: instance.dispatch_state_scope,
+    execution_environment: instance.execution_environment,
+    provider_state: instance.provider_state,
+    serve_binary: instance.serve_binary,
+    serve_function: instance.serve_function,
+    listen_host: instance.listen_host,
+    listen_port: instance.listen_port,
+    tmux_server: instance.tmux_server,
+    actuation: instance.actuation,
+    actuator_host: instance.actuator_host,
+    source_seed: instance.source_seed,
+    admitted_revision: instance.admitted_revision,
+    toolchain: instance.toolchain,
+    dispatch_worker_memory_max: instance.dispatch_worker_memory_max,
+    compute_build_memory_ceiling: instance.compute_build_memory_ceiling,
+    belt_obligation_memory_max: instance.belt_obligation_memory_max,
+    belt_reviewer_memory_max: instance.belt_reviewer_memory_max,
+    belt_max_concurrent: instance.belt_max_concurrent,
+    belt_spawn_mode_override: std.optional.Present { value: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady },
+    directory_owner: instance.directory_owner,
+    worker: instance.worker,
+    materialization_store_root: instance.materialization_store_root,
+  }
+}
+
+fn state_write_ok(outcome: extdeps.filesystem.filesystem_io.FilesystemWriteOutcome) -> Bool {
+  match outcome {
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => true
+    FilesystemWriteRefused { path: _, error: _ } => false
+  }
+}
+
+fn identity_receipt_subject(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, head: String, window_hex: String) -> String {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_lookup_node_for_instance(instance: instance, node_id: nid) {
+    gunbc.roadmap.roadmap_belt_actuate.NodeFound { node } =>
+      match gunbc.roadmap.roadmap_model.node_criteria_digest(rn: node) {
+        std.optional.Present { value: digest } =>
+          join([
+            "{\"node_identity\": \"", node.identity as String,
+            "\", \"criteria_digest\": \"", digest.digest as String,
+            "\", \"attempt_key\": \"", witness_attempt,
+            "\", \"branch\": \"", gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt),
+            "\", \"head_sha\": \"", head,
+            "\", \"change_window_identity\": \"", window_hex, "\"}",
+          ], "")
+        std.optional.Absent => ""
+      }
+    gunbc.roadmap.roadmap_belt_actuate.AuthorityProjectionRefused { detail: _ } => ""
+    gunbc.roadmap.roadmap_belt_actuate.NodeMissing => ""
+  }
+}
+
+fn identity_witness_execution() -> gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
+  gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
+    validation: gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+      entry: "dag/test/claim/roadmap/roadmap_review_round_wet_witness.dag" as std.types.FilePath,
+      function: "identity_witness_validation" as std.types.NonEmptyStr,
+    },
+    command: gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+      label: "gunbc-claim" as std.types.NonEmptyStr,
+      program: "/bin/true" as std.types.FilePath,
+      args: [],
+    },
+    exit_code: 0,
+    stdout: "true\n",
+    stderr: "",
+    computation: none,
+  }
+}
+
+fn identity_verification_subject(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, head: String, window_hex: String) -> gunbc.roadmap.roadmap_verification_receipt.VerificationSubject? {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_lookup_node_for_instance(instance: instance, node_id: nid) {
+    gunbc.roadmap.roadmap_belt_actuate.NodeFound { node } =>
+      match gunbc.roadmap.roadmap_model.node_criteria_digest(rn: node) {
+        std.optional.Present { value: digest } =>
+          match std.content_hash.fnv1a64_structural_hex_digest(hex: window_hex) {
+            std.optional.Present { value: window } => std.optional.Present { value: gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+              node_identity: node.identity,
+              criteria_digest: digest,
+              attempt_key: witness_attempt,
+              branch: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt) as std.types.NonEmptyStr,
+              head_sha: head as std.types.CommitSha,
+              change_window_identity: window,
+            } }
+            std.optional.Absent => std.optional.Absent
+          }
+        std.optional.Absent => std.optional.Absent
+      }
+    gunbc.roadmap.roadmap_belt_actuate.AuthorityProjectionRefused { detail: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_belt_actuate.NodeMissing => std.optional.Absent
+  }
+}
+
+fn identity_receipt_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, head: String, window_hex: String) -> String {
+  match identity_verification_subject(instance: instance, nid: nid, head: head, window_hex: window_hex) {
+    std.optional.Present { value: subject } =>
+      gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
+        subject: subject,
+        oracle_identity: std.content_hash.content_hash_of_value(value: witness_oracle_wire),
+        executed: gunbc.roadmap.roadmap_verification_receipt.ExecutedRan { ran: [identity_witness_execution()] },
+        verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
+          command: witness_verification_command,
+          oracle_identity: std.content_hash.content_hash_of_value(value: witness_oracle_wire),
+        },
+      })
+    std.optional.Absent => ""
+  }
+}
+
+fn establish_authority(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  let repo = instance.repo_root as String
+  let origin = instance.local_origin_root as String
+  wet_argv_ok(program: "mkdir", arguments: ["-p", repo])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", instance.instance_root as String])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_event_carrier_directory.roadmap_event_carrier_directory(instance: instance)) as String])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", origin])
+    && git_in(dir: repo, args: ["init", "-q"])
+    && git_in(dir: repo, args: ["config", "user.name", "witness"])
+    && git_in(dir: repo, args: ["config", "user.email", "witness@invalid"])
+    && git_in(dir: origin, args: ["init", "--bare", "-q"])
+    && write_file(path: join([repo, "/authority-anchor"], ""), content: "the carrier's first commit: no events recorded, nothing accepted\n")
+    && git_in(dir: repo, args: ["add", "authority-anchor"])
+    && git_in(dir: repo, args: ["commit", "-q", "-m", "roadmap authority anchor"])
+    && git_in(dir: repo, args: ["remote", "add", "origin", origin])
+}
+
+fn establish_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, head: String) -> Bool {
+  let window_hex = witness_oracle_wire
+  establish_authority(instance: instance)
+    && gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-a", witness_attempt, "/verification"], "")])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current"], "")])
+    && lower_hex_16(text: window_hex)
+    && write_file(path: join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current", "/attempt-key"], ""), content: witness_attempt)
+    && state_write_ok(outcome: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptKeyRecord, content: witness_attempt))
+    && state_write_ok(outcome: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptEnvironmentAdmission, content: join(["{\"schema\": \"", gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_receipt_schema, "\", \"status\": \"admitted\"}"], "")))
+    && state_write_ok(outcome: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptVerificationSelection { head_sha: head }, content: join(["{\"schema\": \"roadmap-verification-current-selection/v1\", \"head_sha\": \"", head, "\", \"change_window_identity\": \"", window_hex, "\"}"], "")))
+    && identity_receipt_subject(instance: instance, nid: nid, head: head, window_hex: window_hex) != ""
+    && identity_receipt_subject(instance: instance, nid: nid, head: head, window_hex: window_hex) != ""
+    && identity_receipt_text(instance: instance, nid: nid, head: head, window_hex: window_hex) != ""
+    && state_write_ok(outcome: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptVerificationReceipt { head_sha: head, window_identity_hex: window_hex }, content: identity_receipt_text(instance: instance, nid: nid, head: head, window_hex: window_hex)))
+}
+
+fn prepare_identity_worktree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, candidate: String, base_a: String) -> Bool {
+  let worktree = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt)
+  let parent = parent_of(path: worktree)
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent])
+    && git_in(dir: parent, args: ["clone", "-q", "--no-checkout", candidate, worktree])
+    && git_in(dir: worktree, args: ["update-ref", instance.dispatch_base_ref as String, base_a])
+}
+
+fn spawn_verdicts_for_node(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, head: String, plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, round: Int, defect_for: std.types.List<String>, skip_for: std.types.List<String>) -> Bool {
+  all(plan.calls, call =>
+    if any(skip_for, k => k == call.id) {
+      wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: instance, node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptReviewVerdict { head_sha: head, criterion_key: "witness-directory-fixture" }))])
+    } else {
+      spawn_verdict(
+        instance: instance,
+        nid: nid,
+        head: head,
+        plan: plan,
+        call_key: gunbc.roadmap.roadmap_belt_actuate.belt_review_call_key(plan: plan, call: call, round: round),
+        round: round,
+        verdict: if any(defect_for, k => k == call.id) { defect_verdict_text() } else { approve_verdict_text() },
+      )
+    })
+}
+
+fn spawn_reviewer_death(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, nid: String, head: String, criterion: String) -> Bool {
+  let role_token = join([gunbc.roadmap.roadmap_attempt_exit_spool.attempt_reviewer_role_prefix, criterion, ".", head], "")
+  let entry = join([nid, gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, witness_attempt, gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, role_token, gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, "witness-invocation", gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, "exit-code", gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, "exited", gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_separator, "137"], "")
+  match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_put_mkdir_name(instance_root: instance.instance_root as String, entry_name: entry) {
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutOk => true
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutFailed { reason: _ } => false
+  }
+}
+
+test fn the_established_attempt_gives_builder_report_and_resume_one_plan_identity() -> Bool {
+  let fixture = round_fixture(tag: "identity")
+  let instance = instance_automatic(fixture.instance)
+  let nid = identity_node
+  let prepared = fixture.ok
+    && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
+    && establish_attempt(instance: instance, nid: nid, head: fixture.head)
+  let detail = gunbc.roadmap.roadmap_belt_actuate.belt_review_verification_detail(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  let computation = gunbc.roadmap.roadmap_belt_actuate.belt_review_computation_for_window(instance: instance, node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let builder_revision = match computation {
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: p } => p.revision
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason: _ } => ""
+  }
+  let planned = gunbc.roadmap.roadmap_belt_actuate.belt_review_plan_for_head(instance: instance, node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt, head_sha: fixture.head)
+  let spawned = match computation {
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: p } => spawn_verdicts_for_node(instance: instance, nid: nid, head: fixture.head, plan: p, round: 0, defect_for: [], skip_for: [])
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason: _ } => false
+  }
+  let report = gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  let resumed = gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  prepared
+    && (match detail {
+         gunbc.roadmap.roadmap_belt_actuate.VerificationDetailObserved { detail: d } =>
+           std.algebra.trim(s: d) != ""
+             && std.algebra.string_contains(s: d, pattern: witness_verification_command)
+             && std.algebra.string_contains(s: d, pattern: fixture.head)
+         gunbc.roadmap.roadmap_belt_actuate.VerificationDetailUnreadable { reason: _ } => false
+       })
+    && builder_revision != ""
+    && (match computation {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: p } => count(p.calls) > 0 && any(p.calls, c => c.id == leasing_key)
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason: _ } => false
+       })
+    && (match planned {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanned { plan: q } => q.revision == builder_revision && count(q.calls) > 0
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanRefused { reason: _ } => false
+       })
+    && spawned
+    && gunbc.roadmap.roadmap_review_function.review_report_approved(report: report)
+    && report.plan_revision == builder_revision
+    && (match resumed {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeRefused { reason } => count(std.algebra.trim(reason)) > 0
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
+       })
+}
+
+
+test fn the_environment_refused_review_resumes_under_the_same_plan_identity() -> Bool {
+  let fixture = round_fixture(tag: "identity_resume")
+  let instance = instance_automatic(fixture.instance)
+  let nid = identity_node
+  let prepared = fixture.ok
+    && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
+    && establish_attempt(instance: instance, nid: nid, head: fixture.head)
+  let computation = gunbc.roadmap.roadmap_belt_actuate.belt_review_computation_for_window(instance: instance, node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let builder_revision = match computation {
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: p } => p.revision
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason: _ } => ""
+  }
+  let died = match computation {
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: p } =>
+      all(p.calls, c => spawn_reviewer_death(instance: instance, nid: nid, head: fixture.head, criterion: gunbc.roadmap.roadmap_belt_actuate.belt_review_call_key(plan: p, call: c, round: 0)))
+        && wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: instance, node_id: nid as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: witness_attempt, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptReviewVerdict { head_sha: fixture.head, criterion_key: "witness-directory-fixture" }))])
+    gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason: _ } => false
+  }
+  let resumed = gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  prepared
+    && builder_revision != ""
+    && (match computation {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationReady { plan: p } => count(p.calls) > 0
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewComputationRefused { reason: _ } => false
+       })
+    && died
+    && (match resumed {
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumed { node_id: n2, attempt_key: a2, round: r, report: rep } =>
+           n2 == nid && a2 == witness_attempt && r == 1 && rep.plan_revision == builder_revision
+         gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeRefused { reason: _ } => false
+       })
+}

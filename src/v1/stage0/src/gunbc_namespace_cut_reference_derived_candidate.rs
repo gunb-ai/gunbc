@@ -26,4 +26,5 @@ pub struct ReferenceDerivedCandidateRow {
     pub module_name: String,
     pub name: String,
     pub disposition: Rc<ReferenceDerivedCandidateDisposition>,
+    pub occurrence: Option<Rc<crate::std_types::SourceSpan>>,
 }

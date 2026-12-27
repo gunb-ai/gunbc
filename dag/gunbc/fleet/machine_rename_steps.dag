@@ -1,0 +1,66 @@
+module gunbc.fleet.machine_rename_steps
+
+
+type RenameReading {
+  machine: product.host_identity.HostIdentity
+  os: String
+  tail: std.types.NonEmptyStr
+  dns: String?
+  lease: extdeps.dhcp.v4.DhcpLeaseObservation?
+}
+
+type RenameRehearsal
+  = RehearseHostnameChange { guard: std.types.NonEmptyStr, settle: std.types.NonEmptyStr }
+  | RehearseTailnetChange { guard: std.types.NonEmptyStr, settle: std.types.NonEmptyStr }
+  | AwaitMagicDns { expected: std.types.NonEmptyStr }
+  | AwaitLeaseReadBack { expected: std.types.NonEmptyStr }
+  | NetworkNamesConfirmed { projection: gunbc.fleet.machine_name_projection.MachineNameProjection }
+  | RehearsalRefused { reason: String }
+
+fn rehearse_rename_step(
+  source: gunbc.fleet.machine_name_projection.MachineNameProjection, target: gunbc.fleet.machine_name_projection.MachineNameProjection, observed: RenameReading,
+) -> RenameRehearsal {
+  let prior = source.hostname
+  let desired = target.hostname
+  if source.allocation.fleet_slot != observed.machine || target.allocation.fleet_slot != observed.machine {
+    RehearsalRefused { reason: "the observation belongs to another machine" }
+  } else if prior == desired || observed.os == "" || (observed.tail != prior && observed.tail != desired) {
+    RehearsalRefused { reason: "missing OS hostname, unchanged name or a tailnet name outside the admitted pair" }
+  } else {
+    match gunbc.host.host_identity_knob.host_identity_patch_from_intents(
+      base_hostname: prior as String, observed_hostname: observed.os, desired_hostname: desired as String,
+    ) {
+      std.change.KeyedApplyHunk { from: _, to: _ } => RehearseHostnameChange { guard: prior, settle: desired }
+      std.change.KeyedUnchanged =>
+        if observed.tail != desired {
+          RehearseTailnetChange { guard: observed.tail, settle: desired }
+        } else {
+          check_rename_resolution(target: target, dns: observed.dns, lease: observed.lease)
+        }
+      _ => RehearsalRefused { reason: "the OS hostname is outside the admitted pair" }
+    }
+  }
+}
+
+fn check_rename_resolution(
+  target: gunbc.fleet.machine_name_projection.MachineNameProjection, dns: String?, lease: extdeps.dhcp.v4.DhcpLeaseObservation?,
+) -> RenameRehearsal {
+  let expected = target.tailnet as String
+  let magic_dns_matches = match dns {
+    std.optional.Absent => false
+    std.optional.Present { value: wire } => wire == expected || wire == concat(expected, ".")
+  }
+  if !magic_dns_matches {
+    AwaitMagicDns { expected: target.tailnet }
+  } else {
+    match lease {
+      std.optional.Present { value: row } =>
+        if gunbc.network_identity_subsumption.dynamic_lease_reports_hostname(lease: row, desired: target.hostname as extdeps.dns.domain_name.DnsLabel) {
+          NetworkNamesConfirmed { projection: target }
+        } else {
+          AwaitLeaseReadBack { expected: target.hostname }
+        }
+      std.optional.Absent => AwaitLeaseReadBack { expected: target.hostname }
+    }
+  }
+}

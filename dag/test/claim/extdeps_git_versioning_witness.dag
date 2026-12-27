@@ -2,10 +2,6 @@ module test.claim.extdeps_git_versioning_witness
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ANCHOR IS PINNED AGAINST ITS PARSED FORM, so the code-point representation is proved,
-// not assumed: a field holding control characters instead of digits fails here. The anchor is
-// an Optional (review 77150: the parse result itself, no fabricated fallback), so every
-// consumer unwraps it and a refused label shows up as a failed witness, not a wrong version.
 test fn w_git_2_0_anchor() -> Bool {
   match git_2_0_release {
     Absent => false
@@ -108,9 +104,6 @@ test fn w_min_git_version_grounded() -> Bool {
 }
 
 
-// The scheme routes identity comparison through git_release_version_compare — the ONE
-// implementation of the cited numeric rule — so unequal labels get the real numeric order,
-// not a placeholder answer.
 test fn w_git_release_version_scheme_orders_minor_numerically() -> Bool {
   match git_release_version_scheme.compare(a: "2.0.0", b: "2.1.0") {
     VersionCompared { ordering: v } => v == std.algebra.Less
@@ -118,8 +111,6 @@ test fn w_git_release_version_scheme_orders_minor_numerically() -> Bool {
   }
 }
 
-// A label outside the bare MAJOR.MINOR.PATCH grammar is a located refusal: the carrier names
-// the failing side, the label, and the cause — never a fabricated order.
 test fn w_git_release_version_scheme_refuses_out_of_grammar_label() -> Bool {
   match git_release_version_scheme.compare(a: "not-a-version", b: "2.0.0") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "not-a-version"

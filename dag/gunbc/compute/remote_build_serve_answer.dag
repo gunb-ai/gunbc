@@ -1,0 +1,9 @@
+module gunbc.compute.remote_build_serve_answer
+
+fn remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding, text: String) -> gunbc.cli_wire.CliWireResponse {
+  let code = gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending)
+  gunbc.cli_wire.CliWirePrintable {
+    bytes: join([gunbc.compute.remote_build_wire.remote_build_serve_header(e: ending), "\n", text, "\n"], ""),
+    exit: if code == 0 { std.process.ExitSuccess } else { std.process.ExitFailure { code: code, reason: "" } },
+  }
+}

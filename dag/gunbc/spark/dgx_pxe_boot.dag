@@ -1,45 +1,6 @@
 module gunbc.spark.dgx_pxe_boot
 
-import extdeps.pci.identity { PciVendorId, PciDeviceId }
 
-import std.types { NonEmptyStr, String, List, Bool }
-import std.decl_ref { DeclarationRef }
-import std.human_intervention {
-  HumanIntervention,
-  HumanInterventionIdentity,
-  DeviceOnce,
-  NoDischargeSiteModeled,
-}
-import extdeps.uri { Uri }
-import extdeps.provisioning.network_boot {
-  NetworkBootLoaderChain,
-  network_boot_loader_chain_with_first_stage_path,
-  NetworkBootChain,
-  DhcpBootDirection,
-  NativeDhcpBootOptions,
-  ProxyDhcp,
-}
-import extdeps.systems.nvidia_dgx_spark_pxe {
-  SparkPxeBootImageKind,
-  FastOsRecoveryTarball,
-  DgxOsIsoImage,
-  spark_pxe_bootloader_filename,
-  spark_pxe_loader_chain,
-  spark_pxe_http_install_image_path,
-  spark_fastos_unattended_kernel_cmdline,
-  spark_dgx_os_unattended_kernel_cmdline,
-  spark_pxe_client_boot_mode,
-  SparkPxeSecureBootPrerequisite,
-  SecureBootDisabledForPxe,
-  BootloaderEnrolledForPxe,
-}
-import extdeps.os.ubuntu_kernel_nic_coverage {
-  UbuntuKernelFlavour,
-  Noble2404GaLinux68,
-  Noble2404HweLinux617,
-  r8169_claims_pci_device,
-}
-import std.algebra { length }
 
 type PxeNetworkObservation {
   dhcp_offers_bootloader: Bool
@@ -56,8 +17,8 @@ type PxeNetworkIsolation
   | AdmittedRouterDhcpChange
 
 type PciDeviceIdentity {
-  vendor: PciVendorId
-  device: PciDeviceId
+  vendor: extdeps.pci.identity.PciVendorId
+  device: extdeps.pci.identity.PciDeviceId
 }
 
 type PxeNetworkGap
@@ -72,15 +33,15 @@ type PxeNetworkGap
 
 type PxeNetworkStanding
   = PxeNetworkReady {
-      dhcp_authority: DeclarationRef,
-      tftp_endpoint: DeclarationRef,
-      http_endpoint: DeclarationRef,
+      dhcp_authority: std.decl_ref.DeclarationRef,
+      tftp_endpoint: std.decl_ref.DeclarationRef,
+      http_endpoint: std.decl_ref.DeclarationRef,
       isolation: PxeNetworkIsolation,
     }
-  | PxeNetworkGapped { gaps: List<PxeNetworkGap> }
+  | PxeNetworkGapped { gaps: std.types.List<PxeNetworkGap> }
   | PxeNetworkUnobserved
 
-fn pxe_network_reachability_gaps(observation: PxeNetworkObservation) -> List<PxeNetworkGap> {
+fn pxe_network_reachability_gaps(observation: PxeNetworkObservation) -> std.types.List<PxeNetworkGap> {
   concat(
     if observation.dhcp_offers_bootloader { [] } else { [DhcpBootfileNotOffered] },
     concat(
@@ -98,11 +59,11 @@ fn pxe_network_reachability_gaps(observation: PxeNetworkObservation) -> List<Pxe
 }
 
 fn pxe_network_authority_gaps(
-  dhcp_authority: DeclarationRef?,
-  tftp_endpoint: DeclarationRef?,
-  http_endpoint: DeclarationRef?,
+  dhcp_authority: std.decl_ref.DeclarationRef?,
+  tftp_endpoint: std.decl_ref.DeclarationRef?,
+  http_endpoint: std.decl_ref.DeclarationRef?,
   isolation: PxeNetworkIsolation?,
-) -> List<PxeNetworkGap> {
+) -> std.types.List<PxeNetworkGap> {
   concat(
     match dhcp_authority {
       Absent => [DhcpAuthorityUnobserved]
@@ -128,16 +89,16 @@ fn pxe_network_authority_gaps(
 }
 
 type PxeNetworkPresentAuthorities {
-  dhcp_authority: DeclarationRef,
-  tftp_endpoint: DeclarationRef,
-  http_endpoint: DeclarationRef,
+  dhcp_authority: std.decl_ref.DeclarationRef,
+  tftp_endpoint: std.decl_ref.DeclarationRef,
+  http_endpoint: std.decl_ref.DeclarationRef,
   isolation: PxeNetworkIsolation,
 }
 
 fn pxe_network_present_authorities(
-  dhcp_authority: DeclarationRef?,
-  tftp_endpoint: DeclarationRef?,
-  http_endpoint: DeclarationRef?,
+  dhcp_authority: std.decl_ref.DeclarationRef?,
+  tftp_endpoint: std.decl_ref.DeclarationRef?,
+  http_endpoint: std.decl_ref.DeclarationRef?,
   isolation: PxeNetworkIsolation?,
 ) -> PxeNetworkPresentAuthorities? {
   match dhcp_authority {
@@ -166,19 +127,19 @@ fn pxe_network_present_authorities(
   }
 }
 
-fn pxe_network_isolation_dhcp_direction(isolation: PxeNetworkIsolation) -> DhcpBootDirection {
+fn pxe_network_isolation_dhcp_direction(isolation: PxeNetworkIsolation) -> extdeps.provisioning.network_boot.DhcpBootDirection {
   match isolation {
-    ProxyDhcpPxeOnly => ProxyDhcp
-    IsolatedProvisioningSegment => NativeDhcpBootOptions
-    DedicatedNicDirectCable => NativeDhcpBootOptions
-    AdmittedRouterDhcpChange => NativeDhcpBootOptions
+    ProxyDhcpPxeOnly => extdeps.provisioning.network_boot.ProxyDhcp
+    IsolatedProvisioningSegment => extdeps.provisioning.network_boot.NativeDhcpBootOptions
+    DedicatedNicDirectCable => extdeps.provisioning.network_boot.NativeDhcpBootOptions
+    AdmittedRouterDhcpChange => extdeps.provisioning.network_boot.NativeDhcpBootOptions
   }
 }
 
 fn pxe_network_ready_standing(
-  dhcp_authority: DeclarationRef,
-  tftp_endpoint: DeclarationRef,
-  http_endpoint: DeclarationRef,
+  dhcp_authority: std.decl_ref.DeclarationRef,
+  tftp_endpoint: std.decl_ref.DeclarationRef,
+  http_endpoint: std.decl_ref.DeclarationRef,
   isolation: PxeNetworkIsolation,
 ) -> PxeNetworkStanding {
   PxeNetworkReady {
@@ -191,11 +152,11 @@ fn pxe_network_ready_standing(
 
 fn pxe_network_all_gaps(
   observation: PxeNetworkObservation,
-  dhcp_authority: DeclarationRef?,
-  tftp_endpoint: DeclarationRef?,
-  http_endpoint: DeclarationRef?,
+  dhcp_authority: std.decl_ref.DeclarationRef?,
+  tftp_endpoint: std.decl_ref.DeclarationRef?,
+  http_endpoint: std.decl_ref.DeclarationRef?,
   isolation: PxeNetworkIsolation?,
-) -> List<PxeNetworkGap> {
+) -> std.types.List<PxeNetworkGap> {
   concat(
     pxe_network_reachability_gaps(observation: observation),
     pxe_network_authority_gaps(
@@ -209,9 +170,9 @@ fn pxe_network_all_gaps(
 
 fn evaluate_pxe_network_standing(
   observation: PxeNetworkObservation?,
-  dhcp_authority: DeclarationRef?,
-  tftp_endpoint: DeclarationRef?,
-  http_endpoint: DeclarationRef?,
+  dhcp_authority: std.decl_ref.DeclarationRef?,
+  tftp_endpoint: std.decl_ref.DeclarationRef?,
+  http_endpoint: std.decl_ref.DeclarationRef?,
   isolation: PxeNetworkIsolation?,
 ) -> PxeNetworkStanding {
   match observation {
@@ -224,7 +185,7 @@ fn evaluate_pxe_network_standing(
         http_endpoint: http_endpoint,
         isolation: isolation,
       )
-      if length(xs: gaps) != 0 {
+      if std.algebra.length(xs: gaps) != 0 {
         PxeNetworkGapped { gaps: gaps }
       } else {
         match pxe_network_present_authorities(
@@ -256,7 +217,7 @@ fn evaluate_pxe_network_standing(
 }
 
 type SparkUefiPxeConfiguration {
-  secure_boot: SparkPxeSecureBootPrerequisite
+  secure_boot: extdeps.systems.nvidia_dgx_spark_pxe.SparkPxeSecureBootPrerequisite
   network_stack_enabled: Bool
   ipv4_pxe_support_enabled: Bool
   nic_pxe_boot_enabled: Bool
@@ -270,12 +231,12 @@ type SparkPxeFirmwareGap
 
 type SparkPxeFirmwareStanding
   = SparkPxeFirmwareReady
-  | SparkPxeFirmwareHumanInterventionRequired { intervention: HumanIntervention }
+  | SparkPxeFirmwareHumanInterventionRequired { intervention: std.human_intervention.HumanIntervention }
 
-fn spark_pxe_firmware_enablement_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: "spark-pxe-firmware-enablement" as HumanInterventionIdentity,
-    frequency: DeviceOnce,
+fn spark_pxe_firmware_enablement_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: "spark-pxe-firmware-enablement" as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.DeviceOnce,
     subject: "UEFI network stack",
     instruction: concat(
       "At this unit's console, enroll the signed bootloader that your TFTP server serves ",
@@ -286,15 +247,15 @@ fn spark_pxe_firmware_enablement_intervention() -> HumanIntervention {
         "SecureBoot need not be disabled if the bootloader is signed and enrolled.",
       ),
     ),
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-fn spark_pxe_firmware_gaps(config: SparkUefiPxeConfiguration) -> List<SparkPxeFirmwareGap> {
+fn spark_pxe_firmware_gaps(config: SparkUefiPxeConfiguration) -> std.types.List<SparkPxeFirmwareGap> {
   concat(
     match config.secure_boot {
-      SecureBootDisabledForPxe => []
-      BootloaderEnrolledForPxe { bootloader: _ } =>
+      extdeps.systems.nvidia_dgx_spark_pxe.SecureBootDisabledForPxe => []
+      extdeps.systems.nvidia_dgx_spark_pxe.BootloaderEnrolledForPxe { bootloader: _ } =>
         []
     },
     concat(
@@ -308,7 +269,7 @@ fn spark_pxe_firmware_gaps(config: SparkUefiPxeConfiguration) -> List<SparkPxeFi
 }
 
 fn evaluate_spark_pxe_firmware_standing(config: SparkUefiPxeConfiguration) -> SparkPxeFirmwareStanding {
-  if length(xs: spark_pxe_firmware_gaps(config: config)) != 0 {
+  if std.algebra.length(xs: spark_pxe_firmware_gaps(config: config)) != 0 {
     SparkPxeFirmwareHumanInterventionRequired {
       intervention: spark_pxe_firmware_enablement_intervention(),
     }
@@ -319,32 +280,32 @@ fn evaluate_spark_pxe_firmware_standing(config: SparkUefiPxeConfiguration) -> Sp
 
 
 type SparkUnattendedImageBoot {
-  image_kind: SparkPxeBootImageKind
-  network_chain: NetworkBootChain
-  loader_chain: NetworkBootLoaderChain
-  http_install_image: NonEmptyStr
+  image_kind: extdeps.systems.nvidia_dgx_spark_pxe.SparkPxeBootImageKind
+  network_chain: extdeps.provisioning.network_boot.NetworkBootChain
+  loader_chain: extdeps.provisioning.network_boot.NetworkBootLoaderChain
+  http_install_image: std.types.NonEmptyStr
   kernel_cmdline: String
 }
 
 fn spark_unattended_image_boot(
-  image_kind: SparkPxeBootImageKind,
-  tftp_root: Uri,
-  http_image_root: Uri,
+  image_kind: extdeps.systems.nvidia_dgx_spark_pxe.SparkPxeBootImageKind,
+  tftp_root: extdeps.uri.Uri,
+  http_image_root: extdeps.uri.Uri,
   isolation: PxeNetworkIsolation,
-  tftp_bootloader: NonEmptyStr,
+  tftp_bootloader: std.types.NonEmptyStr,
 ) -> SparkUnattendedImageBoot {
   SparkUnattendedImageBoot {
     image_kind: image_kind,
-    network_chain: NetworkBootChain {
-      boot_mode: spark_pxe_client_boot_mode(tftp_root: tftp_root),
+    network_chain: extdeps.provisioning.network_boot.NetworkBootChain {
+      boot_mode: extdeps.systems.nvidia_dgx_spark_pxe.spark_pxe_client_boot_mode(tftp_root: tftp_root),
       dhcp_direction: pxe_network_isolation_dhcp_direction(isolation: isolation),
       image_http_root: http_image_root,
     },
-    loader_chain: network_boot_loader_chain_with_first_stage_path(chain: spark_pxe_loader_chain(image: image_kind), path: tftp_bootloader),
-    http_install_image: spark_pxe_http_install_image_path(image: image_kind),
+    loader_chain: extdeps.provisioning.network_boot.network_boot_loader_chain_with_first_stage_path(chain: extdeps.systems.nvidia_dgx_spark_pxe.spark_pxe_loader_chain(image: image_kind), path: tftp_bootloader),
+    http_install_image: extdeps.systems.nvidia_dgx_spark_pxe.spark_pxe_http_install_image_path(image: image_kind),
     kernel_cmdline: match image_kind {
-      FastOsRecoveryTarball => spark_fastos_unattended_kernel_cmdline(http_image_root: http_image_root)
-      DgxOsIsoImage => spark_dgx_os_unattended_kernel_cmdline(http_image_root: http_image_root)
+      extdeps.systems.nvidia_dgx_spark_pxe.FastOsRecoveryTarball => extdeps.systems.nvidia_dgx_spark_pxe.spark_fastos_unattended_kernel_cmdline(http_image_root: http_image_root)
+      extdeps.systems.nvidia_dgx_spark_pxe.DgxOsIsoImage => extdeps.systems.nvidia_dgx_spark_pxe.spark_dgx_os_unattended_kernel_cmdline(http_image_root: http_image_root)
     },
   }
 }
@@ -354,40 +315,40 @@ type SparkUnattendedPxeBootAdmissionOutcome
   | SparkUnattendedPxeBootRefused { reason: SparkUnattendedPxeBootRefusalReason }
 
 type SparkUnattendedPxeBootRefusalReason
-  = UnattendedPxeBootNetworkStandingIncomplete { gaps: List<PxeNetworkGap> }
-  | UnattendedPxeBootFirmwareHumanInterventionRequired { intervention: HumanIntervention }
+  = UnattendedPxeBootNetworkStandingIncomplete { gaps: std.types.List<PxeNetworkGap> }
+  | UnattendedPxeBootFirmwareHumanInterventionRequired { intervention: std.human_intervention.HumanIntervention }
   | NetworkObservationAbsent
   | FirmwareConfigurationAbsent
   | TargetNicIdentityAbsent
   | UnattendedPxeBootKernelDoesNotClaimNic {
-      image_kind: SparkPxeBootImageKind,
-      pci_vendor: PciVendorId,
-      pci_device: PciDeviceId,
+      image_kind: extdeps.systems.nvidia_dgx_spark_pxe.SparkPxeBootImageKind,
+      pci_vendor: extdeps.pci.identity.PciVendorId,
+      pci_device: extdeps.pci.identity.PciDeviceId,
     }
 
 
-fn spark_image_kernel_flavour(image_kind: SparkPxeBootImageKind) -> UbuntuKernelFlavour {
+fn spark_image_kernel_flavour(image_kind: extdeps.systems.nvidia_dgx_spark_pxe.SparkPxeBootImageKind) -> extdeps.os.ubuntu_kernel_nic_coverage.UbuntuKernelFlavour {
   match image_kind {
-    FastOsRecoveryTarball => Noble2404GaLinux68
-    DgxOsIsoImage => Noble2404HweLinux617
+    extdeps.systems.nvidia_dgx_spark_pxe.FastOsRecoveryTarball => extdeps.os.ubuntu_kernel_nic_coverage.Noble2404GaLinux68
+    extdeps.systems.nvidia_dgx_spark_pxe.DgxOsIsoImage => extdeps.os.ubuntu_kernel_nic_coverage.Noble2404HweLinux617
   }
 }
 
 fn admit_spark_unattended_pxe_boot(
-  image_kind: SparkPxeBootImageKind,
-  tftp_root: Uri,
-  http_image_root: Uri,
+  image_kind: extdeps.systems.nvidia_dgx_spark_pxe.SparkPxeBootImageKind,
+  tftp_root: extdeps.uri.Uri,
+  http_image_root: extdeps.uri.Uri,
   network_observation: PxeNetworkObservation?,
-  dhcp_authority: DeclarationRef?,
-  tftp_endpoint: DeclarationRef?,
-  http_endpoint: DeclarationRef?,
+  dhcp_authority: std.decl_ref.DeclarationRef?,
+  tftp_endpoint: std.decl_ref.DeclarationRef?,
+  http_endpoint: std.decl_ref.DeclarationRef?,
   isolation: PxeNetworkIsolation?,
   firmware_config: SparkUefiPxeConfiguration?,
   target_nic: PciDeviceIdentity?,
 ) -> SparkUnattendedPxeBootAdmissionOutcome {
   match target_nic {
     Present { value: PciDeviceIdentity { vendor: vendor, device: device } } =>
-      if !r8169_claims_pci_device(
+      if !extdeps.os.ubuntu_kernel_nic_coverage.r8169_claims_pci_device(
         flavour: spark_image_kernel_flavour(image_kind: image_kind),
         device: device,
       ) {
@@ -450,9 +411,9 @@ fn admit_spark_unattended_pxe_boot(
                       http_image_root: http_image_root,
                       isolation: network_isolation,
                       tftp_bootloader: match fw.secure_boot {
-                        SecureBootDisabledForPxe =>
-                          spark_pxe_bootloader_filename
-                        BootloaderEnrolledForPxe { bootloader: b } => b
+                        extdeps.systems.nvidia_dgx_spark_pxe.SecureBootDisabledForPxe =>
+                          extdeps.systems.nvidia_dgx_spark_pxe.spark_pxe_bootloader_filename
+                        extdeps.systems.nvidia_dgx_spark_pxe.BootloaderEnrolledForPxe { bootloader: b } => b
                       },
                     )
                   }

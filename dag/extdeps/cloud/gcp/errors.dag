@@ -1,24 +1,19 @@
 module extdeps.cloud.gcp.errors
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.optional { Absent, Present }
-import std.types { Int, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/apis/design/errors#http_mapping"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.gcp.errors",
       decl_name: "GcpRpcCode",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -43,7 +38,7 @@ type GcpRpcCode
   | GcpRpcCodeInternal
   | GcpRpcCodeUnavailable
   | GcpRpcCodeDataLoss
-  | GcpRpcCodeOther { raw: NonEmptyStr }
+  | GcpRpcCodeOther { raw: std.types.NonEmptyStr }
 
 data gcp_rpc_code_ok_wire: String = "OK"
 data gcp_rpc_code_cancelled_wire: String = "CANCELLED"
@@ -127,34 +122,24 @@ data gcp_error_example: GcpErrorShape = {
   error: {
     code: 403,
     message: "Permission denied",
-    status: Present { value: GcpRpcCodePermissionDenied }
+    status: std.optional.Present { value: GcpRpcCodePermissionDenied }
   }
 }
 
 data gcp_oauth2_error_example: GcpOAuth2ErrorShape = {
   error: "invalid_grant",
   error_description: "Token has been expired or revoked",
-  error_uri: Absent
+  error_uri: std.optional.Absent
 }
 
-// ── AUTHORIZATION BEFORE EXISTENCE (google.aip.dev/211, read 2026-10-18) ─────────────────────
-// "If a request can not pass the authorization check for any reason, the service must error with
-// PERMISSION_DENIED", with the suggested message "(or it might not exist)", which "avoids leaking
-// resource existence"; a service returns NOT_FOUND only after checking that the caller may read the
-// children of the parent. So the status a caller sees for an absent resource depends on what the
-// caller holds on its PARENT, not on the resource: a caller bound only on the resource itself answers
-// PERMISSION_DENIED both when the resource is absent and when it exists without that caller's binding.
-data gcp_authorization_before_existence_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "google.aip.dev/211" }
+data gcp_authorization_before_existence_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "google.aip.dev/211" }
 }
 
-// WHAT THE CALLER HOLDS ON THE PARENT, the one input the answer depends on.
 type GcpParentReadStanding
   = GcpCallerReadsParentChildren
   | GcpCallerCannotReadParent
 
-// THE ANSWER AN ABSENT RESOURCE GIVES THIS CALLER. Where it is PERMISSION_DENIED, a PERMISSION_DENIED
-// cannot separate "absent" from "present, unbound"; where it is NOT_FOUND, it can.
 type GcpAbsentResourceAnswer
   = GcpAbsentAnswersPermissionDenied
   | GcpAbsentAnswersNotFound

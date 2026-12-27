@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.a_step_carries_a_script_that_reads_env_the_step_never_binds
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_step_carries_a_script_that_reads_env_the_step_never_binds: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_step_carries_a_script_that_reads_env_the_step_never_binds" as NonEmptyStr,
+data a_step_carries_a_script_that_reads_env_the_step_never_binds: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_step_carries_a_script_that_reads_env_the_step_never_binds" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "the token-mint prelude declares the environment variables its script reads and a generated step derives its env bindings from that declaration, so a step carrying the prelude cannot omit a binding it reads" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "the token-mint prelude declares the environment variables its script reads and a generated step derives its env bindings from that declaration, so a step carrying the prelude cannot omit a binding it reads" } },
 
   receipts: [
     "**a generated workflow step carries a script that reads an environment variable the step's own env never binds, so the step dies at run time with an unbound-variable error** (INVALID STATE: a RunStep whose run text reads $VAR while its env omits VAR; HARM: the step refuses before doing any work, found only by running the workflow). The script and the env are two facts of one step with no join between them.",

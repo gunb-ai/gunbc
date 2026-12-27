@@ -1,79 +1,11 @@
 module gunbc.compute.attempt_lifecycle
 
-import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, Seconds }
-import std.measure { Kibibyte, kibibyte, kibibyte_count }
-import std.content_hash { content_hash_of_value, compare_content_hash, ContentHashEqual }
-import std.durable_compare_and_set {
-  CasAttempt, cas_attempt, CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration, CasOutcome, CasCommitted,
-  CasPreconditionFailed, CasStoreRefused, CasSlotObservation, CasObservedReadable, CasObservedUnreadable,
-  CasReadableSlot, CasReadableAbsent, CasReadablePresent, CasGeneration, cas_generation_count,
-  cas_unreadable_slot_detail, CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused,
-  CasGenerationSpaceExhausted, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted,
-}
-import gunbc.durable_cas_file_store {
-  CasSlotKeysAbsent, CasAttemptAdmission, CasAttemptAdmitted, CasAttemptDigestMismatch,
-  CasAttemptDigestIncomparable, CasAttemptKeyNotSlotAddressable, admit_cas_attempt, DefaultAccessCreateOnly,
-  SlotStore, slot_observe, slot_commit, slot_keys, CasSlotKeysListed, CasSlotKeysListingRefused,
-  CasSlotKeysSubjectRefused,
-}
-import std.decl_ref { decl_ref, DeclarationRef }
-import std.optional { Present, Absent }
-import gunbc.compute.work_request { WorkEnding, work_ending_wire, work_ending_decode }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  JsonString, JsonNumber,
-}
-import std.temporal_effect { HeldLease, LeaseEpoch, HeldLeaseObservedState, LeaseRunningExpected }
-import std.durable_exclusive_hold {
-  DurableHoldSubject, DurableHoldRef, DurableHoldOwnerRef, DurableHoldHolderReport,
-  durable_hold_recovery_assess, HoldRecoveryEligible, HoldRecoveryRefused,
-  durable_hold_release_assess, HoldReleaseEligible, HoldReleaseRefused,
-  HoldSlotHeld,
-}
 
 
 
 
-// THE ATTEMPT'S OWN RECORD, AND THE ONE PLACE ITS LIFECYCLE IS DECIDED.
-//
-// gunbc#11962 (PR 1) admits a reservation and releases it when the run ends. A seat whose release
-// does not land is no longer this module's to give back: the compute seat is a termed lease the
-// ledger frees at its expiry (gunbc.compute.host_capacity compute_build_release_law), and the unit
-// holding it is evicted by its own RuntimeMaxSec at the same term (gunbc.compute.compute_seat_term
-// compute_seat_term). What stays here is the attempt's record and the session pool's settle.
-//
-// WHY A CAS SLOT AND NOT A FILE, A FLAG OR A RE-LISTING. Recovery and the producer are two
-// principals racing over one attempt, and the question "may this attempt still launch" has to be
-// answered in the SAME step that answers "is this attempt terminal". A file the producer checks and
-// then acts on is two steps with a window between them, and the window is exactly where an unbacked
-// launch lives: reserve, recovery sees no unit and releases, producer spawns against memory nobody
-// holds. So the state lives in a compare-and-set slot and every transition names the generation it
-// expects -- the store decides the winner, and the loser is refused by precondition rather than by
-// noticing afterwards.
-//
-// THE SLOT IS KEYED BY THE RESERVATION REFERENCE, which names ONE HOLD (identity plus the instant
-// it was taken). Keying by work identity would make a retry collide with the attempt it is
-// retrying -- the defect PR 1 already paid for once with its obligation files.
 
-// THE UNIT LIFECYCLE, AND IT IS A UNION OF TWO AXES RATHER THAN EITHER ONE OF THEM.
-//
-// Two lists met here and neither was the answer. PR 1's -- attempt-completed, authoritative-absence,
-// populated, unavailable -- is closest to an OBSERVATION axis: what we were able to learn.
-// The lifecycle brief's -- terminated-success, terminated-failure, still-running, unknown -- is an
-// OUTCOME axis: what happened to the attempt. Making either the carrier and deriving the other
-// loses something real (ruling, loyal-swift-608, 2026-09-21):
-//
-//   FOLDING AUTHORITATIVE ABSENCE INTO A FAILURE ARM IS THE LOSS THAT MATTERS. "The manager has no
-//   record of this unit" and "the attempt failed" are different facts with different evidence, and
-//   only the FIRST is safe to free a seat on WITHOUT an attempt record to consult -- absence needs
-//   no record to be conclusive, while a failure verdict is a claim about a run whose record may not
-//   exist. PR 1 landed that distinction and a derivation must not quietly spend it.
-//
-// So the union keeps every distinction either list carries, and the count is a consequence rather
-// than a target. TerminatedCauseUnknown is PR 1's authoritative absence under the name that says
-// what it is: ended, and nothing here knows why.
+
 type UnitLifecycle
   = UnitTerminatedSuccess { detail: String }
   | UnitTerminatedFailure { detail: String }
@@ -81,10 +13,6 @@ type UnitLifecycle
   | UnitStillRunning { detail: String }
   | UnitLifecycleUnknown { detail: String }
 
-// THE THREE ENDED ARMS FREE CAPACITY AND THE TWO UNENDED ONES DO NOT, which is the same predicate
-// PR 1 enforced -- every arm it refused on still refuses, and that is asserted ARM BY ARM rather
-// than in aggregate, because a derived predicate that is merely green overall is how a refusal
-// disappears in a refactor.
 fn unit_lifecycle_ended(u: UnitLifecycle) -> Bool {
   match u {
     UnitTerminatedSuccess { detail: _ } => true
@@ -105,54 +33,29 @@ fn unit_lifecycle_wire(u: UnitLifecycle) -> String {
   }
 }
 
-// THE LIFECYCLE STATE THE SLOT CARRIES. Reserved and Launching are the exclusive-admission gate,
-// not "has a unit" and not "the first read happened":
-//
-//   Reserved  -- launch/child-reader entitlement is not admitted. Producer-owned take or probe
-//                activity may still be live.
-//   Launching -- the durable launch-reader entitlement won.
-//   Terminal  -- no new launch reader can be admitted; physical cleanup may still be owed.
-//
-// Reserved is the only state a launch may proceed from and the only state recovery may terminate
-// from without observing the launched reader -- because in Reserved that reader was never admitted,
-// which is the whole reason the two transitions must exclude each other.
-//
-// THAT ENTAILMENT IS ENFORCED BY THE ROUTE AND NOT BY AGREEMENT, which is what makes the temporal
-// trigger safe to act on. gunbc.compute.work_provider_local reaches compute_spawn_and_collect from
-// exactly one place: the AttemptGateReady arm of compute_begin_launch. So a unit exists only if
-// Reserved -> Launching was ADMITTED by the store first, and a slot still reading Reserved means
-// no unit was ever spawned for that attempt. Recovery terminating a stale Reserved attempt
-// therefore cannot be stopping anything, and it does not need to look to know that. If some later
-// caller spawned without passing the gate, this entailment would break silently -- which is why
-// the gate is one call site rather than a rule.
 type AttemptState
   = AttemptReserved
   | AttemptLaunching
   | AttemptTerminal { verdict: AttemptVerdict, detail: String }
 
-// WHO ENDED THE ATTEMPT AND HOW, AS A CLOSED SET. Two writers reach the terminal generation: the
-// producer settling it with the work's own ending, and a recovery terminating one it found dead (the session
-// pool's settle, gunbc.roadmap.roadmap_session_placement). Anything else in that position is not a verdict this store ever wrote, so the decode below
-// refuses it exactly as it refuses an unknown state word -- review 70244 found it accepting any word
-// after "terminal:" while the comment above attempt_record_decode said the opposite.
 type AttemptVerdict
-  = AttemptWorkEnded { ending: WorkEnding }
+  = AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEnding }
   | AttemptRecovered
 
 fn attempt_verdict_wire(v: AttemptVerdict) -> String {
   match v {
-    AttemptWorkEnded { ending: e } => work_ending_wire(e: e)
+    AttemptWorkEnded { ending: e } => gunbc.compute.work_ending.work_ending_wire(e: e)
     AttemptRecovered => "recovered"
   }
 }
 
 fn attempt_verdict_decode(word: String) -> AttemptVerdict? {
   if word == attempt_verdict_wire(v: AttemptRecovered) {
-    Present { value: AttemptRecovered }
+    std.optional.Present { value: AttemptRecovered }
   } else {
-    match work_ending_decode(word: word) {
-      Present { value: e } => Present { value: AttemptWorkEnded { ending: e } }
-      Absent => none
+    match gunbc.compute.work_request.work_ending_decode(word: word) {
+      std.optional.Present { value: e } => std.optional.Present { value: AttemptWorkEnded { ending: e } }
+      std.optional.Absent => none
     }
   }
 }
@@ -165,163 +68,329 @@ fn attempt_state_wire(s: AttemptState) -> String {
   }
 }
 
-// THE RECORD RECOVERY READS INSTEAD OF RECONSTRUCTING. The unit name is written here by the attempt
-// that owns it; recovery never derives it from the identity, a path spelling or a directory listing.
-// That is not tidiness: a derived name is a second authority for the binding, and a recovery acting
-// on a name it invented can stop a unit that belongs to a different attempt.
-//
-// THE QUANTITIES ARE CARRIED AS WHAT THEY ARE. The grant is a Kibibyte (std.measure), not an Int
-// with the unit in its field name -- gunbc.compute.work_request's note on the stripped carrier was
-// written for exactly that defect, and this record held it anyway from gunbc#12040's first commit
-// until review 69915 read it. The two instants are EpochSecs, the same denomination the pool's own
-// lease terms and now_epoch_seconds carry, so the comparison recovery makes against the deadline is
-// between two values of one type. The unit and the epoch appear as bare numbers only at the JSON
-// boundary below, where the wire keeps its spelling (granted_kib) and the decode re-admits them.
-//
-// THE OWNER IS A TWO-ARM FACT RECORDED AT OPEN, NOT AN OPTIONAL (gunbc.design_argument::conformance, cardinality: an absent
-// owner would read as "no owner" and mean two things). DispatchOwned names the dispatch attempt
-// whose end derives this seat's discharge; DirectInvocation says why no dispatch attempt owns it (an
-// operator CLI, a test). A caller that JOINS an existing build acquires nothing and is not an owner.
 type AttemptOwner
-  = DispatchOwned { node_id: String, attempt_key: String }
+  = DispatchOwned { node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String }
   | DirectInvocation { why: String }
   | OwnerUnrecorded { why: String }
 
 fn attempt_owner_wire(o: AttemptOwner) -> String {
   match o {
-    DispatchOwned { node_id: n, attempt_key: k } => join(["dispatch:", n, "#", k], "")
+    DispatchOwned { node_id: n, attempt_key: k } => join(["dispatch:", n as String, "#", k], "")
     DirectInvocation { why: w } => join(["direct:", w], "")
     OwnerUnrecorded { why: w } => join(["unrecorded:", w], "")
   }
 }
 
-// A record written before the owner was a fact has no owner member. It decodes to the typed
-// OwnerUnrecorded arm with this reason: neither a dispatch owner it cannot name nor a DirectInvocation,
-// which would fabricate the fact that no dispatch attempt owns it. The seat ensure refuses it and keeps
-// the charge; the debris sweep (a later slice) is what settles such records.
 data attempt_owner_legacy_why: String = "record predates the recorded owner"
 
 type AttemptRecord {
-  identity: String
-  reference: String
+  attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>
   unit: String
-  granted: Kibibyte
-  opened_at: EpochSecs
-  launch_deadline: EpochSecs
+  granted: std.measure.Kibibyte
+  opened_at: std.types.EpochSecs
+  launch_deadline: std.types.EpochSecs
   state: AttemptState
   owner: AttemptOwner
 }
 
-fn attempt_record_json(r: AttemptRecord) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "identity", value: json_string(s: r.identity)),
-    json_kv(key: "reference", value: json_string(s: r.reference)),
-    json_kv(key: "unit", value: json_string(s: r.unit)),
-    json_kv(key: "granted_kib", value: json_int(n: kibibyte_count(k: r.granted))),
-    json_kv(key: "opened_at", value: json_int(n: r.opened_at)),
-    json_kv(key: "launch_deadline", value: json_int(n: r.launch_deadline)),
-    json_kv(key: "state", value: json_string(s: attempt_state_wire(s: r.state))),
-    json_kv(key: "owner_kind", value: json_string(s: match r.owner { DispatchOwned { node_id: _, attempt_key: _ } => "dispatch"  DirectInvocation { why: _ } => "direct"  OwnerUnrecorded { why: _ } => "unrecorded" })),
-    json_kv(key: "owner_node", value: json_string(s: match r.owner { DispatchOwned { node_id: n, attempt_key: _ } => n  DirectInvocation { why: _ } => ""  OwnerUnrecorded { why: _ } => "" })),
-    json_kv(key: "owner_key", value: json_string(s: match r.owner { DispatchOwned { node_id: _, attempt_key: k } => k  DirectInvocation { why: w } => w  OwnerUnrecorded { why: w } => w })),
-    json_kv(key: "detail", value: json_string(s: match r.state { AttemptTerminal { verdict: _, detail: d } => d  AttemptReserved => ""  AttemptLaunching => "" })),
+fn attempt_lineage_cites_its_cause(attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>) -> Bool {
+  match attempt.lineage {
+    product.fabric.execution.InitialAttempt { initiating_demand: _ } => true
+    product.fabric.execution.RequestedReexecution { initiating_demand: _ } => true
+    product.fabric.execution.InfrastructureRetry { prior_attempt: prior, cause_receipt: cause } =>
+      (cause as String) != ""
+      && !std.algebra.string_contains(s: product.fabric.identity.fabric_identity_key(id: prior) as String, pattern: "#")
+      && starts_with(s: cause as String, prefix: join([product.fabric.identity.fabric_identity_key(id: prior) as String, "#"], ""))
+    product.fabric.execution.CapabilityEscalation { prior_attempt: prior, cause_receipt: cause } =>
+      (cause as String) != ""
+      && !std.algebra.string_contains(s: product.fabric.identity.fabric_identity_key(id: prior) as String, pattern: "#")
+      && starts_with(s: cause as String, prefix: join([product.fabric.identity.fabric_identity_key(id: prior) as String, "#"], ""))
+  }
+}
+
+fn attempt_record_json(r: AttemptRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: r.attempt.id.principal as String)),
+    extdeps.languages.json.emit.json_kv(key: "work_principal", value: extdeps.languages.json.emit.json_string(s: r.attempt.work.principal as String)),
+    extdeps.languages.json.emit.json_kv(key: "lineage_principal", value: extdeps.languages.json.emit.json_string(s: match r.attempt.lineage { product.fabric.execution.InitialAttempt { initiating_demand: d } => d.principal  product.fabric.execution.RequestedReexecution { initiating_demand: d } => d.principal  product.fabric.execution.InfrastructureRetry { prior_attempt: p, cause_receipt: _ } => p.principal  product.fabric.execution.CapabilityEscalation { prior_attempt: p, cause_receipt: _ } => p.principal } as String)),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: product.fabric.identity.fabric_identity_key(id: r.attempt.work) as String)),
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: product.fabric.identity.fabric_identity_key(id: r.attempt.id) as String)),
+    extdeps.languages.json.emit.json_kv(key: "lineage_kind", value: extdeps.languages.json.emit.json_string(s: match r.attempt.lineage { product.fabric.execution.InitialAttempt { initiating_demand: _ } => "initial"  product.fabric.execution.RequestedReexecution { initiating_demand: _ } => "reexecution"  product.fabric.execution.InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => "infrastructure"  product.fabric.execution.CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => "escalation" })),
+    extdeps.languages.json.emit.json_kv(key: "lineage_prior", value: extdeps.languages.json.emit.json_string(s: match r.attempt.lineage { product.fabric.execution.InitialAttempt { initiating_demand: _ } => ""  product.fabric.execution.RequestedReexecution { initiating_demand: _ } => ""  product.fabric.execution.InfrastructureRetry { prior_attempt: p, cause_receipt: _ } => product.fabric.identity.fabric_identity_key(id: p) as String  product.fabric.execution.CapabilityEscalation { prior_attempt: p, cause_receipt: _ } => product.fabric.identity.fabric_identity_key(id: p) as String })),
+    extdeps.languages.json.emit.json_kv(key: "lineage_cause", value: extdeps.languages.json.emit.json_string(s: match r.attempt.lineage { product.fabric.execution.InitialAttempt { initiating_demand: d } => product.fabric.identity.fabric_identity_key(id: d) as String  product.fabric.execution.RequestedReexecution { initiating_demand: d } => product.fabric.identity.fabric_identity_key(id: d) as String  product.fabric.execution.InfrastructureRetry { prior_attempt: _, cause_receipt: c } => c as String  product.fabric.execution.CapabilityEscalation { prior_attempt: _, cause_receipt: c } => c as String })),
+    extdeps.languages.json.emit.json_kv(key: "created_at", value: extdeps.languages.json.emit.json_string(s: r.attempt.created_at as String)),
+    extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: r.unit)),
+    extdeps.languages.json.emit.json_kv(key: "granted_kib", value: extdeps.languages.json.emit.json_int(n: std.measure.kibibyte_count(k: r.granted))),
+    extdeps.languages.json.emit.json_kv(key: "opened_at", value: extdeps.languages.json.emit.json_int(n: r.opened_at)),
+    extdeps.languages.json.emit.json_kv(key: "launch_deadline", value: extdeps.languages.json.emit.json_int(n: r.launch_deadline)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: attempt_state_wire(s: r.state))),
+    extdeps.languages.json.emit.json_kv(key: "owner_kind", value: extdeps.languages.json.emit.json_string(s: match r.owner { DispatchOwned { node_id: _, attempt_key: _ } => "dispatch"  DirectInvocation { why: _ } => "direct"  OwnerUnrecorded { why: _ } => "unrecorded" })),
+    extdeps.languages.json.emit.json_kv(key: "owner_node", value: extdeps.languages.json.emit.json_string(s: match r.owner { DispatchOwned { node_id: n, attempt_key: _ } => n as String  DirectInvocation { why: _ } => ""  OwnerUnrecorded { why: _ } => "" })),
+    extdeps.languages.json.emit.json_kv(key: "owner_key", value: extdeps.languages.json.emit.json_string(s: match r.owner { DispatchOwned { node_id: _, attempt_key: k } => k  DirectInvocation { why: w } => w  OwnerUnrecorded { why: w } => w })),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: match r.state { AttemptTerminal { verdict: _, detail: d } => d  AttemptReserved => ""  AttemptLaunching => "" })),
   ])
 }
 
 fn attempt_record_wire(r: AttemptRecord) -> String {
-  serialize_json(v: attempt_record_json(r: r))
+  extdeps.languages.json.emit.serialize_json(v: attempt_record_json(r: r))
 }
 
 fn attempt_record_with_state(r: AttemptRecord, state: AttemptState) -> AttemptRecord {
-  AttemptRecord { identity: r.identity, reference: r.reference, unit: r.unit, granted: r.granted, opened_at: r.opened_at, launch_deadline: r.launch_deadline, state: state, owner: r.owner }
+  AttemptRecord { attempt: r.attempt, unit: r.unit, granted: r.granted, opened_at: r.opened_at, launch_deadline: r.launch_deadline, state: state, owner: r.owner }
 }
 
-// ── READING THE SLOT, AND UNREADABLE IS NEVER ABSENT ──────────────────────────────────────────
-//
-// This is the absorbing fallback in its purest form and gunbc.design_argument::fail_closed makes it a hard reject: a slot
-// that could not be READ and a slot that holds NOTHING are opposite facts with opposite remedies,
-// and collapsing them means a recovery creates state on top of one it merely failed to observe, or
-// a producer launches because it could not tell it had been terminated. Every arm below is typed
-// and none of them widens.
+fn attempt_record_with_lineage(
+  principal: std.types.NonEmptyStr,
+  work_key: std.types.NonEmptyStr,
+  attempt_key: std.types.NonEmptyStr,
+  lineage: product.fabric.execution.ExecutionAttemptLineage<std.types.NonEmptyStr>,
+  unit: String,
+  granted: std.measure.Kibibyte,
+  opened_at: std.types.EpochSecs,
+  launch_deadline: std.types.EpochSecs,
+  state: AttemptState,
+  owner: AttemptOwner,
+) -> AttemptRecord {
+  AttemptRecord {
+    attempt: product.fabric.execution.Attempt {
+      id: product.fabric.identity.FabricIdentity { principal: principal, key: attempt_key as product.fabric.identity.ExecutionAttemptKey },
+      work: product.fabric.identity.FabricIdentity { principal: principal, key: work_key as product.fabric.identity.WorkKey },
+      lineage: lineage,
+      created_at: to_string(value: opened_at),
+    },
+    unit: unit,
+    granted: granted,
+    opened_at: opened_at,
+    launch_deadline: launch_deadline,
+    state: state,
+    owner: owner,
+  }
+}
+
+fn attempt_record_initial(
+  principal: std.types.NonEmptyStr,
+  work_key: std.types.NonEmptyStr,
+  attempt_key: std.types.NonEmptyStr,
+  unit: String,
+  granted: std.measure.Kibibyte,
+  opened_at: std.types.EpochSecs,
+  launch_deadline: std.types.EpochSecs,
+  state: AttemptState,
+  owner: AttemptOwner,
+) -> AttemptRecord {
+  attempt_record_with_lineage(
+    principal: principal, work_key: work_key, attempt_key: attempt_key,
+    lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: principal, key: work_key as product.fabric.identity.DemandKey } },
+    unit: unit, granted: granted, opened_at: opened_at, launch_deadline: launch_deadline,
+    state: state, owner: owner)
+}
+
 type AttemptSlotReading
   = AttemptSlotAbsent
-  | AttemptSlotHeld { record: AttemptRecord, generation: CasGeneration }
+  | AttemptSlotHeld { record: AttemptRecord, generation: std.durable_compare_and_set.CasGeneration }
   | AttemptSlotUnreadable { detail: String }
 
-fn attempt_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value } => match value { JsonString { value: s } => Present { value: s }  JsonNull => none  JsonBool { value: _ } => none  JsonNumber { lexeme: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated => none
-    JsonMemberNotAnObject => none
+fn attempt_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } => match value { extdeps.languages.json.emit.JsonString { value: s } => std.optional.Present { value: s }  JsonNull => none  JsonBool { value: _ } => none  extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn attempt_member_int(doc: JsonValue, key: String) -> Int? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value } => match value { JsonNumber { lexeme: n } => parse_int(s: n as String)  JsonNull => none  JsonBool { value: _ } => none  JsonString { value: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated => none
-    JsonMemberNotAnObject => none
+fn attempt_member_int(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } => match value { extdeps.languages.json.emit.JsonNumber { lexeme: n } => parse_int(s: n as String)  JsonNull => none  JsonBool { value: _ } => none  extdeps.languages.json.emit.JsonString { value: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-// AN INSTANT ON THE WIRE IS RE-ADMITTED, NOT CAST: a negative number is not an epoch second, and a
-// record carrying one is unreadable rather than a record whose deadline is before 1970.
-fn attempt_member_epoch(doc: JsonValue, key: String) -> EpochSecs? {
+fn attempt_member_epoch(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.EpochSecs? {
   match attempt_member_int(doc: doc, key: key) {
-    Absent => none
-    Present { value: n } => if n < 0 { none } else { Present { value: n } }
+    std.optional.Absent => none
+    std.optional.Present { value: n } => if n < 0 { none } else { std.optional.Present { value: n } }
   }
 }
 
-fn attempt_member_kibibytes(doc: JsonValue, key: String) -> Kibibyte? {
+fn attempt_member_kibibytes(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.measure.Kibibyte? {
   match attempt_member_int(doc: doc, key: key) {
-    Absent => none
-    Present { value: n } => if n < 0 { none } else { Present { value: kibibyte(count: n) } }
+    std.optional.Absent => none
+    std.optional.Present { value: n } => if n < 0 { none } else { std.optional.Present { value: std.measure.kibibyte(count: n) } }
   }
 }
 
-// A RECORD THAT DOES NOT DECODE IS UNREADABLE, NOT EMPTY, for the same reason the slot is. The
-// state word is reconstructed from the same spelling attempt_state_wire emits, and a word this fold
-// does not know is unreadable rather than defaulted -- a future state must not read as Reserved,
-// because Reserved is the one state a launch may proceed from.
+fn attempt_lineage_decode(kind: String, prior: String, cause: String, lineage_principal: std.types.NonEmptyStr) -> product.fabric.execution.ExecutionAttemptLineage<std.types.NonEmptyStr>? {
+  if kind == "initial" {
+    std.optional.Present { value: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: lineage_principal, key: cause as std.types.NonEmptyStr } } }
+  } else if kind == "reexecution" {
+    std.optional.Present { value: product.fabric.execution.RequestedReexecution { initiating_demand: product.fabric.identity.FabricIdentity { principal: lineage_principal, key: cause as std.types.NonEmptyStr } } }
+  } else if kind == "infrastructure" {
+    if prior == "" || cause == "" { none } else {
+      std.optional.Present { value: product.fabric.execution.InfrastructureRetry { prior_attempt: product.fabric.identity.FabricIdentity { principal: lineage_principal, key: prior as product.fabric.identity.ExecutionAttemptKey }, cause_receipt: cause as product.fabric.demand.ObservationReceiptRef } }
+    }
+  } else if kind == "escalation" {
+    if prior == "" || cause == "" { none } else {
+      std.optional.Present { value: product.fabric.execution.CapabilityEscalation { prior_attempt: product.fabric.identity.FabricIdentity { principal: lineage_principal, key: prior as product.fabric.identity.ExecutionAttemptKey }, cause_receipt: cause as product.fabric.demand.ObservationReceiptRef } }
+    }
+  } else {
+    none
+  }
+}
+
 fn attempt_record_decode(text: String) -> AttemptRecord? {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: doc } =>
-      match attempt_member(doc: doc, key: "identity") {
-        Absent => none
-        Present { value: identity } =>
-          match attempt_member(doc: doc, key: "reference") {
-            Absent => none
-            Present { value: reference } =>
-              match attempt_member(doc: doc, key: "unit") {
-                Absent => none
-                Present { value: unit } =>
-                  match attempt_member_kibibytes(doc: doc, key: "granted_kib") {
-                    Absent => none
-                    Present { value: granted } =>
-                      match attempt_member_epoch(doc: doc, key: "opened_at") {
-                        Absent => none
-                        Present { value: opened } =>
-                      match attempt_member_epoch(doc: doc, key: "launch_deadline") {
-                        Absent => none
-                        Present { value: deadline } =>
-                          match attempt_member(doc: doc, key: "state") {
-                            Absent => none
-                            Present { value: word } =>
-                              match attempt_owner_decode(doc: doc) {
-                                Absent => none
-                                Present { value: owner } =>
-                              match attempt_state_decode(word: word, detail: match attempt_member(doc: doc, key: "detail") { Present { value: d } => d  Absent => "" }) {
-                                Absent => none
-                                Present { value: state } =>
-                                  Present { value: AttemptRecord { identity: identity, reference: reference, unit: unit, granted: granted, opened_at: opened, launch_deadline: deadline, state: state, owner: owner } }
-                              }
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match attempt_member(doc: doc, key: "principal") {
+        std.optional.Absent => none
+        std.optional.Present { value: principal } =>
+          match attempt_member(doc: doc, key: "work_principal") {
+            std.optional.Absent => none
+            std.optional.Present { value: work_principal } =>
+              match attempt_member(doc: doc, key: "lineage_principal") {
+                std.optional.Absent => none
+                std.optional.Present { value: lineage_principal } =>
+          match attempt_member(doc: doc, key: "identity") {
+            std.optional.Absent => none
+            std.optional.Present { value: identity } =>
+              match attempt_member(doc: doc, key: "reference") {
+                std.optional.Absent => none
+                std.optional.Present { value: reference } =>
+                  match attempt_member(doc: doc, key: "lineage_kind") {
+                    std.optional.Absent => none
+                    std.optional.Present { value: lineage_kind } =>
+                      match attempt_member(doc: doc, key: "lineage_prior") {
+                        std.optional.Absent => none
+                        std.optional.Present { value: lineage_prior } =>
+                          match attempt_member(doc: doc, key: "lineage_cause") {
+                            std.optional.Absent => none
+                            std.optional.Present { value: lineage_cause } =>
+                              match attempt_member(doc: doc, key: "created_at") {
+                                std.optional.Absent => none
+                                std.optional.Present { value: created_at } =>
+                                  match attempt_lineage_decode(kind: lineage_kind, prior: lineage_prior, cause: lineage_cause, lineage_principal: lineage_principal as std.types.NonEmptyStr) {
+                                    std.optional.Absent => none
+                                    std.optional.Present { value: lineage } => {
+                                      let attempt = product.fabric.execution.Attempt {
+                                        id: product.fabric.identity.FabricIdentity { principal: principal as std.types.NonEmptyStr, key: reference as product.fabric.identity.ExecutionAttemptKey },
+                                        work: product.fabric.identity.FabricIdentity { principal: work_principal as std.types.NonEmptyStr, key: identity as product.fabric.identity.WorkKey },
+                                        lineage: lineage,
+                                        created_at: created_at,
+                                      }
+                                      if !attempt_lineage_cites_its_cause(attempt: attempt) { none } else {
+                                      match attempt_member(doc: doc, key: "unit") {
+                                        std.optional.Absent => none
+                                        std.optional.Present { value: unit } =>
+                                          match attempt_member_kibibytes(doc: doc, key: "granted_kib") {
+                                            std.optional.Absent => none
+                                            std.optional.Present { value: granted } =>
+                                              match attempt_member_epoch(doc: doc, key: "opened_at") {
+                                                std.optional.Absent => none
+                                                std.optional.Present { value: opened } =>
+                                              match attempt_member_epoch(doc: doc, key: "launch_deadline") {
+                                                std.optional.Absent => none
+                                                std.optional.Present { value: deadline } =>
+                                                  match attempt_member(doc: doc, key: "state") {
+                                                    std.optional.Absent => none
+                                                    std.optional.Present { value: word } =>
+                                                      match attempt_owner_decode(doc: doc) {
+                                                        std.optional.Absent => none
+                                                        std.optional.Present { value: owner } =>
+                                                      match attempt_state_decode(word: word, detail: match attempt_member(doc: doc, key: "detail") { std.optional.Present { value: d } => d  std.optional.Absent => "" }) {
+                                                        std.optional.Absent => none
+                                                        std.optional.Present { value: state } =>
+                                                          std.optional.Present { value: AttemptRecord { attempt: attempt, unit: unit, granted: granted, opened_at: opened, launch_deadline: deadline, state: state, owner: owner } }
+                                                      }
+                                                      }
+                                                  }
+                                              }
+                                              }
+                                          }
+                                      }
+                                      }
+                                    }
+                                  }
                               }
                           }
                       }
+                  }
+              }
+          }
+              }
+          }
+      }
+  }
+}
+
+type LegacyAttemptRecord {
+  reference: std.types.NonEmptyStr
+  identity: std.types.NonEmptyStr
+  unit: String
+  granted: std.measure.Kibibyte
+  opened_at: std.types.EpochSecs
+  launch_deadline: std.types.EpochSecs
+  state: AttemptState
+  owner: AttemptOwner
+}
+
+fn attempt_legacy_reference(r: LegacyAttemptRecord) -> String { r.reference as String }
+fn attempt_legacy_identity(r: LegacyAttemptRecord) -> String { r.identity as String }
+
+fn attempt_member_genuinely_absent(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => true
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => false
+    extdeps.languages.json.parse.JsonMemberDuplicated => false
+    extdeps.languages.json.parse.JsonMemberNotAnObject => false
+  }
+}
+
+fn attempt_current_only_members_all_genuinely_absent(doc: extdeps.languages.json.emit.JsonValue) -> Bool {
+  ["principal", "work_principal", "lineage_principal", "lineage_kind", "lineage_prior", "lineage_cause", "created_at"]
+    .all(key => attempt_member_genuinely_absent(doc: doc, key: key))
+}
+
+fn legacy_attempt_record_decode(text: String) -> LegacyAttemptRecord? {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      if !attempt_current_only_members_all_genuinely_absent(doc: doc) { none } else {
+          match attempt_member(doc: doc, key: "identity") {
+            std.optional.Absent => none
+            std.optional.Present { value: identity } =>
+              match attempt_member(doc: doc, key: "reference") {
+                std.optional.Absent => none
+                std.optional.Present { value: reference } =>
+                  match attempt_member(doc: doc, key: "unit") {
+                    std.optional.Absent => none
+                    std.optional.Present { value: unit } =>
+                      match attempt_member_kibibytes(doc: doc, key: "granted_kib") {
+                        std.optional.Absent => none
+                        std.optional.Present { value: granted } =>
+                          match attempt_member_epoch(doc: doc, key: "opened_at") {
+                            std.optional.Absent => none
+                            std.optional.Present { value: opened } =>
+                              match attempt_member_epoch(doc: doc, key: "launch_deadline") {
+                                std.optional.Absent => none
+                                std.optional.Present { value: deadline } =>
+                                  match attempt_member(doc: doc, key: "state") {
+                                    std.optional.Absent => none
+                                    std.optional.Present { value: word } =>
+                                      match attempt_owner_decode(doc: doc) {
+                                        std.optional.Absent => none
+                                        std.optional.Present { value: owner } =>
+                                          match attempt_state_decode(word: word, detail: match attempt_member(doc: doc, key: "detail") { std.optional.Present { value: d } => d  std.optional.Absent => "" }) {
+                                            std.optional.Absent => none
+                                            std.optional.Present { value: state } =>
+                                              std.optional.Present { value: LegacyAttemptRecord { reference: reference as std.types.NonEmptyStr, identity: identity as std.types.NonEmptyStr, unit: unit, granted: granted, opened_at: opened, launch_deadline: deadline, state: state, owner: owner } }
+                                          }
+                                      }
+                                  }
+                              }
+                          }
                       }
                   }
               }
@@ -330,22 +399,42 @@ fn attempt_record_decode(text: String) -> AttemptRecord? {
   }
 }
 
-fn attempt_owner_decode(doc: JsonValue) -> AttemptOwner? {
+type AttemptSlotLegacyReading
+  = LegacySlotAbsent
+  | LegacySlotHeld { legacy: LegacyAttemptRecord, generation: std.durable_compare_and_set.CasGeneration }
+  | LegacySlotNotLegacy { detail: String }
+
+fn legacy_attempt_record_at(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr) -> AttemptSlotLegacyReading {
+  match gunbc.durable_cas_file_store.slot_observe(store: store, key: reference) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } => LegacySlotNotLegacy { detail: join(["the attempt slot could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)], "") }
+    std.durable_compare_and_set.CasObservedReadable { readable: r } =>
+      match r {
+        std.durable_compare_and_set.CasReadableAbsent => LegacySlotAbsent
+        std.durable_compare_and_set.CasReadablePresent { version: v } =>
+          match legacy_attempt_record_decode(text: v.value as String) {
+            std.optional.Absent => LegacySlotNotLegacy { detail: join(["the attempt slot at generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: v.generation)), " holds neither a current nor a legacy attempt record"], "") }
+            std.optional.Present { value: legacy } => LegacySlotHeld { legacy: legacy, generation: v.generation }
+          }
+      }
+  }
+}
+
+fn attempt_owner_decode(doc: extdeps.languages.json.emit.JsonValue) -> AttemptOwner? {
   match attempt_member(doc: doc, key: "owner_kind") {
-    Absent => Present { value: OwnerUnrecorded { why: attempt_owner_legacy_why } }
-    Present { value: kind } =>
+    std.optional.Absent => std.optional.Present { value: OwnerUnrecorded { why: attempt_owner_legacy_why } }
+    std.optional.Present { value: kind } =>
       match attempt_member(doc: doc, key: "owner_key") {
-        Absent => none
-        Present { value: key } =>
+        std.optional.Absent => none
+        std.optional.Present { value: key } =>
           if kind == "dispatch" {
-            match attempt_member(doc: doc, key: "owner_node") {
-              Absent => none
-              Present { value: node } => Present { value: DispatchOwned { node_id: node, attempt_key: key } }
+            match gunbc.roadmap.roadmap_attempt_key.attempt_subject_minted_of_member(raw: attempt_member(doc: doc, key: "owner_node")) {
+              std.optional.Absent => none
+              std.optional.Present { value: node } => std.optional.Present { value: DispatchOwned { node_id: node, attempt_key: key } }
             }
           } else if kind == "direct" {
-            Present { value: DirectInvocation { why: key } }
+            std.optional.Present { value: DirectInvocation { why: key } }
           } else if kind == "unrecorded" {
-            Present { value: OwnerUnrecorded { why: key } }
+            std.optional.Present { value: OwnerUnrecorded { why: key } }
           } else {
             none
           }
@@ -355,20 +444,20 @@ fn attempt_owner_decode(doc: JsonValue) -> AttemptOwner? {
 
 fn attempt_state_decode(word: String, detail: String) -> AttemptState? {
   if word == "reserved" {
-    Present { value: AttemptReserved }
+    std.optional.Present { value: AttemptReserved }
   } else if word == "launching" {
-    Present { value: AttemptLaunching }
+    std.optional.Present { value: AttemptLaunching }
   } else if starts_with(s: word, prefix: "terminal:") {
     match attempt_verdict_decode(word: substring(s: word, start: length("terminal:"), end: length(word))) {
-      Present { value: v } => Present { value: AttemptTerminal { verdict: v, detail: detail } }
-      Absent => none
+      std.optional.Present { value: v } => std.optional.Present { value: AttemptTerminal { verdict: v, detail: detail } }
+      std.optional.Absent => none
     }
   } else {
     none
   }
 }
 
-fn attempt_slot_read(store: SlotStore, reference: NonEmptyStr) -> AttemptSlotReading {
+fn attempt_slot_read(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr) -> AttemptSlotReading {
   match attempt_payload_read(store: store, reference: reference, codec: attempt_record_codec()) {
     AttemptPayloadAbsent => AttemptSlotAbsent
     AttemptPayloadHeld { record: rec, generation: g } => AttemptSlotHeld { record: rec, generation: g }
@@ -376,86 +465,93 @@ fn attempt_slot_read(store: SlotStore, reference: NonEmptyStr) -> AttemptSlotRea
   }
 }
 
-// A TYPED PAYLOAD READ AND THE ENUMERATION OF A STORE'S ATTEMPTS, so a payload domain (the worktree claim)
-// reads and lists through this layer and never imports the CAS library. Both answer through the store it
-// was handed; neither takes or returns a path (a refusal names the store by what it could not do).
 type AttemptPayloadReading<P>
   = AttemptPayloadAbsent
-  | AttemptPayloadHeld { record: P, generation: CasGeneration }
+  | AttemptPayloadHeld { record: P, generation: std.durable_compare_and_set.CasGeneration }
   | AttemptPayloadUnreadable { detail: String }
 
-fn attempt_payload_read<P>(store: SlotStore, reference: NonEmptyStr, codec: AttemptPayloadCodec<P>) -> AttemptPayloadReading<P> {
-  match slot_observe(store: store, key: reference) {
-    CasObservedUnreadable { cause: c } => AttemptPayloadUnreadable { detail: join(["the attempt slot could not be read: ", cas_unreadable_slot_detail(cause: c)], "") }
-    CasObservedReadable { readable: r } =>
+fn attempt_payload_read<P>(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr, codec: AttemptPayloadCodec<P>) -> AttemptPayloadReading<P> {
+  match gunbc.durable_cas_file_store.slot_observe(store: store, key: reference) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } => AttemptPayloadUnreadable { detail: join(["the attempt slot could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)], "") }
+    std.durable_compare_and_set.CasObservedReadable { readable: r } =>
       match r {
-        CasReadableAbsent => AttemptPayloadAbsent
-        CasReadablePresent { version: v } =>
+        std.durable_compare_and_set.CasReadableAbsent => AttemptPayloadAbsent
+        std.durable_compare_and_set.CasReadablePresent { version: v } =>
           match codec.decode(v.value as String) {
-            Absent => AttemptPayloadUnreadable { detail: join(["the attempt slot at generation ", to_string(value: cas_generation_count(g: v.generation)), " holds a record this fold cannot decode"], "") }
-            Present { value: rec } => AttemptPayloadHeld { record: rec, generation: v.generation }
+            std.optional.Absent => AttemptPayloadUnreadable { detail: join(["the attempt slot at generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: v.generation)), " holds a record this fold cannot decode"], "") }
+            std.optional.Present { value: rec } => AttemptPayloadHeld { record: rec, generation: v.generation }
           }
       }
   }
 }
 
-// THE CENSUS READING OF THE SLOT DIRECTORY, THREE-VALUED ON PURPOSE.
-// Listed says which keys have a slot; Refused says the listing could not be read; ABSENT says the
-// store's slot directory is not there at all. The absent arm carries the SEALED STORE REF, not a root
-// string, so it joins to a lease by store identity -- the same identity the CAS-fenced transition
-// fences on -- and a witness can name which store answered absent.
-// IT IS A CENSUS ANSWER AND NEVER A RELEASE TRIGGER. A slot is released only through the CAS-fenced
-// transition on the lease reference plus the slot generation READ FROM THE SLOT. Nothing in this
-// module frees a charge, retires a lease or licenses a mint from an absent census; absence that
-// releases is hold_recovered_by_age_not_observed_holder_death on new substrate. It exists because a
-// consumer that cannot distinguish "this store was never created" from "I could not read it" cannot
-// PROVE the first case, and a lease whose slots live in a store that no longer exists needs that
-// proof in order to migrate.
 type AttemptSlotKeysReading
-  = AttemptSlotKeysListed { keys: List<NonEmptyStr> }
-  | AttemptSlotKeysAbsent { store: SlotStore }
+  = AttemptSlotKeysListed { keys: std.types.List<std.types.NonEmptyStr> }
+  | AttemptSlotKeysAbsent { store: gunbc.durable_cas_file_store.SlotStore }
   | AttemptSlotKeysRefused { detail: String }
 
 
-fn attempt_slot_keys(store: SlotStore) -> AttemptSlotKeysReading {
-  match slot_keys(store: store) {
-    CasSlotKeysListed { keys: ks } => AttemptSlotKeysListed { keys: ks }
-    CasSlotKeysAbsent { root: _ } => AttemptSlotKeysAbsent { store: store }
-    CasSlotKeysListingRefused { root: _, detail: d } => AttemptSlotKeysRefused { detail: join(["the attempt store could not be listed: ", d], "") }
-    CasSlotKeysSubjectRefused { root: _, cause: c } => AttemptSlotKeysRefused { detail: join(["the attempt store is not admissible: ", c], "") }
+fn attempt_slot_keys(store: gunbc.durable_cas_file_store.SlotStore) -> AttemptSlotKeysReading {
+  match gunbc.durable_cas_file_store.slot_keys(store: store) {
+    gunbc.durable_cas_file_store.CasSlotKeysListed { keys: ks } => AttemptSlotKeysListed { keys: ks }
+    gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: _ } => AttemptSlotKeysAbsent { store: store }
+    gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: _, detail: d } => AttemptSlotKeysRefused { detail: join(["the attempt store could not be listed: ", d], "") }
+    gunbc.durable_cas_file_store.CasSlotKeysSubjectRefused { root: _, cause: c } => AttemptSlotKeysRefused { detail: join(["the attempt store is not admissible: ", c], "") }
   }
 }
 
-// ── THE TRANSITIONS, EACH NAMING THE GENERATION IT EXPECTS ────────────────────────────────────
-//
-// THIS IS WHERE CRITERION 3 LIVES AND IT IS ONE STEP, NOT TWO. A producer that is about to spawn
-// advances Reserved -> Launching expecting the generation it read; recovery that wants to end a
-// reserved-but-unlaunched attempt advances Reserved -> Terminal expecting the SAME generation.
-// The store admits exactly one of them. The loser gets CasPreconditionFailed and, crucially, the
-// losing PRODUCER has not spawned anything yet -- the refusal arrives BEFORE the launch, not after
-// it, which is the difference between a gate and a regret.
 type AttemptTransition
-  = AttemptAdvanced { state: AttemptState, generation: CasGeneration }
+  = AttemptAdvanced { state: AttemptState, generation: std.durable_compare_and_set.CasGeneration }
   | AttemptLostRace { expected: String, observed: String }
   | AttemptTransitionRefused { detail: String }
 
-// ONE SEALED WRITER FOR EVERY PAYLOAD. The bytes are the codec's; the store still keys by the
-// reservation reference and records only the state the transition named. AttemptRecord and
-// CredentialAcquisitionRecord each supply a codec; neither reimplements the CAS.
 type AttemptPayloadCodec<P> {
   encode: fn(P) -> String
   decode: fn(String) -> P?
   reference_of: fn(P) -> String
   state_of: fn(P) -> AttemptState
   with_state: fn(P, AttemptState) -> P
-  opened_at: fn(P) -> EpochSecs
-  launch_deadline: fn(P) -> EpochSecs
+  opened_at: fn(P) -> std.types.EpochSecs
+  launch_deadline: fn(P) -> std.types.EpochSecs
 }
 
-fn attempt_record_reference(r: AttemptRecord) -> String { r.reference }
+fn attempt_record_reference(r: AttemptRecord) -> String { product.fabric.identity.fabric_identity_key(id: r.attempt.id) as String }
+fn attempt_record_identity(r: AttemptRecord) -> String { product.fabric.identity.fabric_identity_key(id: r.attempt.work) as String }
+type AttemptCarryIdentity
+  = CurrentCarryIdentity { principal: String, key: String }
+  | LegacyCarryIdentity { key: String }
+
+fn attempt_record_carry_identity(r: AttemptRecord) -> AttemptCarryIdentity {
+  CurrentCarryIdentity { principal: product.fabric.identity.fabric_identity_principal(id: r.attempt.work) as String, key: product.fabric.identity.fabric_identity_key(id: r.attempt.work) as String }
+}
+
+fn attempt_legacy_carry_identity(r: LegacyAttemptRecord) -> AttemptCarryIdentity {
+  LegacyCarryIdentity { key: r.identity as String }
+}
+
+fn attempt_carry_identities_match(left: AttemptCarryIdentity, right: AttemptCarryIdentity) -> Bool {
+  match left {
+    CurrentCarryIdentity { principal: lp, key: lk } => match right {
+      CurrentCarryIdentity { principal: rp, key: rk } => lp == rp && lk == rk
+      LegacyCarryIdentity { key: _ } => false
+    }
+    LegacyCarryIdentity { key: lk } => match right {
+      CurrentCarryIdentity { principal: _, key: _ } => false
+      LegacyCarryIdentity { key: rk } => lk == rk
+    }
+  }
+}
+
+fn attempt_carry_identity_text(id: AttemptCarryIdentity) -> String {
+  match id {
+    CurrentCarryIdentity { principal: p, key: k } => join([p, "/", k], "")
+    LegacyCarryIdentity { key: k } => k
+  }
+}
+
 fn attempt_record_state(r: AttemptRecord) -> AttemptState { r.state }
-fn attempt_record_opened_at(r: AttemptRecord) -> EpochSecs { r.opened_at }
-fn attempt_record_launch_deadline(r: AttemptRecord) -> EpochSecs { r.launch_deadline }
+fn attempt_record_opened_at(r: AttemptRecord) -> std.types.EpochSecs { r.opened_at }
+fn attempt_record_launch_deadline(r: AttemptRecord) -> std.types.EpochSecs { r.launch_deadline }
 
 fn attempt_record_codec() -> AttemptPayloadCodec<AttemptRecord> {
   AttemptPayloadCodec {
@@ -470,107 +566,84 @@ fn attempt_record_codec() -> AttemptPayloadCodec<AttemptRecord> {
 }
 
 fn attempt_commit_bytes(
-  store: SlotStore,
-  reference: NonEmptyStr,
+  store: gunbc.durable_cas_file_store.SlotStore,
+  reference: std.types.NonEmptyStr,
   state: AttemptState,
-  payload: NonEmptyStr,
-  expected: CasExpectation,
+  payload: std.types.NonEmptyStr,
+  expected: std.durable_compare_and_set.CasExpectation,
 ) -> AttemptTransition
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_open_payload"),
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_advance_payload"),
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_reopen_settled_payload"),
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_fenced_commit"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_open_payload"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_advance_payload"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_reopen_settled_payload"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_fenced_commit"),
   ]
 {
-  match admit_cas_attempt(attempt: cas_attempt(
+  match gunbc.durable_cas_file_store.admit_cas_attempt(attempt: std.durable_compare_and_set.cas_attempt(
     key: reference,
     expected: expected,
     proposed: payload,
-    proposed_content: content_hash_of_value(value: payload),
+    proposed_content: std.content_hash.content_hash_of_value(value: payload),
   )) {
-    CasAttemptKeyNotSlotAddressable { key: k } => AttemptTransitionRefused { detail: join(["the reservation reference is not slot-addressable: ", k as String], "") }
-    CasAttemptDigestMismatch { claimed: _, actual: _ } => AttemptTransitionRefused { detail: "the attempt record's digest did not match its bytes" }
-    CasAttemptDigestIncomparable { claimed: _, actual: _ } => AttemptTransitionRefused { detail: "the attempt record's digest was incomparable" }
-    CasAttemptAdmitted { verified: v } =>
-      match slot_commit(store: store, publication: DefaultAccessCreateOnly, verified: v) {
-        CasCommitted { committed: c } => AttemptAdvanced { state: state, generation: c.generation }
-        CasPreconditionFailed { expected: e, observed: o } =>
+    gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: k } => AttemptTransitionRefused { detail: join(["the reservation reference is not slot-addressable: ", k as String], "") }
+    gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: _, actual: _ } => AttemptTransitionRefused { detail: "the attempt record's digest did not match its bytes" }
+    gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: _, actual: _ } => AttemptTransitionRefused { detail: "the attempt record's digest was incomparable" }
+    gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.slot_commit(store: store, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v) {
+        std.durable_compare_and_set.CasCommitted { committed: c } => AttemptAdvanced { state: state, generation: c.generation }
+        std.durable_compare_and_set.CasPreconditionFailed { expected: e, observed: o } =>
           AttemptLostRace {
-            expected: match e { ExpectSlotGeneration { generation: g } => join(["generation ", to_string(value: cas_generation_count(g: g))], "")  ExpectSlotAbsent => "an absent slot" },
-            observed: match o { CasReadablePresent { version: v2 } => join(["generation ", to_string(value: cas_generation_count(g: v2.generation))], "")  CasReadableAbsent => "an absent slot" },
+            expected: match e { std.durable_compare_and_set.ExpectSlotGeneration { generation: g } => join(["generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: g))], "")  std.durable_compare_and_set.ExpectSlotAbsent => "an absent slot" },
+            observed: match o { std.durable_compare_and_set.CasReadablePresent { version: v2 } => join(["generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: v2.generation))], "")  std.durable_compare_and_set.CasReadableAbsent => "an absent slot" },
           }
-        CasStoreRefused { cause: c } =>
+        std.durable_compare_and_set.CasStoreRefused { cause: c } =>
           AttemptTransitionRefused {
             detail: match c {
-              CasSlotObservationRefused { cause: u } => join(["the attempt store refused the read: ", cas_unreadable_slot_detail(cause: u)], "")
-              CasGenerationPublicationRefused { detail: d } => join(["the attempt store refused the write: ", d as String], "")
-              CasGenerationSpaceExhausted { head: h } => join(["the attempt store's generation space is exhausted at head ", to_string(value: cas_generation_count(g: h))], "")
+              std.durable_compare_and_set.CasSlotObservationRefused { cause: u } => join(["the attempt store refused the read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: u)], "")
+              std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } => join(["the attempt store refused the write: ", d as String], "")
+              std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } => join(["the attempt store's generation space is exhausted at head ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: h))], "")
             },
           }
       }
   }
 }
 
-// THE CEILING ON A SELF-DECLARED BOUND, AND WHY A DECLARATION IS NOT ENOUGH ON ITS OWN.
-//
-// The launch deadline is declared by the party it protects. A producer says what it needs for
-// checkout and argv assembly, and that same declaration is what stops anyone reclaiming its seat --
-// so nothing in the mechanism as described stops a producer declaring an hour. The cost of an
-// over-long declaration does not land on the producer: it lands on every other contender on that
-// host, as a seat nobody may reclaim. That is the EXTERNALIZATION gunbc.design_argument::fail_closed names -- an accepted
-// risk quietly re-exported to another principal while the contract keeps its name -- and it is the
-// reason a self-declared bound needs a bound of its own.
-//
-// FIVE MINUTES, AND IT IS A POLICY BUDGET RATHER THAN A MEASUREMENT, said plainly because the
-// number is authored. What the window has to cover is one `git worktree add` of this repository and
-// the assembly of an argv; the srv1 receipts on gunbc#11962 show whole build attempts, checkout
-// included, completing in about four minutes, so a ceiling of five minutes for the checkout ALONE
-// is generous by a wide margin and still bounded. It is not derived from a measured checkout
-// distribution, and when one exists this row should be re-derived from it rather than defended.
-//
-// A DECLARATION ABOVE THE CEILING REFUSES AND IS NOT CLAMPED. Clamping would admit the attempt
-// under a bound it did not ask for and did not agree to, then let it be reclaimed mid-checkout --
-// a widen wearing a safety limit's clothes. The refusal is typed and names both numbers, so the
-// author of an over-long declaration learns what the ceiling is rather than discovering it as a
-// mysterious reclaim.
-data compute_pre_launch_ceiling_seconds: Seconds = 300
+data compute_pre_launch_ceiling_seconds: std.types.Seconds = 300
 
 fn attempt_advance_payload<P>(
-  store: SlotStore,
-  reference: NonEmptyStr,
-  expected: CasGeneration,
+  store: gunbc.durable_cas_file_store.SlotStore,
+  reference: std.types.NonEmptyStr,
+  expected: std.durable_compare_and_set.CasGeneration,
   next_state: AttemptState,
   codec: AttemptPayloadCodec<P>,
 ) -> AttemptTransition
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_advance"),
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_begin_launch_payload"),
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_terminate_payload"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_begin_launch_payload"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_terminate_payload"),
   ]
 {
-  match slot_observe(store: store, key: reference) {
-    CasObservedUnreadable { cause: c } =>
-      AttemptTransitionRefused { detail: join(["the attempt slot could not be read: ", cas_unreadable_slot_detail(cause: c)], "") }
-    CasObservedReadable { readable: r } =>
+  match gunbc.durable_cas_file_store.slot_observe(store: store, key: reference) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } =>
+      AttemptTransitionRefused { detail: join(["the attempt slot could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)], "") }
+    std.durable_compare_and_set.CasObservedReadable { readable: r } =>
       match r {
-        CasReadableAbsent =>
-          AttemptLostRace { expected: join(["generation ", to_string(value: cas_generation_count(g: expected))], ""), observed: "an absent slot" }
-        CasReadablePresent { version: v } =>
+        std.durable_compare_and_set.CasReadableAbsent =>
+          AttemptLostRace { expected: join(["generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: expected))], ""), observed: "an absent slot" }
+        std.durable_compare_and_set.CasReadablePresent { version: v } =>
           match codec.decode(v.value as String) {
-            Absent =>
+            std.optional.Absent =>
               AttemptTransitionRefused {
-                detail: join(["the attempt slot at generation ", to_string(value: cas_generation_count(g: v.generation)), " holds a record this fold cannot decode"], ""),
+                detail: join(["the attempt slot at generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: v.generation)), " holds a record this fold cannot decode"], ""),
               }
-            Present { value: rec } =>
+            std.optional.Present { value: rec } =>
               if codec.reference_of(rec) != (reference as String) {
                 AttemptTransitionRefused {
                   detail: join(["the attempt slot keyed ", reference as String, " names reference ", codec.reference_of(rec)], ""),
                 }
-              } else if cas_generation_count(g: v.generation) != cas_generation_count(g: expected) {
+              } else if std.durable_compare_and_set.cas_generation_count(g: v.generation) != std.durable_compare_and_set.cas_generation_count(g: expected) {
                 AttemptLostRace {
-                  expected: join(["generation ", to_string(value: cas_generation_count(g: expected))], ""),
-                  observed: join(["generation ", to_string(value: cas_generation_count(g: v.generation))], ""),
+                  expected: join(["generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: expected))], ""),
+                  observed: join(["generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: v.generation))], ""),
                 }
               } else {
                 if !attempt_state_transition_admitted(prior: codec.state_of(rec), next: next_state) {
@@ -578,8 +651,8 @@ fn attempt_advance_payload<P>(
                 } else {
                   attempt_commit_bytes(
                     store: store, reference: reference, state: next_state,
-                    payload: codec.encode(codec.with_state(rec, next_state)) as NonEmptyStr,
-                    expected: ExpectSlotGeneration { generation: expected })
+                    payload: codec.encode(codec.with_state(rec, next_state)) as std.types.NonEmptyStr,
+                    expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: expected })
                 }
               }
           }
@@ -587,30 +660,12 @@ fn attempt_advance_payload<P>(
   }
 }
 
-fn attempt_advance(
-  store: SlotStore,
-  reference: NonEmptyStr,
-  expected: CasGeneration,
-  next_state: AttemptState,
-) -> AttemptTransition {
-  attempt_advance_payload(
-    store: store,
-    reference: reference,
-    expected: expected,
-    next_state: next_state,
-    codec: attempt_record_codec())
-}
-
-// OPENING: the attempt declares itself Reserved, and it must be the FIRST writer of this reference.
-// ExpectSlotAbsent is what makes a duplicated reference a refusal rather than a silent overwrite of
-// somebody else's attempt. Unit and grant are established here and never resupplied on later
-// transitions.
-fn attempt_open_payload<P>(store: SlotStore, record: P, codec: AttemptPayloadCodec<P>) -> AttemptTransition
+fn attempt_open_payload<P>(store: gunbc.durable_cas_file_store.SlotStore, record: P, codec: AttemptPayloadCodec<P>) -> AttemptTransition
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_open"),
-    decl_ref(module_path: "gunbc.dispatch_credential_acquisition", decl_name: "credential_open"),
-    decl_ref(module_path: "gunbc.roadmap.roadmap_attempt_worktree_claim", decl_name: "worktree_claim_open"),
-    decl_ref(module_path: "gunbc.compute.durable_attempt_controller", decl_name: "controller_attempt_open"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_open"),
+    std.decl_ref.decl_ref(module_path: "gunbc.dispatch_credential_acquisition", decl_name: "credential_open"),
+    std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_attempt_worktree_claim", decl_name: "worktree_claim_open"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.durable_attempt_controller", decl_name: "controller_attempt_open"),
   ]
 {
   let reserved = codec.with_state(record, AttemptReserved)
@@ -634,40 +689,30 @@ fn attempt_open_payload<P>(store: SlotStore, record: P, codec: AttemptPayloadCod
   } else {
     attempt_commit_bytes(
       store: store,
-      reference: codec.reference_of(reserved) as NonEmptyStr,
+      reference: codec.reference_of(reserved) as std.types.NonEmptyStr,
       state: AttemptReserved,
-      payload: codec.encode(reserved) as NonEmptyStr,
-      expected: ExpectSlotAbsent)
+      payload: codec.encode(reserved) as std.types.NonEmptyStr,
+      expected: std.durable_compare_and_set.ExpectSlotAbsent)
   }
 }
 
-fn attempt_open(store: SlotStore, record: AttemptRecord) -> AttemptTransition {
-  attempt_open_payload(store: store, record: record, codec: attempt_record_codec())
+fn attempt_open(store: gunbc.durable_cas_file_store.SlotStore, record: AttemptRecord) -> AttemptTransition {
+  if !attempt_lineage_cites_its_cause(attempt: record.attempt) {
+    AttemptTransitionRefused { detail: "the attempt is a retry whose cause receipt does not name its prior; refused at the open, the slot is not written" }
+  } else {
+    attempt_open_payload(store: store, record: record, codec: attempt_record_codec())
+  }
 }
 
-// THE RESUME REOPEN. A request-pending attempt whose worker died holds a slot that settlement has
-// CLOSED (terminal) and RETURNED the seat for. A re-delivery of that SAME attempt key is the same
-// attempt CONTINUING, so it must reopen that slot -- it may not open a second one: the create-only
-// open is CAS ExpectSlotAbsent and loses to the closed slot forever, which is exactly how a pending
-// attempt wedges on a lab with no tick to run the settlement pass beside a new acquisition. This
-// writes the proposed record -- carrying a FRESH pre-launch window, so the resumed worker is not
-// reclaimed as a dead launch the instant the next settlement pass reads the (long-past) original
-// deadline -- over the existing slot under a CAS on its OBSERVED generation, so the generation line
-// (the attempt's placement history) stays whole: settled at generation n, reopened at generation n+1.
-// ONLY a terminal slot at that exact generation is admitted. An absent slot is no session to continue
-// (the caller opens it create-only instead); a Reserved or Launching slot is a LIVE placement -- a
-// running worker is never displaced by a resume, and the caller's RED and SAFETY cases depend on it.
-// Whether the seat was actually RETURNED (release-settled) is NOT this fold's fact to see: the seat
-// ledger lives in the placement layer, which adjudicates it and alone calls here. See the module law.
 fn attempt_reopen_settled_payload<P>(
-  store: SlotStore,
-  reference: NonEmptyStr,
-  expected: CasGeneration,
+  store: gunbc.durable_cas_file_store.SlotStore,
+  reference: std.types.NonEmptyStr,
+  expected: std.durable_compare_and_set.CasGeneration,
   record: P,
   codec: AttemptPayloadCodec<P>,
 ) -> AttemptTransition
   admit_callers: [
-    decl_ref(module_path: "gunbc.roadmap.roadmap_attempt_worktree_claim", decl_name: "worktree_claim_reopen_settled"),
+    std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_attempt_worktree_claim", decl_name: "worktree_claim_reopen_settled"),
   ]
 {
   let reserved = codec.with_state(record, AttemptReserved)
@@ -681,24 +726,24 @@ fn attempt_reopen_settled_payload<P>(
       detail: join(["the resumed attempt declared a launch deadline of ", to_string(value: codec.launch_deadline(reserved)), " which precedes the instant it reopens at ", to_string(value: codec.opened_at(reserved)), "; a window already closed would be reclaimable the moment it is written"], ""),
     }
   } else {
-    match slot_observe(store: store, key: reference) {
-      CasObservedUnreadable { cause: c } =>
-        AttemptTransitionRefused { detail: join(["the attempt slot could not be read: ", cas_unreadable_slot_detail(cause: c)], "") }
-      CasObservedReadable { readable: r } =>
+    match gunbc.durable_cas_file_store.slot_observe(store: store, key: reference) {
+      std.durable_compare_and_set.CasObservedUnreadable { cause: c } =>
+        AttemptTransitionRefused { detail: join(["the attempt slot could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)], "") }
+      std.durable_compare_and_set.CasObservedReadable { readable: r } =>
         match r {
-          CasReadableAbsent =>
-            AttemptLostRace { expected: join(["a settled slot at generation ", to_string(value: cas_generation_count(g: expected))], ""), observed: "an absent slot" }
-          CasReadablePresent { version: v } =>
+          std.durable_compare_and_set.CasReadableAbsent =>
+            AttemptLostRace { expected: join(["a settled slot at generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: expected))], ""), observed: "an absent slot" }
+          std.durable_compare_and_set.CasReadablePresent { version: v } =>
             match codec.decode(v.value as String) {
-              Absent =>
-                AttemptTransitionRefused { detail: join(["the attempt slot at generation ", to_string(value: cas_generation_count(g: v.generation)), " holds a record this fold cannot decode"], "") }
-              Present { value: rec } =>
+              std.optional.Absent =>
+                AttemptTransitionRefused { detail: join(["the attempt slot at generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: v.generation)), " holds a record this fold cannot decode"], "") }
+              std.optional.Present { value: rec } =>
                 if codec.reference_of(rec) != (reference as String) {
                   AttemptTransitionRefused { detail: join(["the attempt slot keyed ", reference as String, " names reference ", codec.reference_of(rec)], "") }
-                } else if cas_generation_count(g: v.generation) != cas_generation_count(g: expected) {
+                } else if std.durable_compare_and_set.cas_generation_count(g: v.generation) != std.durable_compare_and_set.cas_generation_count(g: expected) {
                   AttemptLostRace {
-                    expected: join(["generation ", to_string(value: cas_generation_count(g: expected))], ""),
-                    observed: join(["generation ", to_string(value: cas_generation_count(g: v.generation))], ""),
+                    expected: join(["generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: expected))], ""),
+                    observed: join(["generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: v.generation))], ""),
                   }
                 } else {
                   match codec.state_of(rec) {
@@ -707,8 +752,8 @@ fn attempt_reopen_settled_payload<P>(
                         store: store,
                         reference: reference,
                         state: AttemptReserved,
-                        payload: codec.encode(reserved) as NonEmptyStr,
-                        expected: ExpectSlotGeneration { generation: expected })
+                        payload: codec.encode(reserved) as std.types.NonEmptyStr,
+                        expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: expected })
                     AttemptReserved =>
                       AttemptTransitionRefused { detail: "reopen requires a closed slot, but this slot is still Reserved -- a live placement a resume may never displace" }
                     AttemptLaunching =>
@@ -721,18 +766,15 @@ fn attempt_reopen_settled_payload<P>(
   }
 }
 
-// THE LAUNCH GATE. Called BEFORE the reader is admitted, never after. It reads the current slot,
-// changes only state, and re-encodes the unit and grant the open wrote. A caller cannot hand
-// another unit or grant into this generation.
 fn attempt_begin_launch_payload<P>(
-  store: SlotStore,
-  reference: NonEmptyStr,
-  expected: CasGeneration,
+  store: gunbc.durable_cas_file_store.SlotStore,
+  reference: std.types.NonEmptyStr,
+  expected: std.durable_compare_and_set.CasGeneration,
   codec: AttemptPayloadCodec<P>,
 ) -> AttemptTransition
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_begin_launch"),
-    decl_ref(module_path: "gunbc.dispatch_credential_acquisition", decl_name: "credential_begin_launch"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_begin_launch"),
+    std.decl_ref.decl_ref(module_path: "gunbc.dispatch_credential_acquisition", decl_name: "credential_begin_launch"),
   ]
 {
   attempt_advance_payload(
@@ -743,25 +785,22 @@ fn attempt_begin_launch_payload<P>(
     codec: codec)
 }
 
-fn attempt_begin_launch(store: SlotStore, reference: NonEmptyStr, expected: CasGeneration) -> AttemptTransition {
+fn attempt_begin_launch(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr, expected: std.durable_compare_and_set.CasGeneration) -> AttemptTransition {
   attempt_begin_launch_payload(store: store, reference: reference, expected: expected, codec: attempt_record_codec())
 }
 
-// THE TERMINAL TRANSITION. Carries the verdict AND why, so the generation that records the end also
-// records the reason -- history the next reader can act on rather than a bare flag. Same read and
-// state-only rewrite as begin_launch: unit and grant are not parameters.
 fn attempt_terminate_payload<P>(
-  store: SlotStore,
-  reference: NonEmptyStr,
-  expected: CasGeneration,
+  store: gunbc.durable_cas_file_store.SlotStore,
+  reference: std.types.NonEmptyStr,
+  expected: std.durable_compare_and_set.CasGeneration,
   verdict: AttemptVerdict,
   detail: String,
   codec: AttemptPayloadCodec<P>,
 ) -> AttemptTransition
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_terminate"),
-    decl_ref(module_path: "gunbc.dispatch_credential_acquisition", decl_name: "credential_terminate"),
-    decl_ref(module_path: "gunbc.roadmap.roadmap_attempt_worktree_claim", decl_name: "worktree_claim_close"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_terminate"),
+    std.decl_ref.decl_ref(module_path: "gunbc.dispatch_credential_acquisition", decl_name: "credential_terminate"),
+    std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_attempt_worktree_claim", decl_name: "worktree_claim_close"),
   ]
 {
   attempt_advance_payload(
@@ -772,7 +811,7 @@ fn attempt_terminate_payload<P>(
     codec: codec)
 }
 
-fn attempt_terminate(store: SlotStore, reference: NonEmptyStr, expected: CasGeneration, verdict: AttemptVerdict, detail: String) -> AttemptTransition {
+fn attempt_terminate(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr, expected: std.durable_compare_and_set.CasGeneration, verdict: AttemptVerdict, detail: String) -> AttemptTransition {
   attempt_terminate_payload(
     store: store,
     reference: reference,
@@ -784,7 +823,7 @@ fn attempt_terminate(store: SlotStore, reference: NonEmptyStr, expected: CasGene
 
 fn attempt_transition_wire(t: AttemptTransition) -> String {
   match t {
-    AttemptAdvanced { state: s, generation: g } => join(["advanced to ", attempt_state_wire(s: s), " at generation ", to_string(value: cas_generation_count(g: g))], "")
+    AttemptAdvanced { state: s, generation: g } => join(["advanced to ", attempt_state_wire(s: s), " at generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: g))], "")
     AttemptLostRace { expected: e, observed: o } => join(["lost the race: expected ", e, " and the slot holds ", o], "")
     AttemptTransitionRefused { detail: d } => join(["refused: ", d], "")
   }
@@ -798,65 +837,13 @@ fn attempt_transition_advanced(t: AttemptTransition) -> Bool {
   }
 }
 
-// ── WHAT MAKES RECOVERY DECIDE AN ATTEMPT IS DEAD ─────────────────────────────────────────────
-//
-// THE GATE ALONE IS NOT ENOUGH AND THIS IS THE GAP IT DOES NOT CLOSE. A compare-and-set decides who
-// WINS a race; it says nothing about whether recovery should have entered the race at all. A
-// producer that is alive and simply has not reached its launch CAS yet sits in Reserved -- exactly
-// the state an impatient recovery would terminate -- and the CAS then makes that outcome look
-// CORRECT rather than wrong: the producer's own CAS refuses, it releases, and the system appears to
-// be working while a legitimate attempt was killed by a bystander (ruling, loyal-swift-608).
-//
-// THE TRIGGER THEREFORE SPLITS ON THE STATE, and the reason is structural rather than a policy
-// choice:
-//
-// WHICH CLOCK, AND WHY THIS ONE IS SAFE HERE. The comparison is made by a process that did not
-// write the deadline, so the clock is a shared authority between two principals. It is the host's
-// own epoch clock (gunbc.fabric.fabric_event_log_host now_epoch_seconds), and it is the RIGHT one for two
-// reasons rather than for convenience: the compute pool is host-local by construction -- PR 1
-// placed its ledger on the host precisely because a host's own memory is not a fleet fact -- so
-// both principals read one clock; and the pool's own lease terms are already denominated in these
-// same epoch seconds, so reaching for a second time source here would be a second time authority
-// for one quantity.
-//
-// THE STORE OFFERS NO ORDERING TO PREFER OVER IT. The slot's generations order TRANSITIONS, not
-// elapsed time, so there is nothing in the store that answers "has the window passed".
-//
-// BOTH STEP DIRECTIONS, NAMED, AND THE ONE THAT MATTERS IS BOUNDED BY THE GATE RATHER THAN BY THE
-// CLOCK. A clock that steps FORWARD makes recovery fire late: the seat stays charged longer, which
-// is the fail-closed direction and costs throughput. A clock that steps BACKWARD makes recovery
-// fire early against a live pre-launch producer -- and that is the dangerous-sounding one, so it is
-// worth being exact about what it actually costs. It does NOT produce an unbacked launch: the
-// producer's gate CAS then expects a generation recovery has moved, so it is refused and never
-// spawns. The loss is the attempt, not the invariant -- a retry, not a seat handed to two holders.
-// The deadline decides who may ENTER the race; the compare-and-set decides who wins it, and only
-// the second is load-bearing for safety.
-//
-//   IN Reserved THERE IS NO UNIT TO OBSERVE, so observation is INCAPABLE of distinguishing a
-//   pre-launch producer from a dead one -- both present exactly the same absence. An observational
-//   trigger here would read "nothing there" as "dead", which is criterion 4's absorbing fallback
-//   with the stakes reversed. So the trigger is TEMPORAL, and the window is bounded BY THE
-//   ATTEMPT'S OWN DECLARATION: the producer writes launch_deadline when it opens, and recovery may
-//   not terminate a reserved attempt before it. The producer declares what it needs; recovery
-//   respects what was declared; neither guesses.
-//
-//   IN Launching THE UNIT EXISTS, so the trigger is the five-arm observation and criterion 4
-//   applies in full: only the three ENDED arms may terminate, and still-running or unknown keep the
-//   charge. An unreadable observation is never read as dead.
-//
-// WHAT BOUNDS THE PRE-LAUNCH WINDOW, stated because "bounded by construction" is worth nothing if
-// nobody says by what: between opening and launching, the provider resolves a checkout and builds
-// an argv. That is the whole window, it is the producer's own to declare, and a producer that
-// exceeds its declared budget does not get to launch anyway -- its gate CAS expects the generation
-// recovery has by then moved, so it is refused before it spawns. The deadline does not decide the
-// winner; it decides who may enter.
 type RecoveryTrigger
   = RecoveryMayTerminate { reason: String }
-  | RecoveryTooEarly { deadline: EpochSecs, now: EpochSecs }
+  | RecoveryTooEarly { deadline: std.types.EpochSecs, now: std.types.EpochSecs }
   | RecoveryUnitNotEnded { lifecycle: UnitLifecycle }
   | RecoveryTerminalRecordMayRelease { state: AttemptState }
 
-fn recovery_trigger(record: AttemptRecord, lifecycle: UnitLifecycle, now: EpochSecs) -> RecoveryTrigger {
+fn recovery_trigger(record: AttemptRecord, lifecycle: UnitLifecycle, now: std.types.EpochSecs) -> RecoveryTrigger {
   match record.state {
     AttemptReserved =>
       if now < record.launch_deadline {
@@ -900,29 +887,24 @@ fn recovery_trigger_wire(t: RecoveryTrigger) -> String {
 }
 
 
-// The claim and lifecycle live in ONE slot. A HeldLease is evidence about
 
 
-// The claim and lifecycle live in ONE slot. A HeldLease is evidence about
-// the acquisition, not a substitute for the conditional write. A prepared write
-// binds its store/key/revision; ownership transfer changes that same revision.
 
-// The consuming record owns its bytes; lifecycle owns EVERY conditional write.
-// The optional is exactly occupancy: Absent means no controller holds this attempt.
 type AttemptFencedCodec<P> {
   payload: AttemptPayloadCodec<P>
-  claim_of: fn(P) -> DurableHoldSubject?
-  with_claim: fn(P, DurableHoldSubject?) -> P
+  claim_of: fn(P) -> std.durable_exclusive_hold.DurableHoldSubject?
+  with_claim: fn(P, std.durable_exclusive_hold.DurableHoldSubject?) -> P
   change: fn(P) -> P?
   advance: fn(P, AttemptState) -> P?
+  epoch_of: fn(P, std.durable_exclusive_hold.DurableHoldSubject) -> std.temporal_effect.LeaseEpoch
 }
 
 type AttemptFencedAction
-  = AttemptClaimAcquire { owner: DurableHoldOwnerRef }
-  | AttemptClaimRelease { lease: HeldLease }
-  | AttemptClaimRecover { report: DurableHoldHolderReport }
-  | AttemptOwnerAdvance { lease: HeldLease, next: AttemptState }
-  | AttemptOwnerChange { lease: HeldLease }
+  = AttemptClaimAcquire { owner: std.durable_exclusive_hold.DurableHoldOwnerRef }
+  | AttemptClaimRelease { lease: std.temporal_effect.HeldLease }
+  | AttemptClaimRecover { report: std.durable_exclusive_hold.DurableHoldHolderReport }
+  | AttemptOwnerAdvance { lease: std.temporal_effect.HeldLease, next: AttemptState }
+  | AttemptOwnerChange { lease: std.temporal_effect.HeldLease }
 
 type AttemptFenceRefusal
   = AttemptFenceNoClaim
@@ -936,65 +918,82 @@ type AttemptFenceRefusal
   | AttemptFenceUnreadable { detail: String }
   | AttemptFenceGenerationExhausted
 
-// Only this module mints the immutable proposal, and commit accepts no replacement
-// payload, key, store or expected generation. Delaying a proposal is legal; CAS
-// decides whether it still stands. It is not itself a launch command.
 type AttemptFencedWrite sole_constructor {
-  store: SlotStore
-  reference: NonEmptyStr
-  expected: CasGeneration
+  store: gunbc.durable_cas_file_store.SlotStore
+  reference: std.types.NonEmptyStr
+  expected: std.durable_compare_and_set.CasGeneration
   state: AttemptState
-  payload: NonEmptyStr
+  payload: std.types.NonEmptyStr
 }
 
 type AttemptFencedPreparation
   = AttemptFencePrepared { write: AttemptFencedWrite }
   | AttemptFenceRefused { cause: AttemptFenceRefusal }
 
-fn attempt_hold_ref(store: SlotStore, reference: NonEmptyStr) -> DurableHoldRef {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "store", value: json_string(s: store.root as String)),
-    json_kv(key: "reference", value: json_string(s: reference as String)),
-  ])) as DurableHoldRef
+fn attempt_hold_ref(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldRef {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "store", value: extdeps.languages.json.emit.json_string(s: store.root as String)),
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: reference as String)),
+  ])) as std.durable_exclusive_hold.DurableHoldRef
 }
 
-// Occupancy is not liveness. The caller supplies its independently observed
-// standing; reading a stored owner never fabricates LeaseRunningExpected.
-fn attempt_claim_lease(claim: DurableHoldSubject, observed: HeldLeaseObservedState) -> HeldLease {
-  HeldLease {
-    epoch: LeaseEpoch {
-      lease_key: claim.hold as NonEmptyStr,
-      resource_fingerprint: content_hash_of_value(value: claim.hold as NonEmptyStr),
-      owner_fingerprint: content_hash_of_value(value: claim.holder as NonEmptyStr),
-      generation: claim.generation,
-    },
-    observed: observed,
+fn attempt_claim_epoch_identity(record: AttemptRecord, claim: std.durable_exclusive_hold.DurableHoldSubject) -> std.temporal_effect.LeaseEpoch {
+  std.temporal_effect.LeaseEpoch {
+    lease_key: claim.hold as std.types.NonEmptyStr,
+    resource_fingerprint: std.content_hash.content_hash_of_value(value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: record.attempt.id.principal as String)),
+      extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: record.attempt.id.key as String)),
+    ]))),
+    owner_fingerprint: std.content_hash.content_hash_of_value(value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: record.attempt.id.principal as String)),
+      extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: record.attempt.id.key as String)),
+      extdeps.languages.json.emit.json_kv(key: "work_principal", value: extdeps.languages.json.emit.json_string(s: record.attempt.work.principal as String)),
+      extdeps.languages.json.emit.json_kv(key: "work_key", value: extdeps.languages.json.emit.json_string(s: record.attempt.work.key as String)),
+      extdeps.languages.json.emit.json_kv(key: "holder", value: extdeps.languages.json.emit.json_string(s: claim.holder as String)),
+    ]))),
+    generation: claim.generation,
   }
 }
 
-fn attempt_fence_owner_refusal(claim: DurableHoldSubject?, hold: DurableHoldRef, lease: HeldLease) -> AttemptFenceRefusal? {
-  let admitted: AttemptFenceRefusal? = none
+fn attempt_claim_lease(record: AttemptRecord, claim: std.durable_exclusive_hold.DurableHoldSubject, observed: std.temporal_effect.HeldLeaseObservedState) -> std.temporal_effect.HeldLease {
+  std.temporal_effect.HeldLease { epoch: attempt_claim_epoch_identity(record: record, claim: claim), observed: observed }
+}
+
+fn attempt_fence_owner_refusal(claim: std.durable_exclusive_hold.DurableHoldSubject?, hold: std.durable_exclusive_hold.DurableHoldRef, lease: std.temporal_effect.HeldLease, epoch_of: fn(std.durable_exclusive_hold.DurableHoldSubject) -> std.temporal_effect.LeaseEpoch) -> AttemptFenceRefusal? {
   match claim {
-    Absent => Present { value: AttemptFenceNoClaim }
-    Present { value: c } =>
-      if (c.hold as String) != (hold as String) || (lease.epoch.lease_key as String) != (hold as String) {
-        Present { value: AttemptFenceWrongSubject }
-      } else if !(match compare_content_hash(left: lease.epoch.resource_fingerprint, right: content_hash_of_value(value: hold as NonEmptyStr)) { ContentHashEqual => true _ => false }) {
-        Present { value: AttemptFenceWrongSubject }
-      } else if !(match compare_content_hash(left: lease.epoch.owner_fingerprint, right: content_hash_of_value(value: c.holder as NonEmptyStr)) { ContentHashEqual => true _ => false }) {
-        Present { value: AttemptFenceWrongOwner }
-      } else if cas_generation_count(g: lease.epoch.generation) != cas_generation_count(g: c.generation) {
-        Present { value: AttemptFenceWrongEpoch }
-      } else if !(match lease.observed { LeaseRunningExpected => true _ => false }) {
-        Present { value: AttemptFenceLeaseNotObserved }
-      } else { admitted }
+    std.optional.Absent => std.optional.Present { value: AttemptFenceNoClaim }
+    std.optional.Present { value: c } =>
+      if (c.hold as String) != (hold as String) {
+        std.optional.Present { value: AttemptFenceWrongSubject }
+      } else if match std.durable_fence.fence_identity_verdict(
+          current: std.durable_exclusive_hold.hold_fence_of(hold: hold, generation: c.generation),
+          presented: std.durable_exclusive_hold.hold_fence_of(hold: lease.epoch.lease_key as std.durable_exclusive_hold.DurableHoldRef, generation: lease.epoch.generation),
+        ) {
+          std.optional.Present { value: _ } => true
+          std.optional.Absent => false
+        } {
+        std.optional.Present { value: AttemptFenceWrongSubject }
+      } else {
+        let derived = epoch_of(c)
+        if !(match std.content_hash.compare_content_hash(left: lease.epoch.owner_fingerprint, right: derived.owner_fingerprint) { std.content_hash.ContentHashEqual => true _ => false }) ||
+          !(match std.content_hash.compare_content_hash(left: lease.epoch.resource_fingerprint, right: derived.resource_fingerprint) { std.content_hash.ContentHashEqual => true _ => false }) ||
+          (lease.epoch.lease_key as String) != (derived.lease_key as String) {
+          std.optional.Present { value: AttemptFenceWrongOwner }
+        } else if match std.durable_fence.fence_generation_verdict(
+            current: std.durable_exclusive_hold.hold_fence_of(hold: hold, generation: c.generation),
+            presented: std.durable_exclusive_hold.hold_fence_of(hold: lease.epoch.lease_key as std.durable_exclusive_hold.DurableHoldRef, generation: lease.epoch.generation),
+          ) {
+            std.durable_fence.FenceGenerationStale { presented: _, current: _ } => true
+            _ => false
+          } {
+          std.optional.Present { value: AttemptFenceWrongEpoch }
+        } else if !(match lease.observed { std.temporal_effect.LeaseRunningExpected => true _ => false }) {
+          std.optional.Present { value: AttemptFenceLeaseNotObserved }
+        } else { none }
+      }
   }
 }
 
-// The same lifecycle law is used by the old payload route and the fenced route.
-// Terminal is final: it never reopens AND is never rewritten -- a Terminal prior refuses every next
-// state, including another Terminal, so a settled verdict cannot be replaced by a later writer on
-// either route. Launching never admits a second launch.
 fn attempt_state_transition_admitted(prior: AttemptState, next: AttemptState) -> Bool {
   match next {
     AttemptReserved => false
@@ -1003,73 +1002,69 @@ fn attempt_state_transition_admitted(prior: AttemptState, next: AttemptState) ->
   }
 }
 
-fn attempt_fenced_proposal<P>(store: SlotStore, reference: NonEmptyStr, revision: CasGeneration, record: P, codec: AttemptFencedCodec<P>) -> AttemptFencedPreparation
-  admit_callers: [decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_fenced_decide")]
+fn attempt_fenced_proposal<P>(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr, revision: std.durable_compare_and_set.CasGeneration, record: P, codec: AttemptFencedCodec<P>) -> AttemptFencedPreparation
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_fenced_decide")]
 {
   AttemptFencePrepared { write: AttemptFencedWrite {
     store: store, reference: reference, expected: revision,
-    state: codec.payload.state_of(record), payload: codec.payload.encode(record) as NonEmptyStr,
+    state: codec.payload.state_of(record), payload: codec.payload.encode(record) as std.types.NonEmptyStr,
   } }
 }
 
-fn attempt_fenced_decide<P>(store: SlotStore, reference: NonEmptyStr, revision: CasGeneration, record: P, codec: AttemptFencedCodec<P>, action: AttemptFencedAction) -> AttemptFencedPreparation
-  admit_callers: [decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_fenced_prepare")]
+fn attempt_fenced_decide<P>(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr, revision: std.durable_compare_and_set.CasGeneration, record: P, codec: AttemptFencedCodec<P>, action: AttemptFencedAction) -> AttemptFencedPreparation
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "attempt_fenced_prepare")]
 {
   let claim = codec.claim_of(record)
   let hold = attempt_hold_ref(store: store, reference: reference)
   match action {
-    // THE CLAIM FIELD IS THE HOLD. There is no separate hold slot: claim Present means held (refused
-    // here as occupied) and claim Absent means free. No hold-assessment fold is consulted, because
-    // its input would have to be invented rather than observed; the CAS on the attempt slot is what
-    // makes acquisition exclusive.
     AttemptClaimAcquire { owner } => match claim {
-      Present { value: _ } => AttemptFenceRefused { cause: AttemptFenceOccupied }
-      Absent => match cas_generation_successor(g: revision) {
-        CasSuccessorExhausted { head: _ } => AttemptFenceRefused { cause: AttemptFenceGenerationExhausted }
-        CasSuccessorGeneration { generation: acquired } => attempt_fenced_proposal(store: store, reference: reference, revision: revision,
-          record: codec.with_claim(record, Present { value: DurableHoldSubject { hold: hold, holder: owner, generation: acquired } }), codec: codec)
+      std.optional.Present { value: _ } => AttemptFenceRefused { cause: AttemptFenceOccupied }
+      std.optional.Absent => match std.durable_compare_and_set.cas_generation_successor(g: revision) {
+        std.durable_compare_and_set.CasSuccessorExhausted { head: _ } => AttemptFenceRefused { cause: AttemptFenceGenerationExhausted }
+        std.durable_compare_and_set.CasSuccessorGeneration { generation: acquired } => attempt_fenced_proposal(store: store, reference: reference, revision: revision,
+          record: codec.with_claim(record, std.optional.Present { value: std.durable_exclusive_hold.DurableHoldSubject { hold: hold, holder: owner, generation: acquired } }), codec: codec)
       }
     }
     AttemptClaimRecover { report } => match claim {
-      Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
-      Present { value: c } => if (c.hold as String) != (hold as String) {
+      std.optional.Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
+      std.optional.Present { value: c } => if (c.hold as String) != (hold as String) {
         AttemptFenceRefused { cause: AttemptFenceWrongSubject }
-      } else { match durable_hold_recovery_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, report: report) {
-        HoldRecoveryRefused { refusal: _ } => AttemptFenceRefused { cause: AttemptFenceRecoveryRefused }
-        HoldRecoveryEligible { generation: _, dead_holder: _, evidence: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
+      } else { match std.durable_exclusive_hold.durable_hold_recovery_assess(observed: (std.durable_exclusive_hold.HoldSlotHeld { generation: c.generation, owner: c.holder }), hold: hold, report: report) {
+        std.durable_exclusive_hold.HoldRecoveryRefused { refusal: _ } => AttemptFenceRefused { cause: AttemptFenceRecoveryRefused }
+        std.durable_exclusive_hold.HoldRecoveryEligible { generation: _, dead_holder: _, evidence: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
       } }
     }
-    AttemptClaimRelease { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease) {
-      Present { value: cause } => AttemptFenceRefused { cause: cause }
-      Absent => match claim {
-        Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
-        Present { value: c } => match durable_hold_release_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, owner: c.holder, acquired_generation: lease.epoch.generation) {
-          HoldReleaseRefused { refusal: _ } => AttemptFenceRefused { cause: AttemptFenceWrongEpoch }
-          HoldReleaseEligible { generation: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
+    AttemptClaimRelease { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease, epoch_of: fn(c) { codec.epoch_of(record, c) }) {
+      std.optional.Present { value: cause } => AttemptFenceRefused { cause: cause }
+      std.optional.Absent => match claim {
+        std.optional.Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
+        std.optional.Present { value: c } => match std.durable_exclusive_hold.durable_hold_release_assess(observed: (std.durable_exclusive_hold.HoldSlotHeld { generation: c.generation, owner: c.holder }), hold: hold, owner: c.holder, presented: std.durable_exclusive_hold.hold_fence_of(hold: lease.epoch.lease_key as std.durable_exclusive_hold.DurableHoldRef, generation: lease.epoch.generation)) {
+          std.durable_exclusive_hold.HoldReleaseRefused { refusal: _ } => AttemptFenceRefused { cause: AttemptFenceWrongEpoch }
+          std.durable_exclusive_hold.HoldReleaseEligible { generation: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
         }
       }
     }
-    AttemptOwnerChange { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease) {
-      Present { value: cause } => AttemptFenceRefused { cause: cause }
-      Absent => match codec.change(record) {
-        Absent => AttemptFenceRefused { cause: AttemptFenceStateRefused }
-        Present { value: changed } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: changed, codec: codec)
+    AttemptOwnerChange { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease, epoch_of: fn(c) { codec.epoch_of(record, c) }) {
+      std.optional.Present { value: cause } => AttemptFenceRefused { cause: cause }
+      std.optional.Absent => match codec.change(record) {
+        std.optional.Absent => AttemptFenceRefused { cause: AttemptFenceStateRefused }
+        std.optional.Present { value: changed } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: changed, codec: codec)
       }
     }
-    AttemptOwnerAdvance { lease, next } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease) {
-      Present { value: cause } => AttemptFenceRefused { cause: cause }
-      Absent => if attempt_state_transition_admitted(prior: codec.payload.state_of(record), next: next) {
+    AttemptOwnerAdvance { lease, next } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease, epoch_of: fn(c) { codec.epoch_of(record, c) }) {
+      std.optional.Present { value: cause } => AttemptFenceRefused { cause: cause }
+      std.optional.Absent => if attempt_state_transition_admitted(prior: codec.payload.state_of(record), next: next) {
         match codec.advance(record, next) {
-          Absent => AttemptFenceRefused { cause: AttemptFenceStateRefused }
-          Present { value: changed } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: changed, codec: codec)
+          std.optional.Absent => AttemptFenceRefused { cause: AttemptFenceStateRefused }
+          std.optional.Present { value: changed } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: changed, codec: codec)
         }
       } else { AttemptFenceRefused { cause: AttemptFenceStateRefused } }
     }
   }
 }
 
-fn attempt_fenced_prepare<P>(store: SlotStore, reference: NonEmptyStr, codec: AttemptFencedCodec<P>, action: AttemptFencedAction) -> AttemptFencedPreparation
-  admit_callers: [decl_ref(module_path: "gunbc.compute.durable_attempt_controller", decl_name: "controller_attempt_prepare")]
+fn attempt_fenced_prepare<P>(store: gunbc.durable_cas_file_store.SlotStore, reference: std.types.NonEmptyStr, codec: AttemptFencedCodec<P>, action: AttemptFencedAction) -> AttemptFencedPreparation
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.compute.durable_attempt_controller", decl_name: "controller_attempt_prepare")]
 {
   match attempt_payload_read(store: store, reference: reference, codec: codec.payload) {
     AttemptPayloadAbsent => AttemptFenceRefused { cause: AttemptFenceUnreadable { detail: "the delegated attempt slot is absent" } }
@@ -1082,5 +1077,70 @@ fn attempt_fenced_prepare<P>(store: SlotStore, reference: NonEmptyStr, codec: At
 
 fn attempt_fenced_commit(write: AttemptFencedWrite) -> AttemptTransition {
   attempt_commit_bytes(store: write.store, reference: write.reference, state: write.state, payload: write.payload,
-    expected: ExpectSlotGeneration { generation: write.expected })
+    expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: write.expected })
+}
+
+type EffectAttemptKind = EffectSubmission | EffectPublication | EffectCancellation | EffectRelease
+
+type EffectAttemptPresenting {
+  work_attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>
+  kind: EffectAttemptKind
+  intent: std.temporal_effect.EffectAttemptIntent
+  authorization: std.scoped_authorization.OperatorGrant<std.types.NonEmptyStr>?
+}
+
+type EffectAttemptBinding {
+  work_attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>
+  kind: EffectAttemptKind
+  intent: std.temporal_effect.EffectAttemptIntent
+  authorization: std.scoped_authorization.OperatorGrant<std.types.NonEmptyStr>
+}
+
+type EffectAttemptAdmission
+  = EffectAttemptAdmitted { kind: EffectAttemptKind, intent_hash: std.content_hash.ContentHash }
+  | EffectAttemptRefusedForeignAttempt { detail: std.types.NonEmptyStr }
+  | EffectAttemptRefusedMissingAuthorization { kind: EffectAttemptKind }
+  | EffectAttemptRefusedKindMismatch { bound: EffectAttemptKind, presenting: EffectAttemptKind }
+  | EffectAttemptRefusedByAuthorization { cause: std.scoped_authorization.AuthorizationRefusalCause }
+  | EffectAttemptRefusedIntentMismatch { requested: std.content_hash.ContentHash, granted: std.content_hash.ContentHash }
+  | EffectAttemptRefusedTargetMismatch { bound: std.types.NonEmptyStr, presenting: std.types.NonEmptyStr }
+
+fn effect_attempt_kind_tag(kind: EffectAttemptKind) -> String {
+  match kind {
+    EffectSubmission => "submission"
+    EffectPublication => "publication"
+    EffectCancellation => "cancellation"
+    EffectRelease => "release"
+  }
+}
+
+fn effect_attempt_admit(bound: EffectAttemptBinding, presenting: EffectAttemptPresenting, observed_at: std.types.Timestamp) -> EffectAttemptAdmission {
+  if !((bound.work_attempt.principal as String) == (presenting.work_attempt.principal as String) && (bound.work_attempt.key as String) == (presenting.work_attempt.key as String)) {
+    EffectAttemptRefusedForeignAttempt { detail: "the effect attempt is presented under an attempt identity other than the one record it is bound to" }
+  } else if effect_attempt_kind_tag(kind: presenting.kind) != effect_attempt_kind_tag(kind: bound.kind) {
+    EffectAttemptRefusedKindMismatch { bound: bound.kind, presenting: presenting.kind }
+  } else { match presenting.authorization {
+    std.optional.Absent => EffectAttemptRefusedMissingAuthorization { kind: bound.kind }
+    std.optional.Present { value: grant } => {
+      let request = std.temporal_effect.authorization_request_for_attempt(
+        intent: bound.intent,
+        escalation_id: bound.authorization.escalation_id,
+        scopes: bound.authorization.scopes,
+        subject: bound.work_attempt.principal,
+        purpose: effect_attempt_kind_tag(kind: bound.kind) as std.types.NonEmptyStr,
+        destructive: match bound.kind { EffectCancellation => true _ => false },
+      )
+      match std.scoped_authorization.authorize_granted(grant: grant, request: request, observed_at: observed_at) {
+        std.scoped_authorization.AuthorizationRefused { cause: c } => EffectAttemptRefusedByAuthorization { cause: c }
+        std.scoped_authorization.AuthorizationPermitted { grant: _ } =>
+          if !((presenting.intent.attempt_id as String) == (bound.intent.attempt_id as String) && match std.content_hash.compare_content_hash(left: presenting.intent.intent_hash, right: bound.intent.intent_hash) { std.content_hash.ContentHashEqual => true _ => false }) {
+            EffectAttemptRefusedIntentMismatch { requested: presenting.intent.intent_hash, granted: bound.intent.intent_hash }
+          } else if (presenting.intent.target as String) != (bound.intent.target as String) {
+            EffectAttemptRefusedTargetMismatch { bound: bound.intent.target, presenting: presenting.intent.target }
+          } else {
+            EffectAttemptAdmitted { kind: bound.kind, intent_hash: bound.intent.intent_hash }
+          }
+      }
+    }
+  } }
 }

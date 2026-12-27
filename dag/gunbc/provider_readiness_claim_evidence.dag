@@ -1,112 +1,77 @@
 module gunbc.provider_readiness_claim_evidence
 
-import std.types { Bool, NonEmptyStr, RunKey }
-import std.claim_evidence {
-  RecordedFact,
-  Claim,
-  InferenceRuleId,
-  EvidenceProvenance,
-  EvidenceFreshness,
-  EvidenceFidelity,
-  EvidenceDirection,
-  EvidenceSupports,
-  EvidenceChallenges,
-  EvidenceDirectionFold,
-  evidence_direction_fold,
-  EvidenceLink,
-  EvidenceInsufficiency,
-  EvidenceInference,
-  EvidenceAdmissionPolicy,
-  insufficient_evidence_inference,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.llm.cli_lifecycle {
-  ProviderInstance,
-  ProviderKind,
-  ProviderReadiness,
-  ProviderCredentialsRecordedUnverified,
-  ProviderRefreshFailed,
-  ProviderAuthenticated,
-  codex_cli_auth_external_authority,
-}
-import gunbc.readback_independence {
-  ReadBackProbe,
-  ProbeInert,
-  readback_probe_is_independent,
-}
-import gunbc.claim_evidence_probe_rule { infer_probe_evidence }
 
-type ProviderReadinessClaim = Claim<ProviderInstance, ProviderInstance, ProviderReadiness, ProviderKind, RunKey>
+type ProviderReadinessClaim = std.claim_evidence.Claim<extdeps.llm.cli_lifecycle.ProviderInstance, extdeps.llm.cli_lifecycle.ProviderInstance, extdeps.llm.cli_lifecycle.ProviderReadiness, extdeps.llm.cli_lifecycle.ProviderKind, std.types.RunKey>
 
 type ProviderReadinessOperationResult
-  = ProviderLoginCredentialRecorded { response: NonEmptyStr }
-  | ProviderLoginCredentialAbsent { response: NonEmptyStr }
-  | ProviderLoginStatusUnrecognized { response: NonEmptyStr }
-  | ProviderLiveModelResponseReceived { response: NonEmptyStr }
-  | ProviderLiveRefreshRefused { reason: NonEmptyStr }
-  | ProviderLiveRequestRefused { reason: NonEmptyStr }
+  = ProviderLoginCredentialRecorded { response: std.types.NonEmptyStr }
+  | ProviderLoginCredentialAbsent { response: std.types.NonEmptyStr }
+  | ProviderLoginStatusUnrecognized { response: std.types.NonEmptyStr }
+  | ProviderLiveModelResponseReceived { response: std.types.NonEmptyStr }
+  | ProviderLiveRefreshRefused { reason: std.types.NonEmptyStr }
+  | ProviderLiveRequestRefused { reason: std.types.NonEmptyStr }
 
 type ProviderReadinessObservation {
-  provider: ProviderInstance
-  bound: RunKey
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance
+  bound: std.types.RunKey
   result: ProviderReadinessOperationResult
 }
 
-type ProviderReadinessEvidenceLink = EvidenceLink<ProviderReadinessObservation, ProviderReadinessClaim, ExternalAuthority, ProviderReadiness, ReadBackProbe>
+type ProviderReadinessEvidenceLink = std.claim_evidence.EvidenceLink<ProviderReadinessObservation, ProviderReadinessClaim, extdeps.external_authority.ExternalAuthority, extdeps.llm.cli_lifecycle.ProviderReadiness, gunbc.readback_independence.ReadBackProbe>
 
-type ProviderReadinessEvidenceInference = EvidenceInference<ProviderReadinessObservation, ProviderReadinessClaim, ExternalAuthority, ProviderReadiness, ReadBackProbe>
+type ProviderReadinessEvidenceInference = std.claim_evidence.EvidenceInference<ProviderReadinessObservation, ProviderReadinessClaim, extdeps.external_authority.ExternalAuthority, extdeps.llm.cli_lifecycle.ProviderReadiness, gunbc.readback_independence.ReadBackProbe>
 
-data provider_login_status_probe: ReadBackProbe = ReadBackProbe {
+data provider_login_status_probe: gunbc.readback_independence.ReadBackProbe = gunbc.readback_independence.ReadBackProbe {
   label: "codex login status",
   subject: "credential material is recorded for one provider instance",
-  effect_on_subject: ProbeInert,
+  effect_on_subject: gunbc.readback_independence.ProbeInert,
 }
 
-data provider_live_request_probe: ReadBackProbe = ReadBackProbe {
+data provider_live_request_probe: gunbc.readback_independence.ReadBackProbe = gunbc.readback_independence.ReadBackProbe {
   label: "one live provider model request",
   subject: "the provider accepts or refuses one request for this instance",
-  effect_on_subject: ProbeInert,
+  effect_on_subject: gunbc.readback_independence.ProbeInert,
 }
 
 fn provider_credential_recorded_claim(
-  provider: ProviderInstance,
-  bound: RunKey,
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance,
+  bound: std.types.RunKey,
 ) -> ProviderReadinessClaim {
-  Claim {
+  std.claim_evidence.Claim {
     id: "provider-credential-recorded",
     subject: provider,
     target: provider,
-    proposition: ProviderCredentialsRecordedUnverified,
+    proposition: extdeps.llm.cli_lifecycle.ProviderCredentialsRecordedUnverified,
     scope: provider.kind,
     bound: bound,
   }
 }
 
 fn provider_ready_claim(
-  provider: ProviderInstance,
-  bound: RunKey,
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance,
+  bound: std.types.RunKey,
 ) -> ProviderReadinessClaim {
-  Claim {
+  std.claim_evidence.Claim {
     id: "provider-live-request-ready",
     subject: provider,
     target: provider,
-    proposition: ProviderAuthenticated,
+    proposition: extdeps.llm.cli_lifecycle.ProviderAuthenticated,
     scope: provider.kind,
     bound: bound,
   }
 }
 
 fn provider_readiness_evidence_link(
-  fact: RecordedFact<ProviderReadinessObservation>,
-  direction: EvidenceDirection,
-  inference_rule: InferenceRuleId,
-  authority: ExternalAuthority,
-  provenance: EvidenceProvenance,
-  freshness: EvidenceFreshness<ProviderReadinessClaim>,
-  fidelity: EvidenceFidelity<ProviderReadiness>,
-  probe: ReadBackProbe,
+  fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
+  direction: std.claim_evidence.EvidenceDirection,
+  inference_rule: std.claim_evidence.InferenceRuleId,
+  authority: extdeps.external_authority.ExternalAuthority,
+  provenance: std.claim_evidence.EvidenceProvenance,
+  freshness: std.claim_evidence.EvidenceFreshness<ProviderReadinessClaim>,
+  fidelity: std.claim_evidence.EvidenceFidelity<extdeps.llm.cli_lifecycle.ProviderReadiness>,
+  probe: gunbc.readback_independence.ReadBackProbe,
 ) -> ProviderReadinessEvidenceLink {
-  EvidenceLink {
+  std.claim_evidence.EvidenceLink {
     fact: fact,
     direction: direction,
     inference_rule: inference_rule,
@@ -119,14 +84,14 @@ fn provider_readiness_evidence_link(
 }
 
 fn provider_observation_insufficient(
-  fact: RecordedFact<ProviderReadinessObservation>,
+  fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
   claim: ProviderReadinessClaim,
-  inference_rule: InferenceRuleId,
-  probe: ReadBackProbe,
-  reason: NonEmptyStr,
+  inference_rule: std.claim_evidence.InferenceRuleId,
+  probe: gunbc.readback_independence.ReadBackProbe,
+  reason: std.types.NonEmptyStr,
 ) -> ProviderReadinessEvidenceInference {
-  insufficient_evidence_inference(
-    insufficiency: EvidenceInsufficiency {
+  std.claim_evidence.insufficient_evidence_inference(
+    insufficiency: std.claim_evidence.EvidenceInsufficiency {
       fact: fact,
       claim: claim,
       inference_rule: inference_rule,
@@ -137,25 +102,25 @@ fn provider_observation_insufficient(
 }
 
 fn provider_login_status_support(
-  fact: RecordedFact<ProviderReadinessObservation>,
+  fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
   claim: ProviderReadinessClaim,
 ) -> ProviderReadinessEvidenceInference {
-  infer_probe_evidence(
+  gunbc.claim_evidence_probe_rule.infer_probe_evidence(
     fact: fact,
-    direction: EvidenceSupports,
+    direction: std.claim_evidence.EvidenceSupports,
     inference_rule: "provider-login-status-records-credential-only",
-    authority: codex_cli_auth_external_authority,
-    provenance: EvidenceProvenance {
+    authority: extdeps.llm.cli_lifecycle.codex_cli_auth_external_authority,
+    provenance: std.claim_evidence.EvidenceProvenance {
       entity: "provider-login-status-output",
       activity: "provider-login-status-request",
       agent: "codex-cli",
     },
-    freshness: EvidenceFreshness {
+    freshness: std.claim_evidence.EvidenceFreshness {
       maximum_conclusion: claim,
       basis: "captured inside the named provider attempt",
     },
-    fidelity: EvidenceFidelity {
-      boundary: ProviderCredentialsRecordedUnverified,
+    fidelity: std.claim_evidence.EvidenceFidelity {
+      boundary: extdeps.llm.cli_lifecycle.ProviderCredentialsRecordedUnverified,
       losses: [
         "refresh acceptance is not exercised",
         "live model request capability is not exercised",
@@ -166,26 +131,26 @@ fn provider_login_status_support(
 }
 
 fn provider_live_request_challenge(
-  fact: RecordedFact<ProviderReadinessObservation>,
+  fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
   claim: ProviderReadinessClaim,
-  reason: NonEmptyStr,
+  reason: std.types.NonEmptyStr,
 ) -> ProviderReadinessEvidenceInference {
-  infer_probe_evidence(
+  gunbc.claim_evidence_probe_rule.infer_probe_evidence(
     fact: fact,
-    direction: EvidenceChallenges,
+    direction: std.claim_evidence.EvidenceChallenges,
     inference_rule: "provider-live-request-refresh-refusal",
-    authority: codex_cli_auth_external_authority,
-    provenance: EvidenceProvenance {
+    authority: extdeps.llm.cli_lifecycle.codex_cli_auth_external_authority,
+    provenance: std.claim_evidence.EvidenceProvenance {
       entity: "provider-live-request-refusal",
       activity: "provider-model-request",
       agent: "codex-cli",
     },
-    freshness: EvidenceFreshness {
+    freshness: std.claim_evidence.EvidenceFreshness {
       maximum_conclusion: claim,
       basis: "provider response belongs to the named request attempt",
     },
-    fidelity: EvidenceFidelity {
-      boundary: ProviderRefreshFailed { reason: reason },
+    fidelity: std.claim_evidence.EvidenceFidelity {
+      boundary: extdeps.llm.cli_lifecycle.ProviderRefreshFailed { reason: reason },
       losses: [],
     },
     probe: provider_live_request_probe,
@@ -193,25 +158,25 @@ fn provider_live_request_challenge(
 }
 
 fn provider_live_request_support(
-  fact: RecordedFact<ProviderReadinessObservation>,
+  fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
   claim: ProviderReadinessClaim,
 ) -> ProviderReadinessEvidenceInference {
-  infer_probe_evidence(
+  gunbc.claim_evidence_probe_rule.infer_probe_evidence(
     fact: fact,
-    direction: EvidenceSupports,
+    direction: std.claim_evidence.EvidenceSupports,
     inference_rule: "provider-live-request-succeeded",
-    authority: codex_cli_auth_external_authority,
-    provenance: EvidenceProvenance {
+    authority: extdeps.llm.cli_lifecycle.codex_cli_auth_external_authority,
+    provenance: std.claim_evidence.EvidenceProvenance {
       entity: "provider-live-request-success",
       activity: "provider-model-request",
       agent: "codex-cli",
     },
-    freshness: EvidenceFreshness {
+    freshness: std.claim_evidence.EvidenceFreshness {
       maximum_conclusion: claim,
       basis: "provider response belongs to the named request attempt",
     },
-    fidelity: EvidenceFidelity {
-      boundary: ProviderAuthenticated,
+    fidelity: std.claim_evidence.EvidenceFidelity {
+      boundary: extdeps.llm.cli_lifecycle.ProviderAuthenticated,
       losses: [],
     },
     probe: provider_live_request_probe,
@@ -219,9 +184,9 @@ fn provider_live_request_support(
 }
 
 fn provider_login_status_inference(
-  observed_fact: RecordedFact<ProviderReadinessObservation>,
-  provider: ProviderInstance,
-  bound: RunKey,
+  observed_fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance,
+  bound: std.types.RunKey,
 ) -> ProviderReadinessEvidenceInference {
   let claim = provider_credential_recorded_claim(
     provider: provider,
@@ -268,9 +233,9 @@ fn provider_login_status_inference(
 }
 
 fn provider_live_request_failed_inference(
-  observed_fact: RecordedFact<ProviderReadinessObservation>,
-  provider: ProviderInstance,
-  bound: RunKey,
+  observed_fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance,
+  bound: std.types.RunKey,
 ) -> ProviderReadinessEvidenceInference {
   let claim = provider_ready_claim(provider: provider, bound: bound)
   let observation = observed_fact.value
@@ -300,9 +265,9 @@ fn provider_live_request_failed_inference(
 }
 
 fn provider_live_request_succeeded_inference(
-  observed_fact: RecordedFact<ProviderReadinessObservation>,
-  provider: ProviderInstance,
-  bound: RunKey,
+  observed_fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance,
+  bound: std.types.RunKey,
 ) -> ProviderReadinessEvidenceInference {
   let claim = provider_ready_claim(provider: provider, bound: bound)
   let observation = observed_fact.value
@@ -332,7 +297,7 @@ fn provider_live_request_succeeded_inference(
 }
 
 fn provider_readiness_fact_claim(
-  fact: RecordedFact<ProviderReadinessObservation>,
+  fact: std.claim_evidence.RecordedFact<ProviderReadinessObservation>,
   claim: ProviderReadinessClaim,
 ) -> Bool {
   fact.value.provider == claim.subject
@@ -342,25 +307,25 @@ fn provider_readiness_fact_claim(
 }
 
 fn provider_readiness_rule_claim(
-  rule: InferenceRuleId,
+  rule: std.claim_evidence.InferenceRuleId,
   claim: ProviderReadinessClaim,
 ) -> Bool {
   (rule == "provider-login-status-records-credential-only"
-      && claim.proposition == ProviderCredentialsRecordedUnverified)
+      && claim.proposition == extdeps.llm.cli_lifecycle.ProviderCredentialsRecordedUnverified)
     || ((rule == "provider-live-request-refresh-refusal"
         || rule == "provider-live-request-succeeded")
-      && claim.proposition == ProviderAuthenticated)
+      && claim.proposition == extdeps.llm.cli_lifecycle.ProviderAuthenticated)
 }
 
 fn provider_readiness_authority_claim(
-  authority: ExternalAuthority,
+  authority: extdeps.external_authority.ExternalAuthority,
   _: ProviderReadinessClaim,
 ) -> Bool {
-  authority == codex_cli_auth_external_authority
+  authority == extdeps.llm.cli_lifecycle.codex_cli_auth_external_authority
 }
 
 fn provider_readiness_provenance_claim(
-  provenance: EvidenceProvenance,
+  provenance: std.claim_evidence.EvidenceProvenance,
   _: ProviderReadinessClaim,
 ) -> Bool {
   provenance.agent == "codex-cli"
@@ -375,20 +340,20 @@ fn provider_readiness_provenance_claim(
 }
 
 fn provider_readiness_freshness_claim(
-  freshness: EvidenceFreshness<ProviderReadinessClaim>,
+  freshness: std.claim_evidence.EvidenceFreshness<ProviderReadinessClaim>,
   claim: ProviderReadinessClaim,
 ) -> Bool {
   freshness.maximum_conclusion == claim
 }
 
 fn provider_readiness_fidelity_claim(
-  fidelity: EvidenceFidelity<ProviderReadiness>,
+  fidelity: std.claim_evidence.EvidenceFidelity<extdeps.llm.cli_lifecycle.ProviderReadiness>,
   _: ProviderReadinessClaim,
 ) -> Bool {
   match fidelity.boundary {
-    ProviderCredentialsRecordedUnverified => fidelity.losses.length() == 2
-    ProviderAuthenticated => fidelity.losses.length() == 0
-    ProviderRefreshFailed { reason: _ } => fidelity.losses.length() == 0
+    extdeps.llm.cli_lifecycle.ProviderCredentialsRecordedUnverified => fidelity.losses.length() == 2
+    extdeps.llm.cli_lifecycle.ProviderAuthenticated => fidelity.losses.length() == 0
+    extdeps.llm.cli_lifecycle.ProviderRefreshFailed { reason: _ } => fidelity.losses.length() == 0
     ProviderReadinessUnobserved { reason: _ } => false
     ProviderExecutableMissing => false
     ProviderVersionDrift { observed: _, expected: _ } => false
@@ -402,20 +367,20 @@ fn provider_readiness_fidelity_claim(
 }
 
 fn provider_readiness_independence_claim(
-  probe: ReadBackProbe,
+  probe: gunbc.readback_independence.ReadBackProbe,
   _: ProviderReadinessClaim,
-  _: EvidenceDirection,
+  _: std.claim_evidence.EvidenceDirection,
 ) -> Bool {
-  readback_probe_is_independent(p: probe)
+  gunbc.readback_independence.readback_probe_is_independent(p: probe)
 }
 
 fn provider_readiness_link_relation(
   link: ProviderReadinessEvidenceLink,
   claim: ProviderReadinessClaim,
 ) -> Bool {
-  let supports = evidence_direction_fold(
+  let supports = std.claim_evidence.evidence_direction_fold(
     direction: link.direction,
-    fold: EvidenceDirectionFold {
+    fold: std.claim_evidence.EvidenceDirectionFold {
       supports: true,
       challenges: false,
     },
@@ -428,7 +393,7 @@ fn provider_readiness_link_relation(
           provider: link.fact.value.provider,
           bound: link.fact.value.bound,
         )
-        && link.fidelity.boundary == ProviderCredentialsRecordedUnverified
+        && link.fidelity.boundary == extdeps.llm.cli_lifecycle.ProviderCredentialsRecordedUnverified
     ProviderLiveRefreshRefused { reason } =>
       !supports
         && link.inference_rule == "provider-live-request-refresh-refusal"
@@ -436,7 +401,7 @@ fn provider_readiness_link_relation(
           provider: link.fact.value.provider,
           bound: link.fact.value.bound,
         )
-        && link.fidelity.boundary == ProviderRefreshFailed { reason: reason }
+        && link.fidelity.boundary == extdeps.llm.cli_lifecycle.ProviderRefreshFailed { reason: reason }
     ProviderLiveModelResponseReceived { response: _ } =>
       supports
         && link.inference_rule == "provider-live-request-succeeded"
@@ -444,7 +409,7 @@ fn provider_readiness_link_relation(
           provider: link.fact.value.provider,
           bound: link.fact.value.bound,
         )
-        && link.fidelity.boundary == ProviderAuthenticated
+        && link.fidelity.boundary == extdeps.llm.cli_lifecycle.ProviderAuthenticated
     ProviderLoginCredentialAbsent { response: _ } => false
     ProviderLoginStatusUnrecognized { response: _ } => false
     ProviderLiveRequestRefused { reason: _ } => false
@@ -452,8 +417,8 @@ fn provider_readiness_link_relation(
 }
 
 fn provider_readiness_evidence_admission_policy(
-) -> EvidenceAdmissionPolicy<ProviderReadinessObservation, ProviderReadinessClaim, ExternalAuthority, ProviderReadiness, ReadBackProbe> {
-  EvidenceAdmissionPolicy {
+) -> std.claim_evidence.EvidenceAdmissionPolicy<ProviderReadinessObservation, ProviderReadinessClaim, extdeps.external_authority.ExternalAuthority, extdeps.llm.cli_lifecycle.ProviderReadiness, gunbc.readback_independence.ReadBackProbe> {
+  std.claim_evidence.EvidenceAdmissionPolicy {
     fact_claim: provider_readiness_fact_claim,
     inference_rule_claim: provider_readiness_rule_claim,
     authority_claim: provider_readiness_authority_claim,

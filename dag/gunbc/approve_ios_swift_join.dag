@@ -1,17 +1,5 @@
 module gunbc.approve_ios_swift_join
 
-import std.types { String, List, Bool, Set }
-import std.roster_frontier { FrontierRow, FrontierSubject, PathSubject, DeclSubject }
-import gunbc.approve_ios_app { approve_ios_retained_swift_rows }
-import gunbc.generated_artifact_registry { generated_artifact_registry }
-import gunbc.generated_artifact { artifact_path }
-
-// THE COMPLETENESS JOIN FOR THE SWIFT UNDER apps/approve-ios. Every .swift path in a supplied tree
-// listing must be exactly one of a registered generated artifact (printed and drift-gated) or a
-// typed retained row (gunbc.approve_ios_app approve_ios_retained_swift_rows). A path in neither is a
-// Swift file nothing refuses an edit to and nothing names; a path in both has two authorities.
-// The listing is a SUPPLIED value: the join discriminates at one interface (gunbc.design_argument::witness_one_interface); the route that
-// produces a real listing is observed by gunbc.approve_ios_swift_join_live approve_ios_swift_join_live_report, which the merge path cannot execute (gunbc.guarantee_stall approve_ios_swift_join_live_off_the_merge_path_stall).
 
 type SwiftJoinFinding
   = SwiftFileUnaccounted { path: String }
@@ -23,28 +11,26 @@ fn is_approve_ios_swift(path: String) -> Bool {
   starts_with(s: path, prefix: approve_ios_swift_root) && ends_with(s: path, suffix: ".swift")
 }
 
-fn retained_row_path(row: FrontierRow) -> List<String> {
+fn retained_row_path(row: std.roster_frontier.FrontierRow) -> std.types.List<String> {
   match row.subject {
-    PathSubject { path: p } => [p]
-    DeclSubject { ref: _ } => []
+    std.roster_frontier.PathSubject { path: p } => [p]
+    std.roster_frontier.DeclSubject { ref: _ } => []
   }
 }
 
-fn retained_swift_paths() -> List<String> {
-  flat_map(approve_ios_retained_swift_rows, r => retained_row_path(row: r))
+fn retained_swift_paths() -> std.types.List<String> {
+  flat_map(gunbc.approve_ios_app.approve_ios_retained_swift_rows, r => retained_row_path(row: r))
 }
 
-fn registered_artifact_paths() -> List<String> {
-  map(generated_artifact_registry, a => artifact_path(a: a))
+fn registered_artifact_paths() -> std.types.List<String> {
+  map(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact.artifact_path(a: a))
 }
 
-// MEMBERSHIP IS A Set, built once per join: contains over a list inside the per-path fold is
-// quadratic in the tree (gunbc.design_argument::how_to_work bare-minimum cost).
-fn path_set(paths: List<String>) -> Set<String> {
+fn path_set(paths: std.types.List<String>) -> std.types.Set<String> {
   fold(paths, init: empty_set(), f: (acc, p) => set_insert(acc, p))
 }
 
-fn swift_join_findings(tree: List<String>, registered: Set<String>, retained: Set<String>) -> List<SwiftJoinFinding> {
+fn swift_join_findings(tree: std.types.List<String>, registered: std.types.Set<String>, retained: std.types.Set<String>) -> std.types.List<SwiftJoinFinding> {
   flat_map(filter(tree, p => is_approve_ios_swift(path: p)), p => {
     let in_registry = set_contains(registered, p)
     let in_retained = set_contains(retained, p)
@@ -58,6 +44,6 @@ fn swift_join_findings(tree: List<String>, registered: Set<String>, retained: Se
   })
 }
 
-fn swift_join_is_clean(tree: List<String>) -> Bool {
+fn swift_join_is_clean(tree: std.types.List<String>) -> Bool {
   length(swift_join_findings(tree: tree, registered: path_set(paths: registered_artifact_paths()), retained: path_set(paths: retained_swift_paths()))) == 0
 }

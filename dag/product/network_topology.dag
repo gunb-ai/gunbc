@@ -1,10 +1,5 @@
 module product.network_topology
 
-import product.placement_supply { PhysicalAssetIdentity }
-import product.host_identity { HostIdentity }
-import std.measure { Bandwidth }
-import std.types { NonEmptyStr, Bool, List }
-import std.cache_interface { ReadLatencyClass }
 
 type NetworkLocality =
     Loopback
@@ -22,8 +17,8 @@ type NetworkEgressClass =
   | Unrestricted
 type NetworkInterface {
   addressability: NetworkAddressability
-  bandwidth: Bandwidth?
-  latency_class: ReadLatencyClass?
+  bandwidth: std.measure.Bandwidth?
+  latency_class: std.cache_interface.ReadLatencyClass?
   locality: NetworkLocality
 }
 
@@ -43,47 +38,28 @@ type NetworkReachabilityZone =
   | TailscaleMesh
 
 type NetworkSegment {
-  cidr: NonEmptyStr
-  gateway: NonEmptyStr?
+  cidr: std.types.NonEmptyStr
+  gateway: std.types.NonEmptyStr?
   locality: NetworkLocality
 }
 
-// WHAT THE ENDPOINT IS AN ADDRESS *OF*, AS A CLOSED CHOICE RATHER THAN A BAG OF OPTIONALS.
-//
-// This field was `host: HostIdentity?`, which could name a host and nothing else. That was adequate
-// while every endpoint was a host or the gateway, and it broke the moment an appliance arrived: the
-// printer endpoint had to carry `host: none` and bind to its PhysicalAsset through the LABEL STRING
-// alone. review 59815 named that correctly -- a string leaf hiding a named part, with the endpoint
-// free to drift from the asset it is supposed to address, and the binding living nowhere the
-// compiler can see.
-//
-// The repair is not a second optional beside the first. `host: HostIdentity?` plus
-// `asset: PhysicalAssetIdentity?` would make two states writable that mean nothing -- both present,
-// and both absent -- so validation would have to forbid what construction can simply not offer. A
-// closed coproduct makes the subject exactly one thing, and gunbc.design_argument::guarantee_ladder prefers construction
-// over the check.
-//
-// THE THIRD ARM IS NOT A NULL. The operator's LAN gateway is a real device at a real address for
-// which this repository holds no inventory row, and that is a different fact from "this endpoint
-// addresses nothing". Naming it Unregistered keeps it distinguishable and leaves it fillable: the
-// day the router gets a PhysicalAsset row, the arm changes and nothing else does.
 type NetworkEndpointSubject
-  = EndpointHost { host: HostIdentity }
-  | EndpointAsset { asset: PhysicalAssetIdentity }
+  = EndpointHost { host: product.host_identity.HostIdentity }
+  | EndpointAsset { asset: product.placement_supply.PhysicalAssetIdentity }
   | EndpointSubjectUnregistered
 
 type NetworkEndpoint {
-  label: NonEmptyStr
+  label: std.types.NonEmptyStr
   subject: NetworkEndpointSubject
-  address: NonEmptyStr
+  address: std.types.NonEmptyStr
   role: NetworkAttachmentRole
   locality: NetworkLocality
 }
 
 type NetworkTopology {
-  tailnet_domain: NonEmptyStr?
-  segments: List<NetworkSegment>
-  endpoints: List<NetworkEndpoint>
+  tailnet_domain: std.types.NonEmptyStr?
+  segments: std.types.List<NetworkSegment>
+  endpoints: std.types.List<NetworkEndpoint>
 }
 
 fn network_reachability(

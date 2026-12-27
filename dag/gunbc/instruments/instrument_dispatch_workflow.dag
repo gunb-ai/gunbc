@@ -1,180 +1,28 @@
 module gunbc.instruments.instrument_dispatch_workflow
 
-import gunbc.ci.workflow_artifact_upload { workflow_artifact_upload_with, AbsenceRefused }
-import std.types { Bool, Int, List, String }
-import std.algebra { list_append, list_map, length }
-import std.optional { Present }
-import v2.std.diagnostic { Outcome, Accepted, Rejected, bind_outcome, outcome_accepted, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, diagnostics_reason_lexemes }
-import v2.std.node { Node }
-import extdeps.bazel.label { Label, render_label }
-import extdeps.languages.yaml.types { yaml_string, yaml_int, kv }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, yaml_emit_refusal_text }
-import extdeps.languages.yaml.gha_workflow { project_workflow_to_yaml }
-import extdeps.github.expressions {
-  ExpressionTemplate, LiteralText, Interpolation, ContextAccess, Github, Inputs,
-  Expression, FunctionCall, FromJSON, StringLiteral, Equals, LogicalAnd, LogicalOr,
-  serialize_template, interpolate, runner_temp,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.github.actions {
-  Workflow, Job, Step, RunStep, UsesStep, Bash, max_job_timeout_minutes, WorkflowTrigger,
-  WorkflowDispatch, DispatchInput, InputChoice,
-  WorkflowPermissions, PermRead, ConcurrencySpec, ConcurrencyMappingQueueMax, QueueMaxCancelInProgressFalse,
-  RunnerSpec, SelfHosted, RunsOnExpression,
-}
-import extdeps.languages.json.emit { json_str_list }
-import gunbc.action_use_admission {
-  upload_artifact_action,
-  admit_workflow_checkout_refs, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason,
-  admit_workflow_action_uses, WorkflowActionUsesAdmitted, WorkflowActionUsesRefused,
-  workflow_action_uses_refusal_reason,
-}
-import gunbc.toolchain_home_standing {
-  admit_workflow_toolchain_homes, WorkflowToolchainHomesAdmitted, WorkflowToolchainHomeRefused,
-  toolchain_home_refusal_reason,
-}
-import gunbc.ci.ci_runner_target { gunbc_ci_selected_runner_spec, ci_runner_target_ram_speed_budget, selected_ci_runner_target }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_hosted_build_prelude_bound_steps }
-import gunbc.witness.witness_floor_workflow { witness_toolchain_homes_isolated_guard_step }
-import gunbc.instrument_targets {
-  dag_emit_real_grammar_round_trips_label, self_host_behavioral_equivalence_label,
-  self_host_frontier_label, compute_run_unit_cold_label, compute_run_unit_sccache_probe_label, compute_run_unit_cold_same_path_label, compute_wrong_capture_label, compute_dependency_wrong_capture_label, instrument_targets,
-  known_red_derivation_label, router_proxy_falsifier_label, serving_benchmark_run_label,
-  roster_import_sweep_controls_label, roster_import_sweep_real_route_label, credential_acquisition_systemd_rows_label,
-  native_serve_roadmap_label,
-}
-import gunbc.instruments.compute_run_unit_cold { compute_run_unit_cold_job_memory_demand }
-import gunbc.instruments.serving_benchmark_run { serving_benchmark_run_plan }
-import gunbc.runner.runner_registration_labels { gunbc_gpu_docker_label }
-import gunbc.runner.runner_slot_allocation { runner_host_label, runner_label_set_union }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_word_lit, bash_build_word_var, bash_build_word_concat_from_nodes,
-  bash_build_assign_lit, bash_build_assign_var, bash_build_or_else,
-  bash_build_command_from_lits, bash_build_command_with_words,
-  bash_build_test_bracket, bash_build_word_exit_status,
-  bash_build_with_redir_to_file, bash_build_with_redir_stderr_to_file,
-  bash_build_with_redir, bash_build_word_cmdsubst, bash_build_pipe, bash_build_and_then, bash_build_assign,
-  bash_build_exit, bash_build_if_from_stmts, bash_build_subshell_from_stmts,
-}
-import extdeps.rust.cargo { cargo_default_release_dir_rel }
-import gunbc.ci.ci_yaml_validate { ci_yml_parses }
-import gunbc.generated_artifact { InstrumentDispatchYamlArtifact, artifact_path }
-import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
-
-// ONE OPERATOR-DISPATCHED RUN OF ONE ROSTERED INSTRUMENT, ON THE FLEET, AND NOTHING ELSE.
-//
-// WHY IT EXISTS (operator ruling 2026-10-02). `gunbc test <label>` is the door to every instrument, but
-// some subjects emit and build the whole compiler closure and then read the whole corpus, which no
-// session container or free remote runner can hold within its limits -- the D13 dependency-demand
-// census is the case that forced this, and joins the label list with its instrument row (gunbc#12992). The witnesses lanes carry fixed instruments on every pull request; this workflow carries
-// none on any event. It is dispatched by hand at the head under test (`gh workflow run
-// instrument-dispatch.yml --ref <branch> -f label=<label>`), so a change that needs an instrument's
-// verdict at its own head -- D13's row-deletion change, which must execute the census at the tree it
-// merges -- gets that run, and the run's artifact is what it cites.
-//
-// THE OPERATOR'S CONDITIONS, EACH HELD BY CONSTRUCTION HERE:
-//   - workflow_dispatch is the ONLY trigger: `on` below has one arm, and nothing schedules, pushes or
-//     reviews into it, so it costs the fleet nothing until someone asks.
-//   - the input is a CLOSED choice over rostered labels: instrument_dispatch_labels names labels from
-//     gunbc.instrument_targets, never a free string, and the input reaches the script only through the
-//     step environment, never by interpolation into the script text.
-//   - an explicit timeout, and a concurrency group so dispatches queue rather than stack on the
-//     shared pool. QUEUE, AND NOT DROP: see instrument_dispatch_concurrency.
-//   - contents: read and nothing else; no token is written to and none is persisted by the checkout.
-//   - the run's revision, run id and the instrument's own output and exit are uploaded as an artifact,
-//     seeded under RUNNER_TEMP before the fallible prelude so every termination uploads one.
-//
-// THE PRELUDE IS gunbc.witness.compiler_gate_workflow's HOSTED BUILD PRELUDE, NOT A COPY OF IT: checkout,
-// isolated toolchain homes, the pinned toolchain and the `gunbc` build are the steps emit-build already
-// runs to reach `gunbc test`, so the two cannot disagree about how the door is built.
 
 data instrument_dispatch_workflow_name: String = "instrument-dispatch"
 
-// ONE RUN AT A TIME PER MEASUREMENT, AND NO DISPATCH DROPPED. Two superseded conditions live in this
-// paragraph and neither is deleted, because both are load-bearing history for the shape chosen here.
-// (1) The group used to be the BARE SCALAR form. Under it GitHub keeps ONE pending run per group and
-// cancels the one already waiting when another arrives, with no signal to the lane that dispatched it:
-// on 2026-10-03 a queued behavioral-equivalence run (37114501769) was cancelled before it started
-// because another lane dispatched a different instrument ninety minutes later, and its owner learned of
-// it only by reading the run list. A dispatched run is a receipt someone is waiting on, so losing one
-// silently is a fail-open. queue: max with cancel-in-progress: false keeps every pending run and still
-// serializes -- that part of the operator's condition is held unchanged.
-// (2) The group then became ONE NAME FOR EVERY LABEL ('instrument-dispatch-queued'), on the reading
-// that any instrument running on the pool at the same time as another is the stacking the condition
-// forbids. The operator superseded that reading on 2026-10-20 for the Charter 4 measurement queues:
-// instruments are independent measurements, and putting every one of them behind one global slot made
-// a lane wait behind an unrelated instrument's 4-hour timeout. The group is now keyed PER DISPATCH --
-// ref plus label -- so one label on one ref still cannot run twice while unrelated measurements
-// proceed. The bound that replaces the global one is per-(ref,label), which is what the witness holds.
-// THE MIGRATION OVERLAP, DECLARED RATHER THAN HIDDEN. Concurrency is read from the workflow AT THE
-// DISPATCHING REF (the finding recorded below, from the 2026-10-03 triple cancellation), so an old ref
-// still dispatching the pre-fix global group can neither be cancelled by nor cancel a per-dispatch
-// group, and during the transition one run of each form can overlap. The bound is the same one the
-// cancellation fix carried: main carries the new form, and refs cut before this commit keep the old
-// group until they are rebased. That overlap is bounded in TIME (stale refs age out) and is strictly
-// narrower than what it replaces, which was permanent global serialization.
-//
-// THE GROUP IS NOT THE WORKFLOW'S NAME, AND THAT IS THE SECOND HALF OF THE REPAIR. Concurrency is read
-// from the workflow at the DISPATCHING ref, and one scalar-form dispatch cancels every pending run in
-// its group whatever form those runs were dispatched with: the same day, three queue-max runs
-// (37121808798, 37121810538, 37121812254) waited together for 88 minutes and were then all cancelled
-// within three seconds by a dispatch from a ref still carrying `concurrency: instrument-dispatch`
-// (37126626593). So the queue-max form protects a queue only from dispatches that also carry it, and
-// every branch cut before this change still names the old group. Naming a group no pre-fix ref names
-// puts those dispatches out of reach of this queue.
-//
-// WHAT THAT COSTS, BOUNDED. A pre-fix ref's dispatch runs in the OLD global group, so it cannot be
-// cancelled by this queue and cannot cancel it. Under the single global group that overlap was at most
-// ONE extra concurrent run; keying per dispatch widens the bound to one old-form run per (ref, label)
-// still dispatching from a pre-fix ref, because the old group no longer contains those runs together.
-// It dissolves when no pre-fix ref dispatches, which follows from the default branch carrying this form
-// and from stale refs ageing out. The relaxation is therefore bounded in TIME and in the number of
-// stale refs, not permanent. WHAT THE OLD GROUP NEVER DID, AND SO LOSING IT COSTS NOTHING: it did not
-// isolate one run from another. Isolation on the shared self-hosted pool is the SLOT's job --
-// gunbc.runner.runner_slot_desired declares the per-slot shape and gunbc.host.memory_envelope enforces
-// it (memory.high throttles early, memory.max refuses late, MemorySwapMax 0 refuses an overrun instead
-// of paging it) -- which is the operator's ruling on this change, recorded verbatim in the provenance
-// of gunbc.design_ruling instrument_measurement_queues_run_in_parallel. No row here claims to bound how
-// many instrument runs occupy the pool at once, and none is owed: the guarantee that protects the
-// required lane is the cgroup, and the guard step above reads exactly that.
-
-// THE DISPATCH KEY. The label input name is defined here, ABOVE the group expression that reads it,
-// so this file keeps its existing property of containing no forward reference.
 data instrument_dispatch_label_input: String = "label"
 
-// The group's fixed head. Kept separate from the key parts so the witness can assert the head, the
-// ref part and the label part independently, and so no consumer has to re-derive the prefix.
 data instrument_dispatch_group_prefix: String = "instrument-dispatch"
 
-// ONE GROUP PER (REF, LABEL), TYPED THROUGH THE GITHUB-EXPRESSION MODEL. Both dynamic parts are
-// ContextAccess interpolations over the contexts GitHub allows at workflow level (github, inputs,
-// vars -- extdeps.github.actions documents the restriction), and the separator is a LiteralText
-// hyphen. The ${{ }} medium is produced only by extdeps.github.expressions serialize_template, so
-// no expression syntax exists as string fragments in this model (the typed-template rule). The
-// sibling string-fragment sites this replaced -- the label display/if values, the runner.temp
-// upload path, and the heal_workflow group/env reads -- are converted through the same carrier in
-// this PR (review 85263, gunbc.design_argument::root_generalization: the same rule at sibling sites). Fragment sites in
-// other models (fleet_*, runner_*, witness_floor, compiler_gate, heal_publisher) are pre-existing
-// main-side debt of the same kind, untouched here and named for routing, not permission to repeat.
-data instrument_dispatch_concurrency_group_template: ExpressionTemplate = {
+data instrument_dispatch_concurrency_group_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    LiteralText { text: instrument_dispatch_group_prefix },
-    LiteralText { text: "-" },
-    Interpolation { expression: ContextAccess { context: Github, path: ["ref"] } },
-    LiteralText { text: "-" },
-    Interpolation { expression: ContextAccess { context: Inputs, path: [instrument_dispatch_label_input] } }
+    extdeps.github.expressions.LiteralText { text: instrument_dispatch_group_prefix },
+    extdeps.github.expressions.LiteralText { text: "-" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["ref"] } },
+    extdeps.github.expressions.LiteralText { text: "-" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: [instrument_dispatch_label_input] } }
   ]
 }
 
 data instrument_dispatch_concurrency_group: String =
-  serialize_template(template: instrument_dispatch_concurrency_group_template)
+  extdeps.github.expressions.serialize_template(template: instrument_dispatch_concurrency_group_template)
 
-data instrument_dispatch_concurrency: ConcurrencySpec = ConcurrencyMappingQueueMax {
+data instrument_dispatch_concurrency: extdeps.github.actions.ConcurrencySpec = extdeps.github.actions.ConcurrencyMappingQueueMax {
   group: instrument_dispatch_concurrency_group,
-  cancel_in_progress: Present { value: QueueMaxCancelInProgressFalse }
+  cancel_in_progress: std.optional.Present { value: extdeps.github.actions.QueueMaxCancelInProgressFalse }
 }
 
 data instrument_dispatch_job_id: String = "instrument"
@@ -186,205 +34,122 @@ data instrument_dispatch_artifact_name: String = "instrument-dispatch-receipt"
 
 data instrument_dispatch_retention_days: Int = 30
 
-// A bound, not a budget: the census emits and builds the compiler closure (about 35 minutes measured on
-// emit-build) and then reads the whole corpus; a timeout that cut an honest run would turn its verdict
-// into silence.
-// The bound is the platform ceiling while the census walk cost is unexplained: raising it past that
-// is not available, and the interim's terms are the typed row below, not this note.
-data instrument_dispatch_timeout_minutes: Int = max_job_timeout_minutes
+data instrument_dispatch_timeout_minutes: Int = extdeps.github.actions.max_job_timeout_minutes
 
-data instrument_dispatch_timeout_interim_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: a whole-pool dispatched instrument completes on the fleet inside the prior 240-minute dispatch bound once work item adhoc-c80c93d2-2b4 removes its walk cost (the dependency-demand-census this bound was raised for has since been retired, so the evidence now comes from a remaining whole-tree label); instrument_dispatch_timeout_minutes then returns to that bound. Raised to the extdeps.github.actions max_job_timeout_minutes ceiling under operator escalation msg_283bef99 (approved 2026-10-23) because the census was cut at the bound with no output (instrument-dispatch runs 39876983534, 39922406221, 39924275418, 39924278017) while completing on faster runners (39525096386, 39769560992, 39876986306). Binds to a DeclarationRef when that fix names the declaration it adds or retires.")
+data instrument_dispatch_timeout_interim_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: a whole-pool dispatched instrument completes on the fleet inside the prior 240-minute dispatch bound once work item adhoc-c80c93d2-2b4 removes its walk cost (the dependency-demand-census this bound was raised for has since been retired, so the evidence now comes from a remaining whole-tree label); instrument_dispatch_timeout_minutes then returns to that bound. Raised to the extdeps.github.actions max_job_timeout_minutes ceiling under operator escalation msg_283bef99 (approved 2026-10-23) because the census was cut at the bound with no output (instrument-dispatch runs 39876983534, 39922406221, 39924275418, 39924278017) while completing on faster runners (39525096386, 39769560992, 39876986306). Binds to a DeclarationRef when that fix names the declaration it adds or retires.")
 
-// THE DISPATCHABLE LABELS: instruments whose subject is too large for any per-change lane and is run
-// on purpose. The round-trip battery is the first (its own row says it is run by name, not a merge
-// gate). Each is a row of gunbc.instrument_targets (instrument_dispatch_labels_are_rostered), and
-// adding one is a row here. The self-host behavioral-equivalence receipt series is the second: one
-// emitted crate built per roster module exceeds the free remote runner's one-hour cap, and its
-// receipt is taken on purpose (gunbc.self_host_behavioral_equivalence_receipt), never per change.
-// The type-declaration-use census (the nominal-type plan's M0) is another: it emits and builds the
-// compiler, then resolves and infers the whole corpus, past any per-change lane and the same hour cap.
-// The native refusal census is another: `census-infer` emits and builds the compiler closure and then
-// resolves and infers every indexed module, which outlives the free remote runner's one-hour cap twice
-// over, and its saved whole-tree receipt is what the frontier root ranking and the census lane's step D
-// read. A dispatchable label is on-demand only; it
-// adds no job to any per-change workflow.
-fn instrument_dispatch_labels() -> List<Label> {
+fn instrument_dispatch_labels() -> std.types.List<extdeps.bazel.label.Label> {
   [
-    dag_emit_real_grammar_round_trips_label(), self_host_behavioral_equivalence_label(), self_host_frontier_label(),
-    compute_run_unit_cold_label(), compute_run_unit_sccache_probe_label(), compute_run_unit_cold_same_path_label(), compute_wrong_capture_label(),
-    compute_dependency_wrong_capture_label(),
-    // The known-red derivation is dispatchable for the same reason the whole-tree censuses are: its
-    // subject is every claim the wet lane schedules, resolved through the compiler, and it is run on
-    // purpose to print the list -- never as a merge gate. A row, not a job: no per-change workflow
-    // gains it (instrument_dispatch_labels_are_rostered keeps it honest against gunbc.instrument_targets).
-    known_red_derivation_label(),
-    // The roster-reach inhabitance walk is the pairing claim of the roster-token witness: hours of interpreter time
-    // over the runner and fleet pool, so it is run on purpose on the fleet and never as a merge gate.
-    // The router proxy falsifier needs a docker daemon, which no per-change lane declares; it is run on
-    // the fleet at the head of the change that cites it (plan gunbc.plans.fabric_serving_router, S1b).
-    router_proxy_falsifier_label(),
-    // One serving-benchmark run needs the cell's GPUs and a GPU-capable docker daemon, which no per-change
-    // lane declares; it is dispatched on the fleet when the cell's operator books the window.
-    serving_benchmark_run_label(),
-    // The import sweep's controls (v2.workflow.roster_import_sweep roster_controls_report) run the sweep's fixture controls
-    // in the interpreter, past the free remote runner's cap; a fixture run, so it carries no memory row.
-    roster_import_sweep_controls_label(),
-    // The real route behind those controls' supplied inputs (v2.workflow.roster_import_sweep
-    // roster_import_sweep_real_route_inhabitance): it reads and normalizes real std sources, so it runs where the controls do.
-    roster_import_sweep_real_route_label(),
-    // The credential acquisition rows that start transient units through `systemd-run --user`: no session container or
-    // remote build runner has a user manager, so they run on a fleet runner on purpose; a fixture run, no memory row.
-    credential_acquisition_systemd_rows_label(),
-    // The roadmap dashboard served natively (roadmap node demand-serve-program-image, Route B) needs a
-    // fleet runner to emit+build the NativeIngressDriver program and drive it over real TCP, which no
-    // per-change lane does; dispatched on purpose on the change's head. A row, not a job.
-    native_serve_roadmap_label(),
+    gunbc.instrument_targets.dag_emit_real_grammar_round_trips_label(), gunbc.instrument_targets.self_host_behavioral_equivalence_label(), gunbc.instrument_targets.self_host_frontier_label(),
+    gunbc.instrument_targets.compute_run_unit_cold_label(), gunbc.instrument_targets.compute_run_unit_sccache_probe_label(), gunbc.instrument_targets.compute_run_unit_cold_same_path_label(), gunbc.instrument_targets.compute_wrong_capture_label(),
+    gunbc.instrument_targets.compute_dependency_wrong_capture_label(),
+    gunbc.instrument_targets.known_red_derivation_label(),
+    gunbc.instrument_targets.router_proxy_falsifier_label(),
+    gunbc.instrument_targets.serving_benchmark_run_label(),
+    gunbc.instrument_targets.roster_import_sweep_controls_label(),
+    gunbc.instrument_targets.roster_import_sweep_real_route_label(),
+    gunbc.instrument_targets.credential_acquisition_systemd_rows_label(),
+    gunbc.instrument_targets.native_serve_roadmap_label(),
   ]
 }
 
-fn instrument_dispatch_label_options() -> List<String> {
-  list_map(xs: instrument_dispatch_labels(), f: fn(l) { render_label(l: l) })
+fn instrument_dispatch_label_options() -> std.types.List<String> {
+  std.algebra.list_map(xs: instrument_dispatch_labels(), f: fn(l) { extdeps.bazel.label.render_label(l: l) })
 }
 
 fn instrument_dispatch_labels_are_rostered() -> Bool {
-  let rostered = list_map(xs: instrument_targets(), f: fn(l) { render_label(l: l) })
-  length(xs: filter(xs: instrument_dispatch_label_options(), predicate: fn(o) {
-    length(xs: filter(xs: rostered, predicate: fn(r) { r == o })) == 0
+  let rostered = std.algebra.list_map(xs: gunbc.instrument_targets.instrument_targets(), f: fn(l) { extdeps.bazel.label.render_label(l: l) })
+  std.algebra.length(xs: filter(xs: instrument_dispatch_label_options(), predicate: fn(o) {
+    std.algebra.length(xs: filter(xs: rostered, predicate: fn(r) { r == o })) == 0
   })) == 0
 }
 
-// THE MEMORY A DISPATCHED SUBJECT NEEDS IS A DECLARED FACT OF ITS LABEL, NOT A FACT OF WHICHEVER HOST
-// PICKS THE JOB UP (follow-up to gunbc#13141). A whole-tree census held run 37119024146 on srv1 because
-// that slot's cgroup happened to admit it; nothing said it needed to. Each row here names a label and
-// the memory its run must be granted, and the requirement is held twice from this one row:
-//   - at GENERATION, against the selected runner target's memory regime
-//     (gunbc.ci.ci_runner_target ci_runner_target_ram_speed_budget -- the existing vocabulary, so a
-//     runner switch that cannot hold a row refuses the workflow instead of emitting it);
-//   - at RUN TIME, by a guard step bound to that label which reads the job's effective memory bound
-//     (the least numeric memory.high/memory.max on its cgroup path, and MemTotal) and refuses before
-//     the prelude spends anything, so an under-provisioned runner stops loudly rather than OOM-killing
-//     the instrument at hour two.
-// The demand is per label, not one job-wide number: a gate sized for the largest subject refuses every
-// smaller one (gunbc.recurring_failure_mode a_gate_sized_for_the_largest_subject_refuses_every_smaller_one).
-// A label with no row carries no memory wall; the rows cover the whole-tree instruments, which are the
-// subjects whose demand scales with the corpus.
 type InstrumentDispatchMemoryDemand {
-  label: Label
-  demand: ByteSize
+  label: extdeps.bazel.label.Label
+  demand: std.measure.ByteSize
 }
 
-// 20 GiB: an explicit policy budget for a whole-tree pass (about 20GB, gunbc#13141 and the follow-up
-// that raised this row), sized under the fleet slot's memory.high so the selected target admits it.
-data instrument_dispatch_whole_tree_memory_demand: ByteSize = byte_size(21474836480)
+data instrument_dispatch_whole_tree_memory_demand: std.measure.ByteSize = std.measure.byte_size(21474836480)
 
-// Derived from gunbc.instruments.compute_run_unit_cold compute_run_unit_cold_job_memory_demand:
-// unit grant plus declared launcher headroom. Not a second literal
-// (gunbc.design_argument::single_authority meaning fork).
-data instrument_dispatch_compute_run_unit_cold_memory_demand: ByteSize = compute_run_unit_cold_job_memory_demand()
+data instrument_dispatch_compute_run_unit_cold_memory_demand: std.measure.ByteSize = gunbc.instruments.compute_run_unit_cold.compute_run_unit_cold_job_memory_demand()
 
-fn instrument_dispatch_memory_demands() -> List<InstrumentDispatchMemoryDemand> {
+fn instrument_dispatch_memory_demands() -> std.types.List<InstrumentDispatchMemoryDemand> {
   [
-    InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
-    InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_same_path_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
-    InstrumentDispatchMemoryDemand { label: compute_wrong_capture_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
-    // The dependency arm is the same subject at the same price: two clean release builds of the
-    // same work_default_build() operation and two captures. It shares the compute row, not the
-    // whole-tree row (gunbc.design_argument::single_authority meaning fork).
-    InstrumentDispatchMemoryDemand { label: compute_dependency_wrong_capture_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
-    InstrumentDispatchMemoryDemand { label: self_host_frontier_label(), demand: instrument_dispatch_whole_tree_memory_demand },
-    // The known-red derivation's subject is the whole corpus resolved claim by claim: the same price
-    // class as the whole-tree censuses, and it shares their row rather than inventing a number of its
-    // own (gunbc.design_argument::single_authority meaning fork). Its own receipt: a pooled 502-claim wet child peaked at 9.1 GiB
-    // VmHWM and a per-entry claim_batch shard at 8.7 GiB, on top of the instrument host's resolve.
-    InstrumentDispatchMemoryDemand { label: known_red_derivation_label(), demand: instrument_dispatch_whole_tree_memory_demand },
-    // One fn_arrow_decl_facts_live pass over the pool plus the resolve of ci_spec's closure: measured RSS 12-13.6 GB
-    // on srv1 (sleek-owl-397, 2026-10-22), the whole-tree row's class, not a number of its own (gunbc.design_argument::single_authority).
+    InstrumentDispatchMemoryDemand { label: gunbc.instrument_targets.compute_run_unit_cold_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
+    InstrumentDispatchMemoryDemand { label: gunbc.instrument_targets.compute_run_unit_cold_same_path_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
+    InstrumentDispatchMemoryDemand { label: gunbc.instrument_targets.compute_wrong_capture_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
+    InstrumentDispatchMemoryDemand { label: gunbc.instrument_targets.compute_dependency_wrong_capture_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
+    InstrumentDispatchMemoryDemand { label: gunbc.instrument_targets.self_host_frontier_label(), demand: instrument_dispatch_whole_tree_memory_demand },
+    InstrumentDispatchMemoryDemand { label: gunbc.instrument_targets.known_red_derivation_label(), demand: instrument_dispatch_whole_tree_memory_demand },
   ]
 }
 
-fn instrument_dispatch_memory_demands_fit(demands: List<InstrumentDispatchMemoryDemand>, budget: ByteSize) -> Bool {
-  length(xs: filter(xs: demands, predicate: fn(d) { byte_size_count(b: d.demand) > byte_size_count(b: budget) })) == 0
+fn instrument_dispatch_memory_demands_fit(demands: std.types.List<InstrumentDispatchMemoryDemand>, budget: std.measure.ByteSize) -> Bool {
+  std.algebra.length(xs: filter(xs: demands, predicate: fn(d) { std.measure.byte_size_count(b: d.demand) > std.measure.byte_size_count(b: budget) })) == 0
 }
 
 fn instrument_dispatch_memory_demands_fit_selected_target() -> Bool {
-  instrument_dispatch_memory_demands_fit(demands: instrument_dispatch_memory_demands(), budget: ci_runner_target_ram_speed_budget(target: selected_ci_runner_target()))
+  instrument_dispatch_memory_demands_fit(demands: instrument_dispatch_memory_demands(), budget: gunbc.ci.ci_runner_target.ci_runner_target_ram_speed_budget(target: gunbc.ci.ci_runner_target.selected_ci_runner_target()))
 }
 
 fn instrument_dispatch_memory_demands_are_dispatchable() -> Bool {
-  instrument_dispatch_labels_are_dispatchable(labels: list_map(xs: instrument_dispatch_memory_demands(), f: fn(d) { d.label }))
+  instrument_dispatch_labels_are_dispatchable(labels: std.algebra.list_map(xs: instrument_dispatch_memory_demands(), f: fn(d) { d.label }))
 }
 
-// A ROW KEYED BY A LABEL THE WORKFLOW CANNOT DISPATCH is a requirement nothing reads, so every per-label
-// row family (the memory demands above, the runner requirements below) is held to the dispatch options
-// through this one check.
-fn instrument_dispatch_labels_are_dispatchable(labels: List<Label>) -> Bool {
+fn instrument_dispatch_labels_are_dispatchable(labels: std.types.List<extdeps.bazel.label.Label>) -> Bool {
   let options = instrument_dispatch_label_options()
-  length(xs: filter(xs: labels, predicate: fn(l) {
-    length(xs: filter(xs: options, predicate: fn(o) { o == render_label(l: l) })) == 0
+  std.algebra.length(xs: filter(xs: labels, predicate: fn(l) {
+    std.algebra.length(xs: filter(xs: options, predicate: fn(o) { o == extdeps.bazel.label.render_label(l: l) })) == 0
   })) == 0
 }
 
-// THE RUNNER A DISPATCHED SUBJECT NEEDS BEYOND THE POOL'S LABELS IS A DECLARED FACT OF ITS LABEL, like its
-// memory. Most instruments run on any slot of the pool; a few need a capability only some slots carry, and
-// dispatching one of them onto a slot without it answers exit 2 (no observation) after the run has queued,
-// built and spent the slot. The row narrows the selector instead, so such a run waits for a slot that
-// carries every label it names. GitHub admits a runner holding ALL the labels runs-on names (the AND
-// semantics cited at extdeps.github.actions RunnerSpec), so a row's labels are added to the pool's, never
-// substituted for them, and a slot lacking the capability is never selected. A label with no row runs on
-// the pool as before.
 type InstrumentDispatchRunnerRequirement {
-  label: Label
-  runner_labels: List<String>
+  label: extdeps.bazel.label.Label
+  runner_labels: std.types.List<String>
 }
 
-// The serving benchmark needs a GPU-capable docker daemon the job user owns (gunbc.runner.runner_registration_labels
-// gunbc_gpu_docker_label, granted only where gunbc.runner.runner_gpu_container_toolchain reads all four arms back)
-// on the host its cell plan names. The host is read from the instrument's own plan, so moving the benchmark to
-// another cell moves the dispatch with it.
-fn instrument_dispatch_runner_requirements() -> List<InstrumentDispatchRunnerRequirement> {
-  [
-    InstrumentDispatchRunnerRequirement {
-      label: serving_benchmark_run_label(),
-      runner_labels: [gunbc_gpu_docker_label, runner_host_label(host: serving_benchmark_run_plan.host)],
-    },
-  ]
-}
-
-fn instrument_dispatch_runner_requirements_are_dispatchable() -> Bool {
-  instrument_dispatch_labels_are_dispatchable(labels: list_map(xs: instrument_dispatch_runner_requirements(), f: fn(r) { r.label }))
-}
-
-// A requirement narrows a SELF-HOSTED label set. Under a hosted runner target there are no labels to add a
-// capability to, so a requirement row cannot be honored and the workflow is refused rather than emitted
-// with the requirement silently dropped.
-fn instrument_dispatch_runner_requirements_are_realizable() -> Bool {
-  match gunbc_ci_selected_runner_spec() {
-    SelfHosted { labels: _ } => true
-    _ => length(xs: instrument_dispatch_runner_requirements()) == 0
+fn instrument_dispatch_runner_requirements() -> std.types.List<InstrumentDispatchRunnerRequirement> {
+  match gunbc.runner.runner_machine_name.runner_host_label(host: gunbc.instruments.serving_benchmark_run.serving_benchmark_run_plan.host) {
+    std.optional.Absent => []
+    std.optional.Present { value: name } => [
+      InstrumentDispatchRunnerRequirement {
+        label: gunbc.instrument_targets.serving_benchmark_run_label(),
+        runner_labels: [gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label, name],
+      },
+    ]
   }
 }
 
-fn instrument_dispatch_runner_labels_json(labels: List<String>) -> Expression {
-  FunctionCall { function: FromJSON, args: [StringLiteral { value: json_str_list(items: labels) }] }
+fn instrument_dispatch_runner_requirements_are_dispatchable() -> Bool {
+  count(instrument_dispatch_runner_requirements()) > 0
+    && instrument_dispatch_labels_are_dispatchable(labels: std.algebra.list_map(xs: instrument_dispatch_runner_requirements(), f: fn(r) { r.label }))
 }
 
-// THE JOB'S RUNNER: the pool's spec when no row exists; otherwise one runs-on expression that selects, for
-// the dispatched label, the pool's labels joined with that row's, and the pool's labels for every other
-// label. The selector is built as a typed expression (extdeps.github.expressions), not spelled as text.
-fn instrument_dispatch_runner() -> RunnerSpec {
-  let pool = gunbc_ci_selected_runner_spec()
+fn instrument_dispatch_runner_requirements_are_realizable() -> Bool {
+  match gunbc.ci.ci_runner_target.gunbc_ci_selected_runner_spec() {
+    extdeps.github.actions.SelfHosted { labels: _ } => true
+    _ => std.algebra.length(xs: instrument_dispatch_runner_requirements()) == 0
+  }
+}
+
+fn instrument_dispatch_runner_labels_json(labels: std.types.List<String>) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.FromJSON, args: [extdeps.github.expressions.StringLiteral { value: extdeps.languages.json.emit.json_str_list(items: labels) }] }
+}
+
+fn instrument_dispatch_runner() -> extdeps.github.actions.RunnerSpec {
+  let pool = gunbc.ci.ci_runner_target.gunbc_ci_selected_runner_spec()
   match pool {
-    SelfHosted { labels: base } =>
-      if length(xs: instrument_dispatch_runner_requirements()) == 0 { pool } else {
-        RunsOnExpression {
-          expression: interpolate(expression: fold(reverse(instrument_dispatch_runner_requirements()), init: instrument_dispatch_runner_labels_json(labels: base), f: (acc, r) =>
-            LogicalOr {
-              left: LogicalAnd {
-                left: Equals {
-                  left: ContextAccess { context: Inputs, path: [instrument_dispatch_label_input] },
-                  right: StringLiteral { value: render_label(l: r.label) },
+    extdeps.github.actions.SelfHosted { labels: base } =>
+      if std.algebra.length(xs: instrument_dispatch_runner_requirements()) == 0 { pool } else {
+        extdeps.github.actions.RunsOnExpression {
+          expression: extdeps.github.expressions.interpolate(expression: fold(reverse(instrument_dispatch_runner_requirements()), init: instrument_dispatch_runner_labels_json(labels: base), f: (acc, r) =>
+            extdeps.github.expressions.LogicalOr {
+              left: extdeps.github.expressions.LogicalAnd {
+                left: extdeps.github.expressions.Equals {
+                  left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: [instrument_dispatch_label_input] },
+                  right: extdeps.github.expressions.StringLiteral { value: extdeps.bazel.label.render_label(l: r.label) },
                 },
-                right: instrument_dispatch_runner_labels_json(labels: runner_label_set_union(a: base, b: r.runner_labels)),
+                right: instrument_dispatch_runner_labels_json(labels: gunbc.runner.runner_slot_allocation.runner_label_set_union(a: base, b: r.runner_labels)),
               },
               right: acc,
             })),
@@ -394,205 +159,179 @@ fn instrument_dispatch_runner() -> RunnerSpec {
   }
 }
 
-// THE GUARD IS ONE SCRIPT, EMITTED THROUGH v2.workflow.bash_emit LIKE ITS SIBLINGS; each declared row
-// binds it to a label and hands it the row's byte count through the step environment, so the number has
-// one home (the row) and the script one emission. It refuses when the machine's memory (free -b) or a
-// numeric memory.high / memory.max on the job's own cgroup is below the requirement, and it PRINTS the
-// job's memory.swap.max next to the bounds it already prints. The swap bound is printed before the
-// refusal leg that will use it is armed, because the leg changes what every dispatch does and must be
-// written against the live slot, not against the declared one: with the fleet's declared shape
-// memory_swap_max = 0 (gunbc.runner.runner_slot_desired, realized as MemorySwapMax=0 by
-// gunbc.runner.runner_revision_job_launch) an overrun is an OOM refusal, while a drifted drop-in that
-// permits swap turns the same overrun into silent memory.high throttling inside a green run -- the
-// failure class the envelope exists to make loud. A bound set only on an ANCESTOR cgroup of the step
-// is not read: bash_emit carries no loop to walk the path, and the runner's bound sits on the runner
-// unit's own cgroup, which its steps inherit.
-fn instrument_dispatch_memory_refusal(source: String) -> List<Node> {
+fn instrument_dispatch_memory_refusal(source: String) -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_with_redir(
-      inner: bash_build_command_with_words(words: [
-        bash_build_word_lit(text: "echo"),
-        bash_build_word_concat_from_nodes(parts: [
-          bash_build_word_lit(text: "::error::InstrumentMemoryBudgetUnmet label="),
-          bash_build_word_var(name: "INSTRUMENT_LABEL"),
-          bash_build_word_lit(text: join([" ", source, "="], "")),
-          bash_build_word_var(name: source),
-          bash_build_word_lit(text: " required="),
-          bash_build_word_var(name: "REQUIRED_MEMORY_BYTES"),
-          bash_build_word_lit(text: " -- this runner cannot hold the dispatched subject (gunbc.instruments.instrument_dispatch_workflow instrument_dispatch_memory_demands)"),
+    v2.extdeps.languages.bash_build.bash_build_with_redir(
+      inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+        v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "::error::InstrumentMemoryBudgetUnmet label="),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "INSTRUMENT_LABEL"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: join([" ", source, "="], "")),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: source),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: " required="),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "REQUIRED_MEMORY_BYTES"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: " -- this runner cannot hold the dispatched subject (gunbc.instruments.instrument_dispatch_workflow instrument_dispatch_memory_demands)"),
         ]),
       ]),
       redir: ^bash_production_fold_redir_stdout_to_stderr,
     ),
-    bash_build_exit(code: "1"),
+    v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
   ]
 }
 
-fn instrument_dispatch_cgroup_read(file: String) -> Node {
-  bash_build_word_cmdsubst(body: bash_build_or_else(
-    left: bash_build_with_redir(
-      inner: bash_build_command_with_words(words: [
-        bash_build_word_lit(text: "cat"),
-        bash_build_word_concat_from_nodes(parts: [
-          bash_build_word_lit(text: "/sys/fs/cgroup"),
-          bash_build_word_var(name: "cg"),
-          bash_build_word_lit(text: join(["/", file], "")),
+fn instrument_dispatch_cgroup_read(file: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_with_redir(
+      inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "cat"),
+        v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/sys/fs/cgroup"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "cg"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: join(["/", file], "")),
         ]),
       ]),
       redir: ^bash_production_fold_redir_stderr_null,
     ),
-    right: bash_build_command_from_lits(lits: ["echo", "max"]),
+    right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "max"]),
   ))
 }
 
-fn instrument_dispatch_below_required(var: String) -> Node {
-  bash_build_test_bracket(words: [bash_build_word_var(name: var), bash_build_word_lit(text: "-lt"), bash_build_word_var(name: "REQUIRED_MEMORY_BYTES")], spelling: BracketQuoted)
+fn instrument_dispatch_below_required(var: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: var), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-lt"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "REQUIRED_MEMORY_BYTES")], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
 }
 
-fn instrument_dispatch_cgroup_bound_below_required(var: String) -> Node {
-  bash_build_and_then(
-    left: bash_build_test_bracket(words: [bash_build_word_var(name: var), bash_build_word_lit(text: "!="), bash_build_word_lit(text: "max")], spelling: BracketQuoted),
+fn instrument_dispatch_cgroup_bound_below_required(var: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_and_then(
+    left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: var), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "max")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
     right: instrument_dispatch_below_required(var: var),
   )
 }
 
-fn instrument_dispatch_memory_guard_statements() -> List<Node> {
+fn instrument_dispatch_memory_guard_statements() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_assign(name: "machine", value: bash_build_word_cmdsubst(body: bash_build_pipe(
-      left: bash_build_pipe(
-        left: bash_build_pipe(left: bash_build_command_from_lits(lits: ["free", "-b"]), right: bash_build_command_from_lits(lits: ["grep", "^Mem:"])),
-        right: bash_build_command_from_lits(lits: ["tr", "-s", " "]),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "machine", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_pipe(
+      left: v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: v2.extdeps.languages.bash_build.bash_build_pipe(left: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["free", "-b"]), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["grep", "^Mem:"])),
+        right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["tr", "-s", " "]),
       ),
-      right: bash_build_command_from_lits(lits: ["cut", "-d", " ", "-f", "2"]),
+      right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["cut", "-d", " ", "-f", "2"]),
     ))),
-    bash_build_assign(name: "cg", value: bash_build_word_cmdsubst(body: bash_build_pipe(
-      left: bash_build_command_from_lits(lits: ["cut", "-d", ":", "-f", "3", "/proc/self/cgroup"]),
-      right: bash_build_command_from_lits(lits: ["head", "-n", "1"]),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "cg", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_pipe(
+      left: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["cut", "-d", ":", "-f", "3", "/proc/self/cgroup"]),
+      right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["head", "-n", "1"]),
     ))),
-    bash_build_assign(name: "memory_high", value: instrument_dispatch_cgroup_read(file: "memory.high")),
-    bash_build_assign(name: "memory_max", value: instrument_dispatch_cgroup_read(file: "memory.max")),
-    bash_build_assign(name: "memory_swap_max", value: instrument_dispatch_cgroup_read(file: "memory.swap.max")),
-    bash_build_command_with_words(words: [
-      bash_build_word_lit(text: "echo"),
-      bash_build_word_concat_from_nodes(parts: [
-        bash_build_word_lit(text: "instrument memory: machine="),
-        bash_build_word_var(name: "machine"),
-        bash_build_word_lit(text: " cgroup="),
-        bash_build_word_var(name: "cg"),
-        bash_build_word_lit(text: " memory.high="),
-        bash_build_word_var(name: "memory_high"),
-        bash_build_word_lit(text: " memory.max="),
-        bash_build_word_var(name: "memory_max"),
-        bash_build_word_lit(text: " memory.swap.max="),
-        bash_build_word_var(name: "memory_swap_max"),
-        bash_build_word_lit(text: " required="),
-        bash_build_word_var(name: "REQUIRED_MEMORY_BYTES"),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "memory_high", value: instrument_dispatch_cgroup_read(file: "memory.high")),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "memory_max", value: instrument_dispatch_cgroup_read(file: "memory.max")),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "memory_swap_max", value: instrument_dispatch_cgroup_read(file: "memory.swap.max")),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+      v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "instrument memory: machine="),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "machine"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " cgroup="),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "cg"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " memory.high="),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "memory_high"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " memory.max="),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "memory_max"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " memory.swap.max="),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "memory_swap_max"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " required="),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "REQUIRED_MEMORY_BYTES"),
       ]),
     ]),
-    bash_build_if_from_stmts(cond: instrument_dispatch_below_required(var: "machine"), then_stmts: instrument_dispatch_memory_refusal(source: "machine")),
-    bash_build_if_from_stmts(cond: instrument_dispatch_cgroup_bound_below_required(var: "memory_high"), then_stmts: instrument_dispatch_memory_refusal(source: "memory_high")),
-    bash_build_if_from_stmts(cond: instrument_dispatch_cgroup_bound_below_required(var: "memory_max"), then_stmts: instrument_dispatch_memory_refusal(source: "memory_max")),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: instrument_dispatch_below_required(var: "machine"), then_stmts: instrument_dispatch_memory_refusal(source: "machine")),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: instrument_dispatch_cgroup_bound_below_required(var: "memory_high"), then_stmts: instrument_dispatch_memory_refusal(source: "memory_high")),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: instrument_dispatch_cgroup_bound_below_required(var: "memory_max"), then_stmts: instrument_dispatch_memory_refusal(source: "memory_max")),
   ]
 }
 
-fn instrument_dispatch_memory_guard_script() -> Outcome<String> {
-  bash_emit_stmts(statements: instrument_dispatch_memory_guard_statements(), set_e: true)
+fn instrument_dispatch_memory_guard_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: instrument_dispatch_memory_guard_statements(), set_e: true)
 }
 
-fn instrument_dispatch_memory_guard_step(d: InstrumentDispatchMemoryDemand, guard: String) -> Step {
-  RunStep {
-    name: Present { value: join(["Require the declared memory for ", render_label(l: d.label)], "") },
+fn instrument_dispatch_memory_guard_step(d: InstrumentDispatchMemoryDemand, guard: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: join(["Require the declared memory for ", extdeps.bazel.label.render_label(l: d.label)], "") },
     id: none,
     run: guard,
-    shell: Present { value: Bash },
-    env: Present {
+    shell: std.optional.Present { value: extdeps.github.actions.Bash },
+    env: std.optional.Present {
       value: [
-        kv(key: "INSTRUMENT_LABEL", value: yaml_string(s: instrument_dispatch_label_expression())),
-        kv(key: "REQUIRED_MEMORY_BYTES", value: yaml_string(s: to_string(byte_size_count(b: d.demand)))),
+        extdeps.languages.yaml.types.kv(key: "INSTRUMENT_LABEL", value: extdeps.languages.yaml.types.yaml_string(s: instrument_dispatch_label_expression())),
+        extdeps.languages.yaml.types.kv(key: "REQUIRED_MEMORY_BYTES", value: extdeps.languages.yaml.types.yaml_string(s: to_string(std.measure.byte_size_count(b: d.demand)))),
       ]
     },
     working_directory: none,
-    if_condition: Present { value: join(["inputs.", instrument_dispatch_label_input, " == '", render_label(l: d.label), "'"], "") },
+    if_condition: std.optional.Present { value: join(["inputs.", instrument_dispatch_label_input, " == '", extdeps.bazel.label.render_label(l: d.label), "'"], "") },
     continue_on_error: none,
     timeout_minutes: none,
   }
 }
 
-// THE LABEL READ AS AN EXPRESSION, NOT AS MEDIUM TEXT. Where the emitted step carries this value it
-// is a read of the dispatch's own label input; the ${{ }} spelling exists only in the carrier that
-// types it (extdeps.github.expressions interpolate). The witness asserts the input NAME, never the
-// fixed text of the medium.
 fn instrument_dispatch_label_expression() -> String {
-  interpolate(expression: ContextAccess { context: Inputs, path: [instrument_dispatch_label_input] })
+  extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: [instrument_dispatch_label_input] })
 }
 
-// THE RECEIPT LIVES UNDER RUNNER_TEMP, NOT THE CHECKOUT, so it exists before the checkout does: the
-// seed step that writes it runs first, and nothing the prelude does -- a failed checkout, toolchain
-// install or build -- can leave the always() upload with nothing to read (review of gunbc#12998).
-fn instrument_dispatch_dir_word() -> Node {
-  bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "RUNNER_TEMP"), bash_build_word_lit(text: join(["/", instrument_dispatch_directory], ""))])
+fn instrument_dispatch_dir_word() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "RUNNER_TEMP"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: join(["/", instrument_dispatch_directory], ""))])
 }
 
-fn instrument_dispatch_path_word(file: String) -> Node {
-  bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "RUNNER_TEMP"), bash_build_word_lit(text: join(["/", instrument_dispatch_directory, "/", file], ""))])
+fn instrument_dispatch_path_word(file: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "RUNNER_TEMP"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: join(["/", instrument_dispatch_directory, "/", file], ""))])
 }
 
-// THE UPLOAD PATH IS A TYPED TEMPLATE: the runner.temp read is a ContextAccess over the runner
-// context, the receipt directory a LiteralText, and only serialize_template spells the ${{ }}
-// medium (the same carrier as the dispatch group above; review 85263).
-data instrument_dispatch_upload_path_template: ExpressionTemplate = {
+data instrument_dispatch_upload_path_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    Interpolation { expression: runner_temp() },
-    LiteralText { text: join(["/", instrument_dispatch_directory], "") }
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_temp() },
+    extdeps.github.expressions.LiteralText { text: join(["/", instrument_dispatch_directory], "") }
   ]
 }
 
 fn instrument_dispatch_upload_path() -> String {
-  serialize_template(template: instrument_dispatch_upload_path_template)
+  extdeps.github.expressions.serialize_template(template: instrument_dispatch_upload_path_template)
 }
 
-fn instrument_dispatch_echo_to(words: List<Node>, file: String) -> Node {
-  bash_build_with_redir_to_file(
-    inner: bash_build_command_with_words(words: [bash_build_word_lit(text: "echo"), bash_build_word_concat_from_nodes(parts: words)]),
+fn instrument_dispatch_echo_to(words: std.types.List<v2.std.node.Node>, file: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: words)]),
     path: instrument_dispatch_path_word(file: file),
   )
 }
 
-// THE SEED: the receipt line, and placeholders the instrument step overwrites. A run that never reaches
-// the instrument uploads stdout, stderr and exit `not-started`, never an absent artifact and never
-// a fabricated exit code.
-fn instrument_dispatch_seed_statements() -> List<Node> {
+fn instrument_dispatch_seed_statements() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_command_with_words(words: [bash_build_word_lit(text: "mkdir"), bash_build_word_lit(text: "-p"), instrument_dispatch_dir_word()]),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "mkdir"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-p"), instrument_dispatch_dir_word()]),
     instrument_dispatch_echo_to(words: [
-      bash_build_word_lit(text: "instrument-dispatch label="),
-      bash_build_word_var(name: "INSTRUMENT_LABEL"),
-      bash_build_word_lit(text: " revision="),
-      bash_build_word_var(name: "GITHUB_SHA"),
-      bash_build_word_lit(text: " run="),
-      bash_build_word_var(name: "GITHUB_RUN_ID"),
-      bash_build_word_lit(text: " attempt="),
-      bash_build_word_var(name: "GITHUB_RUN_ATTEMPT"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "instrument-dispatch label="),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "INSTRUMENT_LABEL"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: " revision="),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_SHA"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: " run="),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_RUN_ID"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: " attempt="),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_RUN_ATTEMPT"),
     ], file: "receipt.txt"),
-    instrument_dispatch_echo_to(words: [bash_build_word_lit(text: "not-started")], file: "stdout.txt"),
-    instrument_dispatch_echo_to(words: [bash_build_word_lit(text: "not-started")], file: "stderr.txt"),
-    instrument_dispatch_echo_to(words: [bash_build_word_lit(text: "exit=not-started")], file: "exit.txt"),
+    instrument_dispatch_echo_to(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "not-started")], file: "stdout.txt"),
+    instrument_dispatch_echo_to(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "not-started")], file: "stderr.txt"),
+    instrument_dispatch_echo_to(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "exit=not-started")], file: "exit.txt"),
   ]
 }
 
-fn instrument_dispatch_seed_script() -> Outcome<String> {
-  bash_emit_stmts(statements: instrument_dispatch_seed_statements(), set_e: true)
+fn instrument_dispatch_seed_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: instrument_dispatch_seed_statements(), set_e: true)
 }
 
 data instrument_dispatch_seed_step_name: String = "Seed the run's receipt before anything that can fail"
 
-fn instrument_dispatch_seed_step(script: String) -> Step {
-  RunStep {
-    name: Present { value: instrument_dispatch_seed_step_name },
-    id: Present { value: "seed_receipt" },
+fn instrument_dispatch_seed_step(script: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: instrument_dispatch_seed_step_name },
+    id: std.optional.Present { value: "seed_receipt" },
     run: script,
-    shell: Present { value: Bash },
-    env: Present { value: [kv(key: "INSTRUMENT_LABEL", value: yaml_string(s: instrument_dispatch_label_expression()))] },
+    shell: std.optional.Present { value: extdeps.github.actions.Bash },
+    env: std.optional.Present { value: [extdeps.languages.yaml.types.kv(key: "INSTRUMENT_LABEL", value: extdeps.languages.yaml.types.yaml_string(s: instrument_dispatch_label_expression()))] },
     working_directory: none,
     if_condition: none,
     continue_on_error: none,
@@ -600,57 +339,49 @@ fn instrument_dispatch_seed_step(script: String) -> Step {
   }
 }
 
-// THE RUN SCRIPT. The seed step has already written the receipt; this overwrites the placeholders with
-// the instrument's stdout and stderr and its exit, and the step fails exactly when the instrument did
-// not hold. stderr reaches the log AS THE INSTRUMENT WRITES IT (tee into stderr.txt), so a multi-hour
-// census shows its per-module progress live and a cancelled run's stderr.txt and stdout.txt hold what
-// was written before the cancel for the always() upload; stdout is replayed after exit. pipefail makes
-// `status` the instrument's exit rather than tee's. stderr is captured, not left on the log alone:
-// `gunbc test` writes its verdict there on a non-zero exit, so a run that did not hold would otherwise
-// upload an empty stdout and keep its receipt only in the lossy job log.
-fn instrument_dispatch_statements() -> List<Node> {
+fn instrument_dispatch_statements() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_assign_lit(name: "status", text: "0"),
-    bash_build_command_with_words(words: [bash_build_word_lit(text: "set"), bash_build_word_lit(text: "-o"), bash_build_word_lit(text: "pipefail")]),
-    bash_build_or_else(
-      left: bash_build_pipe(
-        left: bash_build_with_redir(
-          inner: bash_build_subshell_from_stmts(stmts: [
-            bash_build_with_redir_to_file(
-              inner: bash_build_command_with_words(words: [
-                bash_build_word_lit(text: concat(cargo_default_release_dir_rel, "/gunbc")),
-                bash_build_word_lit(text: "test"),
-                bash_build_word_var(name: "INSTRUMENT_LABEL"),
+    v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "status", text: "0"),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "set"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-o"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "pipefail")]),
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+            v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+              inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+                v2.extdeps.languages.bash_build.bash_build_word_lit(text: concat(extdeps.rust.cargo.cargo_default_release_dir_rel, "/gunbc")),
+                v2.extdeps.languages.bash_build.bash_build_word_lit(text: "test"),
+                v2.extdeps.languages.bash_build.bash_build_word_var(name: "INSTRUMENT_LABEL"),
               ]),
               path: instrument_dispatch_path_word(file: "stdout.txt"),
             ),
           ]),
           redir: ^bash_production_fold_redir_stderr_to_stdout,
         ),
-        right: bash_build_with_redir(
-          inner: bash_build_command_with_words(words: [bash_build_word_lit(text: "tee"), instrument_dispatch_path_word(file: "stderr.txt")]),
+        right: v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "tee"), instrument_dispatch_path_word(file: "stderr.txt")]),
           redir: ^bash_production_fold_redir_stdout_to_stderr,
         ),
       ),
-      right: bash_build_assign(name: "status", value: bash_build_word_exit_status()),
+      right: v2.extdeps.languages.bash_build.bash_build_assign(name: "status", value: v2.extdeps.languages.bash_build.bash_build_word_exit_status()),
     ),
-    bash_build_command_with_words(words: [bash_build_word_lit(text: "cat"), instrument_dispatch_path_word(file: "stdout.txt")]),
-    instrument_dispatch_echo_to(words: [bash_build_word_lit(text: "exit="), bash_build_word_var(name: "status")], file: "exit.txt"),
-    bash_build_test_bracket(words: [bash_build_word_var(name: "status"), bash_build_word_lit(text: "="), bash_build_word_lit(text: "0")], spelling: BracketQuoted),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "cat"), instrument_dispatch_path_word(file: "stdout.txt")]),
+    instrument_dispatch_echo_to(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "exit="), v2.extdeps.languages.bash_build.bash_build_word_var(name: "status")], file: "exit.txt"),
+    v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "status"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "0")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
   ]
 }
 
-fn instrument_dispatch_script() -> Outcome<String> {
-  bash_emit_stmts(statements: instrument_dispatch_statements(), set_e: true)
+fn instrument_dispatch_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: instrument_dispatch_statements(), set_e: true)
 }
 
-fn instrument_dispatch_run_step(script: String) -> Step {
-  RunStep {
-    name: Present { value: "Run the dispatched instrument" },
-    id: Present { value: "instrument" },
+fn instrument_dispatch_run_step(script: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Run the dispatched instrument" },
+    id: std.optional.Present { value: "instrument" },
     run: script,
-    shell: Present { value: Bash },
-    env: Present { value: [kv(key: "INSTRUMENT_LABEL", value: yaml_string(s: instrument_dispatch_label_expression()))] },
+    shell: std.optional.Present { value: extdeps.github.actions.Bash },
+    env: std.optional.Present { value: [extdeps.languages.yaml.types.kv(key: "INSTRUMENT_LABEL", value: extdeps.languages.yaml.types.yaml_string(s: instrument_dispatch_label_expression()))] },
     working_directory: none,
     if_condition: none,
     continue_on_error: none,
@@ -658,48 +389,47 @@ fn instrument_dispatch_run_step(script: String) -> Step {
   }
 }
 
-// The receipt is uploaded on every termination: a did-not-hold run is exactly when it is wanted.
-fn instrument_dispatch_upload_step() -> Step {
-  UsesStep {
-    name: Present { value: "Upload the run's receipt and output" },
+fn instrument_dispatch_upload_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Upload the run's receipt and output" },
     id: none,
-    uses: upload_artifact_action,
-    with: Present {
-      value: workflow_artifact_upload_with(
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present {
+      value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
         name: instrument_dispatch_artifact_name,
         path: instrument_dispatch_upload_path(),
-        retention_days: Present { value: instrument_dispatch_retention_days },
+        retention_days: std.optional.Present { value: instrument_dispatch_retention_days },
         compression_level: none,
-        absence: AbsenceRefused,
+        absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
       )
     },
     env: none,
-    if_condition: Present { value: "always()" },
+    if_condition: std.optional.Present { value: "always()" },
     continue_on_error: none,
     timeout_minutes: none,
   }
 }
 
-fn instrument_dispatch_steps(seed: String, guard: String, script: String) -> Outcome<List<Step>> {
-  bind_outcome(
-    o: compiler_gate_hosted_build_prelude_bound_steps(),
+fn instrument_dispatch_steps(seed: String, guard: String, script: String) -> v2.std.diagnostic.Outcome<std.types.List<extdeps.github.actions.Step>> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.witness.compiler_gate_workflow.compiler_gate_hosted_build_prelude_bound_steps(),
     f: fn(prelude) {
-      outcome_accepted(value: list_append(
-      left: list_append(left: [instrument_dispatch_seed_step(script: seed)], right: list_map(xs: instrument_dispatch_memory_demands(), f: fn(d) { instrument_dispatch_memory_guard_step(d: d, guard: guard) })),
-      right: list_append(
-        left: list_map(xs: prelude, f: fn(b) { b.step }),
-        right: [witness_toolchain_homes_isolated_guard_step(), instrument_dispatch_run_step(script: script), instrument_dispatch_upload_step()],
+      v2.std.diagnostic.outcome_accepted(value: std.algebra.list_append(
+      left: std.algebra.list_append(left: [instrument_dispatch_seed_step(script: seed)], right: std.algebra.list_map(xs: instrument_dispatch_memory_demands(), f: fn(d) { instrument_dispatch_memory_guard_step(d: d, guard: guard) })),
+      right: std.algebra.list_append(
+        left: std.algebra.list_map(xs: prelude, f: fn(b) { b.step }),
+        right: [gunbc.witness.witness_floor_workflow.witness_toolchain_homes_isolated_guard_step(), instrument_dispatch_run_step(script: script), instrument_dispatch_upload_step()],
       ),
       ))
     }
   )
 }
 
-fn instrument_dispatch_job(seed: String, guard: String, script: String) -> Outcome<Job> {
-  bind_outcome(
+fn instrument_dispatch_job(seed: String, guard: String, script: String) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
     o: instrument_dispatch_steps(seed: seed, guard: guard, script: script),
     f: fn(steps) {
-      outcome_accepted(value: Job {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
       id: instrument_dispatch_job_id,
       name: none,
       runner: instrument_dispatch_runner(),
@@ -709,12 +439,12 @@ fn instrument_dispatch_job(seed: String, guard: String, script: String) -> Outco
       env: none,
       outputs: none,
       if_condition: none,
-      timeout_minutes: Present { value: instrument_dispatch_timeout_minutes },
+      timeout_minutes: std.optional.Present { value: instrument_dispatch_timeout_minutes },
       continue_on_error: none,
       concurrency: none,
-      permissions: Present {
-        value: WorkflowPermissions {
-          contents: Present { value: PermRead },
+      permissions: std.optional.Present {
+        value: extdeps.github.actions.WorkflowPermissions {
+          contents: std.optional.Present { value: extdeps.github.actions.PermRead },
           pull_requests: none,
           issues: none,
           actions: none,
@@ -727,40 +457,35 @@ fn instrument_dispatch_job(seed: String, guard: String, script: String) -> Outco
   )
 }
 
-// THE TRIGGER SET IS A MODULE-LEVEL CONSTANT that the Workflow constructor reads for its 'on'
-// field, so it cannot depend on the dispatched (seed, guard, script): "workflow_dispatch-only" — the
-// reason gunbc.runner.runner_fleet_job_timeout_census omits this workflow from the drain-bound
-// population — is then a property of this constant, read directly by the census discharge and its
-// witness, not a sampling over built workflows.
-fn instrument_dispatch_workflow_triggers() -> List<WorkflowTrigger> {
+fn instrument_dispatch_workflow_triggers() -> std.types.List<extdeps.github.actions.WorkflowTrigger> {
   [
-    WorkflowDispatch {
+    extdeps.github.actions.WorkflowDispatch {
       inputs: [
-        DispatchInput {
+        extdeps.github.actions.DispatchInput {
           name: instrument_dispatch_label_input,
-          description: Present { value: "The rostered instrument to run (gunbc.instrument_targets); the run executes `gunbc test <label>` at the dispatched ref." },
+          description: std.optional.Present { value: "The rostered instrument to run (gunbc.instrument_targets); the run executes `gunbc test <label>` at the dispatched ref." },
           required: true,
           default: none,
-          type: InputChoice { options: instrument_dispatch_label_options() },
+          type: extdeps.github.actions.InputChoice { options: instrument_dispatch_label_options() },
         },
       ]
     }
   ]
 }
 
-fn instrument_dispatch_workflow(seed: String, guard: String, script: String) -> Outcome<Workflow> {
-  bind_outcome(
-    o: sequence_outcome(xs: [instrument_dispatch_job(seed: seed, guard: guard, script: script)], policy: StageDiagnosticPolicy { accumulation: ShortCircuit }),
+fn instrument_dispatch_workflow(seed: String, guard: String, script: String) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Workflow> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.diagnostic.sequence_outcome(xs: [instrument_dispatch_job(seed: seed, guard: guard, script: script)], policy: v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }),
     f: fn(dispatch_jobs) {
-      outcome_accepted(value: Workflow {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Workflow {
       name: instrument_dispatch_workflow_name,
-      run_name: Present { value: join(["instrument-dispatch ", instrument_dispatch_label_expression()], "") },
+      run_name: std.optional.Present { value: join(["instrument-dispatch ", instrument_dispatch_label_expression()], "") },
       on: instrument_dispatch_workflow_triggers(),
-      concurrency: Present { value: instrument_dispatch_concurrency },
+      concurrency: std.optional.Present { value: instrument_dispatch_concurrency },
       env: none,
-      permissions: Present {
-        value: WorkflowPermissions {
-          contents: Present { value: PermRead },
+      permissions: std.optional.Present {
+        value: extdeps.github.actions.WorkflowPermissions {
+          contents: std.optional.Present { value: extdeps.github.actions.PermRead },
           pull_requests: none,
           issues: none,
           actions: none,
@@ -789,21 +514,21 @@ fn expected_instrument_dispatch_yml() -> InstrumentDispatchWorkflowGenerationOut
     InstrumentDispatchWorkflowGenerationRefused { reason: "gunbc.instruments.instrument_dispatch_workflow: a runner requirement adds labels to the self-hosted pool's selector, and the selected runner target (gunbc.ci.ci_runner_target selected_ci_runner_target) is not self-hosted, so the requirement cannot be honored" }
   } else if instrument_dispatch_labels_are_rostered() {
     match instrument_dispatch_seed_script() {
-      Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.Rejected { diagnostics: _ } =>
         InstrumentDispatchWorkflowGenerationRefused { reason: "gunbc.instruments.instrument_dispatch_workflow: v2.workflow.bash_emit refused the seed script, so no workflow is emitted" }
-      Accepted { value: seed, diagnostics: _ } =>
+      v2.std.diagnostic.Accepted { value: seed, diagnostics: _ } =>
         match instrument_dispatch_script() {
-          Rejected { diagnostics: _ } =>
+          v2.std.diagnostic.Rejected { diagnostics: _ } =>
             InstrumentDispatchWorkflowGenerationRefused { reason: "gunbc.instruments.instrument_dispatch_workflow: v2.workflow.bash_emit refused the run script, so no workflow is emitted" }
-          Accepted { value: script, diagnostics: _ } =>
+          v2.std.diagnostic.Accepted { value: script, diagnostics: _ } =>
             match instrument_dispatch_memory_guard_script() {
-              Rejected { diagnostics: _ } =>
+              v2.std.diagnostic.Rejected { diagnostics: _ } =>
                 InstrumentDispatchWorkflowGenerationRefused { reason: "gunbc.instruments.instrument_dispatch_workflow: v2.workflow.bash_emit refused the memory guard script, so no workflow is emitted" }
-              Accepted { value: guard, diagnostics: _ } =>
+              v2.std.diagnostic.Accepted { value: guard, diagnostics: _ } =>
                 match instrument_dispatch_workflow(seed: seed, guard: guard, script: script) {
-                  Rejected { diagnostics: d } =>
-                    InstrumentDispatchWorkflowGenerationRefused { reason: join(["gunbc.instruments.instrument_dispatch_workflow: an orchestration step refused to render, so no workflow yaml was emitted. Diagnostic: ", diagnostics_reason_lexemes(diagnostics: d)], "") }
-                  Accepted { value: wf } =>
+                  v2.std.diagnostic.Rejected { diagnostics: d } =>
+                    InstrumentDispatchWorkflowGenerationRefused { reason: join(["gunbc.instruments.instrument_dispatch_workflow: an orchestration step refused to render, so no workflow yaml was emitted. Diagnostic: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)], "") }
+                  v2.std.diagnostic.Accepted { value: wf } =>
                     expected_instrument_dispatch_yml_with(workflow: wf)
                 }
             }
@@ -814,45 +539,45 @@ fn expected_instrument_dispatch_yml() -> InstrumentDispatchWorkflowGenerationOut
   }
 }
 
-fn expected_instrument_dispatch_yml_with(workflow: Workflow) -> InstrumentDispatchWorkflowGenerationOutcome {
-  match admit_workflow_action_uses(workflow: workflow) {
-    WorkflowActionUsesRefused { refusals: rs } =>
-      InstrumentDispatchWorkflowGenerationRefused { reason: workflow_action_uses_refusal_reason(workflow_module: "gunbc.instruments.instrument_dispatch_workflow", refusals: rs) }
-    WorkflowActionUsesAdmitted =>
-      match admit_workflow_checkout_refs(workflow: workflow, declared: []) {
-        WorkflowCheckoutRefsRefused { refusals: crs } =>
-          InstrumentDispatchWorkflowGenerationRefused { reason: workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.instruments.instrument_dispatch_workflow", refusals: crs) }
-        WorkflowCheckoutRefsAdmitted =>
-          match admit_workflow_toolchain_homes(workflow: workflow) {
-            WorkflowToolchainHomesAdmitted =>
-              match emit_yaml(v: project_workflow_to_yaml(workflow: workflow)) {
-                EmittedYaml { text: t } => InstrumentDispatchWorkflowGenerated { content: t }
-                YamlEmitRefused { path: p, reason: r } =>
-                  InstrumentDispatchWorkflowGenerationRefused { reason: yaml_emit_refusal_text(module_path: "gunbc.instruments.instrument_dispatch_workflow", path: p, reason: r) }
+fn expected_instrument_dispatch_yml_with(workflow: extdeps.github.actions.Workflow) -> InstrumentDispatchWorkflowGenerationOutcome {
+  match gunbc.action_use_admission.admit_workflow_action_uses(workflow: workflow) {
+    gunbc.action_use_admission.WorkflowActionUsesRefused { refusals: rs } =>
+      InstrumentDispatchWorkflowGenerationRefused { reason: gunbc.action_use_admission.workflow_action_uses_refusal_reason(workflow_module: "gunbc.instruments.instrument_dispatch_workflow", refusals: rs) }
+    gunbc.action_use_admission.WorkflowActionUsesAdmitted =>
+      match gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: workflow, declared: []) {
+        gunbc.action_use_admission.WorkflowCheckoutRefsRefused { refusals: crs } =>
+          InstrumentDispatchWorkflowGenerationRefused { reason: gunbc.action_use_admission.workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.instruments.instrument_dispatch_workflow", refusals: crs) }
+        gunbc.action_use_admission.WorkflowCheckoutRefsAdmitted =>
+          match gunbc.toolchain_home_standing.admit_workflow_toolchain_homes(workflow: workflow) {
+            gunbc.toolchain_home_standing.WorkflowToolchainHomesAdmitted =>
+              match extdeps.languages.yaml.emit.emit_yaml(v: extdeps.languages.yaml.gha_workflow.project_workflow_to_yaml(workflow: workflow)) {
+                extdeps.languages.yaml.emit.EmittedYaml { text: t } => InstrumentDispatchWorkflowGenerated { content: t }
+                extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } =>
+                  InstrumentDispatchWorkflowGenerationRefused { reason: extdeps.languages.yaml.emit.yaml_emit_refusal_text(module_path: "gunbc.instruments.instrument_dispatch_workflow", path: p, reason: r) }
               }
-            WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
-              InstrumentDispatchWorkflowGenerationRefused { reason: toolchain_home_refusal_reason(job_id: j, refusal: r) }
+            gunbc.toolchain_home_standing.WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
+              InstrumentDispatchWorkflowGenerationRefused { reason: gunbc.toolchain_home_standing.toolchain_home_refusal_reason(job_id: j, refusal: r) }
           }
       }
   }
 }
 
-fn instrument_dispatch_yaml_artifact_generated() -> ArtifactGenerationOutcome {
+fn instrument_dispatch_yaml_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_instrument_dispatch_yml() {
-      InstrumentDispatchWorkflowGenerated { content } => ArtifactGenerated { content: content }
-      InstrumentDispatchWorkflowGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+      InstrumentDispatchWorkflowGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      InstrumentDispatchWorkflowGenerationRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-fn instrument_dispatch_yaml_artifact_extra_valid(_generated: ArtifactGenerationOutcome) -> Bool {
-  ci_yml_parses(path: artifact_path(a: InstrumentDispatchYamlArtifact))
+fn instrument_dispatch_yaml_artifact_extra_valid(_generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
+  gunbc.ci.ci_yaml_validate.ci_yml_parses(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.InstrumentDispatchYamlArtifact))
 }
 
-data instrument_dispatch_yaml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: InstrumentDispatchYamlArtifact,
+data instrument_dispatch_yaml_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.InstrumentDispatchYamlArtifact,
   generate: instrument_dispatch_yaml_artifact_generated,
   extra_valid: instrument_dispatch_yaml_artifact_extra_valid,
-  provenance: Present { value: GeneratedWorkflowProvenance {
+  provenance: std.optional.Present { value: gunbc.generated_artifact_production.GeneratedWorkflowProvenance {
     generator: "gunbc.instruments.instrument_dispatch_workflow expected_instrument_dispatch_yml",
     authority: "gunbc.instruments.instrument_dispatch_workflow instrument_dispatch_workflow",
   } },

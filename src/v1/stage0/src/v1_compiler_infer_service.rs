@@ -6,36 +6,22 @@ use self::CalleeEdgeDedup::*;
 use self::EffectIncompleteness::*;
 use self::ServiceEffectAnalysis::*;
 use self::ServiceEndpointSupply::*;
+pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
-pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::LitStr;
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::std_types::SourceSpan;
-use crate::v1_compiler_infer_items::ItemKind::*;
-pub use crate::v1_compiler_infer_items::{inferred_to_outputs, ItemInfo, ItemKind, TypedModule};
-pub use crate::v1_compiler_infer_types::{emit_map_has, nominal_type_ref, type_is_kernel_string};
+pub use crate::v1_compiler_infer_items::{ItemInfo, TypedModule};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CallSemantics::FunctionValueCallSemantics;
-use crate::v1_std_core::CallTargetIdentity::{
-    CallableTargetUndetermined, LocallyBoundCall, RuntimePrimitiveCall, SourceDeclarationCall,
-};
-use crate::v1_std_core::Cardinality::Required;
-use crate::v1_std_core::Connective::{Conj, NoConnective};
-use crate::v1_std_core::DeclarationMarker::Unmarked;
-use crate::v1_std_core::ExprData::{
-    ExprCall, ExprFieldAccess, ExprLiteral, ExprMethodCall, ExprVar, NoExprData,
-};
-use crate::v1_std_core::InferredNode::Resolved;
-use crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue;
-pub use crate::v1_std_core::VarBindingKind;
-use crate::v1_std_core::VarBindingKind::*;
+use crate::v1_std_core::CallSemantics::*;
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::DeclarationMarker::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::InferredNode::*;
+use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{
-    authored_name_at, call_semantics_target, callable_identity, expr_call_func_at,
-    expr_var_name_at, field_access_base, field_access_field_at, is_rest_transport, method_receiver,
-    no_span, param_node_name_at, param_node_type_expr, service_config_endpoint, unit_type,
-    CallSemantics, CallTargetIdentity, Cardinality, Connective, DeclarationMarker,
-    DeclaredCallableIdentity, ExprData, InferredNode, NewlineIndex, Node, ParsedModuleItemKind,
+    CallSemantics, Connective, DeclarationMarker, ExprData, InferredNode, NewlineIndex, Node,
+    ParsedModuleItemKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -51,15 +37,15 @@ pub struct UniqueAccum {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OpEntry {
     pub name: String,
-    pub outputs: Rc<Vec<Rc<Node>>>,
-    pub params: Rc<Vec<Rc<Node>>>,
+    pub outputs: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub rest: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ServiceMethodResult {
-    pub result_type: Rc<Node>,
-    pub op_params: Rc<Vec<Rc<Node>>>,
+    pub result_type: Rc<crate::v1_std_core::Node>,
+    pub op_params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub rest: bool,
 }
 
@@ -68,14 +54,13 @@ pub fn service_receiver_resolved_name(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match (*receiver.expr_data.clone()).clone() {
-        ExprData::ExprVar {
+        crate::v1_std_core::ExprData::ExprVar {
             binding_kind: Some(bk),
             ..
         } => match (*bk.clone()).clone() {
-            VarBindingKind::ServiceValueBinding => Some(crate::v1_std_core::expr_var_name_at(
-                receiver.clone(),
-                source_indices,
-            )),
+            crate::v1_std_core::VarBindingKind::ServiceValueBinding => Some(
+                crate::v1_std_core::expr_var_name_at(receiver.clone(), source_indices),
+            ),
             _ => std::option::Option::None,
         },
         _ => std::option::Option::None,
@@ -123,7 +108,7 @@ pub fn collect_typed_service_calls_into(
 ) -> Rc<UniqueAccum> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let this_acc = match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprMethodCall {
+            crate::v1_std_core::ExprData::ExprMethodCall {
                 method_semantics: _,
                 ..
             } => {
@@ -160,7 +145,7 @@ pub fn collect_typed_service_calls_into(
         };
         let result = texpr.children.clone().iter().cloned().fold(
             this_acc.clone(),
-            |a: Rc<UniqueAccum>, child: Rc<Node>| {
+            |a: Rc<UniqueAccum>, child: Rc<crate::v1_std_core::Node>| {
                 collect_typed_service_calls_into(child.clone(), a, source_indices.clone())
             },
         );
@@ -172,24 +157,24 @@ pub fn collect_typed_service_calls_into(
 #[serde(tag = "_variant")]
 pub enum CalleeEdge {
     ResolvedCallee {
-        identity: Rc<DeclaredCallableIdentity>,
-        call_site: Rc<SourceSpan>,
+        identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     PrimitiveCallee,
     FunctionValueCallee {
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     LocalBindingCallee {
         name: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     UnresolvedCallee {
         spelling: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
 }
 impl CalleeEdge {
-    pub fn call_site(&self) -> Rc<SourceSpan> {
+    pub fn call_site(&self) -> Rc<crate::std_types::SourceSpan> {
         match self {
             CalleeEdge::ResolvedCallee {
                 call_site: __val, ..
@@ -220,7 +205,7 @@ pub fn callee_edge_of_semantics(
     call_site: Rc<SourceSpan>,
 ) -> Rc<CalleeEdge> {
     match cs.clone().as_deref().cloned() {
-        Some(CallSemantics::FunctionValueCallSemantics) => {
+        Some(crate::v1_std_core::CallSemantics::FunctionValueCallSemantics) => {
             Rc::new(CalleeEdge::FunctionValueCallee {
                 call_site: call_site.clone(),
             })
@@ -230,25 +215,27 @@ pub fn callee_edge_of_semantics(
             call_site: call_site.clone(),
         }),
         _ => match (*crate::v1_std_core::call_semantics_target(cs.clone())).clone() {
-            CallTargetIdentity::SourceDeclarationCall {
+            crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
                 owner_module_path: owner,
                 decl_name: decl,
                 ..
             } => Rc::new(CalleeEdge::ResolvedCallee {
-                identity: Rc::new(DeclaredCallableIdentity {
+                identity: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                     owner_module_path: owner.clone(),
                     decl_name: decl.clone(),
                 }),
                 call_site: call_site.clone(),
             }),
-            CallTargetIdentity::RuntimePrimitiveCall { .. } => Rc::new(CalleeEdge::PrimitiveCallee),
-            CallTargetIdentity::LocallyBoundCall { name: n, .. } => {
+            crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { .. } => {
+                Rc::new(CalleeEdge::PrimitiveCallee)
+            }
+            crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: n, .. } => {
                 Rc::new(CalleeEdge::LocalBindingCallee {
                     name: n.clone(),
                     call_site: call_site.clone(),
                 })
             }
-            CallTargetIdentity::CallableTargetUndetermined => {
+            crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
                 Rc::new(CalleeEdge::UnresolvedCallee {
                     spelling: spelling.clone(),
                     call_site: call_site.clone(),
@@ -275,22 +262,32 @@ impl CalleeEdgeDedup {
 
 pub fn callee_edge_dedup_key(edge: Rc<CalleeEdge>) -> Rc<CalleeEdgeDedup> {
     match (*edge.clone()).clone() {
-        CalleeEdge::ResolvedCallee { identity, .. } => Rc::new(CalleeEdgeDedup::Tracked {
-            key: v1_rt::concat(
-                "d:".to_string(),
-                crate::v1_std_core::callable_identity(identity.clone()),
-            ),
-        }),
-        CalleeEdge::UnresolvedCallee { spelling, .. } => Rc::new(CalleeEdgeDedup::Tracked {
-            key: v1_rt::concat("u:".to_string(), spelling.clone()),
-        }),
-        CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(CalleeEdgeDedup::Tracked {
+        crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity, .. } => {
+            Rc::new(CalleeEdgeDedup::Tracked {
+                key: v1_rt::concat(
+                    "d:".to_string(),
+                    crate::v1_std_core::callable_identity(identity.clone()),
+                ),
+            })
+        }
+        crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { spelling, .. } => {
+            Rc::new(CalleeEdgeDedup::Tracked {
+                key: v1_rt::concat("u:".to_string(), spelling.clone()),
+            })
+        }
+        crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee {
+            call_site: _, ..
+        } => Rc::new(CalleeEdgeDedup::Tracked {
             key: "v:".to_string(),
         }),
-        CalleeEdge::LocalBindingCallee { name: n, .. } => Rc::new(CalleeEdgeDedup::Tracked {
-            key: v1_rt::concat("l:".to_string(), n.clone()),
-        }),
-        CalleeEdge::PrimitiveCallee => Rc::new(CalleeEdgeDedup::NotTracked),
+        crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { name: n, .. } => {
+            Rc::new(CalleeEdgeDedup::Tracked {
+                key: v1_rt::concat("l:".to_string(), n.clone()),
+            })
+        }
+        crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => {
+            Rc::new(CalleeEdgeDedup::NotTracked)
+        }
     }
 }
 
@@ -301,7 +298,7 @@ pub fn collect_callee_edges_into(
 ) -> Rc<CalleeAccum> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let this_acc = match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprCall {
+            crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => {
                 let edge = callee_edge_of_semantics(
@@ -310,8 +307,10 @@ pub fn collect_callee_edges_into(
                     texpr.span.clone(),
                 );
                 match (*callee_edge_dedup_key(edge.clone())).clone() {
-                    CalleeEdgeDedup::NotTracked => acc.clone(),
-                    CalleeEdgeDedup::Tracked { key: key, .. } => {
+                    crate::v1_compiler_infer_service::CalleeEdgeDedup::NotTracked => acc.clone(),
+                    crate::v1_compiler_infer_service::CalleeEdgeDedup::Tracked {
+                        key: key, ..
+                    } => {
                         if crate::v1_compiler_infer_types::emit_map_has(
                             acc.seen.clone(),
                             key.clone(),
@@ -330,7 +329,7 @@ pub fn collect_callee_edges_into(
         };
         let result = texpr.children.clone().iter().cloned().fold(
             this_acc.clone(),
-            |a: Rc<CalleeAccum>, child: Rc<Node>| {
+            |a: Rc<CalleeAccum>, child: Rc<crate::v1_std_core::Node>| {
                 collect_callee_edges_into(child.clone(), a, source_indices.clone())
             },
         );
@@ -357,7 +356,7 @@ pub fn collect_callee_edges(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ItemCallees {
-    pub item_identity: Rc<DeclaredCallableIdentity>,
+    pub item_identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
     pub has_body: bool,
     pub called: Rc<Vec<Rc<CalleeEdge>>>,
 }
@@ -373,7 +372,7 @@ pub fn item_callees_for(
     item: Rc<Node>,
 ) -> Rc<ItemCallees> {
     {
-        let item_identity = Rc::new(DeclaredCallableIdentity {
+        let item_identity = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
             owner_module_path: module_name.clone(),
             decl_name: crate::v1_std_core::authored_name_at(
                 m.type_env.source_indices.clone(),
@@ -432,135 +431,59 @@ pub fn expand_transitive_services_once(
     module_callees: Rc<Vec<Rc<ModuleCallees>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
 ) -> Rc<HashMap<String, Rc<ItemInfo>>> {
-    module_callees.iter().cloned().fold(
-        registry.clone(),
-        |reg: Rc<HashMap<String, Rc<ItemInfo>>>, m: Rc<ModuleCallees>| {
-            m.items.clone().iter().cloned().fold(
-                reg,
-                |reg2: Rc<HashMap<String, Rc<ItemInfo>>>, entry: Rc<ItemCallees>| {
-                    let item_identity = entry.item_identity.clone();
-                    match v1_rt::map_get(
-                        &reg2,
-                        crate::v1_std_core::callable_identity(item_identity.clone()),
-                    ) {
-                        Some(info) => {
-                            let has_no_body = !entry.has_body.clone();
-                            if has_no_body.clone() {
-                                reg2.clone()
-                            } else {
-                                {
-                                    let called = entry.called.clone();
-                                    let extra = Rc::new({
-                                        let mut __result = Vec::new();
-                                        for edge in called.iter().cloned() {
-                                            __result.extend(
-                                                (*match (*edge.clone()).clone() {
-                                                    CalleeEdge::ResolvedCallee {
-                                                        identity: callee_identity,
-                                                        ..
-                                                    } => match v1_rt::map_get(
-                                                        &reg2,
-                                                        crate::v1_std_core::callable_identity(
-                                                            callee_identity.clone(),
-                                                        ),
-                                                    ) {
-                                                        Some(callee_info) => {
-                                                            callee_info.service_names.clone()
-                                                        }
-                                                        std::option::Option::None => {
-                                                            Rc::new(vec![])
-                                                        }
-                                                    },
-                                                    CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
-                                                    CalleeEdge::FunctionValueCallee {
-                                                        call_site: _,
-                                                        ..
-                                                    } => Rc::new(vec![]),
-                                                    CalleeEdge::LocalBindingCallee { .. } => {
-                                                        Rc::new(vec![])
-                                                    }
-                                                    CalleeEdge::UnresolvedCallee { .. } => {
-                                                        Rc::new(vec![])
-                                                    }
-                                                })
-                                                .iter()
-                                                .cloned(),
-                                            );
-                                        }
-                                        __result
-                                    });
-                                    let seeded = Rc::new(UniqueAccum {
-                                        seen: info.service_names.clone().iter().cloned().fold(
-                                            v1_rt::rc_empty_map::<String, bool>(),
-                                            |seen: Rc<HashMap<String, bool>>, svc: String| {
-                                                v1_rt::rc_map_insert(seen, svc.clone(), true)
-                                            },
-                                        ),
-                                        result: info.service_names.clone(),
-                                    });
-                                    let merged = extra
-                                        .iter()
-                                        .cloned()
-                                        .fold(
-                                            seeded.clone(),
-                                            |acc: Rc<UniqueAccum>, svc: String| {
-                                                if crate::v1_compiler_infer_types::emit_map_has(
-                                                    acc.seen.clone(),
-                                                    svc.clone(),
-                                                ) {
-                                                    acc.clone()
-                                                } else {
-                                                    Rc::new(UniqueAccum {
-                                                        seen: v1_rt::rc_map_insert(
-                                                            acc.seen.clone(),
-                                                            svc.clone(),
-                                                            true,
-                                                        ),
-                                                        result: v1_rt::rc_list_push(
-                                                            acc.result.clone(),
-                                                            svc.clone(),
-                                                        ),
-                                                    })
-                                                }
-                                            },
-                                        )
-                                        .result
-                                        .clone();
-                                    let same_count = ((merged.clone().len() as i64)
-                                        == (info.service_names.clone().len() as i64));
-                                    if same_count.clone() {
-                                        reg2.clone()
-                                    } else {
-                                        v1_rt::rc_map_insert(
-                                            reg2.clone(),
-                                            crate::v1_std_core::callable_identity(
-                                                item_identity.clone(),
-                                            ),
-                                            Rc::new(ItemInfo {
-                                                name: info.name.clone(),
-                                                module_name: info.module_name.clone(),
-                                                kind: info.kind.clone(),
-                                                service_names: merged.clone(),
-                                                resource_requirements: info
-                                                    .resource_requirements
-                                                    .clone(),
-                                                params: info.params.clone(),
-                                                is_self_recursive: info.is_self_recursive.clone(),
-                                                has_non_tail_self_call: info
-                                                    .has_non_tail_self_call
-                                                    .clone(),
-                                            }),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        std::option::Option::None => reg2.clone(),
+    module_callees.iter().cloned().fold(registry.clone(), |reg: Rc<HashMap<String, Rc<ItemInfo>>>, m: Rc<ModuleCallees>| m.items.clone().iter().cloned().fold(reg, |reg2: Rc<HashMap<String, Rc<ItemInfo>>>, entry: Rc<ItemCallees>| {
+        let item_identity = entry.item_identity.clone();
+match v1_rt::map_get(&reg2, crate::v1_std_core::callable_identity(item_identity.clone())) {
+    Some(info) => {
+            let has_no_body = !entry.has_body.clone();
+if has_no_body.clone() {
+                reg2.clone()
+            } else {
+                {
+                    let called = entry.called.clone();
+let extra = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
+    crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, .. } => match v1_rt::map_get(&reg2, crate::v1_std_core::callable_identity(callee_identity.clone())) {
+    Some(callee_info) => callee_info.service_names.clone(),
+    std::option::Option::None => Rc::new(vec![]),
+},
+    crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
+}).iter().cloned()); } __result });
+let seeded = Rc::new(UniqueAccum {
+    seen: info.service_names.clone().iter().cloned().fold(v1_rt::rc_empty_map::<String, bool>(), |seen: Rc<HashMap<String, bool>>, svc: String| v1_rt::rc_map_insert(seen, svc.clone(), true)),
+    result: info.service_names.clone(),
+});
+let merged = extra.iter().cloned().fold(seeded.clone(), |acc: Rc<UniqueAccum>, svc: String| if crate::v1_compiler_infer_types::emit_map_has(acc.seen.clone(), svc.clone()) {
+                        acc.clone()
+                    } else {
+                        Rc::new(UniqueAccum {
+    seen: v1_rt::rc_map_insert(acc.seen.clone(), svc.clone(), true),
+    result: v1_rt::rc_list_push(acc.result.clone(), svc.clone()),
+})
+                    }).result.clone();
+let same_count = ((merged.clone().len() as i64) == (info.service_names.clone().len() as i64));
+if same_count.clone() {
+                        reg2.clone()
+                    } else {
+                        v1_rt::rc_map_insert(reg2.clone(), crate::v1_std_core::callable_identity(item_identity.clone()), Rc::new(crate::v1_compiler_infer_items::ItemInfo {
+    name: info.name.clone(),
+    module_name: info.module_name.clone(),
+    kind: info.kind.clone(),
+    service_names: merged.clone(),
+    resource_requirements: info.resource_requirements.clone(),
+    params: info.params.clone(),
+    is_self_recursive: info.is_self_recursive.clone(),
+    has_non_tail_self_call: info.has_non_tail_self_call.clone(),
+}))
                     }
-                },
-            )
-        },
-    )
+}
+            }
+},
+    std::option::Option::None => reg2.clone(),
+}
+}))
 }
 
 pub fn total_service_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
@@ -576,10 +499,10 @@ pub fn total_service_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
 #[serde(tag = "_variant")]
 pub enum ServiceEffectAnalysis {
     EffectsComplete {
-        registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+        registry: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>>,
     },
     EffectsIncomplete {
-        partial: Rc<HashMap<String, Rc<ItemInfo>>>,
+        partial: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>>,
         causes: Rc<Vec<Rc<EffectIncompleteness>>>,
     },
 }
@@ -588,26 +511,26 @@ pub enum ServiceEffectAnalysis {
 #[serde(tag = "_variant")]
 pub enum EffectIncompleteness {
     UnresolvedCalleeEdge {
-        item_identity: Rc<DeclaredCallableIdentity>,
+        item_identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
         spelling: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     ExpansionBudgetExhausted {
         remaining_delta: i64,
     },
     ResolvedCalleeRegistryRowAbsent {
-        caller: Rc<DeclaredCallableIdentity>,
-        callee: Rc<DeclaredCallableIdentity>,
-        call_site: Rc<SourceSpan>,
+        caller: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        callee: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     FunctionValueEffectsUnresolved {
-        caller: Rc<DeclaredCallableIdentity>,
-        call_site: Rc<SourceSpan>,
+        caller: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     LocalBindingEffectsUnresolved {
-        caller: Rc<DeclaredCallableIdentity>,
+        caller: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
         name: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
 }
 
@@ -617,52 +540,17 @@ pub fn unresolved_callee_edges(
     Rc::new({
         let mut __result = Vec::new();
         for m in module_callees.iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for entry in m.items.clone().iter().cloned() {
-                        __result.extend(
-                            (*Rc::new({
-                                let mut __result = Vec::new();
-                                for edge in entry.called.clone().iter().cloned() {
-                                    __result.extend(
-                                        (*match (*edge.clone()).clone() {
-                                            CalleeEdge::UnresolvedCallee {
-                                                spelling,
-                                                call_site,
-                                                ..
-                                            } => Rc::new(vec![Rc::new(
-                                                EffectIncompleteness::UnresolvedCalleeEdge {
-                                                    item_identity: entry.item_identity.clone(),
-                                                    spelling: spelling.clone(),
-                                                    call_site: call_site.clone(),
-                                                },
-                                            )]),
-                                            CalleeEdge::ResolvedCallee { .. } => Rc::new(vec![]),
-                                            CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
-                                            CalleeEdge::FunctionValueCallee {
-                                                call_site: _,
-                                                ..
-                                            } => Rc::new(vec![]),
-                                            CalleeEdge::LocalBindingCallee { .. } => {
-                                                Rc::new(vec![])
-                                            }
-                                        })
-                                        .iter()
-                                        .cloned(),
-                                    );
-                                }
-                                __result
-                            }))
-                            .iter()
-                            .cloned(),
-                        );
-                    }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+            __result.extend((*Rc::new({ let mut __result = Vec::new(); for entry in m.items.clone().iter().cloned() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for edge in entry.called.clone().iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
+    crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { spelling, call_site, .. } => Rc::new(vec![Rc::new(EffectIncompleteness::UnresolvedCalleeEdge {
+    item_identity: entry.item_identity.clone(),
+    spelling: spelling.clone(),
+    call_site: call_site.clone(),
+})]),
+    crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
+}).iter().cloned()); } __result })).iter().cloned()); } __result })).iter().cloned());
         }
         __result
     })
@@ -681,7 +569,7 @@ pub fn unjoinable_callee_edges(
         Rc::new(vec![])
     } else {
         Rc::new({ let mut __result = Vec::new(); for edge in entry.called.clone().iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
-    CalleeEdge::ResolvedCallee { identity: callee_identity, call_site, .. } => match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(callee_identity.clone())) {
+    crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, call_site, .. } => match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(callee_identity.clone())) {
     Some(_) => Rc::new(vec![]),
     std::option::Option::None => Rc::new(vec![Rc::new(EffectIncompleteness::ResolvedCalleeRegistryRowAbsent {
     caller: entry.item_identity.clone(),
@@ -689,17 +577,17 @@ pub fn unjoinable_callee_edges(
     call_site: call_site.clone(),
 })]),
 },
-    CalleeEdge::FunctionValueCallee { call_site: call_site, .. } => Rc::new(vec![Rc::new(EffectIncompleteness::FunctionValueEffectsUnresolved {
+    crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: call_site, .. } => Rc::new(vec![Rc::new(EffectIncompleteness::FunctionValueEffectsUnresolved {
     caller: entry.item_identity.clone(),
     call_site: call_site.clone(),
 })]),
-    CalleeEdge::LocalBindingCallee { name: n, call_site, .. } => Rc::new(vec![Rc::new(EffectIncompleteness::LocalBindingEffectsUnresolved {
+    crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { name: n, call_site, .. } => Rc::new(vec![Rc::new(EffectIncompleteness::LocalBindingEffectsUnresolved {
     caller: entry.item_identity.clone(),
     name: n.clone(),
     call_site: call_site.clone(),
 })]),
-    CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
-    CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
 }).iter().cloned()); } __result })
     },
 }).iter().cloned()); } __result })).iter().cloned());
@@ -803,7 +691,7 @@ pub fn expand_transitive_services(
             total_service_count(registry.clone()),
         );
         match (*closed.clone()).clone() {
-            ServiceEffectAnalysis::EffectsComplete {
+            crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {
                 registry: closed_registry,
                 ..
             } => {
@@ -818,8 +706,10 @@ pub fn expand_transitive_services(
                     })
                 }
             }
-            ServiceEffectAnalysis::EffectsIncomplete {
-                partial, causes, ..
+            crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
+                partial,
+                causes,
+                ..
             } => Rc::new(ServiceEffectAnalysis::EffectsIncomplete {
                 partial: partial.clone(),
                 causes: v1_rt::concat(unresolved.clone(), causes.clone()),
@@ -884,13 +774,13 @@ pub fn check_service_method_call_node(
                     Some(op) => {
                         if ((op.outputs.clone().len() as i64) == 0) {
                             Some(Rc::new(ServiceMethodResult {
-                                result_type: unit_type(),
+                                result_type: crate::v1_std_core::unit_type(),
                                 op_params: op.params.clone(),
                                 rest: op.rest.clone(),
                             }))
                         } else {
                             Some(Rc::new(ServiceMethodResult {
-                                result_type: Rc::new(Node {
+                                result_type: Rc::new(crate::v1_std_core::Node {
                                     ident: std::option::Option::None,
                                     occurrence_identity: Rc::new(
                                         NodeOccurrenceIdentity::OccurrenceSynthetic,
@@ -901,7 +791,7 @@ pub fn check_service_method_call_node(
                                     children: Rc::new({
                                         let mut __result = Vec::new();
                                         for f in op.outputs.clone().iter().cloned() {
-                                            __result.push(Rc::new(Node {
+                                            __result.push(Rc::new(crate::v1_std_core::Node {
                                                 ident: std::option::Option::None,
                                                 occurrence_identity: Rc::new(
                                                     NodeOccurrenceIdentity::OccurrenceSynthetic,
@@ -917,7 +807,8 @@ pub fn check_service_method_call_node(
                                                         f.clone(),
                                                     ),
                                                 })),
-                                                return_cardinality: Cardinality::Required,
+                                                return_cardinality:
+                                                    crate::v1_std_core::Cardinality::Required,
                                                 uses: Rc::new(vec![]),
                                                 body: std::option::Option::None,
                                                 transport: std::option::Option::None,
@@ -938,7 +829,7 @@ pub fn check_service_method_call_node(
                                     connective: Connective::Conj,
                                     params: Rc::new(vec![]),
                                     inferred: std::option::Option::None,
-                                    return_cardinality: Cardinality::Required,
+                                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                                     uses: Rc::new(vec![]),
                                     body: std::option::Option::None,
                                     transport: std::option::Option::None,
@@ -967,18 +858,71 @@ pub fn check_service_method_call_node(
     }
 }
 
+pub fn rest_http_method_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("extdeps.ietf.http_semantics".to_string(), "HttpMethod".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn rest_tls_posture_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("extdeps.transports.rest".to_string(), "TlsPosture".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn rest_wire_format_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.serialization".to_string(), "WireFormat".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn rest_auth_scheme_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.types".to_string(), "AuthScheme".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn service_operation_rest_transport(
+    op: Rc<Node>,
+    service: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    {
+        let transport = match op.transport.clone() {
+            Some(_) => op.transport.clone(),
+            std::option::Option::None => service.transport.clone(),
+        };
+        match transport.clone() {
+            Some(t) => {
+                if crate::v1_std_core::is_rest_transport(t.clone(), source_indices) {
+                    transport.clone()
+                } else {
+                    std::option::Option::None
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
+        }
+    }
+}
+
 pub fn service_operation_is_rest(
     op: Rc<Node>,
     service: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match op.transport.clone() {
-        Some(t) => crate::v1_std_core::is_rest_transport(t.clone(), source_indices.clone()),
-        std::option::Option::None => match service.transport.clone() {
-            Some(t) => crate::v1_std_core::is_rest_transport(t.clone(), source_indices.clone()),
-            std::option::Option::None => false,
-        },
-    }
+    (service_operation_rest_transport(op, service, source_indices) != std::option::Option::None)
 }
 
 pub fn service_operation_items(service: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
@@ -994,7 +938,7 @@ pub enum ServiceEndpointSupply {
     },
     EndpointOperationParameter {
         name: String,
-        declared_type: Rc<Node>,
+        declared_type: Rc<crate::v1_std_core::Node>,
     },
     EndpointModuleDataLiteral {
         name: String,
@@ -1105,7 +1049,7 @@ pub fn endpoint_reader_probe_name(
     match crate::v1_std_core::service_config_endpoint(service, source_indices.clone()) {
         std::option::Option::None => "".to_string(),
         Some(endpoint_node) => match (*endpoint_node.expr_data.clone()).clone() {
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
                 crate::v1_std_core::expr_var_name_at(endpoint_node.clone(), source_indices.clone())
@@ -1169,11 +1113,17 @@ pub fn imported_data_string_literal(
 pub fn data_string_literal_text(d: Rc<Node>) -> Option<String> {
     match d.body.clone() {
         Some(v) => match (*v.expr_data.clone()).clone() {
-            ExprData::ExprLiteral {
+            crate::v1_std_core::ExprData::ExprLiteral {
                 value: ref __rc_value,
                 ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref() else {
+            } if matches!(
+                __rc_value.as_ref(),
+                crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+            ) =>
+            {
+                let crate::std_syntax::LiteralValue::LitStr { value: text, .. } =
+                    __rc_value.as_ref()
+                else {
                     unreachable!()
                 };
                 if (text.clone() == "".to_string()) {
@@ -1201,11 +1151,17 @@ pub fn service_endpoint_supply(
     match crate::v1_std_core::service_config_endpoint(service.clone(), source_indices.clone()) {
         std::option::Option::None => Rc::new(ServiceEndpointSupply::EndpointNotDeclared),
         Some(endpoint_node) => match (*endpoint_node.expr_data.clone()).clone() {
-            ExprData::ExprLiteral {
+            crate::v1_std_core::ExprData::ExprLiteral {
                 value: ref __rc_value,
                 ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref() else {
+            } if matches!(
+                __rc_value.as_ref(),
+                crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+            ) =>
+            {
+                let crate::std_syntax::LiteralValue::LitStr { value: text, .. } =
+                    __rc_value.as_ref()
+                else {
                     unreachable!()
                 };
                 if (text.clone() == "".to_string()) {
@@ -1216,7 +1172,7 @@ pub fn service_endpoint_supply(
                     })
                 }
             }
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
                 let name = crate::v1_std_core::expr_var_name_at(

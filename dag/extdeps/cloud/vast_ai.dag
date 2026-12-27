@@ -1,83 +1,36 @@
 module extdeps.cloud.vast_ai
-import std.types { Bearer }
 
-import std.resources { Network }
-import std.types { Int, Bool, NonEmptyStr, String, Secret, List }
-import std.nat { Nat }
-import std.algebra { trim, list_head }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.decimal { ExactDecimal }
-import extdeps.languages.json.emit { json_int, json_kv, json_object, serialize_json }
-import std.measure {
-  MoneyAmountMicro,
-  money_amount_micro,
-  DecimalMoneyPerHourConversion,
-  exact_decimal_to_money_per_hour_ceil,
-  ByteSize, Bandwidth, mebibyte_count, mebibyte_ceiling, bandwidth_count,
-}
-import extdeps.currency.currency { CurrencyCode, Usd }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-// VAST.AI, THE GPU MARKETPLACE INTERFACE: what its REST API returns for rentable offers. Read
-// 2026-10-11 from docs.vast.ai (search-offers, create-instance). Vast is a marketplace of
-// independently operated hosts, so an offer is a host's ask, not a catalog SKU: price, reliability
-// and verification vary per machine. This module owns the wire SHAPE only. Which offers this
-// repository will rent, and for what role, is supplier policy in product.supplier.vast_ai.
-//
-// gpu_arch is the host machine's GPU architecture as a string (docs.vast.ai search-offers: "Host machine
-// GPU architecture (e.g. nvidia, amd)"). It is optional here because an offer that omits it states no
-// architecture; absence is an unread fact, not NVIDIA.
-//
-// gpu_arch AND verification STAY String ON PURPOSE: the cited text gives gpu_arch as "(e.g. nvidia, amd)",
-// an example list rather than a closed set, and the documents read name no verification enumeration. A
-// closed enum here would assert a set the upstream does not state; the supplier layer therefore matches
-// only the one word it can ground ("nvidia" yields Cuda) and refuses every other or absent value by name.
-//
-// is_bid IS NOT READ AS INTERRUPTIBILITY. search-offers `type` is ondemand | bid | reserved and bid "may be
-// interrupted if outbid", so interruptibility is a fact of the SEARCH an offer was returned for. A live
-// read-only search on 2026-10-18 (type bid, from srv1) answered 63 offers all with is_bid false, and a running
-// interruptible instance also read is_bid false, so the field's meaning is unread here. Absence is an
-// unread fact too.
-//
-// MONEY WIRE FIELDS ARE ExactDecimal, NEVER Float: search-offers min_bid, dph_total, storage_cost,
-// inet_up_cost and inet_down_cost arrive as JSON numbers. min_bid and dph_total convert with
-// std.measure exact_decimal_to_money_per_hour_ceil (round up). storage_cost ($/GB-month) and
-// inet_up_cost / inet_down_cost ($/GB) stay ExactDecimal: a MoneyAmountMicro wrapper would drop
-// the quantity axis. gpu_ram is an Int of megabytes on the REST wire (docs.vast.ai: CLI GB,
-// REST MB). search-offers driver_version is a host NVIDIA driver string (e.g. "580.65.06");
-// ingest is vast_ai_driver_version_from_search_offers_text. num_gpus is an Int and
-// IS a request axis: an offer is a machine with that many GPUs, rented whole.
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/search/search-offers" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/search/search-offers" }
 }
 
-data vast_ai_create_instance_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/create-instance" }
+data vast_ai_create_instance_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/create-instance" }
 }
 
-data vast_ai_show_instances_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/show-instances" }
+data vast_ai_show_instances_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/show-instances" }
 }
 
-data vast_ai_show_charges_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/billing/show-charges" }
+data vast_ai_show_charges_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/billing/show-charges" }
 }
 
-data vast_ai_destroy_instance_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/destroy-instance" }
+data vast_ai_destroy_instance_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/destroy-instance" }
 }
 
-data vast_ai_change_bid_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/change-bid" }
+data vast_ai_change_bid_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/change-bid" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.vast_ai",
       decl_name: "vast_ai_api_base",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -90,10 +43,9 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-data vast_ai_api_base: NonEmptyStr = "https://console.vast.ai/api/v0"
+data vast_ai_api_base: std.types.NonEmptyStr = "https://console.vast.ai/api/v0"
 
-// show instances is documented at GET /api/v1/instances, not under the v0 base SearchOffers uses.
-data vast_ai_api_v1_base: NonEmptyStr = "https://console.vast.ai/api/v1"
+data vast_ai_api_v1_base: std.types.NonEmptyStr = "https://console.vast.ai/api/v1"
 
 type VastAiApiError {
   success: Bool
@@ -101,7 +53,6 @@ type VastAiApiError {
   msg: String
 }
 
-// ONE OFFER from POST /bundles: id is the ask contract a rental names (PUT /asks/{id}).
 type VastAiOffer {
   id: Int
   machine_id: Int
@@ -114,42 +65,27 @@ type VastAiOffer {
   rentable: Bool
   rented: Bool
   is_bid: Bool?
-  min_bid: ExactDecimal
-  dph_total: ExactDecimal
-  storage_cost: ExactDecimal
-  inet_up_cost: ExactDecimal
-  inet_down_cost: ExactDecimal
+  min_bid: std.decimal.ExactDecimal
+  dph_total: std.decimal.ExactDecimal
+  storage_cost: std.decimal.ExactDecimal
+  inet_up_cost: std.decimal.ExactDecimal
+  inet_down_cost: std.decimal.ExactDecimal
   gpu_ram: Int
   driver_version: String?
-  cuda_max_good: ExactDecimal?
-  inet_down: ExactDecimal?
+  cuda_max_good: std.decimal.ExactDecimal?
+  inet_down: std.decimal.ExactDecimal?
 }
 
-// THE HOST-RESOURCE FIELDS OF THE SAME search-offers OFFER OBJECT, read 2026-10-17 from
-// docs.vast.ai/api-reference/search/search-offers. The page declares each offer additionalProperties: true
-// and gives no response descriptions, so the meaning of each field is the page's request-filter text, and
-// the types are those of its example values: cpu_arch string, example amd64, "Host machine CPU
-// architecture (Default is amd64)"; cpu_cores integer, "Number of virtual CPUs"; cpu_ram integer, "CPU RAM
-// in MB"; disk_space number, "Disk storage space in GB". The page states MB and GB and not whether they are
-// decimal or binary, so those are carried as the quantities the page prints and the byte basis is a
-// separate standing at the consumer. show-instances (docs.vast.ai/api-reference/instances/show-instances)
-// lists the same names with NO units, so it is deliberately not a source for cpu_ram or disk_space.
-// This is a separate type from VastAiOffer, not extra fields on it, because it is the same wire object read
-// for a different question (what a rented guest is entitled to). id is the offer (ask) id of that row, the
-// same id VastAiOffer.id carries, and no VastAiOffer constructor owes it.
 type VastAiOfferHostResources {
   id: Int
   cpu_arch: String
   cpu_cores: Int
   cpu_ram: Int
-  disk_space: ExactDecimal
+  disk_space: std.decimal.ExactDecimal
 }
 
-// search-offers JSON driver_version is a string or null. Unread is JSON null/omitted.
-// Malformed is a present string that is not dotted decimal with a non-negative major.
-// Parse at vast_ai_ingest_search_offer_driver; the Search consumer must call that ingest.
 type VastAiDriverVersion {
-  major: Nat
+  major: std.nat.Nat
 }
 
 type VastAiDriverVersionStanding
@@ -157,7 +93,7 @@ type VastAiDriverVersionStanding
   | VastAiDriverVersionUnread
   | VastAiDriverVersionMalformed { raw: String }
 
-fn vast_ai_driver_version_read(major: Nat) -> VastAiDriverVersionStanding {
+fn vast_ai_driver_version_read(major: std.nat.Nat) -> VastAiDriverVersionStanding {
   VastAiDriverVersionRead { version: VastAiDriverVersion { major: major } }
 }
 
@@ -169,10 +105,10 @@ fn vast_ai_driver_version_from_search_offers_text(raw: String?) -> VastAiDriverV
   match raw {
     Absent => VastAiDriverVersionUnread
     Present { value: text } =>
-      if trim(s: text) == "" {
+      if std.algebra.trim(s: text) == "" {
         VastAiDriverVersionMalformed { raw: text }
       } else {
-        match list_head(xs: split(s: trim(s: text), delimiter: ".")) {
+        match std.algebra.list_head(xs: split(s: std.algebra.trim(s: text), delimiter: ".")) {
           Absent => VastAiDriverVersionMalformed { raw: text }
           Present { value: head } =>
             match parse_int(s: head) {
@@ -189,78 +125,54 @@ fn vast_ai_driver_version_from_search_offers_text(raw: String?) -> VastAiDriverV
   }
 }
 
-data vast_ai_quote_currency: CurrencyCode = Usd
+data vast_ai_quote_currency: extdeps.currency.currency.CurrencyCode = extdeps.currency.currency.Usd
 
-// Adapter product.fabric.flex_vast_shadow flex_shadow_bid calls this wrapper. DECLARED FRONTIER
-// (gunbc.design_argument::consumption): a non-test executing route that remains if the witness is deleted. TRIGGER: an
-// instrument or wet readonly Search that calls flex_shadow_bid. Until then the executing consumer
-// is test.claim.fabric.flex_vast_shadow_witness (and the inhabitance arm of
-// vast_min_bid_rounds_up_a_seventh_fraction_digit).
-fn vast_ai_min_bid_money_per_hour(offer: VastAiOffer) -> DecimalMoneyPerHourConversion {
-  exact_decimal_to_money_per_hour_ceil(d: offer.min_bid, currency: vast_ai_quote_currency)
+fn vast_ai_min_bid_money_per_hour(offer: VastAiOffer) -> std.measure.DecimalMoneyPerHourConversion {
+  std.measure.exact_decimal_to_money_per_hour_ceil(d: offer.min_bid, currency: vast_ai_quote_currency)
 }
 
-// DECLARED FRONTIER (gunbc.design_argument::consumption): production consumer is the on-demand acquisition fold that
-// prices from dph_total rather than min_bid. TRIGGER: that fold calls this wrapper. Until then
-// the executing consumer is the inhabitance arm of vast_min_bid_rounds_up_a_seventh_fraction_digit.
-fn vast_ai_dph_total_money_per_hour(offer: VastAiOffer) -> DecimalMoneyPerHourConversion {
-  exact_decimal_to_money_per_hour_ceil(d: offer.dph_total, currency: vast_ai_quote_currency)
+fn vast_ai_dph_total_money_per_hour(offer: VastAiOffer) -> std.measure.DecimalMoneyPerHourConversion {
+  std.measure.exact_decimal_to_money_per_hour_ceil(d: offer.dph_total, currency: vast_ai_quote_currency)
 }
 
-// THE SEARCH QUERY: search-offers takes each filter as a field-keyed operator object in the POST body
-// ({"gpu_ram": {"gte": N}}, docs.vast.ai search-offers). Observed accepted on 2026-10-18 by a live
-// read-only search from srv1 under the operator's account, which answered 63 offers for these six
-// filters with type bid. The query is typed: sizes are ByteSize, the link rate is Bandwidth, and the CUDA
-// filter is a major version. cuda_max_good is the highest CUDA major the host driver supports. rentable is
-// always asked true: a non-rentable offer is never a candidate. Which values to ask is policy, never this
-// module's.
 type VastAiOfferQuery {
   search_type: String
   limit: Int
-  gpu_ram_min: ByteSize
-  cuda_max_good_min: Nat
-  cpu_ram_min: ByteSize
-  inet_down_min: Bandwidth
+  gpu_ram_min: std.measure.ByteSize
+  cuda_max_good_min: std.nat.Nat
+  cpu_ram_min: std.measure.ByteSize
+  inet_down_min: std.measure.Bandwidth
   verified: Bool
-  num_gpus: Nat
+  num_gpus: std.nat.Nat
 }
 
-// THE WIRE UNITS of Vast's search and offer vocabulary, converted only here: RAM counts are MB, taken as
-// mebibytes (the page prints MB without a basis; a 96 GiB PRO 6000 reads gpu_ram 97887, which fits either
-// basis, so the reading is the one vast_gpu_ram_bytes already uses), and inet_down is Mb/s, decimal
-// megabits. A minimum rounds UP so a filter never admits less than the typed policy asked for.
-data vast_ai_bits_per_megabit: Nat = 1000000
+data vast_ai_bits_per_megabit: std.nat.Nat = 1000000
 
-fn vast_ai_wire_mb(b: ByteSize) -> Int {
-  mebibyte_count(m: mebibyte_ceiling(b: b))
+fn vast_ai_wire_mb(b: std.measure.ByteSize) -> Int {
+  std.measure.mebibyte_count(m: std.measure.mebibyte_ceiling(b: b))
 }
 
-fn vast_ai_wire_mbps(b: Bandwidth) -> Int {
-  (bandwidth_count(b: b) + vast_ai_bits_per_megabit - 1) / vast_ai_bits_per_megabit
+fn vast_ai_wire_mbps(b: std.measure.Bandwidth) -> Int {
+  (std.measure.bandwidth_count(b: b) + vast_ai_bits_per_megabit - 1) / vast_ai_bits_per_megabit
 }
 
 type VastAiOffers {
-  offers: List<VastAiOffer>
+  offers: std.types.List<VastAiOffer>
 }
 
 service vast_ai.SearchOffers {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Search {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       search_type: String
       limit: Int
-      // 🟡 feature:vast-search-wire-units dissolve-on: the REST transport encodes a typed ByteSize or
-      // Bandwidth input into a declared wire unit. Until then these three are the wire integers (MB, MB,
-      // Mb/s) of the POST body, produced only by vast_ai_wire_mb and vast_ai_wire_mbps from the typed
-      // VastAiOfferQuery here and, on Templates.Create, from the typed template spec; no module outside the
-      // typed callers spells them.
       gpu_ram_min_mb: Int
       cuda_max_good_min: Int
       cpu_ram_min_mb: Int
@@ -269,8 +181,8 @@ service vast_ai.SearchOffers {
       num_gpus: Int
     }
     output {
-      offers: List<VastAiOffer> from "offers"
-      hosts: List<VastAiOfferHostResources> from "offers"
+      offers: std.types.List<VastAiOffer> from "offers"
+      hosts: std.types.List<VastAiOfferHostResources> from "offers"
     }
     readonly
     transport rest {
@@ -297,19 +209,10 @@ service vast_ai.SearchOffers {
   }
 }
 
-// search-offers `type` is ondemand | bid | reserved (docs.vast.ai search-offers). Flex interruptible
-// screening asks for bid. The string is the vendor's token, not a closed enum: the document gives
-// examples rather than a finite set.
 data vast_ai_search_type_bid: String = "bid"
 data vast_ai_search_type_ondemand: String = "ondemand"
 data vast_ai_search_limit_default: Int = 100
 
-// ONE INSTANCE from GET /api/v1/instances/ (the trailing slash is the served path: a live flex_pass on srv1,
-// fleet-converge run 39214273788, read /api/v1/instances without it and the walk refused, while a manual
-// GET of /api/v1/instances/ on 2026-10-18 answered the account's instances). id is the contract (create-instance returns it as
-// new_contract). machine_id is the host the offer named. gpu_ram is MB. min_bid / dph_total are
-// ExactDecimal for the same reason offers are. actual_status is optional: the document types it
-// string | null. No create or destroy operation is declared in this module.
 type VastAiInstance {
   id: Int
   machine_id: Int
@@ -319,13 +222,13 @@ type VastAiInstance {
   num_gpus: Int
   image_uuid: String
   is_bid: Bool?
-  min_bid: ExactDecimal
-  dph_total: ExactDecimal
+  min_bid: std.decimal.ExactDecimal
+  dph_total: std.decimal.ExactDecimal
   label: String?
 }
 
-fn vast_ai_instance_dph_total_money_per_hour(instance: VastAiInstance) -> DecimalMoneyPerHourConversion {
-  exact_decimal_to_money_per_hour_ceil(d: instance.dph_total, currency: vast_ai_quote_currency)
+fn vast_ai_instance_dph_total_money_per_hour(instance: VastAiInstance) -> std.measure.DecimalMoneyPerHourConversion {
+  std.measure.exact_decimal_to_money_per_hour_ceil(d: instance.dph_total, currency: vast_ai_quote_currency)
 }
 
 type VastAiInstances {
@@ -333,7 +236,7 @@ type VastAiInstances {
   instances_found: Int
   total_instances: Int
   next_token: String?
-  instances: List<VastAiInstance>
+  instances: std.types.List<VastAiInstance>
 }
 
 data vast_ai_keyset_page_limit: Int = 25
@@ -341,12 +244,12 @@ data vast_ai_keyset_page_limit: Int = 25
 service vast_ai.Instances {
   config {
     endpoint: vast_ai_api_v1_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Show {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       select_filters: String
@@ -354,7 +257,7 @@ service vast_ai.Instances {
       after_token: String?
     }
     output {
-      instances: List<VastAiInstance> from "instances"
+      instances: std.types.List<VastAiInstance> from "instances"
       next_token: String? from "next_token"
       total_instances: Int from "total_instances"
     }
@@ -373,22 +276,14 @@ service vast_ai.Instances {
   }
 }
 
-// ONE CONTRACT CHARGE from GET /api/v0/charges/ (the trailing slash is the served path: a live GET of
-// /api/v0/charges on 2026-10-18 answered 301 to /api/v0/charges/). amount is ExactDecimal (the document's float).
-// select_filters is the documented JSON string; day.gte and day.lte are required by the vendor.
 type VastAiChargeItem {
   start: Int
   end: Int
   type: String
-  amount: ExactDecimal
+  amount: std.decimal.ExactDecimal
   description: String
 }
 
-// metadata is documented on the same page (template_id, label, endpoint_id, workergroup_id); only the two
-// an instance contract carries are read. Observed 2026-10-18 by a live read-only GET from srv1: an
-// instance row answered metadata {"template_id": <Int>, "label": "<the instance label>"}. label is the
-// label the instance carried, so a charge is attributable to an owner label without the instance still
-// existing. Absent metadata or label is an unread fact, never an owner.
 type VastAiChargeMetadata {
   template_id: Int?
   label: String?
@@ -400,9 +295,9 @@ type VastAiCharge {
   type: String
   source: String
   description: String
-  amount: ExactDecimal
+  amount: std.decimal.ExactDecimal
   metadata: VastAiChargeMetadata?
-  items: List<VastAiChargeItem>
+  items: std.types.List<VastAiChargeItem>
 }
 
 type VastAiCharges {
@@ -410,16 +305,9 @@ type VastAiCharges {
   count: Int
   total: Int
   next_token: String?
-  results: List<VastAiCharge>
+  results: std.types.List<VastAiCharge>
 }
 
-// WHO A CHARGE ROW BELONGS TO, AS VAST DOCUMENTS IT. docs.vast.ai/api-reference/billing/show-charges
-// (operationId showCharges, GET /api/v0/charges): results[].source is "Identifier in the form
-// {type}-{id}. For tree-format serverless wrappers, uses endpoint-<id> or workergroup-<id>", and
-// results[].type is instance, volume or serverless. items[].source is nullable, so attribution is read
-// from the contract row only. Nothing else in a row names an instance: metadata carries template_id,
-// label, endpoint_id and workergroup_id, none of which is one. A source that matches no documented
-// prefix is Unrecognized, never read as an instance.
 type VastAiChargeSourceKind
   = VastAiChargeFromInstance
   | VastAiChargeFromVolume
@@ -446,39 +334,30 @@ fn vast_ai_charge_source_kind(source: String) -> VastAiChargeSourceKind {
   }
 }
 
-// The source string Vast writes for one instance contract. Compared whole, so instance-10 never matches
-// instance-100.
-fn vast_ai_instance_charge_source(instance_id: NonEmptyStr) -> String {
+fn vast_ai_instance_charge_source(instance_id: std.types.NonEmptyStr) -> String {
   concat(vast_ai_charge_instance_prefix, instance_id as String)
 }
 
-// The REQUIRED select_filters day range of GET /charges: day.gte and day.lte, unix seconds UTC (same
-// page). A request without it is the documented 400 missing_date_range.
 type VastAiChargesDayRange {
   gte: Int
   lte: Int
 }
 
-// The day range as the select_filters JSON the endpoint takes (observed accepted live 2026-10-18 from srv1).
 fn vast_ai_charges_day_filter(range: VastAiChargesDayRange) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "day", value: json_object(members: [
-      json_kv(key: "gte", value: json_int(n: range.gte)),
-      json_kv(key: "lte", value: json_int(n: range.lte)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "day", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "gte", value: extdeps.languages.json.emit.json_int(n: range.gte)),
+      extdeps.languages.json.emit.json_kv(key: "lte", value: extdeps.languages.json.emit.json_int(n: range.lte)),
     ])),
   ]))
 }
 
-// An empty select_filters object: GET /instances answers every instance on the account (observed live
-// 2026-10-18 from srv1: total_instances counted instances under every label).
-data vast_ai_instances_unfiltered: String = serialize_json(v: json_object(members: []))
+data vast_ai_instances_unfiltered: String = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: []))
 
 type VastAiChargesRefusal
   = VastAiChargesMissingDateRange
   | VastAiChargesRefusedStatus { status: Int }
 
-// The page documents 400 with error code missing_date_range for an absent day range; any other
-// non-200 is a refusal that names only its status.
 fn vast_ai_charges_refusal(status: Int, error: String) -> VastAiChargesRefusal {
   if status == 400 && error == "missing_date_range" {
     VastAiChargesMissingDateRange
@@ -487,19 +366,17 @@ fn vast_ai_charges_refusal(status: Int, error: String) -> VastAiChargesRefusal {
   }
 }
 
-// amount is a float "rounded to 3 decimals" (same page): each row is within half of one thousandth of a
-// dollar of the contract's true total, which is 500 micro-dollars.
-data vast_ai_charge_amount_rounding: MoneyAmountMicro = money_amount_micro(count: 500)
+data vast_ai_charge_amount_rounding: std.measure.MoneyAmountMicro = std.measure.money_amount_micro(count: 500)
 
 service vast_ai.Charges {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Show {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       select_filters: String
@@ -507,7 +384,7 @@ service vast_ai.Charges {
       after_token: String?
     }
     output {
-      results: List<VastAiCharge> from "results"
+      results: std.types.List<VastAiCharge> from "results"
       next_token: String? from "next_token"
       total: Int from "total"
     }
@@ -528,16 +405,11 @@ service vast_ai.Charges {
   }
 }
 
-// WRITE SHAPES. Transport binding and execution belong to the wet consumer
-// (product.fabric.flex_market frontiers / bright-moth-475). label is REQUIRED on
-// this model's Create so an unlabelled rent is unwritable; Vast's OpenAPI lists
-// label as optional.
-
 type VastAiCreateAskRequest {
-  price: ExactDecimal
+  price: std.decimal.ExactDecimal
   disk: Int
-  template_hash_id: NonEmptyStr
-  label: NonEmptyStr
+  template_hash_id: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
 }
 
 type VastAiCreateAskResult {
@@ -551,7 +423,7 @@ type VastAiDestroyResult {
 }
 
 type VastAiChangeBidRequest {
-  price: ExactDecimal
+  price: std.decimal.ExactDecimal
 }
 
 type VastAiChangeBidResult {
@@ -561,29 +433,22 @@ type VastAiChangeBidResult {
 service vast_ai.Asks {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
-  // env is a STRING in Docker flag format ("-e NAME=value -p 8000:8000"), merged by key into the
-  // template's env with the request winning (docs.vast.ai create-instance, PUT /asks/{id}/). It is a
-  // Secret because the caller puts a per-rental password in it.
-  // runtype/args/onstart are the launch applied to THIS rent. Vast takes them per rent, and the args form
-  // has only ever been observed to execute per rent: an args command stored IN the template produced 50
-  // minutes of empty logs (template 782339), while this per-rent shape served in about 25 minutes
-  // (instance 57968351). The model is product.fabric.flex_vast_template flex_vast_rent_launch.
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       offer_id: Int
-      price: ExactDecimal
+      price: std.decimal.ExactDecimal
       disk: Int
-      template_hash_id: NonEmptyStr
-      label: NonEmptyStr
+      template_hash_id: std.types.NonEmptyStr
+      label: std.types.NonEmptyStr
       env: Secret
       runtype: String
-      args: List<String>
+      args: std.types.List<String>
       onstart: String
     }
     output {
@@ -611,12 +476,12 @@ service vast_ai.Asks {
 service vast_ai.InstanceLifecycle {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Destroy {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       instance_id: Int
@@ -638,11 +503,11 @@ service vast_ai.InstanceLifecycle {
   }
 
   operation ChangeBid {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       instance_id: Int
-      price: ExactDecimal
+      price: std.decimal.ExactDecimal
     }
     output {
       success: Bool from "success"
@@ -664,11 +529,6 @@ service vast_ai.InstanceLifecycle {
   }
 }
 
-// TEMPLATES (docs.vast.ai create-template POST /api/v0/template; search-templates GET /api/v0/template).
-// create answers template.{id,name,hash_id}; the list answers id, name, image, and (read with
-// select_cols ["*"]) the rest. env is a Docker-flag STRING, not an object. The template this module
-// is asked to create is secret-free by its caller (product.fabric.flex_vast_template): env here is a
-// plain String, and the credential-bearing path is the per-create Secret on Asks.Create.
 type VastAiTemplateCreated {
   id: Int
   name: String
@@ -691,23 +551,23 @@ type VastAiTemplateRow {
 
 type VastAiTemplateList {
   success: Bool
-  templates: List<VastAiTemplateRow>
+  templates: std.types.List<VastAiTemplateRow>
 }
 
 service vast_ai.Templates {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
-      name: NonEmptyStr
-      image: NonEmptyStr
-      tag: NonEmptyStr
+      name: std.types.NonEmptyStr
+      image: std.types.NonEmptyStr
+      tag: std.types.NonEmptyStr
       env: String
       runtype: String
       recommended_disk_space: Int
@@ -716,9 +576,6 @@ service vast_ai.Templates {
       ssh_direct: Bool
       jup_direct: Bool
       use_jupyter_lab: Bool
-      // 🟡 feature:vast-search-wire-units dissolve-on: the same transport encoding as SearchOffers above;
-      // these three are the wire integers (MB, MB, Mb/s) of the template body, produced only by
-      // vast_ai_wire_mb and vast_ai_wire_mbps from the typed FlexTemplateSpec.
       min_cuda_max_good: Int
       min_cpu_ram_mb: Int
       min_gpu_ram_mb: Int
@@ -742,14 +599,14 @@ service vast_ai.Templates {
   }
 
   operation Search {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       select_filters: String
       select_cols: String
     }
     output {
-      templates: List<VastAiTemplateRow> from "templates"
+      templates: std.types.List<VastAiTemplateRow> from "templates"
     }
     readonly
     transport rest {

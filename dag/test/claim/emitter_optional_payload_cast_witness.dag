@@ -1,84 +1,51 @@
 module test.claim.emitter_optional_payload_cast_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-// Permanent regression control for optional-payload cast lowering (gunbc#7480). THE DEFECT, now
-// repaired: a cast reaching an optional-variant payload -- Present { value: <expr> as T } -- gave
-// the record literal a concrete resolved type, which made the concrete-type peel in
-// v1.compiler.emit_rust emit_rust_expr_record_lit overwrite the AUTHORED name `Present` with the
-// payload's concrete type name. emit_typed_record_lit then no longer recognised the literal as an
-// optional constructor, fell through to the generic arm, and fabricated `Optional::String { value:
-// .. }` -- not a Rust constructor -- so the emitted crate failed to compile with E0433 (use of
-// undeclared type `Optional`). THE CONFIRMED NAME-LOSS POINT is that peel in the CALLER,
-// established by INSTRUMENTATION rather than by reading: a probe printed variant_name/tn/peeled at
-// the call site and showed the authored name arriving intact and then being replaced. It was NOT
-// emit_typed_record_lit's variant_surface_name fallback, which was the standing hypothesis. That
-// fallback is nonetheless a real SECOND contributor -- with the peel fixed, optional_variant still
-// keyed off the resolved struct name until variant_surface_name was in the seed -- so BOTH were
-// required and neither alone sufficed; the single-cause hypothesis was wrong in both directions.
-// POLARITY: poles 2 and 3 were known-red receipts asserting the deficit was PRESENT; the repair
-// flipped them, and per gunbc.design_argument::guarantee_ladder a probe that greens when its wall lands becomes a
-// PERMANENT regression control rather than retiring, which is what they are now. Pole 3 is the one
-// that refuted the obvious workaround -- hoisting the cast to a `let` did NOT avoid the defect, so
-// no respelling could have dodged it and the emitter repair was required rather than optional. The
-// two negative controls are the load-bearing half of the gate: user_enum_cast_payload proves an
-// ordinary enum variant still peels to Wrap::Holds, and user_defined_present proves an enum
-// declaring its OWN `Present` variant is unaffected -- the suppression keys on the resolved parent
-// genuinely being the built-in Optional, because variant_belongs_to_enum finds a user-declared
-// Present and lets the peel proceed, never on the spelling alone. This file does NOT cover
-// nested-refinement lowering, a separate open deficit tracked by
-// emitter_nested_refinement_cast_witness.dag.
 
-fn w_optional_payload_cast_lowers_to_some() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module optc_cast\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n"))
+fn w_optional_payload_cast_lowers_to_some() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module optc_cast\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_plain_return_with_cast_lowers_to_some() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module optc_castplain\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> String? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n"))
+fn w_plain_return_with_cast_lowers_to_some() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module optc_castplain\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> String? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_hoisted_cast_lowers_to_some() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module optc_hoist\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    let c = text as Carrier\n    Present { value: c }\n  } else {\n    none\n  }\n}\n"))
+fn w_hoisted_cast_lowers_to_some() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module optc_hoist\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    let c = text as Carrier\n    Present { value: c }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_refined_return_no_cast_lowers_to_some() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module optc_refret\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text }\n  } else {\n    none\n  }\n}\n"))
+fn w_refined_return_no_cast_lowers_to_some() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module optc_refret\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_user_enum_cast_payload_still_peels() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module optc_ue\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\ntype Wrap\n  = Holds { value: Carrier }\n  | Empty\n\nfn g(text: String) -> Wrap {\n  Holds { value: text as Carrier }\n}\n"))
+fn w_user_enum_cast_payload_still_peels() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module optc_ue\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\ntype Wrap\n  = Holds { value: Carrier }\n  | Empty\n\nfn g(text: String) -> Wrap {\n  Holds { value: text as Carrier }\n}\n"))
 }
 
-fn w_user_defined_present_still_peels() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module optc_upresent\n\nimport std.types { String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn h(text: String) -> MyOpt {\n  Present { value: text }\n}\n"))
+fn w_user_defined_present_still_peels() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module optc_upresent\n\nimport std.types { String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn h(text: String) -> MyOpt {\n  Present { value: text }\n}\n"))
 }
 
-fn w_user_present_inside_optional_fn_still_peels() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module optc_upinopt\n\nimport std.types { Bool, String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn consume(value: MyOpt) -> Bool {\n  true\n}\n\nfn f(text: String) -> String? {\n  let used = consume(value: Present { value: text })\n  none\n}\n"))
+fn w_user_present_inside_optional_fn_still_peels() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module optc_upinopt\n\nimport std.types { Bool, String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn consume(value: MyOpt) -> Bool {\n  true\n}\n\nfn f(text: String) -> String? {\n  let used = consume(value: Present { value: text })\n  none\n}\n"))
 }
 
-test data user_defined_present_inside_optional_returning_fn_is_unaffected: CompileFixtureRow =
-  row_with_emitted_text(w_user_present_inside_optional_fn_still_peels(), "src/optc_upinopt.rs", ["MyOpt::Present"], ["Some("])
+test data user_defined_present_inside_optional_returning_fn_is_unaffected: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_user_present_inside_optional_fn_still_peels(), "src/optc_upinopt.rs", ["MyOpt::Present"], ["Some("])
 
-test data optional_payload_cast_lowers_to_some: CompileFixtureRow =
-  row_with_emitted_text(w_optional_payload_cast_lowers_to_some(), "src/optc_cast.rs", ["Some("], ["Optional::"])
+test data optional_payload_cast_lowers_to_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_optional_payload_cast_lowers_to_some(), "src/optc_cast.rs", ["Some("], ["Optional::"])
 
-test data plain_return_with_cast_lowers_to_some: CompileFixtureRow =
-  row_with_emitted_text(w_plain_return_with_cast_lowers_to_some(), "src/optc_castplain.rs", ["Some("], ["Optional::"])
+test data plain_return_with_cast_lowers_to_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_plain_return_with_cast_lowers_to_some(), "src/optc_castplain.rs", ["Some("], ["Optional::"])
 
-test data hoisted_cast_lowers_to_some: CompileFixtureRow =
-  row_with_emitted_text(w_hoisted_cast_lowers_to_some(), "src/optc_hoist.rs", ["Some("], ["Optional::"])
+test data hoisted_cast_lowers_to_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_hoisted_cast_lowers_to_some(), "src/optc_hoist.rs", ["Some("], ["Optional::"])
 
-test data refined_return_without_cast_lowers_to_some: CompileFixtureRow =
-  row_with_emitted_text(w_refined_return_no_cast_lowers_to_some(), "src/optc_refret.rs", ["Some("], ["Optional::"])
+test data refined_return_without_cast_lowers_to_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_refined_return_no_cast_lowers_to_some(), "src/optc_refret.rs", ["Some("], ["Optional::"])
 
-test data user_enum_cast_payload_keeps_variant_name: CompileFixtureRow =
-  row_with_emitted_text(w_user_enum_cast_payload_still_peels(), "src/optc_ue.rs", ["Wrap::Holds"], [])
+test data user_enum_cast_payload_keeps_variant_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_user_enum_cast_payload_still_peels(), "src/optc_ue.rs", ["Wrap::Holds"], [])
 
-test data user_defined_present_variant_is_unaffected: CompileFixtureRow =
-  row_with_emitted_text(w_user_defined_present_still_peels(), "src/optc_upresent.rs", ["MyOpt::Present"], [])
+test data user_defined_present_variant_is_unaffected: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_user_defined_present_still_peels(), "src/optc_upresent.rs", ["MyOpt::Present"], [])

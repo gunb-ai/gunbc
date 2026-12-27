@@ -1,114 +1,44 @@
 module gunbc.fabric.fabric_required_build_cell
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { length }
-import std.content_hash {
-  ContentHash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable,
-  compare_content_hash, content_hash_of_value, content_hash_from_structural_digest,
-  serialize_content_hash,
-}
-import std.durable_compare_and_set { CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, CasUnreadableSlot }
-import std.durable_exclusive_hold { DurableHoldHeld, DurableHoldFree, durable_hold_owner_equal }
-import product.fabric.identity { FabricIdentity, DemandKey, OfferKey, WorkKey, ExecutionAttemptKey, GrantKey }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
-import std.durable_compare_and_set { CasGeneration }
-import gunbc.fabric.fabric_cell_grant { cell_grant_owner_at }
-import product.fabric.demand { Demand }
-import product.fabric.supply { SupplierOffer }
-import product.fabric.sanitation { CellId }
-import product.host_identity { HostIdentity }
-import gunbc.ownership { Owned }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_observe_slot }
-import gunbc.durable_exclusive_hold_file_store { HoldPayloadDecoded, HoldPayloadUndecodable, decode_hold_slot_payload }
-import gunbc.fabric.fabric_control_plane { fabric_cell_allocation_key, fabric_money_reservation_ref, fabric_hold_owner }
-import gunbc.fabric.fabric_cell_acquire { fabric_cell_probe_wet }
-import gunbc.fabric.fabric_cell_observation_admission {
-  FabricCellObservationAdmitted, FabricCellObservationDenied, FabricCellObservationNotApplicable,
-  fabric_cell_observation_outcome, fabric_cell_observed_population_members, admit_fabric_cell_probe,
-}
-import gunbc.fabric.fabric_cell_converge {
-  FabricCellMember, FabricCellRootAddress, FabricCellAttemptRootAddress, FabricCellResourceBoundaryAddress,
-  fabric_cell_id_for_slot, fabric_cell_member_key, fabric_cell_member_ownership, fabric_cell_resource_address_equal,
-}
-import std.optional { Present, Absent }
-import extdeps.posix.identity { PosixOwnerSpec }
 
-// Mode is intentionally a separate coordinate from owner/group. FCI-1 has a production owner/group
-// observer, but no mode observer; carrying this arm makes that absence part of the accepted value
-// rather than a prose omission or an inflated directory-metadata claim.
 type DirectoryModeStanding
-  = DirectoryModeUnobserved { path: NonEmptyStr, desired_mode: NonEmptyStr, trigger: NonEmptyStr }
+  = DirectoryModeUnobserved { path: std.types.NonEmptyStr, desired_mode: std.types.NonEmptyStr, trigger: std.types.NonEmptyStr }
 
 type DirectoryOwnerGroupStanding
-  = DirectoryOwnerGroupObserved { path: NonEmptyStr, owner: PosixOwnerSpec }
-  | DirectoryOwnerGroupUnobserved { path: NonEmptyStr, reason: NonEmptyStr }
+  = DirectoryOwnerGroupObserved { path: std.types.NonEmptyStr, owner: extdeps.posix.identity.PosixOwnerSpec }
+  | DirectoryOwnerGroupUnobserved { path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 type DirectoryMetadataStanding {
   owner_group: DirectoryOwnerGroupStanding
   mode: DirectoryModeStanding
 }
 
-// This is the pre-reservation standing of the persistent cell, not a claim about the allocation
-// slot. Clean means the production observer admitted the exact three-member substrate and found no
-// foreign member; absent is retained as a distinct observation for the privileged creation path.
-// FCI-1 requires Clean because its subject is an already-converged cell and never creates one.
 type FabricCellPreReservationStanding
-  = FabricCellPreReservationClean { cell: CellId, members_content: ContentHash }
-  | FabricCellPreReservationAbsent { cell: CellId }
-  | FabricCellPreReservationRefused { cell: CellId }
-  // The cell substrate was never probed because no fabric execution slot was selected. No CellId is
-  // invented for the absence: the arm carries the cause and nothing else.
-  | FabricCellPreReservationRefusedNoSubject { why: NonEmptyStr }
+  = FabricCellPreReservationClean { cell: product.fabric.sanitation.CellId, members_content: std.content_hash.ContentHash }
+  | FabricCellPreReservationAbsent { cell: product.fabric.sanitation.CellId }
+  | FabricCellPreReservationRefused { cell: product.fabric.sanitation.CellId }
+  | FabricCellPreReservationRefusedNoSubject { why: std.types.NonEmptyStr }
 
-// Directory-substrate standing and slot state are deliberately different coordinates. An empty,
-// converged allocation directory legitimately contains no slot version yet; that is SlotAbsent,
-// not evidence that the directory substrate is absent.
 type AllocationSlotPrestate
-  = AllocationSlotAbsent { path: NonEmptyStr }
-  | AllocationSlotFree { path: NonEmptyStr, generation: Int }
-  | AllocationSlotHeld { path: NonEmptyStr, generation: Int }
-  | AllocationSlotUnreadable { path: NonEmptyStr }
-  | AllocationSlotUndecodable { path: NonEmptyStr, generation: Int }
-  // NO SUBJECT WAS EVER SELECTED, so no allocation directory was ever addressed. This is NOT a state of
-  // the cell and must never be read as one: AllocationSlotAbsent above is a true observation of an empty
-  // allocation directory, which downstream code reads as "the slot is free" and reserves over. Handing
-  // that arm back when the fabric roster commits no execution slot would turn a refusal into a plausible
-  // answer (gunbc.design_argument::fail_closed: "no plausible output is fabricated"; PR #16137 review).
-  | AllocationSlotNoSubject { why: NonEmptyStr }
+  = AllocationSlotAbsent { path: std.types.NonEmptyStr }
+  | AllocationSlotFree { path: std.types.NonEmptyStr, generation: Int }
+  | AllocationSlotHeld { path: std.types.NonEmptyStr, generation: Int }
+  | AllocationSlotUnreadable { path: std.types.NonEmptyStr }
+  | AllocationSlotUndecodable { path: std.types.NonEmptyStr, generation: Int }
+  | AllocationSlotNoSubject { why: std.types.NonEmptyStr }
 
 type AllocationStoreRestoration
-  = AllocationSlotAbsentReturnedFree { path: NonEmptyStr, held_generation: Int, post_generation: Int }
-  | AllocationSlotFreeReturnedFree { path: NonEmptyStr, pre_generation: Int, held_generation: Int, post_generation: Int }
-  | AllocationStoreRestorationRefused { path: NonEmptyStr }
-  // Refused because there was no subject to read: a restoration is two observations of one directory,
-  // and with no subject there was no first observation. Carries the cause, NOT a path -- a path here
-  // would be a placeholder standing in for a directory that was never addressed, which is a sentinel
-  // in a model field (gunbc.design_argument::continuous_generalization: forcing a fact into a shape
-  // that cannot express it is a fork; gunbc.design_argument::fail_closed: no plausible output is
-  // fabricated). PR #16137 review round three.
-  | AllocationStoreRestorationRefusedNoSubject { why: NonEmptyStr }
+  = AllocationSlotAbsentReturnedFree { path: std.types.NonEmptyStr, held_generation: Int, post_generation: Int }
+  | AllocationSlotFreeReturnedFree { path: std.types.NonEmptyStr, pre_generation: Int, held_generation: Int, post_generation: Int }
+  | AllocationStoreRestorationRefused { path: std.types.NonEmptyStr }
+  | AllocationStoreRestorationRefusedNoSubject { why: std.types.NonEmptyStr }
 
-// WHETHER A SLOT IS ADMISSIBLE AND WHY IT IS NOT ARE ONE FACT, so this folds the prestate once into
-// a typed disposition rather than collapsing it to a Bool. A Bool discards the cause at the only
-// point it is known, and every caller that must report a refusal then has to re-derive it by
-// matching the prestate a second time -- which is exactly what the previous shape forced, and that
-// second match carried two arms that could never fire, because the predicate had already answered
-// true for Absent and Free. Two representations of one decision, the dead arms being the proof
-// (gunbc.design_argument::fail_closed: a check that re-states a constraint the model already carries is a second
-// representation of it, and construction is preferred to validation).
-//
-// The refusal arms carry the generation where the prestate has one, so a caller reporting a held or
-// undecodable slot cites the observed generation rather than re-reading the store.
 type AllocationSlotAdmission
-  = AllocationSlotAdmitted { path: NonEmptyStr }
-  | AllocationSlotRefusedHeld { path: NonEmptyStr, generation: Int }
-  | AllocationSlotRefusedUnreadable { path: NonEmptyStr }
-  | AllocationSlotRefusedUndecodable { path: NonEmptyStr, generation: Int }
-  // Refused because there is NO SUBJECT, not because the slot was held, unreadable or undecodable.
-  // It carries a cause instead of a path: no directory was addressed, and a path here would be a
-  // claim about a cell that was never looked at.
-  | AllocationSlotRefusedNoSubject { why: NonEmptyStr }
+  = AllocationSlotAdmitted { path: std.types.NonEmptyStr }
+  | AllocationSlotRefusedHeld { path: std.types.NonEmptyStr, generation: Int }
+  | AllocationSlotRefusedUnreadable { path: std.types.NonEmptyStr }
+  | AllocationSlotRefusedUndecodable { path: std.types.NonEmptyStr, generation: Int }
+  | AllocationSlotRefusedNoSubject { why: std.types.NonEmptyStr }
 
 fn fci1_allocation_slot_admission(prestate: AllocationSlotPrestate) -> AllocationSlotAdmission {
   match prestate {
@@ -121,18 +51,12 @@ fn fci1_allocation_slot_admission(prestate: AllocationSlotPrestate) -> Allocatio
   }
 }
 
-// The canonical lifecycle advances exactly twice: reserve commits Held, then release commits Free.
-// An append-only store may not return byte-empty, and a merely monotone comparison would admit an
-// unrelated writer's extra generation.
 fn fci1_exact_allocation_restoration(
   prestate: AllocationSlotPrestate,
   held_generation: Int,
   poststate: AllocationSlotPrestate,
 ) -> AllocationStoreRestoration {
   match prestate {
-    // A restoration is a claim about two reads of the SAME directory. With no subject there was no
-    // first read, so it cannot be granted -- the marker root names the absence rather than inventing
-    // a path the caller can act on.
     AllocationSlotNoSubject { why: why } => AllocationStoreRestorationRefusedNoSubject { why: why }
     AllocationSlotAbsent { path: p } => match poststate {
       AllocationSlotFree { path: q, generation: post } =>
@@ -143,8 +67,6 @@ fn fci1_exact_allocation_restoration(
       AllocationSlotHeld { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUnreadable { path: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUndecodable { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
-      // The FIRST read had a subject and the second did not: there is no pair of reads of one
-      // directory to call a restoration, and the cause belongs to the read that refused.
       AllocationSlotNoSubject { why: why } => AllocationStoreRestorationRefusedNoSubject { why: why }
     }
     AllocationSlotFree { path: p, generation: pre } => match poststate {
@@ -161,8 +83,6 @@ fn fci1_exact_allocation_restoration(
       AllocationSlotHeld { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUnreadable { path: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUndecodable { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
-      // The FIRST read had a subject and the second did not: there is no pair of reads of one
-      // directory to call a restoration, and the cause belongs to the read that refused.
       AllocationSlotNoSubject { why: why } => AllocationStoreRestorationRefusedNoSubject { why: why }
     }
     AllocationSlotHeld { path: p, generation: _ } => AllocationStoreRestorationRefused { path: p }
@@ -171,8 +91,7 @@ fn fci1_exact_allocation_restoration(
   }
 }
 
-// Mode remains outside the observed guarantee until the same exact-path producer reports it.
-fn fci1_directory_mode_unobserved(path: NonEmptyStr, desired_mode: NonEmptyStr) -> DirectoryModeStanding {
+fn fci1_directory_mode_unobserved(path: std.types.NonEmptyStr, desired_mode: std.types.NonEmptyStr) -> DirectoryModeStanding {
   DirectoryModeUnobserved {
     path: path,
     desired_mode: desired_mode,
@@ -180,92 +99,61 @@ fn fci1_directory_mode_unobserved(path: NonEmptyStr, desired_mode: NonEmptyStr) 
   }
 }
 
-// FCI-1 joins two existing authorities. The CAS slot is the sole Work-to-cell holding; the
-// converged-cell observation is the sole account of the persistent bounded substrate. There is no
-// supervisor, passive unit, waiting process, Grant, Attempt, or execution Receipt in this module.
-// The production constructor reads the allocation slot and admitted cell probe itself. Generation,
-// payload, content digest, substrate members and modeled teardown ownership enter from their
-// existing producers; none is a request field. Release changes only the CAS holding and must leave
-// the persistent substrate byte-identical.
-
 type RequiredBuildCellSnapshot sole_constructor {
-  work: FabricIdentity<NonEmptyStr, WorkKey>
-  demand: FabricIdentity<NonEmptyStr, DemandKey>
-  offer: FabricIdentity<NonEmptyStr, OfferKey>
-  cell: CellId
-  slot_key: NonEmptyStr
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>
+  cell: product.fabric.sanitation.CellId
+  slot_key: std.types.NonEmptyStr
   generation: Int
-  reservation_payload: NonEmptyStr
-  reservation_content: ContentHash
-  cell_members: List<FabricCellMember>
-  resource_boundary_digest: NonEmptyStr
+  reservation_payload: std.types.NonEmptyStr
+  reservation_content: std.content_hash.ContentHash
+  cell_members: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellMember>
+  resource_boundary_digest: std.types.NonEmptyStr
   holder: RequiredBuildCellHolder
 }
 
-// WHO THE HOLD IS FOR, AS THE SNAPSHOT'S PRODUCER JUDGED IT. A reservation-held cell (FCI-1, and
-// the workspace path) is owned by the money reservation reference; a grant-held cell (FCI-2,
-// gunbc.fabric.fabric_cell_grant) is owned by the grant key, re-derived here at the generation read.
-// The planner's grant arm reads HeldByGrant off the sealed snapshot, so it cannot be told a cell is
-// granted that this producer did not find granted.
 type RequiredBuildCellHolder
   = HeldByReservation
-  | HeldByGrant { attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>, grant: GrantKey }
+  | HeldByGrant { attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>, grant: product.fabric.identity.GrantKey }
 
 type RequiredBuildCellHolderExpectation
   = ExpectReservationHolder
-  | ExpectGrantHolder { attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey> }
+  | ExpectGrantHolder { attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey> }
 
 type RequiredBuildCellObservation
   = RequiredBuildCellObserved { snapshot: RequiredBuildCellSnapshot }
-  | ReservationAbsent { slot_key: NonEmptyStr }
-  | ReservationUnreadable { slot_key: NonEmptyStr, cause: CasUnreadableSlot }
-  | ReservationPayloadUndecodable { slot_key: NonEmptyStr, detail: NonEmptyStr }
-  | ReservationPayloadWorkMismatch { slot_key: NonEmptyStr }
-  // A grant was expected and the cell is held under the reservation-reference owner written before
-  // the grant cutover. That reservation may still be running, so this is neither free nor foreign:
-  // nothing is planned over the cell until it is released or proven ended.
-  | ReservationHeldPreCutover { slot_key: NonEmptyStr, generation: Int }
-  | SelectedOfferCellMismatch { slot_key: NonEmptyStr, executor: NonEmptyStr }
-  | CellSubstrateNotConverged { cell: CellId }
-  | UnownedCell { cell: CellId }
+  | ReservationAbsent { slot_key: std.types.NonEmptyStr }
+  | ReservationUnreadable { slot_key: std.types.NonEmptyStr, cause: std.durable_compare_and_set.CasUnreadableSlot }
+  | ReservationPayloadUndecodable { slot_key: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+  | ReservationPayloadWorkMismatch { slot_key: std.types.NonEmptyStr }
+  | ReservationHeldPreCutover { slot_key: std.types.NonEmptyStr, generation: Int }
+  | SelectedOfferCellMismatch { slot_key: std.types.NonEmptyStr, executor: std.types.NonEmptyStr }
+  | CellSubstrateNotConverged { cell: product.fabric.sanitation.CellId }
+  | UnownedCell { cell: product.fabric.sanitation.CellId }
 
-fn members_for_slot(members: List<FabricCellMember>, slot: RunnerSlotIdentity) -> List<FabricCellMember> {
-  filter(members, m => runner_slot_identity_equal(a: m.slot, b: slot))
+fn members_for_slot(members: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellMember>, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellMember> {
+  filter(members, m => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: m.slot, b: slot))
 }
 
-// A CONVERGED CELL IS THREE NAMED MEMBERS, NOT A LIST THAT HAPPENS TO HAVE LENGTH THREE. The
-// previous shape was a Bool asserting three cardinalities, and its consumer then indexed
-// `boundary[0]` on the strength of that Bool -- a partial read guarded by a validator, which is the
-// pair gunbc.design_argument::fail_closed names: the check re-states a constraint the model should carry, and it can
-// be satisfied while the realization still lies, because nothing connects the predicate to the
-// index. Constructing FabricCellShape instead makes the malformed population unrepresentable at the
-// point of use: the boundary member is a field, so there is no index to be out of range.
-//
-// NO LENGTH TEST SURVIVES, and that is a consequence rather than an omission.
-// FabricCellResourceAddress has exactly three variants, so exactly-one at each of the three
-// addresses ALREADY entails a population of three -- a fourth member would have to duplicate an
-// address, which FabricCellMemberDuplicated refuses. The old `list_length == 3` conjunct was
-// therefore redundant with the three that followed it.
 type FabricCellShape sole_constructor {
-  root: FabricCellMember
-  attempt_root: FabricCellMember
-  boundary: FabricCellMember
+  root: gunbc.fabric.fabric_cell_converge.FabricCellMember
+  attempt_root: gunbc.fabric.fabric_cell_converge.FabricCellMember
+  boundary: gunbc.fabric.fabric_cell_converge.FabricCellMember
 }
 
 type FabricCellShapeBuild
   = FabricCellShaped { shape: FabricCellShape }
   | FabricCellShapeIncomplete
 
-// Zero, one, or more is the real answer to "which member sits at this address", so the fold carries
-// all three rather than collapsing to a Bool that cannot distinguish missing from duplicated.
 type FabricCellMemberAt
   = FabricCellMemberMissing
-  | FabricCellMemberExactly { member: FabricCellMember }
+  | FabricCellMemberExactly { member: gunbc.fabric.fabric_cell_converge.FabricCellMember }
   | FabricCellMemberDuplicated
 
-fn fabric_cell_member_at(members: List<FabricCellMember>, address: FabricCellResourceAddress) -> FabricCellMemberAt {
+fn fabric_cell_member_at(members: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellMember>, address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress) -> FabricCellMemberAt {
   fold(members, init: FabricCellMemberMissing, f: (acc, m) =>
-    if fabric_cell_resource_address_equal(a: m.address, b: address) {
+    if gunbc.fabric.fabric_cell_converge.fabric_cell_resource_address_equal(a: m.address, b: address) {
       match acc {
         FabricCellMemberMissing => FabricCellMemberExactly { member: m }
         FabricCellMemberExactly { member: _ } => FabricCellMemberDuplicated
@@ -274,12 +162,12 @@ fn fabric_cell_member_at(members: List<FabricCellMember>, address: FabricCellRes
     } else { acc })
 }
 
-fn fabric_cell_shape(members: List<FabricCellMember>) -> FabricCellShapeBuild {
-  match fabric_cell_member_at(members: members, address: FabricCellRootAddress) {
+fn fabric_cell_shape(members: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellMember>) -> FabricCellShapeBuild {
+  match fabric_cell_member_at(members: members, address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress) {
     FabricCellMemberExactly { member: root_member } =>
-      match fabric_cell_member_at(members: members, address: FabricCellAttemptRootAddress) {
+      match fabric_cell_member_at(members: members, address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress) {
         FabricCellMemberExactly { member: attempt_member } =>
-          match fabric_cell_member_at(members: members, address: FabricCellResourceBoundaryAddress) {
+          match fabric_cell_member_at(members: members, address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress) {
             FabricCellMemberExactly { member: boundary_member } =>
               FabricCellShaped { shape: FabricCellShape {
                 root: root_member,
@@ -297,49 +185,45 @@ fn fabric_cell_shape(members: List<FabricCellMember>) -> FabricCellShapeBuild {
   }
 }
 
-fn members_owned(members: List<FabricCellMember>) -> Bool {
-  fold(members, init: true, f: (ok, m) => ok && match fabric_cell_member_ownership(member: m) {
-    Present { value: Owned } => true
-    Present { value: _ } => false
-    Absent => false
+fn members_owned(members: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellMember>) -> Bool {
+  fold(members, init: true, f: (ok, m) => ok && match gunbc.fabric.fabric_cell_converge.fabric_cell_member_ownership(member: m) {
+    std.optional.Present { value: gunbc.ownership.Owned } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   })
 }
 
-fn required_build_cell_member_wire(member: FabricCellMember) -> NonEmptyStr {
+fn required_build_cell_member_wire(member: gunbc.fabric.fabric_cell_converge.FabricCellMember) -> std.types.NonEmptyStr {
   join([
-    "member|key=", fabric_cell_member_key(member: member),
+    "member|key=", gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: member),
     "|state=", member.state_digest as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn required_build_cell_members_hash(members: List<FabricCellMember>) -> ContentHash {
-  content_hash_of_value(
-    value: join(map(members, member => required_build_cell_member_wire(member: member) as String), "\n") as NonEmptyStr,
+fn required_build_cell_members_hash(members: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellMember>) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(
+    value: join(map(members, member => required_build_cell_member_wire(member: member) as String), "\n") as std.types.NonEmptyStr,
   )
 }
 
-// Production join: callers select a Work/Demand/Offer/slot, but cannot state the reservation or
-// host facts. Both are acquired here from the canonical CAS and converged-cell producers.
 fn observe_required_build_cell_wet(
-  store: FabricAllocationStore,
-  host: HostIdentity,
-  slot: RunnerSlotIdentity,
-  demand: Demand<NonEmptyStr>,
-  offer: SupplierOffer<NonEmptyStr>,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  host: product.host_identity.HostIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  demand: product.fabric.demand.Demand<std.types.NonEmptyStr>,
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
 ) -> RequiredBuildCellObservation {
   observe_required_build_cell_for_identity(store: store, host: host, slot: slot,
     work: demand.work, demand: demand.id, offer: offer.id, executor: offer.executor)
 }
 
-// The grant-held cell: the same hold and substrate reads, with the owner judged as the grant key
-// for this attempt at the generation the slot reports.
 fn observe_granted_cell_wet(
-  store: FabricAllocationStore,
-  host: HostIdentity,
-  slot: RunnerSlotIdentity,
-  demand: Demand<NonEmptyStr>,
-  offer: SupplierOffer<NonEmptyStr>,
-  attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  host: product.host_identity.HostIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  demand: product.fabric.demand.Demand<std.types.NonEmptyStr>,
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
 ) -> RequiredBuildCellObservation {
   observe_required_build_cell_expecting(store: store, host: host, slot: slot,
     work: demand.work, demand: demand.id, offer: offer.id, executor: offer.executor,
@@ -352,80 +236,79 @@ type HolderJudgement
   | HolderMismatch
 
 fn judge_cell_holder(
-  held: DurableHoldOwnerRef,
+  held: std.durable_exclusive_hold.DurableHoldOwnerRef,
   expected: RequiredBuildCellHolderExpectation,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer: FabricIdentity<NonEmptyStr, OfferKey>,
-  slot_key: NonEmptyStr,
-  generation: CasGeneration,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+  slot_key: std.types.NonEmptyStr,
+  generation: std.durable_compare_and_set.CasGeneration,
 ) -> HolderJudgement {
-  let reservation_owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: demand, offer: offer))
+  let reservation_owner = gunbc.fabric.fabric_control_plane.fabric_hold_owner(reservation: gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: demand, offer: offer))
   match expected {
     ExpectReservationHolder =>
-      if durable_hold_owner_equal(left: held, right: reservation_owner) { HolderMatches { holder: HeldByReservation } }
+      if std.durable_exclusive_hold.durable_hold_owner_equal(left: held, right: reservation_owner) { HolderMatches { holder: HeldByReservation } }
       else { HolderMismatch }
     ExpectGrantHolder { attempt: attempt } => {
-      let owner = cell_grant_owner_at(work: work, attempt: attempt, offer: offer, slot_key: slot_key, generation: generation)
-      if durable_hold_owner_equal(left: held, right: owner) { HolderMatches { holder: HeldByGrant { attempt: attempt, grant: (owner as String) as GrantKey } } }
-      else if durable_hold_owner_equal(left: held, right: reservation_owner) { HolderPreCutover }
+      let owner = gunbc.fabric.fabric_cell_grant.cell_grant_owner_at(work: work, attempt: attempt, offer: offer, slot_key: slot_key, generation: generation)
+      if std.durable_exclusive_hold.durable_hold_owner_equal(left: held, right: owner) { HolderMatches { holder: HeldByGrant { attempt: attempt, grant: (owner as String) as product.fabric.identity.GrantKey } } }
+      else if std.durable_exclusive_hold.durable_hold_owner_equal(left: held, right: reservation_owner) { HolderPreCutover }
       else { HolderMismatch }
     }
   }
 }
 
-// Both CI and workspace consumers observe the same actual hold and owned substrate.
 fn observe_required_build_cell_for_identity(
-  store: FabricAllocationStore, host: HostIdentity, slot: RunnerSlotIdentity,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>, offer: FabricIdentity<NonEmptyStr, OfferKey>,
-  executor: NonEmptyStr,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, host: product.host_identity.HostIdentity, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+  executor: std.types.NonEmptyStr,
 ) -> RequiredBuildCellObservation {
   observe_required_build_cell_expecting(store: store, host: host, slot: slot, work: work, demand: demand,
     offer: offer, executor: executor, expected: ExpectReservationHolder)
 }
 
 fn observe_required_build_cell_expecting(
-  store: FabricAllocationStore, host: HostIdentity, slot: RunnerSlotIdentity,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>, offer: FabricIdentity<NonEmptyStr, OfferKey>,
-  executor: NonEmptyStr,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, host: product.host_identity.HostIdentity, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+  executor: std.types.NonEmptyStr,
   expected: RequiredBuildCellHolderExpectation,
 ) -> RequiredBuildCellObservation {
-  let slot_key = fabric_cell_allocation_key(slot: slot)
+  let slot_key = gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: slot)
   if (executor as String) != (slot_key as String) {
     SelectedOfferCellMismatch { slot_key: slot_key, executor: executor }
   } else {
-    match fabric_allocation_observe_slot(store: store, key: slot_key) {
-      CasObservedUnreadable { cause: c } => ReservationUnreadable { slot_key: slot_key, cause: c }
-      CasObservedReadable { readable: CasReadableAbsent } => ReservationAbsent { slot_key: slot_key }
-      CasObservedReadable { readable: CasReadablePresent { version: version } } =>
-        match decode_hold_slot_payload(payload: version.value) {
-          HoldPayloadUndecodable { detail: d } => ReservationPayloadUndecodable { slot_key: slot_key, detail: d }
-          HoldPayloadDecoded { state: DurableHoldFree { released_by: _ } } => ReservationAbsent { slot_key: slot_key }
-          HoldPayloadDecoded { state: DurableHoldHeld { owner: held } } =>
+    match gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_slot(store: store, key: slot_key) {
+      std.durable_compare_and_set.CasObservedUnreadable { cause: c } => ReservationUnreadable { slot_key: slot_key, cause: c }
+      std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => ReservationAbsent { slot_key: slot_key }
+      std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } =>
+        match gunbc.durable_exclusive_hold_file_store.decode_hold_slot_payload(payload: version.value) {
+          gunbc.durable_exclusive_hold_file_store.HoldPayloadUndecodable { detail: d } => ReservationPayloadUndecodable { slot_key: slot_key, detail: d }
+          gunbc.durable_exclusive_hold_file_store.HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldFree { released_by: _ } } => ReservationAbsent { slot_key: slot_key }
+          gunbc.durable_exclusive_hold_file_store.HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldHeld { owner: held } } =>
             match judge_cell_holder(held: held, expected: expected, work: work, demand: demand, offer: offer,
               slot_key: slot_key, generation: version.generation) {
             HolderMismatch => ReservationPayloadWorkMismatch { slot_key: slot_key }
             HolderPreCutover => ReservationHeldPreCutover { slot_key: slot_key, generation: version.generation as Int }
             HolderMatches { holder: holder } =>
-              match fabric_cell_observation_outcome(decision: admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: host))) {
-                FabricCellObservationDenied { host: _, blocked: _ } => CellSubstrateNotConverged { cell: fabric_cell_id_for_slot(slot: slot) }
-                FabricCellObservationNotApplicable { host: _ } => CellSubstrateNotConverged { cell: fabric_cell_id_for_slot(slot: slot) }
-                FabricCellObservationAdmitted { population: population } =>
-                  let selected = members_for_slot(members: fabric_cell_observed_population_members(population: population), slot: slot)
+              match gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_outcome(decision: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: gunbc.fabric.fabric_cell_acquire.fabric_cell_probe_wet(host: host))) {
+                gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDenied { host: _, blocked: _ } => CellSubstrateNotConverged { cell: gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: slot) }
+                gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationNotApplicable { host: _ } => CellSubstrateNotConverged { cell: gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: slot) }
+                gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationAdmitted { population: population } =>
+                  let selected = members_for_slot(members: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observed_population_members(population: population), slot: slot)
                   match fabric_cell_shape(members: selected) {
                     FabricCellShapeIncomplete =>
-                      CellSubstrateNotConverged { cell: fabric_cell_id_for_slot(slot: slot) }
+                      CellSubstrateNotConverged { cell: gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: slot) }
                     FabricCellShaped { shape: shape } =>
                     if !members_owned(members: selected) {
-                      UnownedCell { cell: fabric_cell_id_for_slot(slot: slot) }
+                      UnownedCell { cell: gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: slot) }
                     } else {
                       RequiredBuildCellObserved { snapshot: RequiredBuildCellSnapshot {
                         work: work,
                         demand: demand,
                         offer: offer,
-                        cell: fabric_cell_id_for_slot(slot: slot),
+                        cell: gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: slot),
                         slot_key: slot_key,
                         generation: version.generation as Int,
                         reservation_payload: version.value,
@@ -445,23 +328,19 @@ fn observe_required_build_cell_expecting(
 
 type RequiredBuildCellLifetimeVerdict
   = RequiredBuildCellLifetimeHeld { snapshot: RequiredBuildCellSnapshot }
-  | ReservationLifetimeDependentOnSubmitter { slot_key: NonEmptyStr }
+  | ReservationLifetimeDependentOnSubmitter { slot_key: std.types.NonEmptyStr }
   | ReservationGenerationChanged { expected_generation: Int, observed_generation: Int }
-  | ReservationContentChanged { slot_key: NonEmptyStr }
-  | CellSubstrateChanged { cell: CellId }
+  | ReservationContentChanged { slot_key: std.types.NonEmptyStr }
+  | CellSubstrateChanged { cell: product.fabric.sanitation.CellId }
   | RequiredBuildCellObservationRefused
 
-// Run-boundary projection. The interpreter cannot transport a coproduct directly: it reports the
-// type name, erasing both variant and payload. This total fold is therefore the sole wire authority.
-// Each tag is delimiter-terminated and no tag prefixes another, so a consumer cannot accept one
-// verdict through another verdict's prefix pattern.
 fn required_build_cell_lifetime_verdict_wire(verdict: RequiredBuildCellLifetimeVerdict) -> String {
   match verdict {
     RequiredBuildCellLifetimeHeld { snapshot: s } => join([
       "held|slot=", s.slot_key as String,
       "|generation=", to_string(s.generation),
-      "|reservation-content=", serialize_content_hash(hash: s.reservation_content) as String,
-      "|members-content=", serialize_content_hash(hash: required_build_cell_members_hash(members: s.cell_members)) as String,
+      "|reservation-content=", std.content_hash.serialize_content_hash(hash: s.reservation_content) as String,
+      "|members-content=", std.content_hash.serialize_content_hash(hash: required_build_cell_members_hash(members: s.cell_members)) as String,
       "|boundary=", s.resource_boundary_digest as String,
     ], "")
     ReservationLifetimeDependentOnSubmitter { slot_key: key } =>
@@ -475,13 +354,13 @@ fn required_build_cell_lifetime_verdict_wire(verdict: RequiredBuildCellLifetimeV
 }
 
 type RequiredBuildCellLifetimeSample sole_constructor {
-  slot_key: NonEmptyStr
+  slot_key: std.types.NonEmptyStr
   generation: Int
-  reservation_payload: NonEmptyStr
-  reservation_content: ContentHash
-  cell: CellId
-  cell_members_content: ContentHash
-  resource_boundary_digest: NonEmptyStr
+  reservation_payload: std.types.NonEmptyStr
+  reservation_content: std.content_hash.ContentHash
+  cell: product.fabric.sanitation.CellId
+  cell_members_content: std.content_hash.ContentHash
+  resource_boundary_digest: std.types.NonEmptyStr
 }
 
 type RequiredBuildCellLifetimeSampleDecode
@@ -512,67 +391,62 @@ fn required_build_cell_lifetime_sample(observation: RequiredBuildCellObservation
   }
 }
 
-// Seven newline-delimited fields, with exact arity on decode. Every field is produced from the
-// first live observation. The wire crosses the process-lifetime boundary; it is not evidence by
-// itself and becomes usable only after this module validates and reconstructs the sealed sample.
 fn required_build_cell_lifetime_sample_wire(sample: RequiredBuildCellLifetimeSample) -> String {
   join([
     sample.slot_key as String,
     to_string(sample.generation),
     sample.reservation_payload as String,
-    serialize_content_hash(hash: sample.reservation_content) as String,
+    std.content_hash.serialize_content_hash(hash: sample.reservation_content) as String,
     sample.cell as String,
-    serialize_content_hash(hash: sample.cell_members_content) as String,
+    std.content_hash.serialize_content_hash(hash: sample.cell_members_content) as String,
     sample.resource_boundary_digest as String,
   ], "\n")
 }
 
-// A lifetime-sample field is read through the same Optional that `first()` answers for every other
-// field of the wire: an absent field decodes to nothing, never to an empty digest.
-fn lifetime_sample_field_content_hash(fields: List<String>, n: Int) -> ContentHash? {
+fn lifetime_sample_field_content_hash(fields: std.types.List<String>, n: Int) -> std.content_hash.ContentHash? {
   match fields.skip(n: n).first() {
-    Absent => Absent
-    Present { value: digest } => content_hash_from_structural_digest(digest: digest)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: digest } => std.content_hash.content_hash_from_structural_digest(digest: digest)
   }
 }
 
 fn decode_required_build_cell_lifetime_sample(wire: String) -> RequiredBuildCellLifetimeSampleDecode {
   let fields = split(s: wire, delimiter: "\n")
-  if length(xs: fields) != 7 {
+  if std.algebra.length(xs: fields) != 7 {
     RequiredBuildCellLifetimeSampleUndecodable
   } else {
     match fields.skip(n: 1).first() {
-      Absent => RequiredBuildCellLifetimeSampleUndecodable
-      Present { value: generation_wire } => match parse_int(s: generation_wire) {
-      Absent => RequiredBuildCellLifetimeSampleUndecodable
-      Present { value: generation } =>
+      std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+      std.optional.Present { value: generation_wire } => match parse_int(s: generation_wire) {
+      std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+      std.optional.Present { value: generation } =>
         match lifetime_sample_field_content_hash(fields: fields, n: 3) {
-          Absent => RequiredBuildCellLifetimeSampleUndecodable
-          Present { value: reservation_content } =>
+          std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+          std.optional.Present { value: reservation_content } =>
             match lifetime_sample_field_content_hash(fields: fields, n: 5) {
-              Absent => RequiredBuildCellLifetimeSampleUndecodable
-              Present { value: members_content } =>
+              std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+              std.optional.Present { value: members_content } =>
                 match fields.first() {
-                  Absent => RequiredBuildCellLifetimeSampleUndecodable
-                  Present { value: slot_key } => if slot_key == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
+                  std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+                  std.optional.Present { value: slot_key } => if slot_key == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
                     match fields.skip(n: 2).first() {
-                      Absent => RequiredBuildCellLifetimeSampleUndecodable
-                      Present { value: payload } => if payload == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
+                      std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+                      std.optional.Present { value: payload } => if payload == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
                         match fields.skip(n: 4).first() {
-                          Absent => RequiredBuildCellLifetimeSampleUndecodable
-                          Present { value: cell } => if cell == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
+                          std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+                          std.optional.Present { value: cell } => if cell == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
                             match fields.skip(n: 6).first() {
-                              Absent => RequiredBuildCellLifetimeSampleUndecodable
-                              Present { value: boundary } => if boundary == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
+                              std.optional.Absent => RequiredBuildCellLifetimeSampleUndecodable
+                              std.optional.Present { value: boundary } => if boundary == "" { RequiredBuildCellLifetimeSampleUndecodable } else {
                                 RequiredBuildCellLifetimeSampleDecoded {
                                   sample: RequiredBuildCellLifetimeSample {
-                                    slot_key: slot_key as NonEmptyStr,
+                                    slot_key: slot_key as std.types.NonEmptyStr,
                                     generation: generation,
-                                    reservation_payload: payload as NonEmptyStr,
+                                    reservation_payload: payload as std.types.NonEmptyStr,
                                     reservation_content: reservation_content,
-                                    cell: cell as CellId,
+                                    cell: cell as product.fabric.sanitation.CellId,
                                     cell_members_content: members_content,
-                                    resource_boundary_digest: boundary as NonEmptyStr,
+                                    resource_boundary_digest: boundary as std.types.NonEmptyStr,
                                   },
                                 }
                               }
@@ -600,16 +474,16 @@ fn required_build_cell_lifetime_verdict(
       if before.generation != a.generation {
         ReservationGenerationChanged { expected_generation: before.generation, observed_generation: a.generation }
       } else {
-        match compare_content_hash(left: before.reservation_content, right: a.reservation_content) {
-          ContentHashDifferent => ReservationContentChanged { slot_key: before.slot_key }
-          ContentHashCrossFamilyIncomparable => ReservationContentChanged { slot_key: before.slot_key }
-          ContentHashEqual => if before.reservation_payload != a.reservation_payload {
+        match std.content_hash.compare_content_hash(left: before.reservation_content, right: a.reservation_content) {
+          std.content_hash.ContentHashDifferent => ReservationContentChanged { slot_key: before.slot_key }
+          std.content_hash.ContentHashCrossFamilyIncomparable => ReservationContentChanged { slot_key: before.slot_key }
+          std.content_hash.ContentHashEqual => if before.reservation_payload != a.reservation_payload {
             ReservationContentChanged { slot_key: before.slot_key }
           } else {
-            match compare_content_hash(left: before.cell_members_content, right: required_build_cell_members_hash(members: a.cell_members)) {
-              ContentHashDifferent => CellSubstrateChanged { cell: before.cell }
-              ContentHashCrossFamilyIncomparable => CellSubstrateChanged { cell: before.cell }
-              ContentHashEqual => if before.resource_boundary_digest != a.resource_boundary_digest {
+            match std.content_hash.compare_content_hash(left: before.cell_members_content, right: required_build_cell_members_hash(members: a.cell_members)) {
+              std.content_hash.ContentHashDifferent => CellSubstrateChanged { cell: before.cell }
+              std.content_hash.ContentHashCrossFamilyIncomparable => CellSubstrateChanged { cell: before.cell }
+              std.content_hash.ContentHashEqual => if before.resource_boundary_digest != a.resource_boundary_digest {
                 CellSubstrateChanged { cell: before.cell }
               } else { RequiredBuildCellLifetimeHeld { snapshot: a } }
             }

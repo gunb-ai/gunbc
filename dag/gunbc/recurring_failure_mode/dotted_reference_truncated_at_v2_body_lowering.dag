@@ -1,12 +1,9 @@
 module gunbc.recurring_failure_mode.dotted_reference_truncated_at_v2_body_lowering
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { FoundAtAmbiguous, RecurringFailureMode, RungUnread }
 
-data dotted_reference_truncated_at_v2_body_lowering: RecurringFailureMode = RecurringFailureMode {
-  identity: "dotted_reference_truncated_at_v2_body_lowering" as NonEmptyStr,
-  rung: RungUnread { cause: FoundAtAmbiguous },
+data dotted_reference_truncated_at_v2_body_lowering: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "dotted_reference_truncated_at_v2_body_lowering" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.FoundAtAmbiguous },
 
   receipts: [
     "**a dotted reference is lowered to a PREFIX of itself and the lowering Accepts** (INVALID STATE: v2.compiler.normalize, via v2.compiler.body_lowering_fold, lowered a postfix chain `a.b.c.d` in a BODY to Transform(dag_token_dot, a, b) -- the first dot read as a binary operator by an operand reader that accepted ANY lex token as an operator -- and lowered a qualified name `a.b.C` in a TYPE position to the bare atom `a`. In both arms every later segment was dropped and nothing refused. The tree the resolver and the reference-site collector received carried two or three bare mentions of module-path segments and no mention of the target.)",
@@ -21,8 +18,8 @@ data dotted_reference_truncated_at_v2_body_lowering: RecurringFailureMode = Recu
     "SUPERSEDED IN PART (2026-09-19, gunbc#11683). Two facts above no longer hold as written. A chain whose last segment carries a call or brace suffix is NO LONGER answered Absent: v2.compiler.body_lowering_fold body_lower_dotted_chain_lowered_optional reads both shapes off one walk (DottedChainTailRead) and lowers the callee to the same spine, so it is that producer -- not body_lower_dotted_reference_optional -- that answers at the three expression sites, while body_lower_dotted_reference_optional keeps the operand reader. What stays with call_expression_erased_at_v2_body_lowering is the ARGUMENT subtree, and a call on a NON-FINAL segment (`a.f().b`), which the walk names and declines.",
   ],
   evidence: [
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_dotted_reference_optional", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_qualified_name_production_spine_optional", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_dotted_chain_lowered_optional", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_dotted_reference_optional", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_qualified_name_production_spine_optional", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_dotted_chain_lowered_optional", field: std.decl_ref.WholeDeclaration },
   ],
 }

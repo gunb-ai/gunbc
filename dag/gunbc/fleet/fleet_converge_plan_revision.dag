@@ -1,61 +1,6 @@
 module gunbc.fleet.fleet_converge_plan_revision
 
-import extdeps.github.auth { github_rest }
-import std.types { String, Bool, Int, NonEmptyStr, FilePath, GitRef, CommitSha }
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git
-import extdeps.github.actions_environment { github_output_variable_name, github_sha_variable_name }
-import extdeps.github.workflow_runs
-import extdeps.github.actions_artifacts
-import extdeps.transports.rest { RestAnswered, RestRefused, RestResult }
-import gunbc.repository { gunbc_repository }
-import gunbc.fleet.fleet_converge_descending_main_admit {
-  admit_descending_main,
-  DescendingMainAdmission,
-  DescendingMainAdmitted,
-  DescendingMainNotDescendant,
-  DescendingMainTouchesClosure,
-  DescendingMainClosureAbsent,
-  DescendingMainClosureEmpty,
-  DescendingMainEntryMismatch,
-  DescendingMainPoolRootsMismatch,
-}
-import gunbc.fleet.fleet_plan_apply_ci_step {
-  fleet_converge_plan_cli_entry,
-  fleet_converge_plan_cli_pool_roots,
-}
-import gunbc.actions_run_binding {
-  actions_variable_trimmed,
-  observe_actions_run_binding,
-  ActionsRunBinding,
-  ActionsRunBindingObservation,
-  ActionsRunBound,
-  ActionsRunUnbound,
-  rlm_expected_revision_env_name,
-}
-import gunbc.running_release_identity { release_revision_text_valid }
-import gunbc.live_deploy.apply_receipt { rlm_plan_artifact_hash_env_name }
-import gunbc.auth.dedicated_federation_provision { rest_refusal_text }
-import gunbc.fleet.fleet_converge_receipt {
-  FleetConvergePlanReceipt,
-  FleetConvergePlanReceiptDecoded,
-  FleetConvergePlanReceiptUnreadable,
-  read_fleet_converge_plan_receipt_at,
-  fleet_converge_plan_receipt_path,
-  fleet_converge_plan_run_id_env_name,
-}
 
-// THE REVISION AN APPLY OR DASHBOARD DEPLOY EXECUTES AT IS THE REVISION THE PLAN RAN AT. Plan and
-// apply are separate dispatches that main may outlive, so apply is dispatched from main (sign-in
-// passes) but checks out and builds at R, the plan run's revision. R is established by GitHub, not
-// by the artifact: the plan receipt's run.run_revision is a file a swapped artifact could rewrite,
-// so it is admitted only where it equals the head_sha GitHub reports for the plan run the dispatch
-// input names, that run is on the default branch, and it is this repository. The checkout ref is
-// the API's head_sha; the receipt is the cross-check, never the source.
 type PlanRevisionAdmission
   = PlanRevisionAdmitted { revision: String }
   | PlanRevisionMalformed { source: String, value: String }
@@ -72,9 +17,9 @@ fn admit_plan_revision(
   repository: String,
   default_branch: String,
 ) -> PlanRevisionAdmission {
-  if !release_revision_text_valid(text: receipt_revision) {
+  if !gunbc.running_release_identity.release_revision_text_valid(text: receipt_revision) {
     PlanRevisionMalformed { source: "plan receipt run.run_revision", value: receipt_revision }
-  } else if !release_revision_text_valid(text: github_head_sha) {
+  } else if !gunbc.running_release_identity.release_revision_text_valid(text: github_head_sha) {
     PlanRevisionMalformed { source: "GitHub plan run head_sha", value: github_head_sha }
   } else if receipt_repository != repository {
     PlanRunRepositoryMismatch { receipt: receipt_repository, expected: repository }
@@ -82,8 +27,8 @@ fn admit_plan_revision(
     PlanRevisionReceiptDisagrees { receipt: receipt_revision, github: github_head_sha }
   } else {
     match github_head_branch {
-      Absent => PlanRunNotOnDefaultBranch { observed: "(none)", expected: default_branch }
-      Present { value: branch } =>
+      std.optional.Absent => PlanRunNotOnDefaultBranch { observed: "(none)", expected: default_branch }
+      std.optional.Present { value: branch } =>
         if branch == default_branch {
           PlanRevisionAdmitted { revision: github_head_sha }
         } else {
@@ -104,9 +49,6 @@ fn plan_revision_admission_text(a: PlanRevisionAdmission) -> String {
   }
 }
 
-// THE CHECKOUT MUST BE WHAT WAS ADMITTED. HEAD is read from git, an origin independent of the
-// resolver, so a checkout that landed elsewhere (a moved ref, a wrong fetch) refuses rather than
-// building a revision nobody admitted.
 type CheckoutHeadAdmission
   = CheckoutHeadAdmitted { revision: String }
   | CheckoutHeadMismatch { expected: String, observed: String }
@@ -129,11 +71,11 @@ fn checkout_head_admission_text(a: CheckoutHeadAdmission) -> String {
 }
 
 fn observe_checkout_head() -> CheckoutHeadAdmission {
-  let head = git.Core.RevParseInRepo(repo: "." as FilePath, target: "HEAD" as GitRef)
+  let head = extdeps.git.git.Core.RevParseInRepo(repo: "." as std.types.FilePath, target: "HEAD" as std.types.GitRef)
   if head.exit_code != 0 {
     CheckoutHeadUnreadable { cause: head.stderr }
   } else {
-    CheckoutHeadAdmitted { revision: trim(s: head.revision) }
+    CheckoutHeadAdmitted { revision: std.algebra.trim(s: head.revision) }
   }
 }
 
@@ -146,142 +88,109 @@ fn admit_checkout_at(expected: String) -> CheckoutHeadAdmission {
 }
 
 fn resolve_plan_revision_admission() -> PlanRevisionAdmission {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
-    FleetConvergePlanReceiptUnreadable { reason: r } => PlanRunUnreadable { cause: r }
-    FleetConvergePlanReceiptDecoded { receipt: receipt } => {
-      let run_id = actions_variable_trimmed(name: fleet_converge_plan_run_id_env_name as NonEmptyStr)
-      match github_rest(call: token => github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: run_id)) {
-        RestRefused { refusal } => PlanRunUnreadable { cause: join(["plan run ", run_id, " could not be read: ", rest_refusal_text(o: refusal)], "") }
-        RestAnswered { answer: got } => admit_plan_revision(
+  match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvAbsent: ", env_name], "") }
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvEmpty: ", env_name], "") }
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir } =>
+  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_path(dir: dir)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } => PlanRunUnreadable { cause: r }
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => {
+      let run_id = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_run_id_env_name as std.types.NonEmptyStr)
+      match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: run_id)) {
+        extdeps.transports.rest.RestRefused { refusal } => PlanRunUnreadable { cause: join(["plan run ", run_id, " could not be read: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal)], "") }
+        extdeps.transports.rest.RestAnswered { answer: got } => admit_plan_revision(
           receipt_repository: receipt.run.repository,
           receipt_revision: receipt.run.run_revision,
           github_head_sha: got.run.head_sha,
           github_head_branch: got.run.head_branch,
-          repository: gunbc_repository.full_name,
-          default_branch: gunbc_repository.default_branch,
+          repository: gunbc.repository.gunbc_repository.full_name,
+          default_branch: gunbc.repository.gunbc_repository.default_branch,
         )
       }
     }
   }
+  }
 }
 
-// THE CONSUMER: the `plan-revision` job of fleet-converge, in apply and dashboard_deploy modes. It
-// writes `revision=<sha>` to GITHUB_OUTPUT, which the build, apply and dashboard jobs pass to
-// actions/checkout as `ref`. Run as
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/fleet/fleet_converge_plan_revision.dag --function resolve_plan_revision`
-fn resolve_plan_revision() -> ProcessExit {
+fn resolve_plan_revision() -> std.process.ProcessExit {
   match resolve_plan_revision_admission() {
     PlanRevisionAdmitted { revision: r } => {
-      let path = actions_variable_trimmed(name: github_output_variable_name as NonEmptyStr)
+      let path = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_output_variable_name as std.types.NonEmptyStr)
       if path == "" {
-        exit_failure(reason: "fleet_converge_plan_revision: GITHUB_OUTPUT is unset; this entry runs only in a fleet-converge job")
+        std.process.exit_failure(reason: "fleet_converge_plan_revision: GITHUB_OUTPUT is unset; this entry runs only in a fleet-converge job")
       } else {
-        let w = Filesystem.Write(path: path, content: join(["revision=", r, "\n"], ""))
-        if w.success { ExitSuccess } else { exit_failure(reason: join(["fleet_converge_plan_revision: could not write the output: ", w.error], "")) }
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join(["revision=", r, "\n"], ""))
+        if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["fleet_converge_plan_revision: could not write the output: ", w.error], "")) }
       }
     }
-    refused => exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: refused)], ""))
+    refused => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: refused)], ""))
   }
 }
 
-// THE RUN BINDING OF A JOB THAT EXECUTES AT THE PLAN'S REVISION. GITHUB_SHA is the dispatched
-// commit, which is main's head and not the tree these jobs check out, so a binding that carried it
-// would record a revision nobody built. The binding carries the checked-out HEAD instead, read from
-// git; every downstream comparison (admit_apply_plan_binding against the plan receipt, the typed
-// expected_revision cross-check) is then a check of the plan's revision against the tree that runs.
-// Consumers: fleet_converge_plan_cli fleet_converge_apply_wet and live_deploy.apply's dashboard
-// transaction.
-fn observe_actions_run_binding_at_checkout() -> ActionsRunBindingObservation {
-  match observe_actions_run_binding() {
-    ActionsRunUnbound { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
-    ActionsRunBound { binding: b } => match observe_checkout_head() {
+fn observe_actions_run_binding_at_checkout() -> gunbc.actions_run_binding.ActionsRunBindingObservation {
+  match gunbc.actions_run_binding.observe_actions_run_binding() {
+    gunbc.actions_run_binding.ActionsRunUnbound { variable: v, detail: d } => gunbc.actions_run_binding.ActionsRunUnbound { variable: v, detail: d }
+    gunbc.actions_run_binding.ActionsRunBound { binding: b } => match observe_checkout_head() {
       CheckoutHeadAdmitted { revision: head } =>
-        if release_revision_text_valid(text: head) {
-          ActionsRunBound {
-            binding: ActionsRunBinding { repository: b.repository, workflow_ref: b.workflow_ref, run_id: b.run_id, run_revision: b.run_revision, execution_revision: head },
+        if gunbc.running_release_identity.release_revision_text_valid(text: head) {
+          gunbc.actions_run_binding.ActionsRunBound {
+            binding: gunbc.actions_run_binding.ActionsRunBinding { repository: b.repository, workflow_ref: b.workflow_ref, run_id: b.run_id, run_revision: b.run_revision, execution_revision: head },
           }
         } else {
-          ActionsRunUnbound { variable: "HEAD", detail: join(["not a 40-digit lower-hex revision: ", head], "") }
+          gunbc.actions_run_binding.ActionsRunUnbound { variable: "HEAD", detail: join(["not a 40-digit lower-hex revision: ", head], "") }
         }
-      refused => ActionsRunUnbound { variable: "HEAD", detail: checkout_head_admission_text(a: refused) }
+      refused => gunbc.actions_run_binding.ActionsRunUnbound { variable: "HEAD", detail: checkout_head_admission_text(a: refused) }
     }
   }
 }
 
-// THE SECOND CONSUMER: apply and dashboard_deploy run this before executing, so the tree they run
-// is the tree the plan receipt names. The receipt was tied to GitHub by the plan-revision job that
-// chose this checkout; this step is the independent readback of what the checkout actually is.
-fn verify_checkout_at_plan_revision() -> ProcessExit {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
-    FleetConvergePlanReceiptUnreadable { reason: r } => exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
-    FleetConvergePlanReceiptDecoded { receipt: receipt } => match admit_checkout_at(expected: receipt.run.run_revision) {
-      CheckoutHeadAdmitted { revision: _ } => ExitSuccess
-      refused => exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: refused)], ""))
+fn verify_checkout_at_plan_revision() -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir } =>
+  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_path(dir: dir)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => match admit_checkout_at(expected: receipt.run.run_revision) {
+      CheckoutHeadAdmitted { revision: _ } => std.process.ExitSuccess
+      refused => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: refused)], ""))
     }
+  }
   }
 }
 
-// THE THIRD CONSUMER: the descending-main admission, WIRED INTO THE CHECKOUT-VERIFY STEP of
-// fleet-converge.yml (model: gunbc.fleet.fleet_plan_apply_ci_step
-// gunbc_ci_fleet_converge_checkout_verify_target.function). WHY THIS IS THE POINT IT LIVES AT: this
-// job holds BOTH revisions — the dispatch tip M, which is GITHUB_SHA (the run binding's
-// run_revision: the sha the operator dispatched at), and the plan revision P (the receipt's
-// run.run_revision, which is also the ref actions/checkout was given). The exact verifier above
-// stays in charge of the tree that EXECUTES: the checkout HEAD must be EXACTLY P, so the execution
-// revision carried into the apply is the plan's revision, never the later tip. What the descending
-// admission decides is narrower and prior: whether a DISPATCH that named M may reuse the plan made
-// at P at all — only when M descends from P (git merge-base proves it) and the diff P..M touches
-// nothing in the closure the plan recorded and whose bytes its identity covers
-// (fleet-converge-plan-receipt/v2). Every other case refuses with the words it refuses with today.
-// THE ONE OBSERVE-AND-DECIDE ROUTE FOR DESCENDING-MAIN PLAN REUSE. Every effectful read the
-// decision needs — the merge base that proves descent, the name-only diff that proves the diff
-// misses the closure, and the entry/pool-root attribution — happens HERE, once, and is decided by
-// the pure admit_descending_main. A call site renders the verdict; it does not read git, map
-// variants, or word a refusal of its own (gunbc.design_argument::root_generalization: the trigger
-// is the second local implementation of one rule; gunbc.design_argument::minimize_redundancy: a
-// concept is modeled once and every use derived from it).
-//
-// WHY TWO CALL SITES OF ONE ROUTE, AND WHY NEITHER IS REDUNDANT. The checkout-verify step of
-// fleet-converge.yml and the apply leg's expected-revision cross-check ask the SAME question at two
-// different authorities of the same dispatch: the step asks it of the JOB, before any actuator is
-// built, over the revisions the job itself holds (GITHUB_SHA as the dispatch tip M, the plan
-// receipt's own run revision as P); the apply asks it of the PROCESS about to run, from its own run
-// binding, immediately before it binds its execution revision. The step can be skipped by a caller
-// that runs the apply binary directly; the apply cannot be skipped by a workflow that forgot the
-// step. Each is the only check on the other's route, so both call this one function rather than
-// carrying copies that could drift.
 fn decide_descending_main_reuse(
   dispatch_tip: String,
   plan_revision: String,
-  plan_receipt: FleetConvergePlanReceipt,
+  plan_receipt: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt,
 ) -> DescendingMainVerdict {
-  let mb = git.Inspect.MergeBase(
+  let mb = extdeps.git.inspect.git.Inspect.MergeBase(
     repository_path: ".",
-    left: plan_revision as GitRef,
-    right: dispatch_tip as GitRef,
+    left: plan_revision as std.types.GitRef,
+    right: dispatch_tip as std.types.GitRef,
   )
   if !mb.success {
     DescendingMainUnobservable { failure: MergeBaseUnreadable { exit_code: mb.exit_code, stderr: mb.stderr } }
   } else {
-    let diff = git.Core.DiffNameOnlyMerge(
-      base: plan_revision as GitRef,
-      head: dispatch_tip as GitRef,
+    let diff = extdeps.git.git.Core.DiffNameOnlyMerge(
+      base: plan_revision as std.types.GitRef,
+      head: dispatch_tip as std.types.GitRef,
     )
     if !diff.success {
       DescendingMainUnobservable { failure: DiffUnreadable }
     } else {
-      match fleet_converge_plan_cli_entry {
-        Absent => DescendingMainUnobservable { failure: EntryUnderived }
-        Present { value: expected_entry } => match admit_descending_main(
+      match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
+        std.optional.Absent => DescendingMainUnobservable { failure: EntryUnderived }
+        std.optional.Present { value: expected_entry } => match gunbc.fleet.fleet_converge_descending_main_admit.admit_descending_main(
           checkout: dispatch_tip,
           plan_revision: plan_revision,
           merge_base: mb.sha,
           changed_paths: diff.paths,
           source_closure: plan_receipt.source_closure,
           expected_entry_path: expected_entry,
-          expected_pool_roots: fleet_converge_plan_cli_pool_roots,
+          expected_pool_roots: gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_pool_roots,
         ) {
-          DescendingMainAdmitted { checkout: c, plan_revision: p } =>
+          gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: c, plan_revision: p } =>
             DescendingMainReusable { checkout: c, plan_revision: p }
           admission => DescendingMainAdmissionRefused { admission: admission }
         }
@@ -290,8 +199,6 @@ fn decide_descending_main_reuse(
   }
 }
 
-// WHAT THE ROUTE OBSERVED, kept typed: a failed read is its own cause and never collapses into an
-// admission arm, so a git failure can only ever refuse (gunbc.design_argument::fail_closed).
 type DescendingMainObservationFailure
   = DispatchTipAbsent
   | ReceiptUnreadable { reason: String }
@@ -301,12 +208,9 @@ type DescendingMainObservationFailure
 
 type DescendingMainVerdict
   = DescendingMainReusable { checkout: String, plan_revision: String }
-  | DescendingMainAdmissionRefused { admission: DescendingMainAdmission }
+  | DescendingMainAdmissionRefused { admission: gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmission }
   | DescendingMainUnobservable { failure: DescendingMainObservationFailure }
 
-// THE ONE VOCABULARY for that verdict. Each call site prepends its own authority tag
-// ("fleet_converge_plan_revision:", the apply leg's historic sentence) and renders everything else
-// from here, so the cause of a refusal is worded once for both routes.
 fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
   match v {
     DescendingMainReusable { checkout: c, plan_revision: p } =>
@@ -317,109 +221,79 @@ fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
       ReceiptUnreadable { reason: r } =>
         join(["the plan receipt is unreadable: ", r], "")
       MergeBaseUnreadable { exit_code: code, stderr: err } =>
-        join(["git merge-base failed (rc=", int_to_decimal_string(value: code), "): ", err, "; refusing (fail_closed, never widen on a failed read)"], "")
+        join(["git merge-base failed (rc=", std.integer.int_to_decimal_string(value: code), "): ", err, "; refusing (fail_closed, never widen on a failed read)"], "")
       DiffUnreadable =>
         "git diff --name-only failed; refusing (fail_closed, never widen on a silent default)"
       EntryUnderived =>
         "the plan CLI entry module has no storage path under the registered layout roots; refusing (fail_closed, never fabricate an attribution)"
     }
     DescendingMainAdmissionRefused { admission: a } => match a {
-      DescendingMainNotDescendant { checkout: c, plan_revision: p, merge_base: m } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainNotDescendant { checkout: c, plan_revision: p, merge_base: m } =>
         join(["main tip ", c, " is not a descendant of plan revision ", p, " (merge-base=", m, ")"], "")
-      DescendingMainTouchesClosure { checkout: c, plan_revision: p, offending_path: op } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { checkout: c, plan_revision: p, offending_path: op } =>
         join(["diff ", p, "..", c, " touches the plan source closure at ", op], "")
-      DescendingMainClosureAbsent { plan_revision: p } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureAbsent { plan_revision: p } =>
         join(["plan receipt at ", p, " carries no source closure; descending-main apply is not admitted for this plan"], "")
-      DescendingMainClosureEmpty { plan_revision: p } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureEmpty { plan_revision: p } =>
         join(["plan receipt at ", p, " records an empty source closure; a real import closure is never empty, so the descending-main apply is not admitted"], "")
-      DescendingMainEntryMismatch { expected: e, recorded: r } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainEntryMismatch { expected: e, recorded: r } =>
         join(["plan receipt source closure attributed to '", r, "' but expected '", e, "'"], "")
-      DescendingMainPoolRootsMismatch { expected: e, recorded: r } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainPoolRootsMismatch { expected: e, recorded: r } =>
         join(["plan receipt source closure recorded with pool roots '", r, "' but expected '", e, "'"], "")
-      DescendingMainAdmitted { checkout: c, plan_revision: p } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: c, plan_revision: p } =>
         join(["main tip ", c, " may reuse the plan made at ", p], "")
     }
   }
 }
 
-fn verify_descending_main_at_plan_revision() -> ProcessExit {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
-    FleetConvergePlanReceiptUnreadable { reason: r } =>
-      exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
-    FleetConvergePlanReceiptDecoded { receipt: receipt } => {
+fn verify_descending_main_at_plan_revision() -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir } =>
+  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_path(dir: dir)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } =>
+      std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => {
       let plan_rev = receipt.run.run_revision
-      // THE TREE THAT RUNS IS THE PLAN'S — the unchanged exact readback, unchanged refusal words.
       match admit_checkout_at(expected: plan_rev) {
         CheckoutHeadUnreadable { cause: c } =>
-          exit_failure(reason: join(["fleet_converge_plan_revision: checkout HEAD unreadable: ", c], ""))
+          std.process.exit_failure(reason: join(["fleet_converge_plan_revision: checkout HEAD unreadable: ", c], ""))
         CheckoutHeadAdmitted { revision: _ } => match dispatch_tip_revision() {
-          Absent => exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent })], ""))
-          Present { value: dispatch_tip } =>
+          std.optional.Absent => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent })], ""))
+          std.optional.Present { value: dispatch_tip } =>
             if dispatch_tip == plan_rev {
-              // The dispatch named the plan's own revision: today's behavior, admitted.
-              ExitSuccess
+              std.process.ExitSuccess
             } else {
               match decide_descending_main_reuse(
                 dispatch_tip: dispatch_tip,
                 plan_revision: plan_rev,
                 plan_receipt: receipt,
               ) {
-                DescendingMainReusable { checkout: _, plan_revision: _ } => ExitSuccess
+                DescendingMainReusable { checkout: _, plan_revision: _ } => std.process.ExitSuccess
                 refused =>
-                  exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: refused)], ""))
+                  std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: refused)], ""))
               }
             }
         }
         not_the_plan_tree =>
-          exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: not_the_plan_tree)], ""))
+          std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: not_the_plan_tree)], ""))
       }
     }
   }
-}
-
-// THE DISPATCH TIP THIS JOB WAS NAMED AT. GITHUB_SHA is the dispatched commit; validated as a
-// revision, and Absent when it is missing or malformed so the caller refuses rather than assuming
-// it equals the plan revision.
-fn dispatch_tip_revision() -> Optional<String> {
-  let raw = actions_variable_trimmed(name: github_sha_variable_name as NonEmptyStr)
-  if raw == "" {
-    Absent
-  } else if release_revision_text_valid(text: raw) {
-    Present { value: raw }
-  } else {
-    Absent
   }
 }
 
-// ============================================================================
-// THE RUN POINTER ADMISSION -- WHAT THE TYPED-IN RUN ID IS ADMITTED TO BE, BEFORE ANYTHING DOWNLOADS
-// FROM IT.
-//
-// WHY THIS EXISTS. The dispatch names its predecessor runs by hand-typed workflow run ids. Until
-// 2026-11-04 NOTHING checked what those ids named: the first thing to touch them was
-// actions/download-artifact, so a pointer to a run that does not exist, is not a fleet-converge
-// run, is still in progress, or never published the plan artifact surfaced as the download action's
-// "Unable to download artifact(s): Not Found" ten minutes into the run (run 39172318149: the named
-// plan run 39172181613 does not exist at all -- the pointer was never a run). The receipt join
-// downstream is faithful, but a download that 404s is not an admission: it cannot tell a stale
-// pointer from a real plan that never published, and it runs before any typed text exists. This is
-// the same boundary a449d3215 admitted for the checkout ("an unverified checkout that passed"); the
-// pointer was the same boundary still unadmitted.
-//
-// WHAT IS ADMITTED, AND WHAT DELIBERATELY IS NOT. The named run must: be well-formed; exist; BE A
-// RUN OF THIS WORKFLOW FILE (path, not name -- names are cosmetic); be a workflow_dispatch (a push
-// run of fleet-converge is not a plan somebody dispatched); have COMPLETED with conclusion success
-// (a run that died before its upload step has no artifact to cite -- and a failed plan run is not a
-// plan, gunbc.design_argument::fail_closed, so a red plan is refused here rather than argued with later); sit on the default branch;
-// and carry the expected artifact, unexpired. What is NOT admitted here: the CONTENT of the receipt
-// inside that artifact -- resolve_plan_revision and the transaction admissions read the receipt
-// itself and refuse by its own fields, and this step cannot open the artifact it is only about to
-// authorize a download of. WHAT IS NOT INVENTED: the run inputs (mode, host, expected_revision) are
-// deliberately not checked here -- the REST run record does not expose dispatch inputs (verified
-// against the live API 2026-11-04: run.inputs is absent for workflow_dispatch runs), so the mode is
-// certified by what the run actually carries (the artifact only a plan-mode run uploads) plus the
-// receipt's own typed fields downstream, not by a string scraped off display_title.
-// ============================================================================
+fn dispatch_tip_revision() -> std.optional.Optional<String> {
+  let raw = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_sha_variable_name as std.types.NonEmptyStr)
+  if raw == "" {
+    std.optional.Absent
+  } else if gunbc.running_release_identity.release_revision_text_valid(text: raw) {
+    std.optional.Present { value: raw }
+  } else {
+    std.optional.Absent
+  }
+}
 
 data fleet_converge_plan_pointer_env_name: String = "FLEET_CONVERGE_PLAN_RUN_POINTER"
 
@@ -442,7 +316,7 @@ type RunPointerAdmission
 fn run_pointer_admission_text(a: RunPointerAdmission) -> String {
   match a {
     RunPointerAdmitted { run_id: r, head_sha: s, artifact_name: a_name, artifact_id: id } =>
-      join(["run pointer ", r, " admitted: ", fleet_converge_workflow_path, " at ", s, " carries ", a_name, " (artifact id ", int_to_decimal_string(value: id), ")"], "")
+      join(["run pointer ", r, " admitted: ", fleet_converge_workflow_path, " at ", s, " carries ", a_name, " (artifact id ", std.integer.int_to_decimal_string(value: id), ")"], "")
     RunPointerMalformed { value: v } =>
       join(["run pointer is malformed: '", v, "' is not a workflow run id (decimal digits)"], "")
     RunPointerRunRefused { run_id: r, cause: c } =>
@@ -464,55 +338,47 @@ fn run_pointer_admission_text(a: RunPointerAdmission) -> String {
   }
 }
 
-// PURE: takes what the GitHub API said, returns the verdict. The entry does the two reads; the
-// witness drives every arm without the network. Order is the cheapest subject first: a malformed
-// pointer needs no read at all (the entry refuses before calling), and within the record the
-// identity checks (which workflow, which event) precede the liveness checks (completed, artifact),
-// because 'that run is not the thing you meant' is a different answer than 'the thing you meant is
-// not ready'.
 fn run_pointer_text_ok(text: String) -> Bool {
-  match github_workflow_run_id_from_wire_text(text: text) {
-    Absent => false
-    Present { value: _ } => true
+  match extdeps.github.workflow_runs.github_workflow_run_id_from_wire_text(text: text) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-// The wire carries path and head_branch as Optional (GitHub may omit them); the admission compares
-// and reports LABELS, so a missing field reads as the named absence rather than a silent inequality.
-fn run_pointer_wire_label(value: Optional<String>) -> String {
+fn run_pointer_wire_label(value: std.optional.Optional<String>) -> String {
   match value {
-    Present { value: v } => v
-    Absent => "(absent)"
+    std.optional.Present { value: v } => v
+    std.optional.Absent => "(absent)"
   }
 }
 
 fn admit_run_pointer(
   pointer: String,
-  run_result: RestResult<WorkflowRun>,
-  artifacts_result: RestResult<ActionsArtifactList>,
+  run_result: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun>,
+  artifacts_result: extdeps.transports.rest.RestResult<extdeps.github.actions_artifacts.ActionsArtifactList>,
   default_branch: String,
   artifact_name: String,
 ) -> RunPointerAdmission {
   match run_result {
-    RestRefused { refusal: refusal } => RunPointerRunRefused { run_id: pointer, cause: rest_refusal_text(o: refusal) }
-    RestAnswered { answer: run } =>
+    extdeps.transports.rest.RestRefused { refusal: refusal } => RunPointerRunRefused { run_id: pointer, cause: gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal) }
+    extdeps.transports.rest.RestAnswered { answer: run } =>
       if run_pointer_wire_label(run.path) != fleet_converge_workflow_path {
         RunPointerWrongWorkflow { run_id: pointer, observed_path: run_pointer_wire_label(run.path) }
       } else if run.event != "workflow_dispatch" {
         RunPointerWrongEvent { run_id: pointer, observed_event: run.event }
       } else {
         match run.status {
-          Completed =>
+          extdeps.github.workflow_runs.Completed =>
             match run.conclusion {
-              Absent => RunPointerIncomplete { run_id: pointer, status: workflow_run_status_wire_label(status: run.status), conclusion: "(none)" }
-              Present { value: Success } =>
+              std.optional.Absent => RunPointerIncomplete { run_id: pointer, status: extdeps.github.workflow_runs.workflow_run_status_wire_label(status: run.status), conclusion: "(none)" }
+              std.optional.Present { value: extdeps.github.workflow_runs.Success } =>
                 match artifacts_result {
-                  RestRefused { refusal: refusal } => RunPointerArtifactsRefused { run_id: pointer, cause: rest_refusal_text(o: refusal) }
-                  RestAnswered { answer: listed } => {
+                  extdeps.transports.rest.RestRefused { refusal: refusal } => RunPointerArtifactsRefused { run_id: pointer, cause: gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal) }
+                  extdeps.transports.rest.RestAnswered { answer: listed } => {
                     let matching = filter(listed.artifacts, a => a.name == artifact_name)
                     match matching.first() {
-                      Absent => RunPointerArtifactAbsent { run_id: pointer, artifact: artifact_name }
-                      Present { value: artifact } =>
+                      std.optional.Absent => RunPointerArtifactAbsent { run_id: pointer, artifact: artifact_name }
+                      std.optional.Present { value: artifact } =>
                         if artifact.expired {
                           RunPointerArtifactExpired { run_id: pointer, artifact: artifact_name }
                         } else if run_pointer_wire_label(run.head_branch) != default_branch {
@@ -523,101 +389,74 @@ fn admit_run_pointer(
                     }
                   }
                 }
-              Present { value: c } => RunPointerIncomplete { run_id: pointer, status: workflow_run_status_wire_label(status: run.status), conclusion: workflow_run_conclusion_wire_label(conclusion: c) }
+              std.optional.Present { value: c } => RunPointerIncomplete { run_id: pointer, status: extdeps.github.workflow_runs.workflow_run_status_wire_label(status: run.status), conclusion: extdeps.github.workflow_runs.workflow_run_conclusion_wire_label(conclusion: c) }
             }
-          s => RunPointerIncomplete { run_id: pointer, status: workflow_run_status_wire_label(status: s), conclusion: "(not concluded)" }
+          s => RunPointerIncomplete { run_id: pointer, status: extdeps.github.workflow_runs.workflow_run_status_wire_label(status: s), conclusion: "(not concluded)" }
         }
       }
   }
 }
 
-// THE ENTRY BOTH JOB STEPS RUN. Reads the pointer from its env (bound to the same
-// github.event.inputs expression the download step consumes -- one input, one reading), refuses by
-// name before either API read when the pointer is malformed, and otherwise lets the pure admission
-// answer. On success it prints what was admitted, so the artifact the download is about to fetch has
-// a named owner in the log.
-// THE TWO READS AND THE PURE ADMISSION, ONCE. A malformed pointer refuses before either read. Every step that admits a pointer reads it through here,
-// so the plan, apply and edge pointers cannot drift onto different reads.
 fn read_run_pointer_admission(pointer: String, artifact_name: String) -> RunPointerAdmission {
   if !run_pointer_text_ok(text: pointer) {
     RunPointerMalformed { value: pointer }
   } else {
-    let run_result = match github_rest(call: token => github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: pointer)) {
-      RestAnswered { answer: answered } => RestAnswered { answer: answered.run }
-      RestRefused { refusal: refusal } => RestRefused { refusal: refusal }
+    let run_result = match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: pointer)) {
+      extdeps.transports.rest.RestAnswered { answer: answered } => extdeps.transports.rest.RestAnswered { answer: answered.run }
+      extdeps.transports.rest.RestRefused { refusal: refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     }
-    let artifacts_result = match github_rest(call: token => github.Artifacts.ListWorkflowRunArtifacts(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: pointer)) {
-      RestAnswered { answer: answered } => RestAnswered { answer: answered.result }
-      RestRefused { refusal: refusal } => RestRefused { refusal: refusal }
+    let artifacts_result = match extdeps.github.auth.github_rest(call: token => extdeps.github.actions_artifacts.github.Artifacts.ListWorkflowRunArtifacts(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: pointer)) {
+      extdeps.transports.rest.RestAnswered { answer: answered } => extdeps.transports.rest.RestAnswered { answer: answered.result }
+      extdeps.transports.rest.RestRefused { refusal: refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     }
     admit_run_pointer(
       pointer: pointer,
       run_result: run_result,
       artifacts_result: artifacts_result,
-      default_branch: gunbc_repository.default_branch,
+      default_branch: gunbc.repository.gunbc_repository.default_branch,
       artifact_name: artifact_name,
     )
   }
 }
 
-fn admit_run_pointer_step(pointer_env: String, artifact_name: String) -> ProcessExit {
-  let verdict = read_run_pointer_admission(pointer: actions_variable_trimmed(name: pointer_env as NonEmptyStr), artifact_name: artifact_name)
+fn admit_run_pointer_step(pointer_env: String, artifact_name: String) -> std.process.ProcessExit {
+  let verdict = read_run_pointer_admission(pointer: gunbc.actions_run_binding.actions_variable_trimmed(name: pointer_env as std.types.NonEmptyStr), artifact_name: artifact_name)
   match verdict {
-    RunPointerAdmitted { run_id: _, head_sha: _, artifact_name: _, artifact_id: _ } => ExitSuccess
-    _ => exit_failure(reason: run_pointer_admission_text(a: verdict))
+    RunPointerAdmitted { run_id: _, head_sha: _, artifact_name: _, artifact_id: _ } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: run_pointer_admission_text(a: verdict))
   }
 }
 
-fn admit_plan_run_pointer() -> ProcessExit {
+fn admit_plan_run_pointer() -> std.process.ProcessExit {
   admit_run_pointer_step(pointer_env: fleet_converge_plan_pointer_env_name, artifact_name: gunbc_fleet_converge_plan_artifact_name)
 }
 
-fn admit_apply_run_pointer() -> ProcessExit {
+fn admit_apply_run_pointer() -> std.process.ProcessExit {
   admit_run_pointer_step(pointer_env: fleet_converge_apply_pointer_env_name, artifact_name: gunbc_fleet_converge_apply_receipt_artifact_name)
 }
-
-// ============================================================================
-// THE DISPATCH-INPUT FAIL-FAST -- REFUSE A DISPATCH THAT CANNOT DEPLOY IN SECONDS, NOT IN TEN MINUTES.
-//
-// WHY THIS EXISTS. Run 39177393512 dispatched dashboard_deploy with plan_artifact_hash empty. The
-// workflow built the compiler pair, paid a full-closure resolve of the transaction fold
-// (resolve_entry_graph_inclusive ms=614964, max_rss 9.7 GiB), and only THEN the fold read its env
-// and refused: FleetProvenanceAbsent -- RLM_PLAN_ARTIFACT_HASH not set. Ten minutes bought a
-// ten-word refusal, and the job's visible failure became the receipt upload's "No files were found"
-// (repaired separately: every refusal arm now writes a transaction receipt). The fold's refusal is
-// correct and stays; what was missing is that nothing checked at the top of the job what the fold
-// would check after being paid for. This step asserts NO new truth -- every check here is the same
-// admission the fold makes, moved to where it is cheap -- and so it cannot pass a dispatch the fold
-// would refuse. (Naming gunbc.design_argument::earliest_unjustified_boundary's tell: a budget or timeout bolted onto the resolve would have
-// been the wrong repair; the missing admission was one link earlier, at the step that starts the
-// ten-minute process.)
-// ============================================================================
 
 fn dashboard_deploy_dispatch_input_admission_text(failure: String) -> String {
   join(["dashboard_deploy dispatch input refused: ", failure, " -- fix the dispatch inputs and re-dispatch"], "")
 }
 
-fn admit_dashboard_deploy_dispatch_inputs() -> ProcessExit {
-  let revision = actions_variable_trimmed(name: rlm_expected_revision_env_name as NonEmptyStr)
-  let plan_hash = actions_variable_trimmed(name: rlm_plan_artifact_hash_env_name as NonEmptyStr)
-  let plan_pointer = actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as NonEmptyStr)
-  let apply_pointer = actions_variable_trimmed(name: fleet_converge_apply_pointer_env_name as NonEmptyStr)
-  if !release_revision_text_valid(text: revision) {
-    exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join(["expected_revision '", revision, "' is not a revision the release can be built from"], "")))
+fn admit_dashboard_deploy_dispatch_inputs() -> std.process.ProcessExit {
+  let revision = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.actions_run_binding.rlm_expected_revision_env_name as std.types.NonEmptyStr)
+  let plan_hash = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.live_deploy.apply_receipt.rlm_plan_artifact_hash_env_name as std.types.NonEmptyStr)
+  let plan_pointer = gunbc.actions_run_binding.actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as std.types.NonEmptyStr)
+  let apply_pointer = gunbc.actions_run_binding.actions_variable_trimmed(name: fleet_converge_apply_pointer_env_name as std.types.NonEmptyStr)
+  if !gunbc.running_release_identity.release_revision_text_valid(text: revision) {
+    std.process.exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join(["expected_revision '", revision, "' is not a revision the release can be built from"], "")))
   } else if plan_hash == "" {
-    exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join([rlm_plan_artifact_hash_env_name, " is empty; the transaction cites the plan artifact by hash and will refuse without it"], "")))
+    std.process.exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join([gunbc.live_deploy.apply_receipt.rlm_plan_artifact_hash_env_name, " is empty; the transaction cites the plan artifact by hash and will refuse without it"], "")))
   } else if !run_pointer_text_ok(text: plan_pointer) {
-    exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: plan_pointer }))
+    std.process.exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: plan_pointer }))
   } else if !run_pointer_text_ok(text: apply_pointer) {
-    exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: apply_pointer }))
+    std.process.exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: apply_pointer }))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-// THE TWO RUN ARTIFACTS THE POINTER ADMISSIONS ABOVE NAME, declared beside them (moved out of
-// gunbc.ci.ci_spec, gunbc.plans.closure_consolidation P1); gunbc.fleet.fleet_converge_workflow uploads
-// and downloads them under these names.
 data gunbc_fleet_converge_plan_artifact_name: String = "fleet-converge-plan"
 data gunbc_fleet_converge_apply_receipt_artifact_name: String = "fleet-converge-apply-receipt"
 data gunbc_fleet_converge_apply_receipt_artifact_dir: String = "/tmp/fleet-converge-apply"

@@ -1,0 +1,240 @@
+module test.claim.nullary_row_realization_witness_histogram_gap
+
+
+
+fn payload_arm_probe_source() -> String {
+  concat(test.claim.nullary_row_realization_witness.probe_prelude, "type NullaryRowPayload = PayloadBearing { value: Int } | PayloadEmpty\nfn probe_discriminant(value: NullaryRowPayload) -> Symbol { ^PayloadEmpty }\nfn probe_read() -> Outcome<List<NullaryRowPayload>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowPayload, discriminant_of: probe_discriminant)\n}\n")
+}
+fn requested_a_context_b_probe_source() -> String {
+  concat(test.claim.nullary_row_realization_witness.probe_prelude, "type NullaryReflectionRequestedA = NullaryReflectionRequestedAFirst | NullaryReflectionRequestedASecond\n  type NullaryReflectionContextB = NullaryReflectionContextBFirst | NullaryReflectionContextBSecond\nfn probe_discriminant(value: NullaryReflectionContextB) -> Symbol { ^NullaryReflectionContextBFirst }\nfn probe_read() -> Outcome<List<NullaryReflectionContextB>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryReflectionRequestedA, discriminant_of: probe_discriminant)\n}\n")
+}
+fn record_probe_source() -> String {
+  concat(test.claim.nullary_row_realization_witness.probe_prelude, "type NullaryRowRecord { field: Int }\nfn probe_discriminant(value: NullaryRowRecord) -> Symbol { ^NullaryRowRecord }\nfn probe_read() -> Outcome<List<NullaryRowRecord>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowRecord, discriminant_of: probe_discriminant)\n}\n")
+}
+fn connective_probe_source() -> String {
+  concat(test.claim.nullary_row_realization_witness.probe_prelude, "fn probe_discriminant(value: Connective) -> Symbol { ^Disj }\nfn probe_read() -> Outcome<List<Connective>> {\n  coproduct_nullary_inhabitants(type_name: ^Connective, discriminant_of: probe_discriminant)\n}\n")
+}
+fn type_parameter_probe_source() -> String {
+  concat(test.claim.nullary_row_realization_witness.probe_prelude, "fn probe_wrapper<T>(type_name: Symbol, discriminant_of: fn(T) -> Symbol) -> Outcome<List<T>> {\n  coproduct_nullary_inhabitants(type_name: type_name, discriminant_of: discriminant_of)\n}\n")
+}
+fn probe_rows(source: String) -> gunbc.compile_census_probe.ProbeCensusRows? {
+  gunbc.compile_census_probe.census_rows_for(source: source)
+}
+data unlisted_variant_class: String = "UnlistedVariantValueUse"
+data rust_capability_arms: std.types.List<String> = [
+  "RustDebug",
+  "RustClone",
+  "RustCopy",
+  "RustPartialEq",
+  "RustEq",
+  "RustPartialOrd",
+  "RustOrd",
+  "RustHash",
+  "RustSerialize",
+  "RustDeserialize",
+  "RustAdd",
+  "RustSub",
+  "RustMul",
+  "RustDiv",
+  "RustRem",
+  "RustNeg",
+]
+data realization_advisory_class: String = "DeclaredTypeInhabitanceUnmodeled"
+type SanctionedRouteAdvisory {
+  diagnostic_class: String
+  subject_name: String
+  green_delta: Int
+}
+fn sanctioned_route_advisories() -> std.types.List<SanctionedRouteAdvisory> {
+  concat(
+    rust_capability_arms
+      |> map(a => SanctionedRouteAdvisory { diagnostic_class: unlisted_variant_class, subject_name: a, green_delta: 1 }),
+    [
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'type_name'", green_delta: 1 },
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'expected'", green_delta: 1 },
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'module_file'", green_delta: 1 },
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "list element", green_delta: 16 }
+    ]
+  )
+}
+data rust_capability_presence_arms: std.types.List<String> = [
+  "RustDebug",
+  "RustClone",
+  "RustCopy",
+  "RustPartialEq",
+  "RustEq",
+  "RustPartialOrd",
+  "RustOrd",
+  "RustHash",
+  "RustSerialize",
+  "RustDeserialize",
+  "RustAdd",
+  "RustSub",
+  "RustMul",
+  "RustDiv",
+  "RustRem",
+  "RustNeg",
+]
+fn arm_spellings_all_present(rows: std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Bool {
+  fold(
+    rust_capability_presence_arms,
+    init: true,
+    f: (acc, name) =>
+      acc
+        && gunbc.compile_diagnostic_census.census_count_at_key(
+          rows: rows,
+          diagnostic_class: unlisted_variant_class,
+          subject_name: name,
+          blocking: false
+        ) == 1
+    )
+}
+fn sanctioned_delta(k: gunbc.compile_diagnostic_census.CensusKey) -> Int {
+  fold(
+    sanctioned_route_advisories(),
+    init: 0,
+    f: (acc, row) =>
+      if (k.diagnostic_class == row.diagnostic_class) && (k.subject_name == row.subject_name) && (!k.blocking) {
+        row.green_delta
+      } else {
+        acc
+      }
+  )
+}
+fn route_differential_offset(k: gunbc.compile_diagnostic_census.CensusKey, target: gunbc.compile_diagnostic_census.CensusKey, forward: Bool) -> Int {
+  if k == target {
+    if forward { 1 } else { -1 }
+  } else {
+    let g = sanctioned_delta(k: k)
+    if g > 0 { if forward { -g } else { g } } else { 0 }
+  }
+}
+fn declared_offsets_all_present(
+  hr: std.types.Map<gunbc.compile_diagnostic_census.CensusKey, Int>,
+  hg: std.types.Map<gunbc.compile_diagnostic_census.CensusKey, Int>,
+  target: gunbc.compile_diagnostic_census.CensusKey
+) -> Bool {
+  let declared = std.algebra.Cons {
+    head: target,
+    tail: sanctioned_route_advisories()
+      |> map(a => gunbc.compile_diagnostic_census.CensusKey { diagnostic_class: a.diagnostic_class, subject_name: a.subject_name, blocking: false })
+  }
+  fold(
+    declared,
+    init: true,
+    f: (acc, k) =>
+      acc
+        && gunbc.compile_diagnostic_census.census_histogram_count(h: hr, key: k) - gunbc.compile_diagnostic_census.census_histogram_count(h: hg, key: k)
+          == route_differential_offset(k: k, target: target, forward: true)
+  )
+}
+fn refuses_at_exactly(
+  red_source: String,
+  target_class: String,
+  target_subject: String
+) -> Bool {
+  match probe_rows(source: red_source) {
+    std.optional.Absent => false
+    std.optional.Present { value: red } =>
+      match probe_rows(source: test.claim.nullary_row_realization_witness.all_nullary_probe_source()) {
+        std.optional.Absent => false
+        std.optional.Present { value: green } =>
+          let hr = gunbc.compile_diagnostic_census.census_histogram(rows: red.rows)
+          let hg = gunbc.compile_diagnostic_census.census_histogram(rows: green.rows)
+          let target = gunbc.compile_diagnostic_census.CensusKey { diagnostic_class: target_class, subject_name: target_subject, blocking: true }
+          gunbc.compile_diagnostic_census.census_count_at_key(
+            rows: red.rows,
+            diagnostic_class: target_class,
+            subject_name: target_subject,
+            blocking: true
+          ) == 1
+            && gunbc.compile_diagnostic_census.census_histogram_keys_all_offset(
+              left: hr,
+              right: hg,
+              offset: k => route_differential_offset(k: k, target: target, forward: true)
+            )
+            && gunbc.compile_diagnostic_census.census_histogram_keys_all_offset(
+              left: hg,
+              right: hr,
+              offset: k => route_differential_offset(k: k, target: target, forward: false)
+            )
+            && declared_offsets_all_present(hr: hr, hg: hg, target: target)
+            && arm_spellings_all_present(rows: green.rows)
+      }
+  }
+}
+test fn witness_nullary_row_refuses_a_payload_bearing_sum() -> Bool {
+  refuses_at_exactly(
+    red_source: payload_arm_probe_source(),
+    target_class: test.claim.nullary_row_realization_witness.mismatch_class,
+    target_subject: test.claim.nullary_row_realization_witness.payload_arm_subject
+  )
+}
+test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool {
+  refuses_at_exactly(
+    red_source: requested_a_context_b_probe_source(),
+    target_class: test.claim.nullary_row_realization_witness.mismatch_class,
+    target_subject: test.claim.nullary_row_realization_witness.requested_a_subject
+  )
+}
+test fn witness_connective_nullary_inhabitants_fail_closed() -> Bool {
+  refuses_at_exactly(
+    red_source: connective_probe_source(),
+    target_class: test.claim.nullary_row_realization_witness.mismatch_class,
+    target_subject: test.claim.nullary_row_realization_witness.connective_payload_subject
+  )
+}
+test fn witness_nullary_row_refuses_a_type_that_is_not_a_coproduct() -> Bool {
+  refuses_at_exactly(
+    red_source: record_probe_source(),
+    target_class: test.claim.nullary_row_realization_witness.mismatch_class,
+    target_subject: test.claim.nullary_row_realization_witness.not_a_coproduct_subject
+  )
+}
+test fn witness_nullary_row_refuses_a_type_parameter_type_argument() -> Bool {
+  refuses_at_exactly(
+    red_source: type_parameter_probe_source(),
+    target_class: test.claim.nullary_row_realization_witness.type_parameter_class,
+    target_subject: test.claim.nullary_row_realization_witness.type_parameter_subject
+  )
+}
+test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> Bool {
+  match probe_rows(source: test.claim.nullary_row_realization_witness.all_nullary_probe_source()) {
+    std.optional.Absent => false
+    std.optional.Present { value: green } =>
+      gunbc.compile_diagnostic_census.census_count_at_key(
+        rows: green.rows,
+        diagnostic_class: test.claim.nullary_row_realization_witness.mismatch_class,
+        subject_name: test.claim.nullary_row_realization_witness.payload_arm_subject,
+        blocking: true
+      ) == 0
+        && gunbc.compile_diagnostic_census.census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: test.claim.nullary_row_realization_witness.type_parameter_class,
+          subject_name: test.claim.nullary_row_realization_witness.type_parameter_subject,
+          blocking: true
+        ) == 0
+        && gunbc.compile_diagnostic_census.census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: test.claim.nullary_row_realization_witness.mismatch_class,
+          subject_name: test.claim.nullary_row_realization_witness.connective_payload_subject,
+          blocking: true
+        ) == 0
+  }
+    && refuses_at_exactly(
+      red_source: payload_arm_probe_source(),
+      target_class: test.claim.nullary_row_realization_witness.mismatch_class,
+      target_subject: test.claim.nullary_row_realization_witness.payload_arm_subject
+    )
+}
+data uri_scheme_subject: String = "coproduct_nullary_inhabitants: UriScheme is not a visible closed coproduct"
+fn uri_scheme_probe_source() -> String {
+  concat(test.claim.nullary_row_realization_witness.probe_prelude, "import v2.std.network { UriScheme }\nfn probe_discriminant(value: UriScheme) -> Symbol { ^UriScheme }\nfn probe_read() -> Outcome<List<UriScheme>> {\n  coproduct_nullary_inhabitants(type_name: ^UriScheme, discriminant_of: probe_discriminant)\n}\n")
+}
+test fn witness_nullary_row_refuses_an_imported_record_type() -> Bool {
+  refuses_at_exactly(
+    red_source: uri_scheme_probe_source(),
+    target_class: test.claim.nullary_row_realization_witness.mismatch_class,
+    target_subject: uri_scheme_subject
+  )
+}

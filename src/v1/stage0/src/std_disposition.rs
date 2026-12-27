@@ -3,8 +3,6 @@
 
 use self::ConstructionMechanism::*;
 use self::Disposition::*;
-pub use crate::std_decl_ref::DeclarationRef;
-pub use crate::std_types::NonEmptyStr;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -26,11 +24,11 @@ pub enum ConstructionMechanism {
 #[serde(tag = "_variant")]
 pub enum Disposition {
     Terminal {
-        reason: NonEmptyStr,
+        reason: crate::std_types::NonEmptyStr,
     },
     Scaffold {
         dissolves_to: ConstructionMechanism,
-        bind: Rc<DeclarationRef>,
+        bind: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 

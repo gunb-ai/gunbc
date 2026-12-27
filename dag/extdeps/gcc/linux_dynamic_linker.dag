@@ -1,0 +1,51 @@
+module extdeps.gcc.linux_dynamic_linker
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "gcc.gnu.org/git/?p=gcc.git;a=blob;f=gcc/config/i386/linux64.h"
+  }
+}
+
+data linux_dynamic_linker_aarch64_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "gcc.gnu.org/git/?p=gcc.git;a=blob;f=gcc/config/aarch64/aarch64-linux.h"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.gcc.linux_dynamic_linker",
+      decl_name: "glibc_dynamic_linker_for",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [linux_dynamic_linker_aarch64_authority]
+}
+
+type GlibcDynamicLinkerRow {
+  triple: extdeps.toolchain.types.TargetTriple
+  path: std.types.NonEmptyStr
+}
+
+data glibc_dynamic_linker_rows: std.types.List<GlibcDynamicLinkerRow> = [
+  GlibcDynamicLinkerRow {
+    triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
+    path: "/lib64/ld-linux-x86-64.so.2",
+  },
+  GlibcDynamicLinkerRow {
+    triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
+    path: "/lib/ld-linux-aarch64.so.1",
+  },
+]
+
+fn glibc_dynamic_linker_for(triple: extdeps.toolchain.types.TargetTriple) -> std.types.NonEmptyStr? {
+  match glibc_dynamic_linker_rows |> filter(r => r.triple == triple) |> first {
+    std.optional.Present { value: r } => std.optional.Present { value: r.path }
+    std.optional.Absent => none
+  }
+}

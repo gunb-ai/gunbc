@@ -1,54 +1,39 @@
 module extdeps.cache.key_completeness
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-import extdeps.cache.types {
-  CatalogKeyDerivationFacts,
-  CacheInterfaceCatalogFacts,
-  CatalogKeyInputs,
-  ContentAddressed,
-  NativeInternal,
-  HandAuthored,
-  catalog_has_vendor_only_key_inputs,
-  invalidation_triggers_on_toolchain_change,
-}
-import std.types { Bool }
-import std.types { List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/tree/main/dag/extdeps/cache"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cache.key_completeness",
       decl_name: "cache_key_derivation_complete",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn cache_key_derivation_complete(facts: CatalogKeyDerivationFacts) -> Bool {
+fn cache_key_derivation_complete(facts: extdeps.cache.types.CatalogKeyDerivationFacts) -> Bool {
   match facts.key_inputs {
-    ContentAddressed => true
-    HandAuthored { cited_inputs: _ } => true
-    NativeInternal { cited_inputs: cited } =>
-      if invalidation_triggers_on_toolchain_change(triggers: facts.invalidation_triggers) {
-        catalog_has_vendor_only_key_inputs(inputs: cited)
+    extdeps.cache.types.ContentAddressed => true
+    extdeps.cache.types.HandAuthored { cited_inputs: _ } => true
+    extdeps.cache.types.NativeInternal { cited_inputs: cited } =>
+      if extdeps.cache.types.invalidation_triggers_on_toolchain_change(triggers: facts.invalidation_triggers) {
+        extdeps.cache.types.catalog_has_vendor_only_key_inputs(inputs: cited)
       } else {
         true
       }
   }
 }
 
-fn cache_catalog_key_completeness_holds(catalog: List<CacheInterfaceCatalogFacts>) -> Bool {
+fn cache_catalog_key_completeness_holds(catalog: std.types.List<extdeps.cache.types.CacheInterfaceCatalogFacts>) -> Bool {
   all(catalog, row => cache_key_derivation_complete(facts: row.key_derivation))
 }

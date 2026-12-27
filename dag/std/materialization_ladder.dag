@@ -1,96 +1,21 @@
 module std.materialization_ladder
 
-import std.types { Bool, Int, List, String }
-import std.realization {
-  Materialization, Recompute, Memoize, Share,
-  Placement, LocalInProcess, LocalFilesystem, RemoteNetwork
-}
-import std.disposition { Disposition, Terminal }
-import std.cache_interface {
-  ProviderRetention,
-  CapacityPolicy,
-  ReleasedAtProviderScopeExit,
-  ReleasedNever,
-  ReleasedManually,
-  ReleasedAfterInterval,
-  ReleasedAfterIdle,
-  CapacityUnbounded,
-  CapacityBounded,
-  CapacityUnobserved,
-}
-import std.optional { Absent, Present }
-import std.algebra { is_prefix_of }
 
-data materialization_ladder_frame_path_predicate_contract: Disposition = Terminal {
+data materialization_ladder_frame_path_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct/path readers over Frame/FrameKind (frame_eq, frame_path_*, declared_emergent_prefix, string_list_contains) — closed by the ladder's declared frame variants; discriminating corpus: dag/test/claim/materialization_ladder_witness.dag."
 }
 
-data materialization_ladder_provider_tier_predicate_contract: Disposition = Terminal {
+data materialization_ladder_provider_tier_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over ProviderTier/CacheProvider (provider_is_*, provider_covers_identity, tier_axes, addressing_spans_isolation) — closed by declared tier/keying variants; not interim scaffolds."
 }
 
-data materialization_ladder_verdict_predicate_contract: Disposition = Terminal {
+data materialization_ladder_verdict_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over LadderVerdict (ladder_verdict_is_*, verdict_is_*, materialization_ladder_holds, group_* helpers) — closed by declared verdict variants; witnesses cover every arm."
 }
 
-data materialization_ladder_value_binding_predicate_contract: Disposition = Terminal {
+data materialization_ladder_value_binding_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over ValueMaterialization/AccessMode (value_verdict_is_*, value_materialization_*, access_is_*) — closed by the value-tier vocabulary; discriminating corpus: materialization_ladder_witness_test value_* cells."
 }
-
-// Section-3 convergence thread (like the fnv1a64 dual-surface row in DESIGN): v1.compiler.ownership
-// (src/v1/ownership.dag, generated twin v1_compiler_ownership.rs) is the EVAL-FRAME INSTANCE of
-// this ladder, built very early as the emitter's materialization decision. The mapping is exact:
-// BindingUsage.consumers = FrameDemand sites at binding grain; binding_fan_out (Threaded excluded)
-// = demand plurality — Threaded IS the iteration-carry/reduce-spine edge, excluded from plurality
-// exactly as the spine's critical path is excluded from independence width;
-// OwnershipDecision.SoleOwner = single-demand move (AcceptedSingleRecompute at value grain);
-// fan_out>1 inside one function body (a shared-state frame) = the Share/clone decision; v1's former SharedError
-// (deleted: its consumers were exclusive exits, see gunbc.recurring_failure_mode an_exit_only_edge_counted_as_a_double_consume) was plurality refused in an affine-uniqueness context (a
-// context-requirement refinement this std ladder does not yet model — the residue that keeps the v1
-// instance load-bearing); the v3-era zero arm (fan_out==0 and pure = dead code; ==0 with effect =
-// valid, the effect IS the use) is DeadComputation / AcceptedEffectIsTheUse here. Two surfaces, one
-// concept, tracked so the fork does not widen. Dissolution: when the emit stage migrates onto the
-// v2/std spine, ownership decisions ground on this ladder (demand plurality per frame) and
-// v1.compiler.ownership retires with the seed.
-
-// The state x decision law for redundant computation (operator, 2026-07-09). One axis decides
-// everything: WHEN the redundancy is knowable, and whether what was knowable was prepared for.
-// Plurality is the primitive throughout: 0 demands of a pure computation = authored waste
-// (DeadComputation, the degenerate rule-1); 0 demands of an effect = valid, the effect is the use;
-// 1 undeclared demand = Recompute; >=2 demands = the rewire-vs-obligate split below. (1) Redundancy
-// visible in the graph whose LCA frame is shared-state (one workspace/process — rewireable) =
-// AUTHORED duplication = error; the fix is rewire/Share, never a cache. (2) Redundancy whose LCA is
-// an isolation boundary (siblings execute apart by construction) cannot be rewired = a
-// materialization obligation at the LCA — it MUST be discharged by a covering provider. (3)
-// EXPECTED-emergent redundancy — a single demand today, but an enclosing frame declares re-demand
-// (ReplayedFrame attempts>1 = retry/restart replay; UnboundedSiblingsFrame = server loop /
-// recurring CI invocations over time) — obligates UP FRONT: prepare-before-demand, so checkpointing
-// and cross-run caches are derived, not bolted on after the incident. (4) UNEXPECTED-emergent
-// redundancy (discoverable only by measurement, e.g. the interpreter recompute-trace) is ACCEPTED —
-// unavoidable by definition — but its finding converts it to state 2/3 for the next run; acceptance
-// is typed, never silent. (5) A single undeclared pure demand is AcceptedSingleRecompute: a cache
-// there is dead weight. Nature gates ride on top: FreshEffect (measurement/deploy/mutation) is
-// never memoized and its duplication is intentional (ExemptFreshEffect); WorldRead is memoizable
-// ONLY with a declared staleness envelope — a TTL is always one of two confessions, an unmodeled
-// dependency (fix: put it in the key) or a tolerated staleness (fix: declare the envelope), and
-// without the declaration a redundant WorldRead is RefusedUnmodeledWorldRead. Rule 3 (retention)
-// splits across two rungs and the earlier wording claimed only the higher one. RETENTION FACTS are
-// by construction: CacheProvider cannot be written without a ProviderRetention, so a provider with
-// no declared lifetime or capacity is unwritable. ELIGIBILITY is mechanically adjudicated, not
-// structural: an unbounded provider is deliberately representable — a scoped witness memo is
-// legitimately unbounded — so discharge_verdict ADMITS providers through retention_admission (a
-// total fold over release_policy x capacity) and refuses when none qualifies. Requiring the field
-// does not make its value eligible, and conflating the two is the rung inflation gunbc.design_argument::guarantee_ladder
-// names. The former EvictionClass forced a choice between those two and carried its budget as free
-// text; a scoped carrier and a byte-bounded one are now the same product with different fields, and
-// TTL or LRU alone reach neither arm (freshness is InvalidationTrigger, and a replacement ORDER is
-// not a ceiling). Rule 4 keying wall: an ExistenceKeyed provider is refused even when it covers —
-// existence is not identity (receipt: the build-if-absent stale-binary red, #6352). Relation to
-// peers (gunbc.design_argument::single_authority, one concept per authority): std.realization.Materialization is the
-// verdict vocabulary this ladder prescribes into; v2.std.materialize is the within-graph
-// (shared-state) content-hash detector feeding state 1; v2.lens.duplicate_computation is the
-// within-script command-grain demand extractor feeding the same groups. Mutable keyed state is a
-// database, not a materialization — writable caches are out of scope by construction.
 
 type FrameKind
   = SharedStateFrame
@@ -111,25 +36,15 @@ type DemandNature
 
 type FrameDemand {
   identity: String
-  site: List<Frame>
+  site: std.types.List<Frame>
   nature: DemandNature
 }
 
 type CacheKeying = ContentKeyed | ExistenceKeyed
 
-// The former EvictionClass (ScopeExit | SpacePacked { budget: String }) made
-// lifetime and capacity MUTUALLY EXCLUSIVE, so "released at entry-scope exit
-// AND bounded by retained bytes AND refuses new stores at capacity" — the
-// exact shape of a promoted in-process memo — was unstateable. Its budget was
-// free text, which is not a capacity authority. Both are replaced by
-// std.cache_interface.ProviderRetention, and with the axes separated the
-// "required class" is a total FOLD over retention (retention_admission), not
-// a second vocabulary — so the EvictionClass/EvictionPolicy homonym the
-// cross-parent ambiguity wall once found is dissolved rather than renamed.
-
 type CacheCoverage
   = CoversAllComputations
-  | CoversIdentities { identities: List<String> }
+  | CoversIdentities { identities: std.types.List<String> }
 
 type ProviderTier
   = ReferenceTier
@@ -140,42 +55,11 @@ type ProviderTier
 
 type CacheProvider {
   id: String
-  scope: List<Frame>
+  scope: std.types.List<Frame>
   coverage: CacheCoverage
   tier: ProviderTier
-  retention: ProviderRetention
+  retention: std.retention.Retention
 }
-
-// docs/plans/vacuity-lens-design.md (reachable via the registered gunbc.plans.inert_layer_lens (deleted 2026-11-08)
-// carrier's link): its load-bearing review correction is about THIS file's AuthoredDuplication
-// verdict — share f(x) in f(x)==f(x) makes the test MORE tautological; vacuity needs its own
-// VacuityEvidence, not LadderVerdict. Migrates to the vacuity lens .dag carrier when it lands.
-
-// Share is ONE verdict; the provider TIER is its layer-aware handler (operator, 2026-07-09):
-// ReferenceTier = same-carrier readonly pointer (the cheapest cache — point at it, no copy, no
-// destroyed memory; keyless BY SHAPE, so an existence-keyed reference is unwritable); CopyTier =
-// clone-per-consumer, the PRICED demotion when reference requirements fail (silent demotion is the
-// #6249 clone-fallback pathology); MemoTier/ArtifactTier/CasTier = store tiers carrying their
-// keying. Frame obligations at isolation LCAs are dischargeable only by store tiers — a reference
-// cannot cross an isolation boundary; Reference/Copy live at shared-state (eval) frames. That tier
-// x frame compatibility is rule 4's no-provider-available-at-this-layer arm made structural — and
-// it is DERIVED, not listed: see tier_axes.
-
-// The tiers are NOT fundamental arms and NOT heuristics (operator question, 2026-07-09): they are
-// five NAMED POINTS in a product of three grounded axes — the Int8..Int128 = Compose<Int,
-// MachineWidth> pattern (gunbc.design_argument::minimize_redundancy). Axis 1 placement (where the bytes live) REUSES
-// std.realization.Placement — this projection repairs the section-3 nickname the first draft minted
-// beside it. Axis 2 addressing (how a demand finds the materialization): EdgeAddressed — the
-// dependency edge itself is the address (a pointer / direct hand-off; no key exists because the
-// graph edge is the linkage) vs KeyAddressed — symbolic lookup, which is where CacheKeying lives
-// (an edge needs no key; that is WHY ReferenceTier was keyless by shape). Axis 3 aliasing: AliasOne
-// (all demands alias the single materialization — requires readonly, the borrow gate) vs
-// ReplicatePerConsumer. Two orders EMERGE rather than being modeled: the cost order (reference <
-// copy < memo < artifact < cas) is a discharge PREFERENCE, not semantics; the reach relation is the
-// derived law — EdgeAddressed cannot span an isolation boundary (the edge does not exist across
-// it), KeyAddressed spans exactly the boundaries its placement persists across.
-// provider_is_store_tier derives from addressing_spans_isolation, so the
-// store-tiers-only-at-isolation-LCAs rule is a consequence, never a listed rule.
 
 type ProviderAddressing
   = EdgeAddressed
@@ -186,7 +70,7 @@ type ProviderAliasing
   | ReplicatePerConsumer
 
 type ProviderAxes {
-  placement: Placement
+  placement: std.realization.Placement
   addressing: ProviderAddressing
   aliasing: ProviderAliasing
 }
@@ -194,27 +78,27 @@ type ProviderAxes {
 fn tier_axes(t: ProviderTier) -> ProviderAxes {
   match t {
     ReferenceTier => ProviderAxes {
-      placement: LocalInProcess,
+      placement: std.realization.LocalInProcess,
       addressing: EdgeAddressed,
       aliasing: AliasOne
     }
     CopyTier => ProviderAxes {
-      placement: LocalInProcess,
+      placement: std.realization.LocalInProcess,
       addressing: EdgeAddressed,
       aliasing: ReplicatePerConsumer
     }
     MemoTier { keying: k } => ProviderAxes {
-      placement: LocalInProcess,
+      placement: std.realization.LocalInProcess,
       addressing: KeyAddressed { keying: k },
       aliasing: ReplicatePerConsumer
     }
     ArtifactTier { keying: k } => ProviderAxes {
-      placement: LocalFilesystem,
+      placement: std.realization.LocalFilesystem,
       addressing: KeyAddressed { keying: k },
       aliasing: ReplicatePerConsumer
     }
     CasTier { keying: k } => ProviderAxes {
-      placement: RemoteNetwork,
+      placement: std.realization.RemoteNetwork,
       addressing: KeyAddressed { keying: k },
       aliasing: ReplicatePerConsumer
     }
@@ -228,38 +112,34 @@ fn addressing_spans_isolation(a: ProviderAddressing) -> Bool {
   }
 }
 
-// Scope-release with capacity left as observed. A scoped carrier bounds growth
-// by its frame, but that is NOT a general peak-memory guarantee for the frame's
-// interior — the 2026-07-10 20GiB incident happened inside a live scope — so
-// the capacity fact travels beside it rather than being implied away.
-fn scope_released_retention(capacity: CapacityPolicy) -> ProviderRetention {
-  ProviderRetention { release_policy: ReleasedAtProviderScopeExit, capacity: capacity }
+fn scope_released_retention(capacity: std.retention.CapacityPolicy) -> std.retention.Retention {
+  std.retention.Retention { release_policy: std.retention.ReleasedAtOwnerScopeExit, capacity: capacity }
 }
 
-fn persistent_retention(capacity: CapacityPolicy) -> ProviderRetention {
-  ProviderRetention { release_policy: ReleasedNever, capacity: capacity }
+fn persistent_retention(capacity: std.retention.CapacityPolicy) -> std.retention.Retention {
+  std.retention.Retention { release_policy: std.retention.ReleasedNever, capacity: capacity }
 }
 
 fn provider_row(
   id: String,
-  scope: List<Frame>,
+  scope: std.types.List<Frame>,
   coverage: CacheCoverage,
   tier: ProviderTier,
-  retention: ProviderRetention
+  retention: std.retention.Retention
 ) -> CacheProvider {
   CacheProvider { id: id, scope: scope, coverage: coverage, tier: tier, retention: retention }
 }
 
 type LadderVerdict
-  = AuthoredDuplication { identity: String, lca: List<Frame>, site_count: Int }
+  = AuthoredDuplication { identity: String, lca: std.types.List<Frame>, site_count: Int }
   | DeadComputation { identity: String }
-  | Discharged { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedNoProvider { identity: String, lca: List<Frame> }
-  | RefusedScopeTooNarrow { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedExistenceKeyed { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedRetentionUnbounded { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedRetentionUnobserved { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedUnmodeledWorldRead { identity: String, lca: List<Frame> }
+  | Discharged { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedNoProvider { identity: String, lca: std.types.List<Frame> }
+  | RefusedScopeTooNarrow { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedExistenceKeyed { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedRetentionUnbounded { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedRetentionUnobserved { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedUnmodeledWorldRead { identity: String, lca: std.types.List<Frame> }
   | ExemptFreshEffect { identity: String }
   | AcceptedBelowCostFloor { identity: String }
   | AcceptedSingleRecompute { identity: String }
@@ -268,13 +148,13 @@ type LadderVerdict
 
 type DeclaredComputation {
   identity: String
-  frame: List<Frame>
+  frame: std.types.List<Frame>
   nature: DemandNature
 }
 
-data empty_frame_path: List<Frame> = []
-data no_cache_providers: List<CacheProvider> = []
-data no_cost_floor_exemptions: List<String> = []
+data empty_frame_path: std.types.List<Frame> = []
+data no_cache_providers: std.types.List<CacheProvider> = []
+data no_cost_floor_exemptions: std.types.List<String> = []
 
 fn frame_kind_eq(a: FrameKind, b: FrameKind) -> Bool {
   match a {
@@ -309,12 +189,12 @@ fn frame_eq(a: Frame, b: Frame) -> Bool {
   (a.name == b.name) && frame_kind_eq(a: a.kind, b: b.kind)
 }
 
-fn frame_path_lca(a: List<Frame>, b: List<Frame>) -> List<Frame> {
+fn frame_path_lca(a: std.types.List<Frame>, b: std.types.List<Frame>) -> std.types.List<Frame> {
   match a.first() {
-    Absent => empty_frame_path
-    Present { value: ah } => match b.first() {
-      Absent => empty_frame_path
-      Present { value: bh } =>
+    std.optional.Absent => empty_frame_path
+    std.optional.Present { value: ah } => match b.first() {
+      std.optional.Absent => empty_frame_path
+      std.optional.Present { value: bh } =>
         if frame_eq(a: ah, b: bh) {
           concat([ah], frame_path_lca(a: a.skip(n: 1), b: b.skip(n: 1)))
         } else {
@@ -333,10 +213,10 @@ fn frame_declares_emergent(f: Frame) -> Bool {
   }
 }
 
-fn declared_emergent_prefix(site: List<Frame>) -> List<Frame> {
+fn declared_emergent_prefix(site: std.types.List<Frame>) -> std.types.List<Frame> {
   match site.first() {
-    Absent => empty_frame_path
-    Present { value: h } =>
+    std.optional.Absent => empty_frame_path
+    std.optional.Present { value: h } =>
       if frame_declares_emergent(f: h) {
         [h]
       } else {
@@ -350,13 +230,13 @@ fn declared_emergent_prefix(site: List<Frame>) -> List<Frame> {
   }
 }
 
-fn frame_path_last_is_shared_state(path: List<Frame>) -> Bool {
+fn frame_path_last_is_shared_state(path: std.types.List<Frame>) -> Bool {
   if path.count() == 0 {
     false
   } else {
     match path.skip(n: path.count() - 1).first() {
-      Absent => false
-      Present { value: last_frame } => match last_frame.kind {
+      std.optional.Absent => false
+      std.optional.Present { value: last_frame } => match last_frame.kind {
         SharedStateFrame => true
         IsolatedChildrenFrame => false
         ReplayedFrame { attempts: _ } => false
@@ -366,7 +246,7 @@ fn frame_path_last_is_shared_state(path: List<Frame>) -> Bool {
   }
 }
 
-fn string_list_contains(xs: List<String>, wanted: String) -> Bool {
+fn string_list_contains(xs: std.types.List<String>, wanted: String) -> Bool {
   xs |> fold(init: false, f: (acc, s) => acc || (s == wanted))
 }
 
@@ -412,7 +292,7 @@ fn provider_is_copy_tier(p: CacheProvider) -> Bool {
   }
 }
 
-fn ladder_distinct_identities(demands: List<FrameDemand>) -> List<String> {
+fn ladder_distinct_identities(demands: std.types.List<FrameDemand>) -> std.types.List<String> {
   reverse(demands |> fold(init: [], f: fn(acc, d) {
     if string_list_contains(xs: acc, wanted: d.identity) {
       acc
@@ -422,24 +302,24 @@ fn ladder_distinct_identities(demands: List<FrameDemand>) -> List<String> {
   }))
 }
 
-fn ladder_group(demands: List<FrameDemand>, identity: String) -> List<FrameDemand> {
+fn ladder_group(demands: std.types.List<FrameDemand>, identity: String) -> std.types.List<FrameDemand> {
   demands |> filter(d => d.identity == identity)
 }
 
-fn group_has_declared_emergent_site(group: List<FrameDemand>) -> Bool {
+fn group_has_declared_emergent_site(group: std.types.List<FrameDemand>) -> Bool {
   group |> fold(init: false, f: (acc, d) =>
     acc || (declared_emergent_prefix(site: d.site).count() > 0)
   )
 }
 
-fn group_is_redundant(group: List<FrameDemand>) -> Bool {
+fn group_is_redundant(group: std.types.List<FrameDemand>) -> Bool {
   (group.count() > 1) || group_has_declared_emergent_site(group: group)
 }
 
-fn group_obligation_lca(group: List<FrameDemand>) -> List<Frame> {
+fn group_obligation_lca(group: std.types.List<FrameDemand>) -> std.types.List<Frame> {
   match group.first() {
-    Absent => empty_frame_path
-    Present { value: head_demand } =>
+    std.optional.Absent => empty_frame_path
+    std.optional.Present { value: head_demand } =>
       if group.count() == 1 {
         declared_emergent_prefix(site: head_demand.site)
       } else {
@@ -451,10 +331,10 @@ fn group_obligation_lca(group: List<FrameDemand>) -> List<Frame> {
   }
 }
 
-fn group_nature(group: List<FrameDemand>) -> DemandNature {
+fn group_nature(group: std.types.List<FrameDemand>) -> DemandNature {
   match group.first() {
-    Absent => PureComputation
-    Present { value: head_demand } => head_demand.nature
+    std.optional.Absent => PureComputation
+    std.optional.Present { value: head_demand } => head_demand.nature
   }
 }
 
@@ -487,126 +367,67 @@ fn nature_eq(a: DemandNature, b: DemandNature) -> Bool {
   }
 }
 
-fn group_has_nature_conflict(group: List<FrameDemand>) -> Bool {
+fn group_has_nature_conflict(group: std.types.List<FrameDemand>) -> Bool {
   let head_nature = group_nature(group: group)
   group |> fold(init: false, f: (acc, d) => acc || !nature_eq(a: d.nature, b: head_nature))
 }
 
-// RULE 3 IS READ HERE, not merely carried. Until 2026-08-06 CacheProvider had a
-// retention field that discharge_verdict never consulted: a persistent,
-// content-keyed, scope-covering provider with CapacityUnobserved returned
-// Discharged, so the standing note's "cannot discharge unless bounded" was a
-// claim no consumer enforced. The refusal keeps the provider_id and separates
-// KNOWN-unbounded from NOT-ESTABLISHED, because the remedies differ (declare a
-// ceiling vs cite one). Filtering the provider out instead would have reported
-// RefusedNoProvider - a false cause, since a provider is present and covering.
-// ADMISSION IS DERIVED FROM THE WHOLE PRODUCT, so every arm's cause is true by
-// construction rather than by an argument about which caller can reach it. The
-// former shape asked retention_growth_is_bounded for a Bool and then re-derived
-// the CAUSE from capacity alone in a second function — which needed a
-// CapacityBounded arm it could never reach, and filled it with
-// RefusedRetentionUnobserved: a false label kept alive only by the reachability
-// argument. Folding the two into one total value deletes the arm rather than
-// commenting on it, and the Bool disappears because it was the lossy projection
-// that forced the cause to be reconstructed downstream.
-// The refusal CARRIES its reason instead of a later function re-deriving it
-// from the provider. That is what removes the impossible arm rather than
-// relabelling it: a RefusedProvider can only be built by the fold below, and
-// the fold builds one only on a capacity state that genuinely refuses, so
-// there is no admitted-but-refused value to write a false cause for.
-type RetentionRefusalReason = RetentionUnbounded | RetentionUnobserved
-
-type RetentionAdmission
-  = RetentionAdmitted
-  | RetentionRefused { reason: RetentionRefusalReason }
-
 type RefusedProvider {
   provider_id: String
-  reason: RetentionRefusalReason
+  reason: std.retention.RetentionRefusalReason
 }
 
-fn retention_admission(r: ProviderRetention) -> RetentionAdmission {
-  match r.release_policy {
-    ReleasedAtProviderScopeExit => RetentionAdmitted
-    ReleasedNever => capacity_admission(c: r.capacity)
-    ReleasedManually => capacity_admission(c: r.capacity)
-    ReleasedAfterInterval { after_write: _ } => capacity_admission(c: r.capacity)
-    ReleasedAfterIdle { idle: _ } => capacity_admission(c: r.capacity)
-  }
-}
-
-fn capacity_admission(c: CapacityPolicy) -> RetentionAdmission {
-  match c {
-    CapacityUnbounded => RetentionRefused { reason: RetentionUnbounded }
-    CapacityBounded { limit: _, at_capacity: _ } => RetentionAdmitted
-    CapacityUnobserved => RetentionRefused { reason: RetentionUnobserved }
-  }
-}
-
-fn retention_is_admitted(r: ProviderRetention) -> Bool {
-  match retention_admission(r: r) {
-    RetentionAdmitted => true
-    RetentionRefused { reason: _ } => false
-  }
-}
-
-fn provider_refusals(ps: List<CacheProvider>) -> List<RefusedProvider> {
-  ps |> flat_map(p => match retention_admission(r: p.retention) {
-    RetentionAdmitted => []
-    RetentionRefused { reason: why } => [RefusedProvider { provider_id: p.id, reason: why }]
+fn provider_refusals(ps: std.types.List<CacheProvider>) -> std.types.List<RefusedProvider> {
+  ps |> flat_map(p => match std.retention.retention_admission(r: p.retention) {
+    std.retention.RetentionAdmitted => []
+    std.retention.RetentionRefused { reason: why } => [RefusedProvider { provider_id: p.id, reason: why }]
   })
 }
 
 fn retention_refusal_verdict(
   identity: String,
-  lca: List<Frame>,
+  lca: std.types.List<Frame>,
   refused: RefusedProvider
 ) -> LadderVerdict {
   match refused.reason {
-    RetentionUnbounded =>
+    std.retention.RetentionUnbounded =>
       RefusedRetentionUnbounded { identity: identity, lca: lca, provider_id: refused.provider_id }
-    RetentionUnobserved =>
+    std.retention.RetentionUnobserved =>
       RefusedRetentionUnobserved { identity: identity, lca: lca, provider_id: refused.provider_id }
   }
 }
 
-// ADMIT BEFORE SELECTING. The former shape took content_covering.first() and
-// then asked whether THAT provider's retention was bounded, so a covering but
-// ineligible provider standing earlier in the list refused the whole group and
-// masked a perfectly good provider behind it — list ORDER was deciding
-// eligibility. Filtering first makes the choice a function of the facts, and
-// the reversed-order controls in the retention-axes witness pin it.
-fn discharge_verdict(identity: String, lca: List<Frame>, providers: List<CacheProvider>) -> LadderVerdict {
+fn discharge_verdict(identity: String, lca: std.types.List<Frame>, providers: std.types.List<CacheProvider>) -> LadderVerdict {
   let content_covering = providers |> filter(p =>
     provider_is_store_tier(p: p)
       && provider_covers_identity(p: p, identity: identity)
-      && is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
+      && std.algebra.is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
       && provider_is_content_keyed(p: p)
   )
-  let admitted = content_covering |> filter(p => retention_is_admitted(r: p.retention))
+  let admitted = content_covering |> filter(p => std.retention.retention_is_admitted(r: p.retention))
   match admitted.first() {
-    Present { value: chosen } =>
+    std.optional.Present { value: chosen } =>
       Discharged { identity: identity, lca: lca, provider_id: chosen.id }
-    Absent => match provider_refusals(ps: content_covering).first() {
-      Present { value: refused_one } =>
+    std.optional.Absent => match provider_refusals(ps: content_covering).first() {
+      std.optional.Present { value: refused_one } =>
         retention_refusal_verdict(identity: identity, lca: lca, refused: refused_one)
-      Absent => {
+      std.optional.Absent => {
         let scope_covering = providers |> filter(p =>
           provider_is_store_tier(p: p)
             && provider_covers_identity(p: p, identity: identity)
-            && is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
+            && std.algebra.is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
         )
         match scope_covering.first() {
-          Present { value: existence_one } =>
+          std.optional.Present { value: existence_one } =>
             RefusedExistenceKeyed { identity: identity, lca: lca, provider_id: existence_one.id }
-          Absent => {
+          std.optional.Absent => {
             let narrow = providers |> filter(p =>
               provider_is_store_tier(p: p) && provider_covers_identity(p: p, identity: identity)
             )
             match narrow.first() {
-              Present { value: narrow_one } =>
+              std.optional.Present { value: narrow_one } =>
                 RefusedScopeTooNarrow { identity: identity, lca: lca, provider_id: narrow_one.id }
-              Absent => RefusedNoProvider { identity: identity, lca: lca }
+              std.optional.Absent => RefusedNoProvider { identity: identity, lca: lca }
             }
           }
         }
@@ -615,16 +436,11 @@ fn discharge_verdict(identity: String, lca: List<Frame>, providers: List<CachePr
   }
 }
 
-// The cost-floor roster is consulted only after nature and topology have established that the
-// recurrence is unavoidable — a non-shared-state obligation LCA (isolation boundary or declared
-// emergence). A shared-state LCA is authored duplication whatever the roster says; an unmodeled
-// world read refuses whatever the roster says; a single undeclared pure demand never needed the
-// roster at all. The roster prices the discharge, it never re-classifies the demand.
 fn group_redundant_verdict(
   identity: String,
-  group: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
+  group: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
 ) -> LadderVerdict {
   let lca = group_obligation_lca(group: group)
   if frame_path_last_is_shared_state(path: lca) {
@@ -638,9 +454,9 @@ fn group_redundant_verdict(
 
 fn group_verdict(
   identity: String,
-  group: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
+  group: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
 ) -> LadderVerdict {
   if group_has_nature_conflict(group: group) {
     RefusedNatureConflict { identity: identity }
@@ -672,10 +488,10 @@ fn group_verdict(
 }
 
 fn materialization_ladder(
-  demands: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
-) -> List<LadderVerdict> {
+  demands: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
+) -> std.types.List<LadderVerdict> {
   ladder_distinct_identities(demands: demands) |> map(identity =>
     group_verdict(
       identity: identity,
@@ -705,32 +521,25 @@ fn ladder_verdict_is_green(v: LadderVerdict) -> Bool {
   }
 }
 
-fn ladder_verdict_prescribes(v: LadderVerdict) -> Materialization {
+fn ladder_verdict_prescribes(v: LadderVerdict) -> std.realization.Materialization {
   match v {
-    RefusedNatureConflict { identity: _ } => Recompute
-    AuthoredDuplication { identity: _, lca: _, site_count: _ } => Share
-    DeadComputation { identity: _ } => Recompute
-    AcceptedEffectIsTheUse { identity: _ } => Recompute
-    Discharged { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedNoProvider { identity: _, lca: _ } => Memoize
-    RefusedScopeTooNarrow { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedRetentionUnobserved { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedUnmodeledWorldRead { identity: _, lca: _ } => Recompute
-    ExemptFreshEffect { identity: _ } => Recompute
-    AcceptedBelowCostFloor { identity: _ } => Recompute
-    AcceptedSingleRecompute { identity: _ } => Recompute
+    RefusedNatureConflict { identity: _ } => std.realization.Recompute
+    AuthoredDuplication { identity: _, lca: _, site_count: _ } => std.realization.Share
+    DeadComputation { identity: _ } => std.realization.Recompute
+    AcceptedEffectIsTheUse { identity: _ } => std.realization.Recompute
+    Discharged { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedNoProvider { identity: _, lca: _ } => std.realization.Memoize
+    RefusedScopeTooNarrow { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedRetentionUnobserved { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedUnmodeledWorldRead { identity: _, lca: _ } => std.realization.Recompute
+    ExemptFreshEffect { identity: _ } => std.realization.Recompute
+    AcceptedBelowCostFloor { identity: _ } => std.realization.Recompute
+    AcceptedSingleRecompute { identity: _ } => std.realization.Recompute
   }
 }
 
-// A consumer that must ACT on the ladder needs its own verdict, and until now the only
-// accessors were per-arm predicates (verdict_is_discharged_by and friends), which answer
-// "is it this one" rather than "which one is mine". A consumer forced to ask fourteen
-// yes/no questions reconstructs the coproduct at the call site, so the prescription was
-// instead being hand-copied as a literal beside the ladder -- one fact with two authorities
-// (gunbc.design_argument::single_authority). These two total folds are that missing accessor: every verdict carries
-// its identity, so selecting by identity is a read of the arm, not a second classification.
 fn verdict_identity(v: LadderVerdict) -> String {
   match v {
     RefusedNatureConflict { identity: i } => i
@@ -750,23 +559,15 @@ fn verdict_identity(v: LadderVerdict) -> String {
   }
 }
 
-// Absent means NO VERDICT WAS PRODUCED FOR THIS IDENTITY -- the demand was never declared, so
-// the ladder never ruled on it. That is not the same as a verdict that prescribes Recompute,
-// and the distinction is the consumer's to make: this fold reports the gap rather than
-// substituting the permissive answer for it (gunbc.design_argument::fail_closed, a failure arm must refuse).
-// It returns the VERDICT and deliberately not its prescription: a consumer that acts on this
-// has to look at the arm it got, which is what stops "the obligation is unmet" being read as
-// "permission granted". An identity-keyed helper that answered with the bare prescription
-// would hand every future caller exactly that widen.
-fn ladder_verdict_for(verdicts: List<LadderVerdict>, identity: String) -> LadderVerdict? {
+fn ladder_verdict_for(verdicts: std.types.List<LadderVerdict>, identity: String) -> LadderVerdict? {
   let mine = verdicts |> filter(v => verdict_identity(v: v) == identity)
   mine.first()
 }
 
 fn materialization_ladder_holds(
-  demands: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
+  demands: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
 ) -> Bool {
   materialization_ladder(demands: demands, providers: providers, cost_floor_exempt: cost_floor_exempt)
     |> fold(init: true, f: (acc, v) => acc && ladder_verdict_is_green(v: v))
@@ -1000,7 +801,7 @@ fn verdict_is_accepted_single_recompute(v: LadderVerdict, identity: String) -> B
   }
 }
 
-fn demands_contain_identity(demands: List<FrameDemand>, identity: String) -> Bool {
+fn demands_contain_identity(demands: std.types.List<FrameDemand>, identity: String) -> Bool {
   demands |> fold(init: false, f: (acc, d) => acc || (d.identity == identity))
 }
 
@@ -1014,9 +815,9 @@ fn zero_demand_verdict(decl: DeclaredComputation) -> LadderVerdict {
 }
 
 fn ladder_zero_demand_verdicts(
-  declared: List<DeclaredComputation>,
-  demands: List<FrameDemand>
-) -> List<LadderVerdict> {
+  declared: std.types.List<DeclaredComputation>,
+  demands: std.types.List<FrameDemand>
+) -> std.types.List<LadderVerdict> {
   declared
     |> filter(decl => !demands_contain_identity(demands: demands, identity: decl.identity))
     |> map(decl => zero_demand_verdict(decl: decl))
@@ -1041,23 +842,6 @@ fn verdict_is_dead_computation(v: LadderVerdict, identity: String) -> Bool {
   }
 }
 
-// The VALUE tier: v1.compiler.ownership refactored onto materialization (operator-directed first
-// consolidation, 2026-07-09). A value binding inside one shared-state frame is the smallest
-// materialization site, and the ownership decision IS provider selection: single take = move the
-// value (no provider); plural readonly access = discharge by ReferenceTier (point at it — 'if a
-// value is readonly and in context, provide a reference; do not destroy the memory to build a
-// cache'); a take alongside borrows = the PRICED demotion to CopyTier (v1: excluded from
-// build_movable_set, the emitter clones — the #6249 clone-fallback made explicit and priced; v1's
-// FoldAccUnwrapProof is the escape that re-earns the move for fold accumulators); plural takes =
-// affine refusal (v1's deleted SharedError — a double-consume is a modeling bug, not a caching opportunity).
-// Faithful to v1's THREE distinct plurality readings: take_count mirrors semantic_consumer_count
-// (Consumed only — the affine axis); value_access_plurality mirrors binding_fan_out
-// (CarryAccess/Threaded excluded — the reference-eligibility axis, the reduce-spine exclusion);
-// borrow_count mirrors whole_value_borrow_count (Read + Carry, NOT Project — the movability axis).
-// Witnesses assert cell-by-cell agreement with make_decision / build_movable_set /
-// build_read_only_params semantics; corpus-level equivalence against live v1 ownership folds is the
-// C4 receipt.
-
 type AccessMode
   = ReadAccess
   | ConsumeAccess
@@ -1071,7 +855,7 @@ type ValueConsumerEdge {
 
 type ValueUsage {
   identity: String
-  consumers: List<ValueConsumerEdge>
+  consumers: std.types.List<ValueConsumerEdge>
 }
 
 type ValueMaterialization
@@ -1121,12 +905,12 @@ fn value_borrow_count(usage: ValueUsage) -> Int {
   usage.consumers |> filter(c => access_is_whole_value_borrow(a: c.access)) |> count
 }
 
-fn first_provider_where(providers: List<CacheProvider>, wanted: fn(CacheProvider) -> Bool) -> CacheProvider? {
+fn first_provider_where(providers: std.types.List<CacheProvider>, wanted: fn(CacheProvider) -> Bool) -> CacheProvider? {
   let hits = providers |> filter(p => wanted(p))
   hits.first()
 }
 
-fn value_materialization(usage: ValueUsage, providers: List<CacheProvider>) -> ValueMaterialization {
+fn value_materialization(usage: ValueUsage, providers: std.types.List<CacheProvider>) -> ValueMaterialization {
   let takes = value_take_count(usage: usage)
   let plurality = value_access_plurality(usage: usage)
   let carries = usage.consumers |> filter(c => access_is_carry(a: c.access)) |> count
@@ -1139,20 +923,20 @@ fn value_materialization(usage: ValueUsage, providers: List<CacheProvider>) -> V
       ValueMoved { identity: usage.identity }
     } else {
       match first_provider_where(providers: providers, wanted: p => provider_is_copy_tier(p: p)) {
-        Present { value: copier } =>
+        std.optional.Present { value: copier } =>
           ValueDemotedToCopy { identity: usage.identity, copies: 1, provider_id: copier.id }
-        Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: CopyTier }
+        std.optional.Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: CopyTier }
       }
     }
   } else {
     match first_provider_where(providers: providers, wanted: p => provider_is_reference_tier(p: p)) {
-      Present { value: referencer } =>
+      std.optional.Present { value: referencer } =>
         ValueSharedByReference {
           identity: usage.identity,
           provider_id: referencer.id,
           reader_count: plurality
         }
-      Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: ReferenceTier }
+      std.optional.Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: ReferenceTier }
     }
   }
 }

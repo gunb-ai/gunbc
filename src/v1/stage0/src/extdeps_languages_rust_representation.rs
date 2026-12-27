@@ -3,13 +3,9 @@
 
 use self::RustRepresentation::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_coercion::TypeCheckpoint;
-pub use crate::std_target_representation::{
-    RepresentationSpelling, RepresentationValue, SourceTypeTargetBinding,
-};
-pub use crate::std_types::{Bool, List, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -20,8 +16,8 @@ use std::rc::Rc;
 pub fn rust_representation_external_authority() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "doc.rust-lang.org/reference/types.html".to_string(),
     }),
@@ -49,15 +45,33 @@ pub enum RustRepresentation {
 
 pub fn rust_representation_slug(representation: RustRepresentation) -> String {
     match representation.clone() {
-        RustRepresentation::RustStdString => "rust_std_string".to_string(),
-        RustRepresentation::RustSymbolNewtype => "rust_symbol_newtype".to_string(),
-        RustRepresentation::RustInternedSymbol => "rust_interned_symbol".to_string(),
-        RustRepresentation::RustI64 => "rust_i64".to_string(),
-        RustRepresentation::RustF64 => "rust_f64".to_string(),
-        RustRepresentation::RustBool => "rust_bool".to_string(),
-        RustRepresentation::RustUnit => "rust_unit".to_string(),
-        RustRepresentation::RustVecU8 => "rust_vec_u8".to_string(),
-        RustRepresentation::RustSerdeJsonValue => "rust_serde_json_value".to_string(),
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustStdString => {
+            "rust_std_string".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustSymbolNewtype => {
+            "rust_symbol_newtype".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustInternedSymbol => {
+            "rust_interned_symbol".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustI64 => {
+            "rust_i64".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustF64 => {
+            "rust_f64".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustBool => {
+            "rust_bool".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustUnit => {
+            "rust_unit".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustVecU8 => {
+            "rust_vec_u8".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustSerdeJsonValue => {
+            "rust_serde_json_value".to_string()
+        }
     }
 }
 
@@ -67,7 +81,7 @@ pub fn rust_representation_eq(a: RustRepresentation, b: RustRepresentation) -> b
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RustRepresentationRealization {
-    pub spelling: Rc<RepresentationSpelling<RustRepresentation>>,
+    pub spelling: Rc<crate::std_target_representation::RepresentationSpelling<RustRepresentation>>,
     pub default_expr: Option<String>,
     pub is_copy: bool,
     pub literal_suffix: Option<String>,
@@ -82,7 +96,7 @@ pub fn rust_realization(
     literal_suffix: Option<String>,
 ) -> Rc<RustRepresentationRealization> {
     Rc::new(RustRepresentationRealization {
-        spelling: Rc::new(RepresentationSpelling {
+        spelling: Rc::new(crate::std_target_representation::RepresentationSpelling {
             representation: representation.clone(),
             reference_position: reference_position.clone(),
             grounding_position: grounding_position.clone(),
@@ -120,10 +134,10 @@ pub fn rust_representation_realization_for(
 }
 
 pub fn rust_exact_type_checkpoint(
-    binding: Rc<SourceTypeTargetBinding<RustRepresentation>>,
+    binding: Rc<crate::std_target_representation::SourceTypeTargetBinding<RustRepresentation>>,
 ) -> Option<Rc<TypeCheckpoint>> {
     match rust_representation_realization_for(binding.representation.clone()) {
-        Some(r) => Some(Rc::new(TypeCheckpoint {
+        Some(r) => Some(Rc::new(crate::std_coercion::TypeCheckpoint {
             dag_name: binding.source.decl_name.clone(),
             target_type: r.spelling.reference_position.clone(),
             grounding_type: r.spelling.grounding_position.clone(),
@@ -135,39 +149,54 @@ pub fn rust_exact_type_checkpoint(
     }
 }
 
-pub fn rust_bool_true_value() -> Rc<RepresentationValue<RustRepresentation>> {
+pub fn rust_bool_true_value(
+) -> Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>> {
     thread_local! {
-            static CACHED: Rc<RepresentationValue<RustRepresentation>> = {
-                Rc::new(RepresentationValue {
+            static CACHED: Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>> = {
+                Rc::new(crate::std_target_representation::RepresentationValue {
         representation: RustRepresentation::RustBool,
         value_spelling: "true".to_string(),
         _phantom: std::marker::PhantomData,
     })
             };
         }
-    CACHED.with(|c: &Rc<RepresentationValue<RustRepresentation>>| c.clone())
+    CACHED.with(
+        |c: &Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>>| {
+            c.clone()
+        },
+    )
 }
 
-pub fn rust_bool_false_value() -> Rc<RepresentationValue<RustRepresentation>> {
+pub fn rust_bool_false_value(
+) -> Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>> {
     thread_local! {
-            static CACHED: Rc<RepresentationValue<RustRepresentation>> = {
-                Rc::new(RepresentationValue {
+            static CACHED: Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>> = {
+                Rc::new(crate::std_target_representation::RepresentationValue {
         representation: RustRepresentation::RustBool,
         value_spelling: "false".to_string(),
         _phantom: std::marker::PhantomData,
     })
             };
         }
-    CACHED.with(|c: &Rc<RepresentationValue<RustRepresentation>>| c.clone())
+    CACHED.with(
+        |c: &Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>>| {
+            c.clone()
+        },
+    )
 }
 
-pub fn rust_representation_values() -> Rc<Vec<Rc<RepresentationValue<RustRepresentation>>>> {
+pub fn rust_representation_values(
+) -> Rc<Vec<Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>>>> {
     thread_local! {
-        static CACHED: Rc<Vec<Rc<RepresentationValue<RustRepresentation>>>> = {
+        static CACHED: Rc<Vec<Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>>>> = {
             Rc::new(vec![rust_bool_true_value(), rust_bool_false_value()])
         };
     }
-    CACHED.with(|c: &Rc<Vec<Rc<RepresentationValue<RustRepresentation>>>>| c.clone())
+    CACHED.with(
+        |c: &Rc<
+            Vec<Rc<crate::std_target_representation::RepresentationValue<RustRepresentation>>>,
+        >| c.clone(),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

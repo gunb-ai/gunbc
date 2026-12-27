@@ -1,0 +1,436 @@
+module test.claim.live_deploy.release_record_witness
+
+
+data fixture_record_revision: String = "0123456789abcdef0123456789abcdef01234567"
+data fixture_record_digest: String = "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"
+data fixture_log_head: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f"
+data fixture_identity_revision: String = "21436587a9cbfed0112233445566778899aabbcc"
+data fixture_identity_surface: String = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+data fixture_record_revision_b: String = "6d5c4b3a2e1f07986d5c4b3a2e1f07986d5c4b3a"
+data fixture_record_digest_b: String = "3a4b5c6d7e8f90123a4b5c6d7e8f90123a4b5c6d7e8f90123a4b5c6d7e8f9012"
+
+test fn conflicting_duplicate_revisions_are_refused_by_both_consumers() -> Bool {
+  let body = join([
+    "candidate_revision=", fixture_record_revision, "\n",
+    "candidate_revision=", fixture_record_revision_b, "\n",
+    "installed_digest=", fixture_record_digest, "\n",
+  ], "")
+  (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: body, error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail } => std.algebra.string_contains(s: detail as String, pattern: "more than one candidate_revision")
+         _ => false
+       })
+    && (match gunbc.live_deploy.release_pair_activation.release_pair_receipt_admission(body: body) {
+         gunbc.live_deploy.release_pair_activation.ReceiptMalformed { cause } => std.algebra.string_contains(s: cause as String, pattern: "more than one candidate_revision")
+         gunbc.live_deploy.release_pair_activation.ReceiptAdmitted { revision: _, digest: _ } => false
+       })
+}
+
+test fn duplicate_digests_are_refused_by_both_consumers() -> Bool {
+  let body = join([
+    "candidate_revision=", fixture_record_revision, "\n",
+    "installed_digest=", fixture_record_digest, "\n",
+    "installed_digest=", fixture_record_digest, "\n",
+  ], "")
+  (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: body, error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail } => std.algebra.string_contains(s: detail as String, pattern: "more than one installed_digest")
+         _ => false
+       })
+    && (match gunbc.live_deploy.release_pair_activation.release_pair_receipt_admission(body: body) {
+         gunbc.live_deploy.release_pair_activation.ReceiptMalformed { cause } => std.algebra.string_contains(s: cause as String, pattern: "more than one installed_digest")
+         gunbc.live_deploy.release_pair_activation.ReceiptAdmitted { revision: _, digest: _ } => false
+       })
+}
+
+test fn a_malformed_present_metadata_digest_is_refused_by_both_consumers() -> Bool {
+  let body = join([
+    "candidate_revision=", fixture_record_revision, "\n",
+    "installed_digest=", fixture_record_digest, "\n",
+    "metadata_digest=garbage\n",
+  ], "")
+  (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: body, error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail } => std.algebra.string_contains(s: detail as String, pattern: "metadata_digest")
+         _ => false
+       })
+    && (match gunbc.live_deploy.release_pair_activation.release_pair_receipt_admission(body: body) {
+         gunbc.live_deploy.release_pair_activation.ReceiptMalformed { cause } => std.algebra.string_contains(s: cause as String, pattern: "metadata_digest")
+         gunbc.live_deploy.release_pair_activation.ReceiptAdmitted { revision: _, digest: _ } => false
+       })
+    && (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: join([
+         "candidate_revision=", fixture_record_revision, "\n",
+         "installed_digest=", fixture_record_digest, "\n",
+         "metadata_digest=sha256:", fixture_record_digest_b, "\n",
+       ], ""), error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: d } =>
+           (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+         _ => false
+       })
+}
+
+test fn the_minted_record_round_trips_through_the_reader() -> Bool {
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: "") {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } =>
+      match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: body, error: "no read error" as std.types.NonEmptyStr) {
+        gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: d } =>
+          (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+        _ => false
+      }
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
+  }
+    && match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: join(["sha256:", fixture_record_digest], ""), metadata_digest: "") {
+      gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } =>
+        !std.algebra.string_contains(s: body, pattern: "sha256:")
+        && (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: body, error: "no read error" as std.types.NonEmptyStr) {
+             gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: d } =>
+               (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+             _ => false
+           })
+      gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
+    }
+}
+
+fn digest_is_refused(digest: String) -> Bool {
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: digest, metadata_digest: "") {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => true
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: _ } => false
+  }
+}
+
+test fn the_mint_refuses_a_malformed_artifact_digest() -> Bool {
+  digest_is_refused(digest: "")
+    && digest_is_refused(digest: "z")
+    && digest_is_refused(digest: "7C2F1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a")
+    && digest_is_refused(digest: "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1")
+    && digest_is_refused(digest: "sha256:7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1g")
+    && digest_is_refused(digest: "md5:7c2f1a0b")
+    && digest_is_refused(digest: "sha256:")
+    && digest_is_refused(digest: join(["sha256:", fixture_record_digest, "sha256:garbage"], ""))
+    && digest_is_refused(digest: join([fixture_record_digest, "sha256:", fixture_record_digest], ""))
+    && digest_is_refused(digest: join(["sha256:", fixture_record_digest, "x"], ""))
+    && (match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: "not-hex") {
+         gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => true
+         gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: _ } => false
+       })
+    && (match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: fixture_record_digest) {
+         gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => std.algebra.string_contains(s: body, pattern: join(["metadata_digest=", fixture_record_digest], ""))
+         gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
+       })
+    && (match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: "") {
+         gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: _ } => true
+         gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
+       })
+}
+
+fn revision_is_refused(revision: String) -> Bool {
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: revision, installed_digest: fixture_record_digest, metadata_digest: "") {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => true
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: _ } => false
+  }
+}
+
+test fn the_mint_refuses_a_malformed_source_revision() -> Bool {
+  revision_is_refused(revision: "")
+    && revision_is_refused(revision: "main")
+    && revision_is_refused(revision: "0123456789ABCDEF0123456789abcdef01234567")
+    && revision_is_refused(revision: "0123456789abcdef 0123456789abcdef0123456")
+    && (match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: "") {
+         gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: _ } => true
+         gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
+       })
+}
+
+test fn the_record_report_states_the_read_never_a_guess() -> Bool {
+  (match gunbc.live_deploy.release_locus.release_record_report_of(read: (gunbc.live_deploy.release_locus.TreeReceiptObserved {
+      revision: fixture_record_revision as std.types.NonEmptyStr,
+      installed_digest: fixture_record_digest as std.types.NonEmptyStr,
+    })) {
+      gunbc.live_deploy.release_locus.ReleaseRecordMatched { source_revision: r, artifact_digest: d } =>
+        r == fixture_record_revision && d == fixture_record_digest
+        && gunbc.live_deploy.release_locus.release_record_report_standing(report: gunbc.live_deploy.release_locus.release_record_report_of(read: gunbc.live_deploy.release_locus.TreeReceiptObserved {
+             revision: fixture_record_revision as std.types.NonEmptyStr,
+             installed_digest: fixture_record_digest as std.types.NonEmptyStr,
+           })) == gunbc.live_deploy.release_locus.release_record_standing_matched
+      _ => false
+    })
+    && (match gunbc.live_deploy.release_locus.release_record_report_of(read: (gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail: "no installed_digest line" as std.types.NonEmptyStr })) {
+      gunbc.live_deploy.release_locus.ReleaseRecordMalformed { cause: c } =>
+        c == "no installed_digest line"
+          && gunbc.live_deploy.release_locus.release_record_report_source_revision(report: gunbc.live_deploy.release_locus.ReleaseRecordMalformed { cause: c }) == ""
+          && gunbc.live_deploy.release_locus.release_record_report_artifact_digest(report: gunbc.live_deploy.release_locus.ReleaseRecordMalformed { cause: c }) == ""
+          && gunbc.live_deploy.release_locus.release_record_report_standing(report: gunbc.live_deploy.release_locus.ReleaseRecordMalformed { cause: c }) == gunbc.live_deploy.release_locus.release_record_standing_malformed
+      _ => false
+    })
+    && (match gunbc.live_deploy.release_locus.release_record_report_of(read: (gunbc.live_deploy.release_locus.TreeReceiptUnreadable { detail: "connection refused" as std.types.NonEmptyStr })) {
+      gunbc.live_deploy.release_locus.ReleaseRecordUnreadable { cause: c } =>
+        c == "connection refused"
+          && gunbc.live_deploy.release_locus.release_record_report_source_revision(report: gunbc.live_deploy.release_locus.ReleaseRecordUnreadable { cause: c }) == ""
+          && gunbc.live_deploy.release_locus.release_record_report_artifact_digest(report: gunbc.live_deploy.release_locus.ReleaseRecordUnreadable { cause: c }) == ""
+          && gunbc.live_deploy.release_locus.release_record_report_standing(report: gunbc.live_deploy.release_locus.ReleaseRecordUnreadable { cause: c }) == gunbc.live_deploy.release_locus.release_record_standing_unreadable
+      _ => false
+    })
+}
+
+fn liveness_names_the_candidate() -> gunbc.serve_liveness.ServeLivenessRead {
+  gunbc.serve_liveness.serve_liveness_read_from_probe(
+    success: true,
+    body: join([
+      "{\"live\":true,\"", gunbc.running_release_identity.running_release_revision_key,
+      "\":\"", fixture_record_revision, "\",\"bound_port\":8085}",
+    ], ""),
+    error: "unused" as std.types.NonEmptyStr,
+  )
+}
+
+fn admission_refuses_with(receipt: gunbc.live_deploy.release_locus.ReleaseTreeReceiptRead) -> Bool {
+  match gunbc.auth.approval_broker_cutover.dark_install_release_discharged(
+    listening_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port,
+    read: liveness_names_the_candidate(),
+    tree_receipt: receipt,
+    expected_release: fixture_record_revision as std.types.NonEmptyStr,
+  ) {
+    gunbc.auth.approval_broker_cutover.StageRefused { stage: _, cause: _ } => true
+    gunbc.auth.approval_broker_cutover.StageAdmitted { stage: _ } => false
+  }
+}
+
+fn admission_admits_with(receipt: gunbc.live_deploy.release_locus.ReleaseTreeReceiptRead) -> Bool {
+  match gunbc.auth.approval_broker_cutover.dark_install_release_discharged(
+    listening_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port,
+    read: liveness_names_the_candidate(),
+    tree_receipt: receipt,
+    expected_release: fixture_record_revision as std.types.NonEmptyStr,
+  ) {
+    gunbc.auth.approval_broker_cutover.StageAdmitted { stage: _ } => true
+    gunbc.auth.approval_broker_cutover.StageRefused { stage: _, cause: _ } => false
+  }
+}
+
+test fn the_dark_install_admission_consumes_the_record_never_the_plan() -> Bool {
+  admission_admits_with(receipt: gunbc.live_deploy.release_locus.observe_release_tree_receipt(
+    success: true,
+    body: join(["candidate_revision=", fixture_record_revision, "\ninstalled_digest=", fixture_record_digest, "\n"], ""),
+    error: "no read error" as std.types.NonEmptyStr,
+  ))
+    && admission_refuses_with(receipt: gunbc.live_deploy.release_locus.observe_release_tree_receipt(
+      success: true,
+      body: join(["candidate_revision=", fixture_log_head, "\ninstalled_digest=", fixture_record_digest, "\n"], ""),
+      error: "no read error" as std.types.NonEmptyStr,
+    ))
+    && admission_refuses_with(receipt: gunbc.live_deploy.release_locus.observe_release_tree_receipt(
+      success: false,
+      body: "",
+      error: "no such file" as std.types.NonEmptyStr,
+    ))
+    && admission_refuses_with(receipt: gunbc.live_deploy.release_locus.observe_release_tree_receipt(
+      success: true,
+      body: "the copy step recorded nothing",
+      error: "no read error" as std.types.NonEmptyStr,
+    ))
+}
+
+fn standing_body_with(record: gunbc.live_deploy.release_locus.ReleaseRecordReport) -> String {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: fixture_identity_revision as std.types.NonEmptyStr) {
+    std.optional.Absent => ""
+    std.optional.Present { value: oid } => {
+      let identity = gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity {
+        revision: oid,
+        surface: std.content_hash.Fnv1a64Structural { digest: fixture_identity_surface as std.types.NonEmptyStr },
+      }
+      let read: gunbc.roadmap.roadmap_event_carrier.RoadmapStandingsAtHead = gunbc.roadmap.roadmap_event_carrier.StandingsAtHead { head: fixture_log_head as std.types.NonEmptyStr, rows: [] }
+      let source = gunbc.roadmap.roadmap_served_observation.served_observation_source_of(identity: identity, read: read, record: record)
+      let snapshot = gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+        observed_at: "2026-12-13T00:00:00Z",
+        source: source,
+        surfaces: [gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\",\"rows\":[]}" }],
+      }
+      let index = gunbc.roadmap.roadmap_served_observation.served_observation_index_of_snapshot(snapshot: snapshot)
+      extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_served_observation.served_observation_standing_json_value(
+        read: gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: index },
+        freshness: gunbc.roadmap.roadmap_served_observation.ObservationCurrent,
+        now: extdeps.clock.ClockUnixMillisObserved { millis: 1797148800000 },
+      ))
+    }
+  }
+}
+
+test fn an_index_with_a_tagged_artifact_digest_still_normalizes_under_the_decoder() -> Bool {
+  (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+       source_head: (std.optional.Present { value: fixture_identity_revision }),
+       release_identity: (std.optional.Present { value: fixture_identity_surface }),
+       log_head: (std.optional.Present { value: fixture_log_head }),
+       log_refusal: (std.optional.Present { value: "" }),
+       record_standing: (std.optional.Present { value: gunbc.live_deploy.release_locus.release_record_standing_matched }),
+       record_source: (std.optional.Present { value: fixture_record_revision }),
+       record_artifact: (std.optional.Present { value: join(["sha256:", fixture_record_digest], "") }),
+     ) {
+       gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source } =>
+         source.release_record_artifact == fixture_record_digest
+         && source.release_record_source == fixture_record_revision
+       gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason: _ } => false
+     })
+    && (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+         source_head: (std.optional.Present { value: fixture_identity_revision }),
+         release_identity: (std.optional.Present { value: fixture_identity_surface }),
+         log_head: (std.optional.Present { value: fixture_log_head }),
+         log_refusal: (std.optional.Present { value: "" }),
+         record_standing: (std.optional.Present { value: gunbc.live_deploy.release_locus.release_record_standing_matched }),
+         record_source: (std.optional.Present { value: fixture_record_revision }),
+         record_artifact: (std.optional.Present { value: fixture_record_digest }),
+       ) {
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source } => source.release_record_artifact == fixture_record_digest
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason: _ } => false
+       })
+}
+
+test fn the_served_report_line_renders_the_receipt_read() -> Bool {
+  let matched_body = standing_body_with(record: gunbc.live_deploy.release_locus.ReleaseRecordMatched {
+    source_revision: fixture_record_revision,
+    artifact_digest: fixture_record_digest,
+  })
+  std.algebra.string_contains(s: matched_body, pattern: fixture_record_revision)
+    && std.algebra.string_contains(s: matched_body, pattern: fixture_record_digest)
+    && std.algebra.string_contains(s: matched_body, pattern: "\"standing\": \"matched\"")
+    && (match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: fixture_identity_revision as std.types.NonEmptyStr) {
+         std.optional.Absent => false
+         std.optional.Present { value: oid } => {
+           let identity = gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity {
+             revision: oid,
+             surface: std.content_hash.Fnv1a64Structural { digest: fixture_identity_surface as std.types.NonEmptyStr },
+           }
+           let read: gunbc.roadmap.roadmap_event_carrier.RoadmapStandingsAtHead = gunbc.roadmap.roadmap_event_carrier.StandingsAtHead { head: fixture_log_head as std.types.NonEmptyStr, rows: [] }
+           let index = gunbc.roadmap.roadmap_served_observation.served_observation_index_of_snapshot(snapshot: gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+             observed_at: "2026-12-13T00:00:00Z",
+             source: gunbc.roadmap.roadmap_served_observation.served_observation_source_of(identity: identity, read: read, record: gunbc.live_deploy.release_locus.ReleaseRecordMatched {
+               source_revision: fixture_record_revision,
+               artifact_digest: fixture_record_digest,
+             }),
+             surfaces: [gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.StandingsJson, status: 200, body: "{}" }],
+           })
+           match gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: gunbc.roadmap.roadmap_served_observation.served_observation_index_wire(index: index)) {
+             gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: d } =>
+               d.source.release_record_standing == gunbc.live_deploy.release_locus.release_record_standing_matched
+                 && d.source.release_record_source == fixture_record_revision
+                 && d.source.release_record_artifact == fixture_record_digest
+             _ => false
+           }
+         }
+       })
+    && std.algebra.string_contains(s: standing_body_with(record: gunbc.live_deploy.release_locus.ReleaseRecordUnreadable { cause: "no such file" }), pattern: "\"standing\": \"unreadable\"")
+    && std.algebra.string_contains(s: standing_body_with(record: gunbc.live_deploy.release_locus.ReleaseRecordMalformed { cause: "no installed_digest line" }), pattern: "\"standing\": \"malformed\"")
+    && (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+         source_head: (std.optional.Present { value: fixture_record_revision }),
+         release_identity: (std.optional.Present { value: fixture_record_digest }),
+         log_head: (std.optional.Present { value: fixture_log_head }),
+         log_refusal: (std.optional.Present { value: "" }),
+         record_standing: (std.optional.Present { value: gunbc.live_deploy.release_locus.release_record_standing_matched }),
+         record_source: (std.optional.Present { value: "" }),
+         record_artifact: (std.optional.Present { value: fixture_record_digest }),
+       ) {
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason: _ } => true
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source: _ } => false
+       })
+    && (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+         source_head: (std.optional.Present { value: fixture_record_revision }),
+         release_identity: (std.optional.Present { value: fixture_record_digest }),
+         log_head: (std.optional.Present { value: fixture_log_head }),
+         log_refusal: (std.optional.Present { value: "" }),
+         record_standing: (std.optional.Present { value: "guessed" }),
+         record_source: (std.optional.Present { value: "" }),
+         record_artifact: (std.optional.Present { value: "" }),
+       ) {
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason: _ } => true
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source: _ } => false
+       })
+}
+
+test fn the_tagged_and_bare_spellings_mint_one_record() -> Bool {
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: "") {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: bare_body } =>
+      match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: join(["sha256:", fixture_record_digest], ""), metadata_digest: "") {
+        gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: tagged_body } =>
+          bare_body == tagged_body
+            && (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: tagged_body, error: "no read error" as std.types.NonEmptyStr) {
+                 gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: d } =>
+                   (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+                 _ => false
+               })
+        gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
+      }
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => false
+  }
+    && (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=sha256:7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a\n", error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: d } =>
+           (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+         _ => false
+       })
+}
+
+test fn a_malformed_persisted_receipt_is_reported_never_observed() -> Bool {
+  (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=garbage\n", error: "no read error" as std.types.NonEmptyStr) {
+     gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail } => std.algebra.string_contains(s: detail as String, pattern: "identity law does not admit")
+     _ => false
+   })
+    && (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: "candidate_revision=not-a-revision\ninstalled_digest=7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a\n", error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail } => std.algebra.string_contains(s: detail as String, pattern: "identity law does not admit")
+         _ => false
+       })
+    && (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=sha256:7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1g\n", error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail } => std.algebra.string_contains(s: detail as String, pattern: "identity law does not admit")
+         _ => false
+       })
+    && (match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a\n", error: "no read error" as std.types.NonEmptyStr) {
+         gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: d } =>
+           (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+         _ => false
+       })
+}
+
+test fn an_index_with_honest_standing_and_unadmitted_record_fields_is_unreadable() -> Bool {
+  (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+       source_head: (std.optional.Present { value: fixture_identity_revision }),
+       release_identity: (std.optional.Present { value: fixture_identity_surface }),
+       log_head: (std.optional.Present { value: fixture_log_head }),
+       log_refusal: (std.optional.Present { value: "" }),
+       record_standing: (std.optional.Present { value: gunbc.live_deploy.release_locus.release_record_standing_matched }),
+       record_source: (std.optional.Present { value: "0123456789abcdef0123456789abcdef0123456g" }),
+       record_artifact: (std.optional.Present { value: fixture_record_digest }),
+     ) {
+       gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "source revision is not")
+       gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source: _ } => false
+     })
+    && (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+         source_head: (std.optional.Present { value: fixture_identity_revision }),
+         release_identity: (std.optional.Present { value: fixture_identity_surface }),
+         log_head: (std.optional.Present { value: fixture_log_head }),
+         log_refusal: (std.optional.Present { value: "" }),
+         record_standing: (std.optional.Present { value: gunbc.live_deploy.release_locus.release_record_standing_matched }),
+         record_source: (std.optional.Present { value: fixture_record_revision }),
+         record_artifact: (std.optional.Present { value: "garbage" }),
+       ) {
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "artifact digest is neither")
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source: _ } => false
+       })
+    && (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+         source_head: (std.optional.Present { value: fixture_identity_revision }),
+         release_identity: (std.optional.Present { value: fixture_identity_surface }),
+         log_head: (std.optional.Present { value: fixture_log_head }),
+         log_refusal: (std.optional.Present { value: "" }),
+         record_standing: (std.optional.Present { value: gunbc.live_deploy.release_locus.release_record_standing_matched }),
+         record_source: (std.optional.Present { value: fixture_record_revision }),
+         record_artifact: (std.optional.Present { value: join(["sha256:", fixture_record_digest, "sha256:garbage"], "") }),
+       ) {
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "artifact digest is neither")
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source: _ } => false
+       })
+    && (match gunbc.roadmap.roadmap_served_observation.served_observation_source_of_members(
+         source_head: (std.optional.Present { value: fixture_identity_revision }),
+         release_identity: (std.optional.Present { value: fixture_identity_surface }),
+         log_head: (std.optional.Present { value: fixture_log_head }),
+         log_refusal: (std.optional.Present { value: "" }),
+         record_standing: (std.optional.Present { value: gunbc.live_deploy.release_locus.release_record_standing_matched }),
+         record_source: (std.optional.Present { value: fixture_record_revision }),
+         record_artifact: (std.optional.Present { value: join(["sha256:", fixture_record_digest], "") }),
+       ) {
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceDecoded { source } => source.release_record_artifact == fixture_record_digest
+         gunbc.roadmap.roadmap_served_observation.ServedObservationSourceUnreadable { reason: _ } => false
+       })
+}

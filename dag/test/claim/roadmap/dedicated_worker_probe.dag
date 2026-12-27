@@ -1,0 +1,41 @@
+module test.claim.roadmap.dedicated_worker_probe
+
+
+data dedicated_worker_probe_id: std.types.NonEmptyStr = "srv1-lab-dedicated-probe" as std.types.NonEmptyStr
+
+fn dedicated_worker_probe_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance_admitting(
+    deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment,
+    instance_id: dedicated_worker_probe_id,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Prod,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root,
+    serve_function: "roadmap_serve_handle_dedicated_probe" as std.types.NonEmptyStr,
+    listen_port: 18099,
+    source_seed: gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence {
+      serve_binary_origin: gunbc.roadmap.roadmap_dashboard_instance.BuildInPlaceFromAdmittedRevision,
+      apply_workdir: gunbc.roadmap.roadmap_dashboard_instance.dashboard_apply_neutral_workdir,
+    },
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: "srv1" as std.types.NonEmptyStr,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source },
+    dispatch_base_ref: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as std.types.NonEmptyStr,
+    publication_base_branch: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_publication_base_branch,
+    worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount },
+    provision_parent_root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_provision_parent,
+    belt_max_concurrent: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_belt_max_concurrent,
+    belt_spawn_mode_override: Present { value: gunbc.roadmap.roadmap_deployment_stage.deployment_stage_spawn_mode(gunbc.roadmap.roadmap_deployment_stage.Prod) },
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: none },
+    dispatch_worker_memory_max: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dispatch_worker_memory_max,
+  )
+}
+
+test fn the_dedicated_probe_carries_the_dedicated_route() -> Bool {
+  let probe = dedicated_worker_probe_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  (gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: probe) == gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount)
+    && (gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: lab) == gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser)
+    && (probe.instance_id != lab.instance_id)
+    && ((probe.instance_id as String) == (dedicated_worker_probe_id as String))
+    && (probe.repo_root == lab.repo_root)
+}

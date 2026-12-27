@@ -1,79 +1,62 @@
 module extdeps.languages.dag.syntax
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-import std.algebra { collection_concat_shape }
-import std.host_text { string_split_on }
-import std.types { List, Map }
 
-import std.syntax {
-  ParseEnvironment,
-  ItemForm, ItemFormKind, FuncForm, StructForm, EnumForm, TypeAliasForm, ModuleForm, OtherForm,
-  BodyKind,
-  ExprBody, BlockBody, TypeBody, ValueBody, NoBody, AliasBody,
-  ResourceBody, ServiceBody,
-  OperatorSpec, PrefixOperatorSpec, PostfixOperatorSpec, SyntaxSpec,
-  BinOp, Add, Sub, Mul, Div, Mod,
-  Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce,
-  LiteralValue, LitBool, LitNull
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/blob/main/DESIGN.md#4-the-closed-grounded-substrate"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.dag.syntax",
       decl_name: "dag_non_name_keywords",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data dag_item_forms: List<ItemForm> = [
-  ItemForm { kind: OtherForm, keyword: "alias", has_type_params: false, has_params: false,
+data dag_item_forms: std.types.List<std.syntax.ItemForm> = [
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "alias", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: AliasBody },
-  ItemForm { kind: TypeAliasForm, keyword: "type", has_type_params: true, has_params: false,
+    has_uses: false, body_kind: std.syntax.AliasBody },
+  std.syntax.ItemForm { kind: std.syntax.TypeAliasForm, keyword: "type", has_type_params: true, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: TypeBody },
-  ItemForm { kind: FuncForm, keyword: "fn", has_type_params: true, has_params: true,
+    has_uses: false, body_kind: std.syntax.TypeBody },
+  std.syntax.ItemForm { kind: std.syntax.FuncForm, keyword: "fn", has_type_params: true, has_params: true,
     has_return_type: true, return_required: true,
-    has_uses: true, body_kind: ExprBody },
-  ItemForm { kind: OtherForm, keyword: "resource", has_type_params: false, has_params: false,
+    has_uses: true, body_kind: std.syntax.ExprBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "resource", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: ResourceBody },
-  ItemForm { kind: OtherForm, keyword: "service", has_type_params: false, has_params: false,
+    has_uses: false, body_kind: std.syntax.ResourceBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "service", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: ServiceBody },
-  ItemForm { kind: OtherForm, keyword: "data", has_type_params: false, has_params: false,
+    has_uses: false, body_kind: std.syntax.ServiceBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "data", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: ValueBody },
-  ItemForm { kind: OtherForm, keyword: "pattern", has_type_params: false, has_params: true,
+    has_uses: false, body_kind: std.syntax.ValueBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "pattern", has_type_params: false, has_params: true,
     has_return_type: true, return_required: false,
-    has_uses: true, body_kind: BlockBody },
-  ItemForm { kind: OtherForm, keyword: "interface", has_type_params: false, has_params: true,
+    has_uses: true, body_kind: std.syntax.BlockBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "interface", has_type_params: false, has_params: true,
     has_return_type: true, return_required: false,
-    has_uses: false, body_kind: BlockBody }
+    has_uses: false, body_kind: std.syntax.BlockBody }
 ]
 
-data dag_keyword_literals: Map<String, LiteralValue> = {
-  "true": LitBool { value: true },
-  "false": LitBool { value: false },
-  "none": LitNull,
-  "null": LitNull
+data dag_keyword_literals: std.types.Map<String, std.syntax.LiteralValue> = {
+  "true": std.syntax.LitBool { value: true },
+  "false": std.syntax.LitBool { value: false },
+  "none": std.syntax.LitNull,
+  "null": std.syntax.LitNull
 }
 
-data dag_keyword_set: Map<String, Bool> = {
+data dag_keyword_set: std.types.Map<String, Bool> = {
   "module": true, "import": true, "alias": true, "type": true, "fn": true,
   "resource": true, "service": true, "data": true,
   "interface": true, "pipeline": true, "profile": true, "pattern": true,
@@ -85,87 +68,54 @@ data dag_keyword_set: Map<String, Bool> = {
   "idempotent": true, "readonly": true, "hermetic": true
 }
 
-data dag_non_name_keywords: Map<String, Bool> = {
+data dag_non_name_keywords: std.types.Map<String, Bool> = {
   "true": true, "false": true, "none": true, "null": true,
   "acquire": true, "release": true
 }
 
-// Name-admissible keywords that still may not bind as pattern names.
-// keyword_may_bind_as_pattern_name refuses if the spelling is in dag_non_name_keywords
-// (true/false/none/null/acquire/release) OR in this row. This row is only the
-// name-admissible residue; acquire/release are not repeated here.
-data dag_non_pattern_binder_keywords: Map<String, Bool> = {
+data dag_non_pattern_binder_keywords: std.types.Map<String, Bool> = {
   "match": true
 }
 
-data dag_operators: List<OperatorSpec> = [
-  OperatorSpec { symbol: "||", left_bp: 5, right_bp: 6, binop: Or, algebra_field: none },
-  OperatorSpec { symbol: "&&", left_bp: 7, right_bp: 8, binop: And, algebra_field: none },
-  OperatorSpec { symbol: "??", left_bp: 8, right_bp: 9, binop: NullCoalesce, algebra_field: none },
-  OperatorSpec { symbol: "==", left_bp: 9, right_bp: 10, binop: Eq, algebra_field: none },
-  OperatorSpec { symbol: "!=", left_bp: 9, right_bp: 10, binop: Ne, algebra_field: none },
-  OperatorSpec { symbol: "<", left_bp: 11, right_bp: 12, binop: Lt, algebra_field: none },
-  OperatorSpec { symbol: ">", left_bp: 11, right_bp: 12, binop: Gt, algebra_field: none },
-  OperatorSpec { symbol: "<=", left_bp: 11, right_bp: 12, binop: Le, algebra_field: none },
-  OperatorSpec { symbol: ">=", left_bp: 11, right_bp: 12, binop: Ge, algebra_field: none },
-  OperatorSpec { symbol: "+", left_bp: 13, right_bp: 14, binop: Add, algebra_field: none },
-  OperatorSpec { symbol: "-", left_bp: 13, right_bp: 14, binop: Sub, algebra_field: none },
-  OperatorSpec { symbol: "*", left_bp: 15, right_bp: 16, binop: Mul, algebra_field: none },
-  OperatorSpec { symbol: "/", left_bp: 15, right_bp: 16, binop: Div, algebra_field: none },
-  OperatorSpec { symbol: "%", left_bp: 15, right_bp: 16, binop: Mod, algebra_field: none },
-  OperatorSpec { symbol: "|>", left_bp: 17, right_bp: 18, binop: none, algebra_field: none },
-  OperatorSpec { symbol: ".", left_bp: 19, right_bp: 20, binop: none, algebra_field: none }
+data dag_operators: std.types.List<std.syntax.OperatorSpec> = [
+  std.syntax.OperatorSpec { symbol: "||", left_bp: 5, right_bp: 6, binop: std.syntax.Or, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "&&", left_bp: 7, right_bp: 8, binop: std.syntax.And, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "??", left_bp: 8, right_bp: 9, binop: std.syntax.NullCoalesce, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "==", left_bp: 9, right_bp: 10, binop: std.syntax.Eq, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "!=", left_bp: 9, right_bp: 10, binop: std.syntax.Ne, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "<", left_bp: 11, right_bp: 12, binop: std.syntax.Lt, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: ">", left_bp: 11, right_bp: 12, binop: std.syntax.Gt, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "<=", left_bp: 11, right_bp: 12, binop: std.syntax.Le, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: ">=", left_bp: 11, right_bp: 12, binop: std.syntax.Ge, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "+", left_bp: 13, right_bp: 14, binop: std.syntax.Add, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "-", left_bp: 13, right_bp: 14, binop: std.syntax.Sub, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "*", left_bp: 15, right_bp: 16, binop: std.syntax.Mul, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "/", left_bp: 15, right_bp: 16, binop: std.syntax.Div, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "%", left_bp: 15, right_bp: 16, binop: std.syntax.Mod, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "|>", left_bp: 17, right_bp: 18, binop: none, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: ".", left_bp: 19, right_bp: 20, binop: none, algebra_field: none }
 ]
 
-// Prefix (unary) rows of this language's table, beside the infix rows. 18 sits above `|>` at 17
-// (so `-a |> f` pipes the NEGATED value, matching the v2 grammar rows, whose unary production stops
-// at the postfix layer) and below `.` at 19, which the operand's postfix layer consumes (so `-a.b`
-// reads as -(a.b), also matching v2). Before these rows existed, parse_prefix hardcoded 12, which
-// admitted 13/15/17/19 and absorbed the whole tail: the class is
-// gunbc.recurring_failure_mode.unary_minus_absorbs_a_following_additive_operator.
-data dag_prefix_operators: List<PrefixOperatorSpec> = [
-  PrefixOperatorSpec { symbol: "-", binding_power: 18 },
-  PrefixOperatorSpec { symbol: "!", binding_power: 18 }
+data dag_prefix_operators: std.types.List<std.syntax.PrefixOperatorSpec> = [
+  std.syntax.PrefixOperatorSpec { symbol: "-", binding_power: 18 },
+  std.syntax.PrefixOperatorSpec { symbol: "!", binding_power: 18 }
 ]
 
-// Postfix rows of this language's table, beside the prefix and infix rows (see PostfixOperatorSpec
-// in std.syntax for why these are declared and not literals). `(` and `[` carry 21, the value both
-// postfix arms of the parser compared against before; `as` moves from the parser's literal 13 to 19
-// -- above the prefix rows at 18 so a unary operand consumes its cast (`-a as T` is -(a as T), the
-// shape v2's closed production has always given and v1's old gate paired with a 12-power prefix to
-// give as well), and above the pipe's right power at 18 so `a |> f as T` casts the piped value,
-// matching v2's postfix repeat.
-data dag_postfix_operators: List<PostfixOperatorSpec> = [
-  PostfixOperatorSpec { symbol: "(", binding_power: 21 },
-  PostfixOperatorSpec { symbol: "[", binding_power: 21 },
-  PostfixOperatorSpec { symbol: "as", binding_power: 19 },
-  // The record-literal arm's threshold, declared at 18 (review 84349; measured over both routes,
-  // invocation jd1752ffb). Historically the parser refused the brace when `14 <= min_bp`, a rule
-  // this consume-iff scale cannot express: it consumed at min_bp 12 (the old prefix arm) and at
-  // min_bp 0, but refused at 14 and above — so declaring the row at the old refusal edge (13)
-  // silently moved the brace OUT of a unary operand, because the prefix row now sits at 18: at
-  // 13, `-Foo.Bar { x: 1 }` parsed as `(-Foo.Bar)` followed by a stray block while the v2
-  // grammar, which glues the record suffix at PRIMARY level (dag.dag
-  // dag_grammar_primary_ident_suffix_expr: optional(call-suffix | record-suffix)), keeps it under
-  // the unary. 18 (>= the pipe's right power at 18, below `.` at 19 and call/index at 21)
-  // reproduces the old arm at every position that held text — a unary operand consumes its
-  // record literal on BOTH parsers — and moves the three infix-right positions (additive 14,
-  // multiplicative 16, pipe 18) from v1's historical refusal onto v2's always-consume, where the
-  // census finds zero authored sites (4 regex hits over the .dag tree: one real,
-  // `SpanLocation.Unlocated {` at 00_core.dag, parsed at min_bp 0 and so unaffected; three in
-  // strings/comments). Control-flow braces are untouched: the no-brace loop stops at `{` before
-  // ever consulting this row (02_parse.dag parse_expr_loop_no_brace).
-  PostfixOperatorSpec { symbol: "{", binding_power: 18 }
+data dag_postfix_operators: std.types.List<std.syntax.PostfixOperatorSpec> = [
+  std.syntax.PostfixOperatorSpec { symbol: "(", binding_power: 21 },
+  std.syntax.PostfixOperatorSpec { symbol: "[", binding_power: 21 },
+  std.syntax.PostfixOperatorSpec { symbol: "as", binding_power: 19 },
+  std.syntax.PostfixOperatorSpec { symbol: "{", binding_power: 18 }
 ]
 
-data v3_supported_dag_operators: Map<String, Bool> = {
+data v3_supported_dag_operators: std.types.Map<String, Bool> = {
   "||": true, "&&": true,
   "==": true, "!=": true, "<": true, ">": true, "<=": true, ">=": true,
   "+": true, "-": true, "*": true, "/": true,
   "|>": true, ".": true
 }
 
-data dag_syntax_spec: SyntaxSpec = SyntaxSpec {
+data dag_syntax_spec: std.syntax.SyntaxSpec = std.syntax.SyntaxSpec {
   item_forms: dag_item_forms,
   operators: dag_operators,
   prefix_operators: dag_prefix_operators,
@@ -174,23 +124,25 @@ data dag_syntax_spec: SyntaxSpec = SyntaxSpec {
   keyword_set: dag_keyword_set
 }
 
-// THE HEAD REVISION'S OWN DECLARATIVE PARSE ENVIRONMENT, named so that "the grammar this binary was
-// built with" is a VALUE a caller passes rather than an ambient fact a callee reaches for. Every
-// ordinary parse passes this one; a cross-revision read passes the environment it decoded from the
-// revision it is reading. The two are the same shape, which is what makes the base route a
-// different ARGUMENT rather than a different code path -- and a second code path is precisely how
-// the base side came to be read under head rules in the first place.
-data dag_parse_environment: ParseEnvironment = ParseEnvironment {
+data dag_parse_environment: std.syntax.ParseEnvironment = std.syntax.ParseEnvironment {
   syntax_spec: dag_syntax_spec,
   non_name_keywords: dag_non_name_keywords,
   non_pattern_binder_keywords: dag_non_pattern_binder_keywords,
+  source_comment_ban: Present { value: std.syntax.SourceCommentBan {
+    namespaces: ["gunbc.", "test.", "extdeps.", "std.", "product.", "v1.", "v2.", "examples.", "wt.", "ctrl.", "coherence.", "converge.", "node_status.", "placement.", "plans.", "research.", "stage.", "workflows."],
+    except_modules: [],
+  } },
 }
 
-// THE .dag ANNOTATION SPELLING: the `//` delimiter stripped and rendered, once, for every realization that captures .dag comments -- v1.compiler.annotation_bind and v2.compiler.parse attach through it. render_annotation_block's consumer is the round trip in v1.tests.claim.annotation_gap_round_trip_test, which renders a parsed graph back into source and re-parses it. No production .dag-source renderer exists yet; one that rewrites authored .dag from the semantic graph must write prose back through this spelling or it drops it.
+fn module_refuses_source_comments(env: std.syntax.ParseEnvironment, module_name: String) -> Bool {
+  match env.source_comment_ban {
+    Absent => false
+    Present { value: ban } =>
+      (ban.namespaces |> any(prefix => std.host_text.starts_with(text: module_name, prefix: prefix))) &&
+        !(ban.except_modules |> any(name => name == module_name))
+  }
+}
 
-// The single place `//` is removed, and it is here rather than in the tokenizer on purpose. A capture carries RAW syntax so the lexer reports what it saw; normalization into durable text is a language fact, and .dag's fact is that the delimiter is two slashes optionally followed by one space.
-
-// Exactly one space is consumed, never a run, because `//   indented` is authored indentation the writer chose and swallowing it would silently rewrite the prose. A lexeme not starting with the delimiter passes through unchanged rather than being truncated by a fixed offset — that arm is unreachable through the .dag annotation rule today, and the alternative is a normalizer that corrupts content when it is wrong about its input.
 fn strip_line_comment_delimiter(lexeme: String) -> String {
   let len = std.integer.nat_to_int(std.host_text.string_length(text: lexeme))
   if starts_with(s: lexeme, prefix: "// ") {
@@ -202,18 +154,12 @@ fn strip_line_comment_delimiter(lexeme: String) -> String {
   }
 }
 
-// THE CANONICAL .dag SPELLING, and the inverse of strip_line_comment_delimiter directly above. It sits beside its inverse deliberately: the delimiter is stated once, and a change to what .dag strips is in the same edit as what .dag writes. Two functions in two modules agreeing about `//` by coincidence is the fork this lane removes.
-
-// The form is a single `//` followed by one space, then the line's normalized text. The empty line renders as a bare `//` with NO trailing space, and that is a correctness case rather than tidiness: `// ` and `//` both normalize to the empty string, so either round-trips, but a trailing space is the character formatters and editors strip on save — so choosing the spelling that survives contact with a text editor is choosing the one that keeps the fixed point stable. An empty line inside a block is reachable: an author writing a bare `//` between two commented lines produces one block whose middle line is empty.
-
-// Text is NOT re-indented, re-wrapped, or trimmed. `//   indented` normalizes to two spaces plus `indented` and renders back to `//   indented`, because the authored indentation is content — the strip step consumes exactly one space for exactly this reason, and a renderer that trimmed would delete authored structure on the first round trip.
 fn render_line_comment_delimiter(line: String) -> String {
   if std.integer.nat_to_int(std.host_text.string_length(text: line)) == 0 { "//" } else { concat("// ", line) }
 }
 
-// One row becomes one BLOCK: its embedded line breaks become adjacent annotation lines with nothing between them. Adjacency is what the grouping fold reads back as `one block`, so the joiner here and the blank-line rule below are the two halves of one law stated in std.source_annotation.
 fn render_annotation_block(text: String) -> String {
-  string_split_on(s: text, delimiter: "\n")
+  std.host_text.string_split_on(s: text, delimiter: "\n")
     |> map(line => render_line_comment_delimiter(line: line))
     |> join(separator: "\n")
 }

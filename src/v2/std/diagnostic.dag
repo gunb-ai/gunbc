@@ -1,10 +1,5 @@
 module v2.std.diagnostic
 
-import std.types { List }
-import std.optional { Optional, Present, Absent }
-import std.algebra { FreeMonoid, Monoid, Semigroup, list_append, list_snoc_item, freemonoid_empty, bag_eq, fold_list, collection_concat_shape, collection_map_shape, collection_join_shape }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import v2.std.node { node_equal_ignoring_provenance, node_occurrence_eq, Node, NodeOccurrence, Symbol, symbol_lexeme }
 
 type Extent
   = WholeFile
@@ -14,73 +9,39 @@ type LocusAnchor<T> {
   at: T
 }
 
-// A DIAGNOSTIC IS LOCATED WHERE ITS SUBJECT LIVES, AND A DECLARATION LIVES IN THE NAMESPACE. The
-// first four arms locate in text, at a node, or at a port; none of them can name a declaration by
-// the identity the containment tree already gives it. The gap was papered over: a module the
-// resolver could not find was reported on a Textual whole-file locus with the module's dotted
-// name standing where a FILE belongs -- a qualified name wearing a filename's clothes, and a
-// consumer joining that locus to a real path would join on a name no file has. DESIGN section
-// 3's standing rule is the opposite: cite the SYMBOL, and add a position only where no symbol
-// exists to name. DeclarationLocus is that citation form. It carries the qualified path
-// structurally (the segments are the identity; the dotted string is display), so a consumer
-// that needs the module, the leaf, or a join against a symbol index reads segments rather than
-// re-parsing a rendering. It deliberately carries NO node: a declaration's node is its whole
-// body, and a locus that dragged the body along would make every persisted row that names a
-// competing binder the size of the binder. First consumer: v2.compiler.resolve names each
-// competing declaration of an ambiguous reference here, one diagnostic per binder.
 type Locus
-  = Textual { file: Symbol, extent: Extent }
-  | NodeLocus { anchor: LocusAnchor<NodeOccurrence> }
-  | SourcePortLocus { anchor: LocusAnchor<Symbol>, file: Symbol, extent: Extent }
-  | InvariantPortLocus { anchor: LocusAnchor<Symbol>, invariant: Symbol }
-  | DeclarationLocus { declaration: FreeMonoid<Symbol> }
+  = Textual { file: v2.std.node.Symbol, extent: Extent }
+  | NodeLocus { anchor: LocusAnchor<v2.std.node.NodeOccurrence> }
+  | SourcePortLocus { anchor: LocusAnchor<v2.std.node.Symbol>, file: v2.std.node.Symbol, extent: Extent }
+  | InvariantPortLocus { anchor: LocusAnchor<v2.std.node.Symbol>, invariant: v2.std.node.Symbol }
+  | DeclarationLocus { declaration: std.algebra.FreeMonoid<v2.std.node.Symbol> }
 
 type NoCorrectionReason
   = UserInputBoundary
   | AmbiguousIntent
   | ExternalContractUnknown
   | CorrectionNotModeled
-  // THE FIX LIVES IN ANOTHER DECLARATION: the refused declarer this diagnostic's subject depends on.
-  // The identity is the declarer's qualified path as segments, exactly as DeclarationLocus carries
-  // one, so a census joins on it rather than reading the refusal's reason text.
-  | DeclarerRefused { declarer: FreeMonoid<Symbol> }
-  // THE NAME THE REFUSAL IS ABOUT, carried where a caller cannot overwrite it. `at` is a POSITION and a
-  // located caller legitimately owns it: `admit_imported_module_existence` re-stamps a requester's refusal
-  // with the import's own authored locus -- that is the only position the requester can be pointed at, and
-  // the census reads it -- and in doing so drops whatever `at` cited. A refusal naming its subject only in
-  // `at` would lose the name on exactly that route, and a reader wanting it back had to re-derive it.
-  // This arm holds the SAME value the mint writes into `at`, from the mint's single argument, so the two
-  // cannot disagree: one producer, two projections of it. It is the diagnostic projection of
-  // `v2.compiler.name_resolve`'s `ModuleRootLookup::ModuleRootMissing { requested }`; the names differ only
-  // because the roles differ (a lookup outcome vs. a correction on a refusal), and both are the projection
-  // of the same requested QualifiedName.
-  | RequestedModuleMissing { requested: FreeMonoid<Symbol> }
+  | DeclarerRefused { declarer: std.algebra.FreeMonoid<v2.std.node.Symbol> }
+  | RequestedModuleMissing { requested: std.algebra.FreeMonoid<v2.std.node.Symbol> }
+  | GroundingSiteUnruled { site: v2.std.node.Symbol, cause: std.optional.Optional<v2.std.node.Symbol>, binder: std.optional.Optional<v2.std.node.Symbol> }
 
 type Correction
-  = Suggested { node: Node }
+  = Suggested { node: v2.std.node.Node }
   | Unavailable { reason: NoCorrectionReason }
 type Diagnostic {
-  reason: Symbol
+  reason: v2.std.node.Symbol
   at: Locus
   correction: Correction
 }
 type NonEmptyDiagnostics {
   head: Diagnostic
-  tail: List<Diagnostic>
+  tail: std.types.List<Diagnostic>
 }
 
-// FROZEN (cardinality-carrier-consolidation cohort 2 / Manager 1): no independent semantic
-// distinction — this is FreeSemigroup<Diagnostic> by shape. Retained only because
-// v1.compiler.emit_rust render_rust_diagnostics_carrier_applied keys the host Option inner on
-// the type NAME "NonEmptyDiagnostics" (a spelling, not a declaration identity). No new
-// consumers, no growth. Dissolution is the emitter naming FreeSemigroup by declaration
-// identity (clever-crane-830).
-data non_empty_diagnostics_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "clever-crane-830_emit_names_free_semigroup_by_declaration_identity — NonEmptyDiagnostics is FreeSemigroup<Diagnostic> by shape. It is frozen, not semantically distinct: host-emit render_rust_diagnostics_carrier_applied hardcodes the type name NonEmptyDiagnostics as the Option inner (Diagnostics -> Option<NonEmptyDiagnostics>). Dissolve into std.algebra FreeSemigroup<Diagnostic> when that renderer keys on declaration identity and names FreeSemigroup rather than this monomorph.")
+data non_empty_diagnostics_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "clever-crane-830_emit_names_free_semigroup_by_declaration_identity — NonEmptyDiagnostics is FreeSemigroup<Diagnostic> by shape. It is frozen, not semantically distinct: host-emit render_rust_diagnostics_carrier_applied hardcodes the type name NonEmptyDiagnostics as the Option inner (Diagnostics -> Option<NonEmptyDiagnostics>). Dissolve into std.algebra FreeSemigroup<Diagnostic> when that renderer keys on declaration identity and names FreeSemigroup rather than this monomorph.")
 
-// A refusal's reasons by name, in order. A producer whose consumer seam is String-typed cannot hand
-// the refusal on as data, so the text it hands on instead must still name what refused and why.
 fn diagnostics_reason_lexemes(diagnostics: NonEmptyDiagnostics) -> String {
-  join(map(concat([diagnostics.head], diagnostics.tail), d => symbol_lexeme(sym: d.reason)), ", ")
+  join(map(concat([diagnostics.head], diagnostics.tail), d => v2.std.node.symbol_lexeme(sym: d.reason)), ", ")
 }
 
 type Diagnostics
@@ -100,29 +61,23 @@ type StageDiagnosticPolicy {
 fn diagnostics_singleton(d: Diagnostic) -> NonEmptyDiagnostics {
   NonEmptyDiagnostics { head: d, tail: [] }
 }
-fn node_locus(node: Node) -> Locus {
-  NodeLocus { anchor: LocusAnchor { at: NodeOccurrence { node: node } } }
+fn node_locus(node: v2.std.node.Node) -> Locus {
+  NodeLocus { anchor: LocusAnchor { at: v2.std.node.NodeOccurrence { node: node } } }
 }
 
-fn source_port_locus(port: Symbol, file: Symbol, extent: Extent) -> Locus {
+fn source_port_locus(port: v2.std.node.Symbol, file: v2.std.node.Symbol, extent: Extent) -> Locus {
   SourcePortLocus { anchor: LocusAnchor { at: port }, file: file, extent: extent }
 }
 
-fn invariant_port_locus(port: Symbol, invariant: Symbol) -> Locus {
+fn invariant_port_locus(port: v2.std.node.Symbol, invariant: v2.std.node.Symbol) -> Locus {
   InvariantPortLocus { anchor: LocusAnchor { at: port }, invariant: invariant }
 }
 
-fn declaration_locus(declaration: FreeMonoid<Symbol>) -> Locus {
+fn declaration_locus(declaration: std.algebra.FreeMonoid<v2.std.node.Symbol>) -> Locus {
   DeclarationLocus { declaration: declaration }
 }
 
-// A generic operation may receive its locus before it knows which refusal will fire. The
-// operation owns that classification: textual evidence becomes a source-bearing port locus;
-// every source-independent seed, including a structural node, becomes the exact invariant that
-// actually failed. A port refusal never silently sheds its port identity merely because an
-// upstream stage supplied a node. Callers therefore cannot use another locus arm as an escape
-// from naming the invariant.
-fn port_refusal_locus(at: Locus, port: Symbol, invariant: Symbol) -> Locus {
+fn port_refusal_locus(at: Locus, port: v2.std.node.Symbol, invariant: v2.std.node.Symbol) -> Locus {
   match at {
     Textual { file: file, extent: extent } =>
       source_port_locus(port: port, file: file, extent: extent)
@@ -135,13 +90,13 @@ fn port_refusal_locus(at: Locus, port: Symbol, invariant: Symbol) -> Locus {
   }
 }
 
-fn textual_whole_file_locus(file: Symbol) -> Locus {
+fn textual_whole_file_locus(file: v2.std.node.Symbol) -> Locus {
   Textual { file: file, extent: WholeFile }
 }
 
 fn textual_whole_file_diagnostic(
-  reason: Symbol,
-  module_file: Symbol,
+  reason: v2.std.node.Symbol,
+  module_file: v2.std.node.Symbol,
   correction: Correction
 ) -> Diagnostic {
   Diagnostic {
@@ -151,7 +106,7 @@ fn textual_whole_file_diagnostic(
   }
 }
 
-fn module_unavailable_diagnostic(reason: Symbol, module_file: Symbol) -> Diagnostic {
+fn module_unavailable_diagnostic(reason: v2.std.node.Symbol, module_file: v2.std.node.Symbol) -> Diagnostic {
   textual_whole_file_diagnostic(
     reason: reason,
     module_file: module_file,
@@ -166,24 +121,14 @@ fn outcome_rejected<T>(d: Diagnostic) -> Outcome<T> {
   Rejected { diagnostics: diagnostics_singleton(d: d) }
 }
 
-// PROJECT an Outcome onto its accepted value as an Optional: Accepted -> Present, Rejected -> Absent.
-// This is a PROJECTION, not a total accessor -- the refusal stays VISIBLE as Absent (no default value is
-// fabricated), so a consumer that requires the value must still handle Absent and cannot mistake a refusal
-// for an accepted result. It is the canonical way to hand an accepted value to a consumer that only wants
-// the value-or-nothing, and the refusal must never be silently dropped; a caller that must surface WHY it
-// refused matches on Outcome directly (Rejected carries the NonEmptyDiagnostics), not through this.
-fn outcome_accepted_value<T>(o: Outcome<T>) -> Optional<T> {
+fn outcome_accepted_value<T>(o: Outcome<T>) -> std.optional.Optional<T> {
   match o {
-    Accepted { value: v, diagnostics: _ } => Present { value: v }
-    Rejected { diagnostics: _ } => Absent
+    Accepted { value: v, diagnostics: _ } => std.optional.Present { value: v }
+    Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
-// The LIST analogue of outcome_accepted_value: sequence a List<Outcome<T>> (short-circuit) and project
-// onto the accepted List<T> as an Optional. Generic over T -- one projection for every element type, not a
-// type-specific copy -- and still a projection, not a total accessor: a refused element yields Absent, so a
-// consumer must handle Absent and cannot mistake a refusal for a fully-accepted list.
-fn outcome_accepted_values<T>(xs: List<Outcome<T>>) -> Optional<List<T>> {
+fn outcome_accepted_values<T>(xs: std.types.List<Outcome<T>>) -> std.optional.Optional<std.types.List<T>> {
   outcome_accepted_value(o: sequence_outcome(xs: xs, policy: StageDiagnosticPolicy { accumulation: ShortCircuit }))
 }
 
@@ -199,16 +144,6 @@ fn extent_eq(a: Extent, b: Extent) -> Bool {
     }
   }
 }
-// LOCUS'S OWN EQUALITY, NOW THE ROUTE. This is the function the equality
-// wall routes Locus to (v1.compiler.infer::equality_route_declarations), so `==` on a Locus lowers
-// here rather than to a derived PartialEq it can never earn (its NodeLocus arm embeds
-// LocusAnchor<NodeOccurrence>, a routed argument). IT RESTATES LOCUS'S VARIANT SHAPE: adding or
-// removing a Locus variant means editing every arm here, which is validation where construction was
-// available. It is DISSOLVED BY the (a')-emit+admit rung named on
-// gunbc.recurring_failure_mode::an_applied_generic_argument_reaching_a_routed_carrier_refuses_derived_equality:
-// once a routed declaration emits a PartialEq backed by its own route fn and the argument rule
-// admits a routed argument that has a route, Locus derives `==` compositionally and this hand-written
-// comparison is deleted. Until then it is the single authority for comparing a Locus.
 fn locus_eq(a: Locus, b: Locus) -> Bool {
   match a {
     Textual { file: fa, extent: ea } => match b {
@@ -220,7 +155,7 @@ fn locus_eq(a: Locus, b: Locus) -> Bool {
     }
     NodeLocus { anchor: na } => match b {
       Textual { file: _, extent: _ } => false
-      NodeLocus { anchor: nb } => node_occurrence_eq(a: na.at, b: nb.at)
+      NodeLocus { anchor: nb } => v2.std.node.node_occurrence_eq(a: na.at, b: nb.at)
       SourcePortLocus { anchor: _, file: _, extent: _ } => false
       InvariantPortLocus { anchor: _, invariant: _ } => false
       DeclarationLocus { declaration: _ } => false
@@ -252,7 +187,7 @@ fn locus_eq(a: Locus, b: Locus) -> Bool {
 fn correction_eq(a: Correction, b: Correction) -> Bool {
   match a {
     Suggested { node: na } => match b {
-      Suggested { node: nb } => node_equal_ignoring_provenance(a: na, b: nb)
+      Suggested { node: nb } => v2.std.node.node_equal_ignoring_provenance(a: na, b: nb)
       Unavailable { reason: _ } => false
     }
     Unavailable { reason: ra } => match b {
@@ -267,8 +202,8 @@ fn diagnostic_eq(a: Diagnostic, b: Diagnostic) -> Bool {
     && correction_eq(a: a.correction, b: b.correction)
 }
 
-fn diagnostic_tail_eq(a: List<Diagnostic>, b: List<Diagnostic>) -> Bool {
-  bag_eq(xs: a, ys: b, eq: diagnostic_eq)
+fn diagnostic_tail_eq(a: std.types.List<Diagnostic>, b: std.types.List<Diagnostic>) -> Bool {
+  std.algebra.bag_eq(xs: a, ys: b, eq: diagnostic_eq)
 }
 fn non_empty_diagnostics_eq(a: NonEmptyDiagnostics, b: NonEmptyDiagnostics) -> Bool {
   diagnostic_eq(a: a.head, b: b.head) && diagnostic_tail_eq(a: a.tail, b: b.tail)
@@ -280,7 +215,7 @@ fn non_empty_diagnostics_append(
 ) -> NonEmptyDiagnostics {
   NonEmptyDiagnostics {
     head: a.head,
-    tail: list_append(left: list_snoc_item(xs: a.tail, item: b.head), right: b.tail)
+    tail: std.algebra.list_append(left: std.algebra.list_snoc_item(xs: a.tail, item: b.head), right: b.tail)
   }
 }
 fn diagnostics_merge(outer: Diagnostics, inner: Diagnostics) -> Diagnostics {
@@ -295,11 +230,11 @@ fn diagnostics_merge(outer: Diagnostics, inner: Diagnostics) -> Diagnostics {
     }
   }
 }
-data diagnostics_monoid: Monoid<Diagnostics> = Monoid {
+data diagnostics_monoid: std.algebra.Monoid<Diagnostics> = std.algebra.Monoid {
   op: diagnostics_merge,
   identity: None
 }
-data non_empty_diagnostics_semigroup: Semigroup<NonEmptyDiagnostics> = Semigroup {
+data non_empty_diagnostics_semigroup: std.algebra.Semigroup<NonEmptyDiagnostics> = std.algebra.Semigroup {
   op: non_empty_diagnostics_append
 }
 fn rejected_with_pending(
@@ -312,17 +247,11 @@ fn rejected_with_pending(
   }
 }
 
-// THE FATAL DIAGNOSTIC IS THE LAST ONE, AND THIS IS THE ONE PLACE THAT SAYS SO. rejected_with_pending
-// PREPENDS the advisories that rode along in front of the refusal that fired, so the cause a
-// consumer should fold to is the tail, never the head -- the head is whatever advisory happened to
-// be pending first. Two consumers had each spelled this fold for themselves (the native CLI's fatal
-// pick and the native test route's fatal reason), which is the fork gunbc.design_argument::single_authority forbids: the
-// ordering is created here, so the reading of it lives here.
 fn diagnostics_fatal(d: NonEmptyDiagnostics) -> Diagnostic {
-  fold_list(xs: d.tail, empty: d.head, cons: fn(_acc, diag) { diag })
+  std.algebra.fold_list(xs: d.tail, empty: d.head, cons: fn(_acc, diag) { diag })
 }
 
-fn diagnostics_fatal_reason(d: NonEmptyDiagnostics) -> Symbol {
+fn diagnostics_fatal_reason(d: NonEmptyDiagnostics) -> v2.std.node.Symbol {
   diagnostics_fatal(d: d).reason
 }
 fn diagnostics_eq(a: Diagnostics, b: Diagnostics) -> Bool {
@@ -338,8 +267,8 @@ fn diagnostics_eq(a: Diagnostics, b: Diagnostics) -> Bool {
   }
 }
 
-fn diagnostics_list_has_reason(xs: List<Diagnostic>, reason: Symbol) -> Bool {
-  fold_list(
+fn diagnostics_list_has_reason(xs: std.types.List<Diagnostic>, reason: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(
     xs: xs,
     empty: false,
     cons: fn(acc, d) {
@@ -348,7 +277,7 @@ fn diagnostics_list_has_reason(xs: List<Diagnostic>, reason: Symbol) -> Bool {
   )
 }
 
-fn diagnostics_has_reason(d: Diagnostics, reason: Symbol) -> Bool {
+fn diagnostics_has_reason(d: Diagnostics, reason: v2.std.node.Symbol) -> Bool {
   match d {
     None => false
     Some { diagnostics: nds } =>
@@ -356,10 +285,10 @@ fn diagnostics_has_reason(d: Diagnostics, reason: Symbol) -> Bool {
         || diagnostics_list_has_reason(xs: nds.tail, reason: reason)
   }
 }
-fn outcome_node_eq(a: Outcome<Node>, b: Outcome<Node>) -> Bool {
+fn outcome_node_eq(a: Outcome<v2.std.node.Node>, b: Outcome<v2.std.node.Node>) -> Bool {
   match a {
     Accepted { value: av, diagnostics: ad } => match b {
-      Accepted { value: bv, diagnostics: bd } => node_equal_ignoring_provenance(a: av, b: bv) && diagnostics_eq(a: ad, b: bd)
+      Accepted { value: bv, diagnostics: bd } => v2.std.node.node_equal_ignoring_provenance(a: av, b: bv) && diagnostics_eq(a: ad, b: bd)
       Rejected { diagnostics: _ } => false
     }
     Rejected { diagnostics: ar } => match b {
@@ -392,15 +321,6 @@ fn bind_outcome_accepted<U>(od: Diagnostics, inner: Outcome<U>) -> Outcome<U> {
       Rejected { diagnostics: rejected_with_pending(pending: od, rejected: r) }
   }
 }
-// THE DIAGNOSTICS AN OUTCOME CARRIES, as a reader. bind_outcome hands a continuation the VALUE and
-// merges the diagnostics itself, which is right for a pipeline and wrong for a caller that must
-// FORWARD them to a producer expecting them as an argument -- v2.compiler.parse parse_module_prepared
-// takes the grammar's validation residue that way. Without this, such a caller has to destructure the
-// outcome itself, which re-spells the arms bind_outcome already owns.
-//
-// A REJECTED OUTCOME'S DIAGNOSTICS ARE ITS NON-EMPTY ONES, returned as the same Diagnostics the
-// accepted arm answers with, so a consumer forwarding them does not have to know which arm produced
-// them.
 fn outcome_diagnostics<T>(o: Outcome<T>) -> Diagnostics {
   match o {
     Accepted { value: _, diagnostics: d } => d
@@ -450,10 +370,10 @@ fn absorb_outcome_diagnostics<T, U>(
 }
 
 fn append_outcome_value<T>(
-  acc: Outcome<List<T>>,
+  acc: Outcome<std.types.List<T>>,
   child: Outcome<T>,
   policy: StageDiagnosticPolicy
-) -> Outcome<List<T>> {
+) -> Outcome<std.types.List<T>> {
   match policy.accumulation {
     ShortCircuit => match acc {
       Rejected { diagnostics: r } => Rejected { diagnostics: r }
@@ -462,7 +382,7 @@ fn append_outcome_value<T>(
           Rejected { diagnostics: rejected_with_pending(pending: ad, rejected: cr) }
         Accepted { value: child_value, diagnostics: cd } =>
           accepted_thread_diagnostics(
-            value: list_snoc_item(xs: values, item: child_value),
+            value: std.algebra.list_snoc_item(xs: values, item: child_value),
             accumulated: ad,
             incoming: cd
           )
@@ -472,7 +392,7 @@ fn append_outcome_value<T>(
       Accepted { value: values, diagnostics: ad } => match child {
         Accepted { value: child_value, diagnostics: cd } =>
           accepted_thread_diagnostics(
-            value: list_snoc_item(xs: values, item: child_value),
+            value: std.algebra.list_snoc_item(xs: values, item: child_value),
             accumulated: ad,
             incoming: cd
           )
@@ -492,12 +412,12 @@ fn append_outcome_value<T>(
 }
 
 fn sequence_outcome<T>(
-  xs: List<Outcome<T>>,
+  xs: std.types.List<Outcome<T>>,
   policy: StageDiagnosticPolicy
-) -> Outcome<List<T>> {
-  fold_list(
+) -> Outcome<std.types.List<T>> {
+  std.algebra.fold_list(
     xs: xs,
-    empty: outcome_accepted(value: freemonoid_empty()),
+    empty: outcome_accepted(value: std.algebra.freemonoid_empty()),
     cons: fn(acc, o) {
       append_outcome_value(acc: acc, child: o, policy: policy)
     }

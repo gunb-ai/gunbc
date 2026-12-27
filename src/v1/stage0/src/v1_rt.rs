@@ -63,6 +63,73 @@ pub fn record_source_chars_index_lookup() {
 #[cfg(not(feature = "text_lookup_work_counter"))]
 pub fn record_source_chars_index_lookup() {}
 
+// CONVERSIONS, not walks: the walkers above count work done ON a character list somebody
+// already converted, and none of them can see the conversion itself. This is the work the
+// seed pays once per source file at its lex (`v1_compiler.tokenize::tokenize_artifact`) and,
+// since node://v1-source-chars-converted-once, nowhere else on the ingest route -- the newline
+// index is folded over the lex's own list (`v1.std_core::newline_index_from_chars`) instead of
+// converting the text again here. A route that converts a file it already converted raises
+// this above the file count, which is how `parse_witness source_chars` reads one conversion per
+// file and refuses two. Its own counter, not another use of TEXT_LOOKUP_CHARS_WALKED: the walks
+// a lex performs are the same either way and would only blur the number.
+
+#[cfg(feature = "text_lookup_work_counter")]
+thread_local! {
+    static HOST_TEXT_CHARS_CONVERSIONS: Cell<u64> = Cell::new(0);
+}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn reset_host_text_chars_conversions() {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(0));
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn reset_host_text_chars_conversions() {}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn take_host_text_chars_conversions() -> u64 {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| {
+        let converted = c.get();
+        c.set(0);
+        converted
+    })
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn take_host_text_chars_conversions() -> u64 {
+    0
+}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn record_host_text_chars_conversion() {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(c.get() + 1));
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn record_host_text_chars_conversion() {}
+
+type TypeLookupReceiver = Rc<dyn Fn(String, String, i64, String)>;
+thread_local! {
+    static TYPE_LOOKUP_RECEIVER: RefCell<Option<TypeLookupReceiver>> = const { RefCell::new(None) };
+}
+
+pub fn with_type_lookup_receiver<T>(receiver: TypeLookupReceiver, run: impl FnOnce() -> T) -> T {
+    struct Restore(Option<TypeLookupReceiver>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TYPE_LOOKUP_RECEIVER.set(self.0.take());
+        }
+    }
+    let _restore = Restore(TYPE_LOOKUP_RECEIVER.replace(Some(receiver)));
+    run()
+}
+
+pub fn resolution_type_lookup_miss(owner: String, name: String, start: i64, file: String) {
+    if let Some(receive) = TYPE_LOOKUP_RECEIVER.with_borrow(Clone::clone) {
+        receive(owner, name, start, file);
+    }
+}
+
 /// Read-only silent-pick telemetry for resolution divergence census slice 2.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalBareLcpPickSite {
@@ -272,6 +339,18 @@ impl<T: Clone> V2Concat for Vec<T> {
 
 pub fn concat<T: V2Concat>(a: T, b: T) -> T {
     a.v1_concat(b)
+}
+
+pub trait DagConstructorTag {
+    fn dag_constructor_tag(&self) -> String;
+}
+
+/// Coproduct carriers reach generic seams behind an `Rc`; the delegation is the ONE
+/// Rc answer -- the impl a coproduct earns stays the structural authority.
+impl<T: DagConstructorTag + ?Sized> DagConstructorTag for std::rc::Rc<T> {
+    fn dag_constructor_tag(&self) -> String {
+        (**self).dag_constructor_tag()
+    }
 }
 
 /// Code-point indexing over UTF-8, with the ASCII fast path bounded by `pos`
@@ -1779,7 +1858,7 @@ pub fn trace_process_tree_cpu_ms() -> Option<u64> {
 /// (+ generated mirror `v1_compiler_compile.rs`);
 /// the interpreter arm in `v1_interpreter.rs`.
 /// Same seed-side host transport class as
-/// `phase_profile.rs` / `GUNBC_FLOOR_GANTT`.
+/// the `[pre-entry]` phase receipt in `cli_run/pre_entry_phase.rs`.
 pub fn trace_mark(label: String) {
     use std::sync::{Mutex, OnceLock};
     use std::time::Instant;
@@ -1849,6 +1928,18 @@ pub fn bytes_identity_hash(bytes: &[u8]) -> Hash {
 
 pub fn atom_identity_hash(s: String) -> Hash {
     bytes_identity_hash(s.as_bytes())
+}
+
+/// std.content_hash sha256_hex_of_text: the declaration's three steps -- the text's UTF-8 octets
+/// (a Rust `String` is UTF-8, so `as_bytes` is the encoding), their FIPS 180-4 SHA-256 digest by
+/// RustCrypto sha2, rendered as 64 lowercase hex digits. The interpreter's free_call arm answers
+/// through this body, and extdeps.crypto.sha2's pure fold is its differential oracle.
+pub fn sha256_hex_of_text(text: String) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|octet| format!("{:02x}", octet))
+        .collect()
 }
 
 pub fn hash_combine(a: Hash, b: Hash) -> Hash {

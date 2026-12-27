@@ -1,19 +1,10 @@
 module gunbc.recurring_failure_mode.interpreted_recursion_depth_is_host_stack
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { CeilingNotStated, RecurringFailureMode, RungUnread }
 
-data interpreted_recursion_depth_is_host_stack: RecurringFailureMode = RecurringFailureMode {
-  identity: "interpreted_recursion_depth_is_host_stack" as NonEmptyStr,
+data interpreted_recursion_depth_is_host_stack: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "interpreted_recursion_depth_is_host_stack" as std.types.NonEmptyStr,
 
-  // FOUND AT rung 1, mitigatable per site: an author rewrites one recursion to run through the
-  // intercepted fold and that site stops consuming host stack (three sites were, in gunbc#15258). The
-  // CEILING is deliberately not stated here because it is not this row's to state. gunbc.design_argument::guarantee_ladder asks a
-  // below-ceiling class to name its next-rung trigger, and the trigger is named in the last receipt:
-  // the native-execution / interpreter-retirement capability. Until that capability lands there is no
-  // rung to stand on, so the row is filed unread on the ceiling rather than guessing one.
-  rung: RungUnread { cause: CeilingNotStated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CeilingNotStated },
 
   receipts: [
     "INVALID STATE: a `.dag` function whose recursion count grows with the size of its input runs on
@@ -87,9 +78,9 @@ data interpreted_recursion_depth_is_host_stack: RecurringFailureMode = Recurring
   ],
 
   evidence: [
-    decl_ref(module_path: "std.algebra", decl_name: "zip_eq"),
-    decl_ref(module_path: "std.algebra", decl_name: "list_init"),
-    decl_ref(module_path: "v2.extdeps.languages.dag", decl_name: "dag_string_framed_body_optional"),
-    decl_ref(module_path: "v2.test.claim.algebra.list_linear_combinators", decl_name: "zip_eq_compares_a_list_too_long_to_recurse_over"),
+    std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "zip_eq"),
+    std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "list_init"),
+    std.decl_ref.decl_ref(module_path: "v2.extdeps.languages.dag", decl_name: "dag_string_framed_body_optional"),
+    std.decl_ref.decl_ref(module_path: "v2.test.claim.algebra.list_linear_combinators", decl_name: "zip_eq_compares_a_list_too_long_to_recurse_over"),
   ],
 }

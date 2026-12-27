@@ -1,33 +1,26 @@
 module extdeps.systems.nvidia_fleet_lifecycle
 
-import std.types { NonEmptyStr, List, Int, Bool }
-import std.types { Timestamp, Milliseconds }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/dgx/dgx-spark/enterprise-fleet-lifecycle.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systems.nvidia_fleet_lifecycle",
       decl_name: "FleetLifecycleOperation",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.systems.nvidia_fleet_lifecycle.extdeps_external_authority_anchor,
   further_citations: []
 }
 
-// SPARK-0 (2026-08-05), live-fetched from the cited page. This models the OPERATION SHAPE only (gunbc.design_argument::single_authority: 'the interface shape ... is what extdeps owns'; transport -- SSH execution of these Python entry points -- and business policy -- which host, which maintenance window -- are realization and workflow facts respectively, owned elsewhere, never here). Quoted verbatim: the common envelope carries 'tool' (stable identifier), 'ts' (UTC timestamp), 'host' (target identity used by the orchestrator), 'status', 'rc' (exit code), 'duration_ms', 'summary' (bounded, indexable), 'warnings' (optional non-fatal issues), 'artifacts' (optional artifact pointers). Failure is classified into exactly four named classes: 'Transport/auth -- SSH could not connect or authenticate; device unreachable; key or policy issue.'; 'Privilege -- Command requires sudo or access to privileged system interfaces.'; 'Tool execution -- Missing dependency, unexpected OS state, or tool internal error.'; 'Endpoint degraded -- Tool ran successfully but returned warning or failure status due to device health signals.'
-// Operations split into two safety classes: 'Collectors are read-only tools safe to run frequently and at high concurrency.' vs 'Controllers change state and must be gated by changing windows, rings or waves, and validation.' spark_updatectl.py (the sole documented Controller) has a maintenance-window shape of three phases -- 'Pre-check -- Build identity + health', 'Update control -- spark_updatectl.py', 'Post-check -- Build identity + health' -- modeled here as the requirement that a controller invocation is only ever evaluated inside that shape, never the concrete window/ring/wave values (those are workflow policy). The document names seven tools; reset_reason_reporter.py is explicitly informational-only ('None documented; informational signals only') and is modeled as a Collector with no failure-class distinction beyond the shared four.
 type FleetLifecycleOperationClass = Collector | Controller
 
 type FleetLifecycleOperation
@@ -53,7 +46,7 @@ fn fleet_lifecycle_operation_class(op: FleetLifecycleOperation) -> FleetLifecycl
   }
 }
 
-fn fleet_lifecycle_operation_tool_name(op: FleetLifecycleOperation) -> NonEmptyStr {
+fn fleet_lifecycle_operation_tool_name(op: FleetLifecycleOperation) -> std.types.NonEmptyStr {
   match op {
     DeviceIdentity => "device_identity.py"
     HardwareConfig => "hardware_config.py"
@@ -75,29 +68,29 @@ fn fleet_lifecycle_requires_change_window(op: FleetLifecycleOperation) -> Bool {
 
 type FleetLifecycleStatus = StatusOk | StatusWarning | StatusError
 
-type ArtifactPointer { locator: NonEmptyStr }
+type ArtifactPointer { locator: std.types.NonEmptyStr }
 
 type FleetLifecycleEnvelope {
-  tool: NonEmptyStr
-  ts: Timestamp
-  host: NonEmptyStr
+  tool: std.types.NonEmptyStr
+  ts: std.types.Timestamp
+  host: std.types.NonEmptyStr
   status: FleetLifecycleStatus
   rc: Int
-  duration_ms: Milliseconds
-  summary: NonEmptyStr
-  warnings: List<NonEmptyStr>
-  artifacts: List<ArtifactPointer>
+  duration_ms: std.types.Milliseconds
+  summary: std.types.NonEmptyStr
+  warnings: std.types.List<std.types.NonEmptyStr>
+  artifacts: std.types.List<ArtifactPointer>
 }
 
 type FleetLifecycleFailureClass
-  = TransportAuthFailure { detail: NonEmptyStr }
-  | PrivilegeFailure { detail: NonEmptyStr }
-  | ToolExecutionFailure { detail: NonEmptyStr }
-  | EndpointDegradedFailure { detail: NonEmptyStr }
+  = TransportAuthFailure { detail: std.types.NonEmptyStr }
+  | PrivilegeFailure { detail: std.types.NonEmptyStr }
+  | ToolExecutionFailure { detail: std.types.NonEmptyStr }
+  | EndpointDegradedFailure { detail: std.types.NonEmptyStr }
 
 type FleetLifecycleRequest {
   operation: FleetLifecycleOperation
-  target_host: NonEmptyStr
+  target_host: std.types.NonEmptyStr
 }
 
 type FleetLifecycleOutcome

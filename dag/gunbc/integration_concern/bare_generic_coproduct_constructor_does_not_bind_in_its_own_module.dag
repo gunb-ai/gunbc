@@ -1,0 +1,35 @@
+module gunbc.integration_concern.bare_generic_coproduct_constructor_does_not_bind_in_its_own_module
+
+
+data bare_generic_coproduct_constructor_does_not_bind_in_its_own_module: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "bare_generic_coproduct_constructor_does_not_bind_in_its_own_module",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "variant_constructor_owner"),
+    requirement: "a bare constructor of a generic type binds in its own module as it does for a type without parameters: for type Choice<T> = Fixed(Int) | Other(T) declared in module m, an unqualified call Fixed(3) written inside m should reach the variant-constructor path (variant_constructor_owner, then infer_positional_variant_payload) and be judged against the selected variant's payload, exactly as Fixed(3) for a coproduct without parameters, type Plain = Fixed(Int), is judged today. What was observed instead: the non-generic form compiles and the generic form is refused - it never reaches infer_positional_variant_payload, so it is handed to ordinary call inference and refused there for having no callee. Settled as a requirement, not a defect verdict: the two probes separating the two arms are run (see the sighting); which upstream step drops a parameterized coproduct's constructor arm from the bare-name lookup is not yet located.",
+    standing: gunbc.integration_concern.RequirementEstablished { by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "v1_reference_and_type_decisions") } },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "variant_constructor_owner"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "lookup_variant_parent_enum"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "local_coproduct_owner_from_locals"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "lookup_variant_parent_enum_by_owner_name"),
+    ],
+  },
+  question: "Does a coproduct with type parameters fail to place its constructor arm in the map that variant_constructor_owner's unqualified arm reads - local_coproduct_owner_from_locals and lookup_variant_parent_enum_by_owner_name both key map_get(scope.locals, name), and those bare-name locals are built by build_global_bare_variant_locals, kernel_coproduct_variant_locals and collect_own_variant_export_surface - or does the arm enter under a key that the unqualified lookup does not try? A coproduct without parameters resolves and its bare constructor compiles in its own module; the only difference between the two specimens is the presence of a type parameter on the owner. If the parameterized owner's arm never enters the map, the gap is in those builders; if it enters but the bare-name lookup misses it, the gap is in local_coproduct_owner_from_locals or lookup_variant_parent_enum_by_owner_name.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "16b670c53803f4a765352200226e369080e7ccad",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesArtifact { label: "remote hermetic claim leg gunbc test //test/claim/selected_variant_own_fields_witness:all --eval-step-standing at scratch tree 49eb2f977d48 on host host-33d28b (snapshot a9663da7f72b), judged by the carried binary sha256 aa447112bb728fde26423a169ac4fa13e3eb8eec9290bbeb449fa609f024e7a8; probe_plain_bare_fixed_compiles (type Plain = Fixed(Int)) verdict HELD, probe_generic_bare_fixed_compiles (type Choice<T> = Fixed(Int) | Other(T)) verdict DID-NOT-HOLD; receipt-39513-0", sha256: std.content_hash.Sha256Digest { hex: "9d83478c117c80a6b4005a5e700a15faa5e7db577043121fe55c90e73c592594" as std.content_hash.Sha256DigestHex } },
+        tail: [
+          gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "16b670c53803f4a765352200226e369080e7ccad", module_path: "test.claim.selected_variant_own_fields_witness", decl_name: "probe_plain_bare_fixed_compiles" } },
+          gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "16b670c53803f4a765352200226e369080e7ccad", module_path: "test.claim.selected_variant_own_fields_witness", decl_name: "probe_generic_bare_fixed_compiles" } },
+        ],
+      },
+      account: "Two probes, both row_completed_emission on manifest_fixture, each declaring a coproduct and calling Fixed(3) unqualified inside the owning module; the sole difference is whether the owner declares a type parameter. The non-generic specimen (type Plain = Fixed(Int)) compiled - the bare constructor bound and its payload was judged. The generic specimen (type Choice<T> = Fixed(Int) | Other(T)) was refused before infer_positional_variant_payload ran, because variant_constructor_owner's unqualified arm found no parent coproduct for the bare name Fixed once the owner carries a parameter, so the call fell through to ordinary call inference. This is the unqualified arm of the same constructor-resolution path the repair at hand touches only for the qualified form: the repair does not reach the unqualified arm and is not what refuses the generic specimen, whose refusal is present with and without it. Cause stated: the loss is in variant_constructor_owner's unqualified branch, which resolves a bare constructor name only through scope.locals (local_coproduct_owner_from_locals and lookup_variant_parent_enum_by_owner_name). Cause not established: why the parameterized owner's constructor arm is absent from the map those two read, i.e. which of build_global_bare_variant_locals, kernel_coproduct_variant_locals and collect_own_variant_export_surface omits a coproduct with parameters, and whether it is a population omission or a keying mismatch.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

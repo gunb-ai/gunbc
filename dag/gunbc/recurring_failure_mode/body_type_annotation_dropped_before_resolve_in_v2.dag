@@ -1,12 +1,9 @@
 module gunbc.recurring_failure_mode.body_type_annotation_dropped_before_resolve_in_v2
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
 
-data body_type_annotation_dropped_before_resolve_in_v2: RecurringFailureMode = RecurringFailureMode {
-  identity: "body_type_annotation_dropped_before_resolve_in_v2" as NonEmptyStr,
-  rung: RungUnread { cause: NoRungStated },
+data body_type_annotation_dropped_before_resolve_in_v2: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "body_type_annotation_dropped_before_resolve_in_v2" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.NoRungStated },
 
   receipts: [
     "**a type written inside a fn body never reaches v2 resolve, so a type name nothing declares is accepted there** (INVALID STATE: v2.compiler.body_lowering_fold lowers `let y: T = e` to Bind[binder, value, body] with the annotation not carried, and preserves a fn literal `fn(y) -> T { .. }` as a structure shell (body_lower_is_structure_preserved_emitted) whose return type no resolve arm reads. So the type expression is dropped before the reference-site collector sees it.)",
@@ -20,14 +17,14 @@ data body_type_annotation_dropped_before_resolve_in_v2: RecurringFailureMode = R
     "CLIMB, LET ANNOTATION, TRIGGER (a) FIRED (proud-cat-604, 2026-09-25, item 2a): the let annotation is now CARRIED, not refused. v2.compiler.body_lowering_fold body_lower_let_annotation_lowered lowers it as a type expression onto its Bind as the v2.std.type_binder <type-annotation> edge (v2.std.compilers.body_lowering lower_bind_annotated; at most one Named edge beside the three positionals, v2.std.node PositionalPlusOneNamedEdges); v2.compiler.resolve resolve_bind_edges resolves it through resolve_type_role_target, so `let y: Q = x` refuses resolve_reason_unbound_symbol located at Q (btar_let_annotation_refuses, re-pointed), a body annotation `T` binds the fn's <T> and a type parameter in value position refuses located (v2.test.claim.body_let_annotation); v2.compiler.infer infer_bind_annotation_check refuses a bound value that does not inhabit the annotation. The let route is therefore at the class ceiling, structurally guaranteed. The class minimum stays rung 1 while the fn-literal return route refuses (trigger (b), gunbc#12210). Retires gunbc.rung_drop typed_statement_let_refuses_until_the_bind_annotation_carrier.",
   ],
   evidence: [
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_let_annotation_optional", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_function_value", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_let_annotation_lowered", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.body_let_annotation", decl_name: "bla_generic_annotation_binds_the_type_parameter", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.body_type_annotation_refusal", decl_name: "btar_let_annotation_refuses", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.body_type_annotation_refusal", decl_name: "btar_fn_literal_return_annotation_reaches_resolve", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_atom_is_keyword_token", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_is_structure_preserved_emitted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_arrow_node", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_let_annotation_optional", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_function_value", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_let_annotation_lowered", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.body_let_annotation", decl_name: "bla_generic_annotation_binds_the_type_parameter", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.body_type_annotation_refusal", decl_name: "btar_let_annotation_refuses", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.body_type_annotation_refusal", decl_name: "btar_fn_literal_return_annotation_reaches_resolve", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_atom_is_keyword_token", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_is_structure_preserved_emitted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_arrow_node", field: std.decl_ref.WholeDeclaration },
   ],
 }

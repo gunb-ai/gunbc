@@ -1,0 +1,18 @@
+module gunbc.planning.piece.serving_router_native_transport
+
+
+data router_native_transport_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.router_native_transport_witness")
+
+data serving_router_native_transport: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "serving-router-native-transport"),
+  identity: gunbc.planning.piece.minted(s: "rn_FYNA8RB27PJWTPJJ784FVAJ54G"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A native router is a pure transport over fills; owned replicas are sell orders",
+  produces: [gunbc.planning.piece.creates(module_path: router_native_transport_witness_module)],
+  delivers: [],
+  needs: [gunbc.planning.piece.venue_contract.venue_contract.id, gunbc.planning.piece.matching_engine_on_std_decision.matching_engine_on_std_decision.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: router_native_transport_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.serving.router_realization_witness", anchor: "the_router_may_not_select_a_host_or_fabricate_a_placement"),
+  ],
+}

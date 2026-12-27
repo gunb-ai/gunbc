@@ -1,0 +1,238 @@
+module test.claim.compiler_request_six_axis_address_witness
+
+
+fn gh(v: String) -> std.content_hash.Sha256Digest {
+  v2.compiler.self_host.generation.sha256_digest_text(text: v)
+}
+
+fn axes() -> v2.compiler.self_host.generation.PreMaterializationIdentity {
+  v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: gh(v: "tree-1"),
+    source_closure: gh(v: "closure-1"),
+    target_model: gh(v: "rust"),
+    toolchain: gh(v: "rustc-1.93.0"),
+    build_configuration: gh(v: "release"),
+    required_lens_contract: gh(v: "lens-contract-1")
+  }
+}
+
+fn req_of(g: v2.compiler.self_host.generation.PreMaterializationIdentity) -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.NativeCompilerArtifactRequest { generation: g }
+}
+
+fn production_addressed(req: std.materialization_provider.ArtifactRequest) -> std.materialization_provider.AddressedRequest? {
+  match std.materialization_provider.addressed_request(req: req) {
+    std.materialization_provider.RequestAddressed { addressed: a } => std.optional.Present { value: a }
+    std.materialization_provider.RequestAddressRefused { components: _, scope: _ } => none
+  }
+}
+
+fn digests_apart(left: std.materialization_provider.EvaluationStoreAddress, right: std.materialization_provider.EvaluationStoreAddress) -> Bool {
+  std.content_hash.content_hash_equal(
+    left: std.materialization_provider.evaluation_store_address_digest(address: left),
+    right: std.materialization_provider.evaluation_store_address_digest(address: right)
+  ) == false
+}
+
+fn compiler_payloads() -> std.types.List<std.materialization_object.ArtifactPayload> {
+  [
+    std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_native_compiler_executable, content: "ELF-bytes-fixture" },
+    std.materialization_object.ArtifactPayload { id: std.judgment_contract.output_native_compiler_build_diagnostics, content: "" },
+  ]
+}
+
+fn witness_store() -> std.materialization_object.OpenedMaterializationStore {
+  std.materialization_object.OpenedMaterializationStore {
+    provider: extdeps.realization.materialization_store_local.materialization_store_local_id,
+    instance: std.content_hash.content_hash_of_value(value: "six-axis-address-witness-store-1")
+  }
+}
+
+fn prepared_object_of(ad: std.materialization_provider.AddressedRequest) -> String {
+  match std.materialization_object.store_commit_prepare_addressed(addressed: ad, payloads: compiler_payloads(), blobs: []) {
+    std.materialization_object.StoreCommitPrepared { key: _, object_name: _, object: o, offered_digest: _, offered_result: _ } => o
+    std.materialization_object.StoreCommitNotPrepared { commit: _ } => ""
+  }
+}
+
+fn round_trip(ad: std.materialization_provider.AddressedRequest) -> Bool {
+  let miss = std.materialization_object.store_lookup_is_miss(l: std.materialization_object.store_lookup_from_address(store: witness_store(), addressed: ad, read: std.materialization_object.StoreObjectAbsent))
+  let o = prepared_object_of(ad)
+  let l_hit = std.materialization_object.store_lookup_from_address(store: witness_store(), addressed: ad, read: std.materialization_object.StoreObjectPresent { content: o })
+  let exec_ok = match std.materialization_object.store_lookup_payload(l: l_hit, id: std.judgment_contract.output_native_compiler_executable) {
+    std.optional.Present { value: v } => v == "ELF-bytes-fixture"
+    std.optional.Absent => false
+  }
+  let diag_ok = match std.materialization_object.store_lookup_payload(l: l_hit, id: std.judgment_contract.output_native_compiler_build_diagnostics) {
+    std.optional.Present { value: v } => v == ""
+    std.optional.Absent => false
+  }
+  miss && std.materialization_object.store_lookup_is_hit(l: l_hit) && exec_ok && diag_ok
+}
+
+test fn the_persistent_address_is_deterministically_admitted_on_the_production_route() -> Bool {
+  match production_addressed(req: req_of(axes())) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(axes())) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } =>
+          std.content_hash.content_hash_equal(
+            left: std.materialization_provider.evaluation_store_address_digest(address: first.address),
+            right: std.materialization_provider.evaluation_store_address_digest(address: second.address)
+          )
+            && std.materialization_provider.evaluation_store_address_preimage(address: first.address) == std.materialization_provider.evaluation_store_address_preimage(address: second.address)
+      }
+  }
+}
+
+test fn the_subject_names_the_demand_without_collapsing_requests() -> Bool {
+  let base = axes()
+  let moved = v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: gh(v: "tree-2"),
+    source_closure: gh(v: "closure-2"),
+    target_model: gh(v: "wasm"),
+    toolchain: gh(v: "rustc-1.94.0"),
+    build_configuration: gh(v: "debug"),
+    required_lens_contract: gh(v: "lens-contract-2")
+  }
+  match production_addressed(req: req_of(base)) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(moved)) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } =>
+          let subject = std.judgment_contract.identity_component_canonical(component: first.address.identity.demand.subject)
+          subject != ""
+            && subject == std.judgment_contract.identity_component_canonical(component: second.address.identity.demand.subject)
+            && digests_apart(left: first.address, right: second.address)
+      }
+  }
+}
+
+test fn the_producer_compiler_axis_moves_the_persistent_address() -> Bool {
+  let base = axes()
+  let moved = v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: gh(v: "tree-2"),
+    source_closure: base.source_closure,
+    target_model: base.target_model,
+    toolchain: base.toolchain,
+    build_configuration: base.build_configuration,
+    required_lens_contract: base.required_lens_contract
+  }
+  match production_addressed(req: req_of(base)) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(moved)) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } => digests_apart(left: first.address, right: second.address)
+      }
+  }
+}
+
+test fn the_source_closure_axis_moves_the_persistent_address() -> Bool {
+  let base = axes()
+  let moved = v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: base.producer_compiler,
+    source_closure: gh(v: "closure-2"),
+    target_model: base.target_model,
+    toolchain: base.toolchain,
+    build_configuration: base.build_configuration,
+    required_lens_contract: base.required_lens_contract
+  }
+  match production_addressed(req: req_of(base)) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(moved)) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } => digests_apart(left: first.address, right: second.address)
+      }
+  }
+}
+
+test fn the_target_model_axis_moves_the_persistent_address() -> Bool {
+  let base = axes()
+  let moved = v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: base.producer_compiler,
+    source_closure: base.source_closure,
+    target_model: gh(v: "wasm"),
+    toolchain: base.toolchain,
+    build_configuration: base.build_configuration,
+    required_lens_contract: base.required_lens_contract
+  }
+  match production_addressed(req: req_of(base)) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(moved)) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } => digests_apart(left: first.address, right: second.address)
+      }
+  }
+}
+
+test fn the_toolchain_axis_moves_the_persistent_address() -> Bool {
+  let base = axes()
+  let moved = v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: base.producer_compiler,
+    source_closure: base.source_closure,
+    target_model: base.target_model,
+    toolchain: gh(v: "rustc-1.94.0"),
+    build_configuration: base.build_configuration,
+    required_lens_contract: base.required_lens_contract
+  }
+  match production_addressed(req: req_of(base)) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(moved)) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } => digests_apart(left: first.address, right: second.address)
+      }
+  }
+}
+
+test fn the_build_configuration_axis_moves_the_persistent_address() -> Bool {
+  let base = axes()
+  let moved = v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: base.producer_compiler,
+    source_closure: base.source_closure,
+    target_model: base.target_model,
+    toolchain: base.toolchain,
+    build_configuration: gh(v: "debug"),
+    required_lens_contract: base.required_lens_contract
+  }
+  match production_addressed(req: req_of(base)) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(moved)) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } => digests_apart(left: first.address, right: second.address)
+      }
+  }
+}
+
+test fn the_required_lens_contract_axis_moves_the_persistent_address() -> Bool {
+  let base = axes()
+  let moved = v2.compiler.self_host.generation.PreMaterializationIdentity {
+    producer_compiler: base.producer_compiler,
+    source_closure: base.source_closure,
+    target_model: base.target_model,
+    toolchain: base.toolchain,
+    build_configuration: base.build_configuration,
+    required_lens_contract: gh(v: "lens-contract-2")
+  }
+  match production_addressed(req: req_of(base)) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match production_addressed(req: req_of(moved)) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } => digests_apart(left: first.address, right: second.address)
+      }
+  }
+}
+
+test fn the_persistent_address_is_committed_and_read_back_as_ordinary() -> Bool {
+  match production_addressed(req: req_of(axes())) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => round_trip(a)
+  }
+}

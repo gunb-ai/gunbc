@@ -1,26 +1,19 @@
 module extdeps.container.oci.manifest
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.container.oci.descriptor { DescriptorRejectReason, DescriptorRejected, OciDescriptor, accept_descriptor }
-import extdeps.container.oci.types { OciMediaType }
-import extdeps.container.oci.media_types { media_type_oci_image_config_v1, media_type_oci_image_manifest_v1, oci_image_schema_version }
-import std.types { Int, List, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/opencontainers/image-spec/blob/main/manifest.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.container.oci.manifest",
       decl_name: "ImageManifest",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -29,16 +22,16 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type ImageManifest {
   schemaVersion: Int
-  mediaType: OciMediaType
-  config: OciDescriptor
-  layers: List<OciDescriptor>
+  mediaType: extdeps.container.oci.types.OciMediaType
+  config: extdeps.container.oci.descriptor.OciDescriptor
+  layers: std.types.List<extdeps.container.oci.descriptor.OciDescriptor>
 }
 
 type ManifestRejectReason
   = WrongSchemaVersion { got: Int, expected: Int }
-  | WrongMediaType { got: OciMediaType, expected: OciMediaType }
+  | WrongMediaType { got: extdeps.container.oci.types.OciMediaType, expected: extdeps.container.oci.types.OciMediaType }
   | ConfigDescriptorRejected { detail: String }
-  | LayerDescriptorRejected { index: Int, reason: DescriptorRejectReason }
+  | LayerDescriptorRejected { index: Int, reason: extdeps.container.oci.descriptor.DescriptorRejectReason }
   | LayerMissing { index: Int }
   | EmptyLayers
 
@@ -47,20 +40,20 @@ type ManifestOutcome
   | ManifestRejected { reason: ManifestRejectReason }
 
 fn accept_image_manifest(m: ImageManifest) -> ManifestOutcome {
-  if m.schemaVersion != oci_image_schema_version {
+  if m.schemaVersion != extdeps.container.oci.media_types.oci_image_schema_version {
     ManifestRejected {
-      reason: WrongSchemaVersion { got: m.schemaVersion, expected: oci_image_schema_version },
+      reason: WrongSchemaVersion { got: m.schemaVersion, expected: extdeps.container.oci.media_types.oci_image_schema_version },
     }
-  } else if m.mediaType != media_type_oci_image_manifest_v1 {
+  } else if m.mediaType != extdeps.container.oci.media_types.media_type_oci_image_manifest_v1 {
     ManifestRejected {
-      reason: WrongMediaType { got: m.mediaType, expected: media_type_oci_image_manifest_v1 },
+      reason: WrongMediaType { got: m.mediaType, expected: extdeps.container.oci.media_types.media_type_oci_image_manifest_v1 },
     }
   } else {
-    match accept_descriptor(m.config) {
-      DescriptorRejected { reason: _ } =>
+    match extdeps.container.oci.descriptor.accept_descriptor(m.config) {
+      extdeps.container.oci.descriptor.DescriptorRejected { reason: _ } =>
         ManifestRejected { reason: ConfigDescriptorRejected { detail: "config" } }
       DescriptorAccepted { value: cfg } =>
-        if cfg.mediaType != media_type_oci_image_config_v1 {
+        if cfg.mediaType != extdeps.container.oci.media_types.media_type_oci_image_config_v1 {
           ManifestRejected {
             reason: ConfigDescriptorRejected { detail: "config.mediaType" },
           }
@@ -73,7 +66,7 @@ fn accept_image_manifest(m: ImageManifest) -> ManifestOutcome {
   }
 }
 
-fn layer_at(layers: List<OciDescriptor>, index: Int) -> OciDescriptor? {
+fn layer_at(layers: std.types.List<extdeps.container.oci.descriptor.OciDescriptor>, index: Int) -> extdeps.container.oci.descriptor.OciDescriptor? {
   layers |> get(index)
 }
 
@@ -87,8 +80,8 @@ fn accept_image_manifest_layers(m: ImageManifest, index: Int) -> ManifestOutcome
           reason: LayerMissing { index: index },
         }
       layer =>
-        match accept_descriptor(layer) {
-          DescriptorRejected { reason } =>
+        match extdeps.container.oci.descriptor.accept_descriptor(layer) {
+          extdeps.container.oci.descriptor.DescriptorRejected { reason } =>
             ManifestRejected {
               reason: LayerDescriptorRejected { index: index, reason: reason },
             }

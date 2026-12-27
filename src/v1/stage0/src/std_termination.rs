@@ -6,10 +6,6 @@ use self::DescentSource::*;
 use self::PositiveDescentAmount::*;
 use self::ProportionalDivisor::*;
 use self::RankingDimension::*;
-use crate::std_algebra::Ordering::*;
-pub use crate::std_algebra::{map_lookup, BoundedLattice, Ordering};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{List, Map};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -29,60 +25,73 @@ pub enum DescentEvidence {
 
 pub fn evidence_rank(e: DescentEvidence) -> i64 {
     match e.clone() {
-        DescentEvidence::Strict => 2,
-        DescentEvidence::NonIncreasing => 1,
-        DescentEvidence::DescentUnknown => 0,
+        crate::std_termination::DescentEvidence::Strict => 2,
+        crate::std_termination::DescentEvidence::NonIncreasing => 1,
+        crate::std_termination::DescentEvidence::DescentUnknown => 0,
     }
 }
 
 pub fn descent_evidence_lattice_meet(a: DescentEvidence, b: DescentEvidence) -> DescentEvidence {
     match a.clone() {
-        DescentEvidence::Strict => match b.clone() {
-            DescentEvidence::Strict => DescentEvidence::Strict,
-            DescentEvidence::NonIncreasing => DescentEvidence::NonIncreasing,
-            DescentEvidence::DescentUnknown => DescentEvidence::DescentUnknown,
+        crate::std_termination::DescentEvidence::Strict => match b.clone() {
+            crate::std_termination::DescentEvidence::Strict => DescentEvidence::Strict,
+            crate::std_termination::DescentEvidence::NonIncreasing => {
+                DescentEvidence::NonIncreasing
+            }
+            crate::std_termination::DescentEvidence::DescentUnknown => {
+                DescentEvidence::DescentUnknown
+            }
         },
-        DescentEvidence::NonIncreasing => match b.clone() {
-            DescentEvidence::Strict => DescentEvidence::NonIncreasing,
-            DescentEvidence::NonIncreasing => DescentEvidence::NonIncreasing,
-            DescentEvidence::DescentUnknown => DescentEvidence::DescentUnknown,
+        crate::std_termination::DescentEvidence::NonIncreasing => match b.clone() {
+            crate::std_termination::DescentEvidence::Strict => DescentEvidence::NonIncreasing,
+            crate::std_termination::DescentEvidence::NonIncreasing => {
+                DescentEvidence::NonIncreasing
+            }
+            crate::std_termination::DescentEvidence::DescentUnknown => {
+                DescentEvidence::DescentUnknown
+            }
         },
-        DescentEvidence::DescentUnknown => DescentEvidence::DescentUnknown,
+        crate::std_termination::DescentEvidence::DescentUnknown => DescentEvidence::DescentUnknown,
     }
 }
 
 pub fn descent_evidence_lattice_join(a: DescentEvidence, b: DescentEvidence) -> DescentEvidence {
     match a.clone() {
-        DescentEvidence::DescentUnknown => b.clone(),
-        DescentEvidence::NonIncreasing => match b.clone() {
-            DescentEvidence::Strict => DescentEvidence::Strict,
-            DescentEvidence::NonIncreasing => DescentEvidence::NonIncreasing,
-            DescentEvidence::DescentUnknown => DescentEvidence::NonIncreasing,
+        crate::std_termination::DescentEvidence::DescentUnknown => b.clone(),
+        crate::std_termination::DescentEvidence::NonIncreasing => match b.clone() {
+            crate::std_termination::DescentEvidence::Strict => DescentEvidence::Strict,
+            crate::std_termination::DescentEvidence::NonIncreasing => {
+                DescentEvidence::NonIncreasing
+            }
+            crate::std_termination::DescentEvidence::DescentUnknown => {
+                DescentEvidence::NonIncreasing
+            }
         },
-        DescentEvidence::Strict => DescentEvidence::Strict,
+        crate::std_termination::DescentEvidence::Strict => DescentEvidence::Strict,
     }
 }
 
-pub fn descent_evidence_bounded_lattice() -> Rc<BoundedLattice<DescentEvidence>> {
+pub fn descent_evidence_bounded_lattice() -> Rc<crate::std_algebra::BoundedLattice<DescentEvidence>>
+{
     thread_local! {
-        static CACHED: Rc<BoundedLattice<DescentEvidence>> = {
-            Rc::new(BoundedLattice {
-                meet: Rc::new(descent_evidence_lattice_meet),
-                join: Rc::new(descent_evidence_lattice_join),
-                top: DescentEvidence::Strict,
-                bottom: DescentEvidence::DescentUnknown,
-                _phantom: std::marker::PhantomData,
-            })
-        };
-    }
-    CACHED.with(|c: &Rc<BoundedLattice<DescentEvidence>>| c.clone())
+            static CACHED: Rc<crate::std_algebra::BoundedLattice<DescentEvidence>> = {
+                Rc::new(crate::std_algebra::BoundedLattice {
+        meet: Rc::new(descent_evidence_lattice_meet),
+        join: Rc::new(descent_evidence_lattice_join),
+        top: DescentEvidence::Strict,
+        bottom: DescentEvidence::DescentUnknown,
+        _phantom: std::marker::PhantomData,
+    })
+            };
+        }
+    CACHED.with(|c: &Rc<crate::std_algebra::BoundedLattice<DescentEvidence>>| c.clone())
 }
 
 pub fn promote_to_strict(evidence: DescentEvidence) -> DescentEvidence {
     match evidence.clone() {
-        DescentEvidence::NonIncreasing => DescentEvidence::NonIncreasing,
-        DescentEvidence::Strict => DescentEvidence::Strict,
-        DescentEvidence::DescentUnknown => DescentEvidence::DescentUnknown,
+        crate::std_termination::DescentEvidence::NonIncreasing => DescentEvidence::NonIncreasing,
+        crate::std_termination::DescentEvidence::Strict => DescentEvidence::Strict,
+        crate::std_termination::DescentEvidence::DescentUnknown => DescentEvidence::DescentUnknown,
     }
 }
 
@@ -157,10 +166,10 @@ impl PositiveDescentAmount {
 pub fn positive_descent_count(steps: Rc<PositiveDescentAmount>) -> i64 {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*steps.clone()).clone() {
-            PositiveDescentAmount::OneStep => 1,
-            PositiveDescentAmount::AdditionalStep { previous: p, .. } => {
-                v1_rt::int_add(1, positive_descent_count(p.clone()))
-            }
+            crate::std_termination::PositiveDescentAmount::OneStep => 1,
+            crate::std_termination::PositiveDescentAmount::AdditionalStep {
+                previous: p, ..
+            } => v1_rt::int_add(1, positive_descent_count(p.clone())),
         }
     })
 }
@@ -182,8 +191,8 @@ impl ProportionalDivisor {
 
 pub fn proportional_divisor_to_int(d: Rc<ProportionalDivisor>) -> i64 {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match (*d.clone()).clone() {
-        ProportionalDivisor::DivideByTwo => 2,
-        ProportionalDivisor::StrictlyLarger { inner: p, .. } => {
+        crate::std_termination::ProportionalDivisor::DivideByTwo => 2,
+        crate::std_termination::ProportionalDivisor::StrictlyLarger { inner: p, .. } => {
             v1_rt::int_add(1, proportional_divisor_to_int(p.clone()))
         }
     })

@@ -1,5 +1,11 @@
-//! The v2-native ROUTE's host harness (route authority: `v2.workflow.v2_native_route`),
-//! reached as `claim_executor --v2-native-route`.
+//! The v2-native ROUTE's host harness (route authority: `v2.workflow.v2_native_route`).
+//!
+//! HOW IT IS REACHED, both ways, named where each lives: as the stage0 operation
+//! `v2-native-route` (`cli_run/stage0_command.rs` `native_route`), which passes no pattern and so
+//! adjudicates the whole planned universe; and as `gunbc test <operand>` for an operand inside that
+//! universe (`target_invocation_host.rs` `run_native_test_route`), which carries the operand's own
+//! pattern. `claim_executor` has no `--v2-native-route` flag and never spawned this harness, so an
+//! earlier sentence naming that as the route's entry was false and is corrected rather than softened.
 //!
 //! IT IS NOT A REQUIRED LANE, and the prefixes below say so. The required-v2-native CI job was
 //! deleted by the 2026-09-11 operator ruling (#11003) because its wall did not fit the acceptance
@@ -45,6 +51,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+// The restored executable is written with `std::fs::write` (0644) and then made executable; the mode is
+// set via `Permissions::from_mode`, which the unix `PermissionsExt` trait provides. The seed compiler is a
+// unix program (this module already uses `std::os::unix` elsewhere).
+use std::os::unix::fs::PermissionsExt;
 
 /// THE FAULT-EXPERIMENT INPUT, joined to `gunbc.emitted_subject_build_gate`
 /// `native_fault_experiment_env_name` / `native_fault_experiment_skip_value` by
@@ -54,8 +64,9 @@ const FAULT_EXPERIMENT_SKIP_VALUE: &str = "skip_pull_request";
 
 /// THE PRODUCT-REUSE INPUT, joined to `gunbc.emitted_subject_build_gate`
 /// `native_product_reuse_env_name` / `native_product_reuse_fresh_value` by the same witness.
-/// `fresh` (operator ruling 2026-10-09: the required job "requires fresh emission/build of both
-/// retained products and refuses a restored final-product hit; ordinary Cargo reuse may remain")
+/// `fresh` (operator ruling 2026-10-09, whose standing for the required job was withdrawn by
+/// gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01: naming `fresh` still
+/// refuses to serve; the required job is no longer required to name it)
 /// means the native product store is NOT consulted for serving: the closure is emitted and built
 /// here, and a run that binds a store root while asking for `fresh` is REFUSED rather than served
 /// -- two inputs that contradict each other are a defect in the invocation, never a quiet miss.
@@ -250,9 +261,423 @@ struct EmittedPreparation {
     /// run can create it, so no peer can overwrite the crate, or the executable built into its target dir, between
     /// emission and every spawn.
     _probe_root: super::emitted_closure_compile_host::PrivateProbeRoot,
-    /// The emitted workspace this preparation built, or `None` for a restored product, which has
-    /// no workspace to judge (`run_runtime_calibration` refuses it).
+    /// The workspace the preparation's consumers judge: the one this run built (fresh), or the
+    /// producer's workspace this run wrote under the recorded closure identity (served restore);
+    /// `None` carries no workspace, and the identity- and calibration-owing operations refuse it.
     emitted_crate_dir: Option<PathBuf>,
+    /// THE FRESH/RESTORED DISTINCTION, made explicit (not inferred from `emitted_crate_dir`). A fresh
+    /// preparation is a product THIS run emitted and built; it owes no hit-evidence verification and the
+    /// usable-hit guard is never run on it. A restored preparation came from the native product cache; the
+    /// guard runs on it and nothing else. The required `fresh` route never restores, so it never runs it.
+    restored: bool,
+}
+
+// THE USABLE-HIT DECISION — THE SINGLE AUTHORITY, HOSTED IN RUST.
+//
+// The optional native product store lets a verified HIT stand in for the cargo BUILD and the
+// discriminating red (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01
+// withdrew the fresh rule). A serve is not a bare binary: this run writes the subject's emitted
+// inputs into its own private probe root and admits that workspace only under the closure identity
+// the manifest records beside the verified binary hash (`serve_workspace_verification`); the
+// `parse_compiler_identity` of a served preparation is derived from those served emitted inputs
+// through the same single derivation the fresh path uses (`parse_compiler_identity`). An
+// admitted serve therefore discharges both required entries' obligations; a serve whose closure
+// differs is counted once and falls to the cold path, and a preparation that carries no workspace
+// is refused by the identity- and calibration-owing operations.
+//
+// WHY THIS LIVES IN THE SEED AND NOWHERE ELSE. The seed is the bootstrap compiler; it cannot call a
+// v2-emitted function at runtime (chicken-and-egg), and adding an emitted module to the seed closure is
+// the two-generation regenerated-seed / behavioral-transport path. So the usable-hit rule is authored
+// once, here, in `native_lane_runner.rs`, and the two required entries (`run_v2_native_cli`,
+// `run_runtime_calibration`) consume it through exactly ONE surface — `native_hit_consumer_refusal` — and
+// nothing else (gunbc.design_argument::single_authority: one decision, one home).
+//
+// EXECUTION / RUNG, stated plainly. The executed red and green for this decision are Rust `#[test]`s
+// (`native_hit_evidence_tests`) that drive `native_hit_consumer_refusal` — the function the guards
+// actually call — including a PLANT that flips an evidence bit and shows a usable product turn red, so
+// the control is discriminating and no check is vacuous. They run LOCALLY (the seed's cargo suite); the
+// required lane does NOT run seed cargo tests (the declared drop
+// gunbc.rung_drop::v1_required_lanes_withdrawn), so these are a mitigation-rung control, NOT a gate, and
+// are NOT enrolled on any required route.
+//
+// WHAT THE REQUIRED LANE DOES, byte-unchanged. The required emit/build job passes
+// GUNBC_NATIVE_PRODUCT_REUSE=fresh (gunbc.emitted_subject_build_gate native_product_reuse_env_name): no
+// store is consulted, the preparation is fresh, so the identity is present and the workspace exists, and
+// at both call sites `native_hit_consumer_refusal` returns None — the `if let Some(..)` branch is not
+// entered, and the prepare/emit/build path is byte-unchanged. Enabling the optional cache in CI, deriving
+// a new identity from the binary, and building the shared provider are all out of scope here; the
+// optional hit path this governs is reached only when GUNBC_NATIVE_CACHE_ROOT is bound outside the
+// required lane.
+
+/// Which required entry is judging a restored native product. Named rather than a boolean so the two
+/// entries' distinct evidence debts cannot be collapsed by a reader, and a new consumer is added by a new
+/// arm here rather than a new flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeProductConsumer {
+    /// Publishes the gated parse-compiler identity (the live CLI door + verdict). A restored candidate
+    /// carries no identity this run can establish, so it refuses one and requests fresh.
+    CliProduct,
+    /// Runs the calibration suite against the workspace it built. A restored candidate has no workspace,
+    /// so it refuses one and requests fresh.
+    SelfHostCalibration,
+    /// Runs the emitted program to consume its emitted results (e.g. `run_v2_native_cli_emit`). It owes
+    /// only a present, executable binary — which the restore serves verified — so a restored candidate is
+    /// usable. Bound to the consuming OPERATION, not the entry.
+    NativeProgramRun,
+}
+
+/// The consumer's name in a refusal. An ordinary helper function, not an inherent method: the seed-growth
+/// host observation (`rust_item_host_observation.dag`) classifies inherent `impl` methods as uncitable
+/// declarations, so the words the controls assert are named by citable free functions (P2).
+fn native_product_consumer_word(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => "cli_product",
+        NativeProductConsumer::SelfHostCalibration => "self_host_calibration",
+        NativeProductConsumer::NativeProgramRun => "native_program_run",
+    }
+}
+
+/// The cause word this entry's refusal carries. The CLI entry's refusal is new; the self-host entry keeps
+/// the cause word the seam and the runtime-calibration seed-growth receipt already name. An ordinary helper
+/// function, not an inherent method (see `native_product_consumer_word`).
+fn native_product_consumer_refusal_cause(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => "NativeProductHitLacksEvidence",
+        NativeProductConsumer::SelfHostCalibration => "RuntimeCalibrationSuiteNotRun",
+        NativeProductConsumer::NativeProgramRun => "NativeProductHitLacksExecutable",
+    }
+}
+
+// THE MISSING-EVIDENCE WORDS. Naming them (rather than inlining at each branch) lets the controls assert
+// exactly WHICH gap a refusal must name.
+const NATIVE_HIT_MISSING_BINARY: &str = "binary_absent";
+const NATIVE_HIT_MISSING_PARSE_IDENTITY: &str =
+    "parse_compiler_identity_absent_from_emitted_inputs";
+const NATIVE_HIT_MISSING_IDENTITY_UNBOUND: &str = "original_identity_not_bound_to_this_binary";
+const NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE: &str = "calibration_evidence_absent";
+
+// THE LIVE CHECKS THAT ALWAYS REMAIN, per entry. A usable hit stands in for emit + build + the
+// discriminating red ONLY; it never stands in for the live gate / calibration a matching product runs
+// against the executable.
+const NATIVE_HIT_LIVE_CHECK_CLI: &str = "cli_door_live_gate";
+const NATIVE_HIT_LIVE_CHECK_SELF_HOST: &str = "runtime_calibration_suite";
+const NATIVE_HIT_LIVE_CHECK_PROGRAM: &str = "native_program_spawn";
+
+/// The verified evidence a restored product carries, computed by `native_hit_product_from_preparation` from
+/// the manifest-bound field the restore installed — never from supplied booleans. The controls build the SAME
+/// `EmittedPreparation` from a real restored binary plus a real manifest-carried identity and drive the very
+/// same `native_hit_consumer_refusal`, so a swapped identity is refused on the production path
+/// (gunbc.design_argument::witness_one_interface).
+#[derive(Debug, Clone, Copy)]
+pub struct NativeHitProduct {
+    pub binary_present: bool,
+    pub parse_compiler_identity_present: bool,
+    pub original_identity_bound_to_binary: bool,
+}
+
+/// The typed outcome of the usable-hit decision. `missing` carries WHICH evidence was absent, so a reader
+/// of a refusal sees the gap the consumer must act on rather than a flattened Bool — the same flattening
+/// this file's `SelfHostHeld::door_refusal_reason` annotation warns against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NativeHitVerdict {
+    UsableNativeHit {
+        consumer: NativeProductConsumer,
+    },
+    FreshProductionRequired {
+        consumer: NativeProductConsumer,
+        missing: &'static str,
+    },
+}
+
+/// The one missing-evidence word for a consumer over a product, or `None` when the hit carries everything
+/// that consumer verifies. Ordered so the most basic absence names first (no binary, then no identity,
+/// then an identity not bound to this binary): a product with no executable has neither an identity nor a
+/// workspace to speak of, and naming a finer gap over it would describe a fact that cannot hold anyway.
+fn native_hit_missing_evidence(
+    consumer: NativeProductConsumer,
+    product: &NativeHitProduct,
+) -> Option<&'static str> {
+    match consumer {
+        NativeProductConsumer::CliProduct => {
+            if !product.binary_present {
+                Some(NATIVE_HIT_MISSING_BINARY)
+            } else if !product.parse_compiler_identity_present {
+                Some(NATIVE_HIT_MISSING_PARSE_IDENTITY)
+            } else if !product.original_identity_bound_to_binary {
+                Some(NATIVE_HIT_MISSING_IDENTITY_UNBOUND)
+            } else {
+                None
+            }
+        }
+        NativeProductConsumer::SelfHostCalibration => {
+            if !product.binary_present {
+                Some(NATIVE_HIT_MISSING_BINARY)
+            } else if !product.original_identity_bound_to_binary {
+                // The self-host entry's calibration evidence is that it RAN the suite against the workspace
+                // it built; a restored candidate has no workspace and carries no binary-bound calibration
+                // evidence, so there is nothing to admit and the entry requests fresh production. The suite is
+                // a fresh-only action, so this arm is the only self-host gap a restored candidate can have.
+                Some(NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE)
+            } else {
+                None
+            }
+        }
+        NativeProductConsumer::NativeProgramRun => {
+            // The emit-only / program-running operation owes only a present executable binary — it consumes
+            // the emitted results of running the program, and publishes no parse identity. The restore serves
+            // the verified, executable bytes, so a restored candidate satisfies it; the only gap is no binary.
+            if !product.binary_present {
+                Some(NATIVE_HIT_MISSING_BINARY)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The decision as a value. The guard below and the controls both read this one definition.
+fn native_hit_verdict(
+    consumer: NativeProductConsumer,
+    product: &NativeHitProduct,
+) -> NativeHitVerdict {
+    match native_hit_missing_evidence(consumer, product) {
+        None => NativeHitVerdict::UsableNativeHit { consumer },
+        Some(missing) => NativeHitVerdict::FreshProductionRequired { consumer, missing },
+    }
+}
+
+/// The live check that always remains for an entry, named so the rule "a hit may replace production but
+/// never the live observation for a matching product" has one home.
+fn native_hit_live_check_remains(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => NATIVE_HIT_LIVE_CHECK_CLI,
+        NativeProductConsumer::SelfHostCalibration => NATIVE_HIT_LIVE_CHECK_SELF_HOST,
+        NativeProductConsumer::NativeProgramRun => NATIVE_HIT_LIVE_CHECK_PROGRAM,
+    }
+}
+
+/// THE EXACT COLD FALLBACK a consumer issues when its hit lacks evidence, in one place so both entries
+/// refuse the affected hit with the same shape: the entry's cause word, the missing word, the live check a
+/// matching product always runs, and the ACTUAL cold fallback — the typed `FreshProductionRequired` is
+/// carried to the consumer, which does not use the restored hit and instead requires this run to produce
+/// the product fresh.
+///
+/// WHY NOT "set {PRODUCT_REUSE_ENV}={PRODUCT_REUSE_FRESH_VALUE}". A guard refusal is reached ONLY over a
+/// restored product, which exists only when `GUNBC_NATIVE_CACHE_ROOT` binds a store; advising `fresh` while
+/// a root is bound names a combination the preparation itself refuses (`NativeProductReuseRefused`, above).
+/// The real cold fallback the preparation already implements is a store MISS or a refused entry — then the
+/// store is not served and THIS run emits and builds the product itself. So the advice is to fall to that
+/// path: unbind the native product store (or let the entry MISS) so the product is produced fresh.
+fn native_hit_fresh_production_refusal(consumer: NativeProductConsumer, missing: &str) -> String {
+    format!(
+        "V2-NATIVE REFUSAL cause={} consumer={} missing={} — a restored native product carries the \
+         executable but not the verified evidence {} owes; {} always runs against the executable for a \
+         matching product, so this entry requires a fresh product. The run does not use the restored hit; \
+         fall to the cold path the preparation already implements — a store MISS or refused entry, reached \
+         by unbinding GUNBC_NATIVE_CACHE_ROOT — where THIS run emits and builds {PRODUCT_REUSE_FRESH_VALUE} \
+         itself ({PRODUCT_REUSE_ENV}={PRODUCT_REUSE_FRESH_VALUE} is the cold path only when no store root is \
+         bound; with a root bound the preparation refuses that combination) rather than a restored hit",
+        native_product_consumer_refusal_cause(consumer),
+        native_product_consumer_word(consumer),
+        missing,
+        native_product_consumer_word(consumer),
+        native_hit_live_check_remains(consumer),
+    )
+}
+
+/// THE SINGLE PRODUCTION SURFACE. Both required entries call THIS and nothing else: given the evidence
+/// this run's preparation holds for the named consumer, it returns `Some(cold-fallback refusal)` when the
+/// hit lacks evidence that entry owes — directing fresh production — and `None` when the hit is usable and
+/// the entry proceeds to its live gate / calibration. The executed red and green drive this function, so
+/// the control and production share one code path (gunbc.design_argument::witness_one_interface).
+///
+/// On the required `fresh` run both entries pass a fully evidenced preparation here and it returns None,
+/// so the `if let Some(..)` branch at each call site is not entered.
+fn native_hit_consumer_refusal(
+    consumer: NativeProductConsumer,
+    product: &NativeHitProduct,
+) -> Option<String> {
+    match native_hit_verdict(consumer, product) {
+        NativeHitVerdict::UsableNativeHit { .. } => None,
+        NativeHitVerdict::FreshProductionRequired { consumer, missing } => {
+            Some(native_hit_fresh_production_refusal(consumer, missing))
+        }
+    }
+}
+
+// WHY AN ADMITTED SERVE DISCHARGES THE IDENTITY/WORKSPACE OBLIGATIONS FOR BOTH REQUIRED OPERATIONS,
+// AND WHAT STILL SEPARATES THE CONSUMERS.
+//
+// (Named again in the seed-growth row `gunbc.native_hit_evidence_seed_growth`.)
+//
+// A served product is not a bare binary: this run wrote the emitted inputs, `serve_workspace_verification`
+// admitted that workspace under the closure identity the manifest records beside the verified binary hash,
+// and the parse identity is this run's own derivation from those served inputs. Whether a preparation is
+// usable is still decided per CONSUMING OPERATION, not per entry — read off the preparation's evidence:
+//
+// * CLI PRODUCT (publishes the gated parse-compiler identity). It owes the ORIGINAL PARSE-COMPILER IDENTITY,
+//   which `parse_compiler_identity` derives from THIS run's own EMITTED Rust of the parse-compiler
+//   modules (+ the runtime crate + rustc). A served preparation carries exactly that: the identity is
+//   computed by THIS run from the emitted inputs IT wrote, under the closure identity the manifest records —
+//   never a manifest-carried identity to trust (a carried claim has no recomputable value to bind to, since
+//   `derive_key` never includes the EMITTED Rust the identity hashes). An admitted serve therefore publishes
+//   the gated verdict; a preparation with no derivation is refused.
+//
+// * SELF-HOST CALIBRATION. Its evidence is that it RAN the calibration suite AGAINST THE WORKSPACE IT BUILT;
+//   a served preparation carries the workspace this run wrote under the admitted closure identity
+//   (`emitted_crate_dir` is Some), so the suite runs live against it. A preparation with no workspace is
+//   refused.
+//
+// * NATIVE PROGRAM RUN (emit-only). It consumes the emitted results of RUNNING the program and publishes no
+//   parse identity, so a verified, executable binary is enough — a restored candidate is usable. This is why
+//   the decision is bound to the OPERATION: a restored CLI candidate must not stand in for the CLI product's
+//   gated verdict, yet must still serve `run_v2_native_cli_emit`.
+//
+// CONSEQUENCE FOR THE REQUIRED LANE (byte-unchanged). A FRESH preparation carries this run's own identity and
+// workspace, so every operation's decision returns None and the prepare/emit/build path is untouched; the
+// required `fresh` route also never restores.
+
+/// The evidence a preparation carries for the named consumer, read from the preparation's REAL state — never
+/// from supplied booleans. A fresh preparation carries this run's own parse identity (non-empty) and built
+/// workspace (`emitted_crate_dir`), so every operation admits it; an ADMITTED serve carries both as well —
+/// the identity derived by this run from the served emitted inputs — and a preparation missing either (a
+/// bare binary that reached no serve admission) is refused by the identity-/workspace-owing operations while
+/// the emit-only operation admits it. The controls build a REAL `EmittedPreparation` (a real executable on disk in a real private probe root)
+/// and drive the very same `native_hit_consumer_refusal` the consumers call, so the verdict is decided on the
+/// production path (gunbc.design_argument::witness_one_interface).
+fn native_hit_product_from_preparation(
+    prepared: &EmittedPreparation,
+    consumer: NativeProductConsumer,
+) -> NativeHitProduct {
+    let binary_present = prepared.binary_path.is_file();
+    match consumer {
+        // The CLI-product operation owes the parse-compiler identity. A fresh preparation holds this run's own
+        // identity (derived from its emitted inputs, bound to the binary it built); a restored preparation
+        // carries an empty identity (the restore publishes none), so it is neither present nor bound.
+        NativeProductConsumer::CliProduct => {
+            let identity_present = !prepared.parse_compiler_identity.is_empty();
+            NativeHitProduct {
+                binary_present,
+                parse_compiler_identity_present: identity_present,
+                original_identity_bound_to_binary: identity_present,
+            }
+        }
+        // The self-host operation's evidence is the workspace IT BUILT, against which it ran the calibration
+        // suite. Only a fresh preparation has that workspace; a restored product has none, so it carries no
+        // binary-bound calibration evidence.
+        NativeProductConsumer::SelfHostCalibration => NativeHitProduct {
+            binary_present,
+            parse_compiler_identity_present: true,
+            original_identity_bound_to_binary: prepared.emitted_crate_dir.is_some(),
+        },
+        // The emit-only / program-run operation owes only a present, executable binary, which the restore
+        // serves verified — so a restored candidate satisfies it.
+        NativeProductConsumer::NativeProgramRun => NativeHitProduct {
+            binary_present,
+            parse_compiler_identity_present: true,
+            original_identity_bound_to_binary: true,
+        },
+    }
+}
+
+/// THE CLI-PRODUCT USABLE-HIT DECISION, called by the ONE operation that publishes the parse identity
+/// (`run_v2_native_cli`), BEFORE the live door runs and before `write_parse_verdict_github_outputs`. A
+/// `Some(refusal)` means the restored candidate carries no verifiable identity: it is not used, the identity is
+/// never published, and the run falls back to fresh production. A fresh preparation carries this run's own
+/// identity, so it returns None and the live door runs. The controls drive this exact function over a real
+/// `EmittedPreparation` (a real executable on disk in a real private probe root), so the decision a test sees is
+/// the decision the publishing consumer makes (gunbc.design_argument::witness_one_interface).
+fn cli_product_hit_refusal(prepared: &EmittedPreparation) -> Option<String> {
+    // THE GUARD RUNS ONLY ON A RESTORED CANDIDATE. A fresh preparation is a product this run emitted and
+    // built; it carries its own real parse identity and is never a substitution, so it owes no hit-evidence
+    // verification and must not even be stat'd here (the required `fresh` route is untouched, mirroring the
+    // `prepared.restored` gate `run_runtime_calibration` already has).
+    if !prepared.restored {
+        return None;
+    }
+    let product = native_hit_product_from_preparation(prepared, NativeProductConsumer::CliProduct);
+    native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &product)
+}
+
+/// THE EMIT-ONLY / PROGRAM-RUN USABLE-HIT DECISION, called by the operations that RUN the emitted program to
+/// consume its emitted results (`run_v2_native_cli_emit`) and publish no parse identity. A restored candidate
+/// serves this operation — its decision returns None — while the same preparation the CLI-product operation
+/// refuses is admitted here. Bound to the consuming OPERATION, not the entry.
+fn native_program_hit_refusal(prepared: &EmittedPreparation) -> Option<String> {
+    // THE GUARD RUNS ONLY ON A RESTORED CANDIDATE (see `cli_product_hit_refusal`). A fresh preparation has a
+    // binary this run built and is always usable, so it is never stat'd here.
+    if !prepared.restored {
+        return None;
+    }
+    let product =
+        native_hit_product_from_preparation(prepared, NativeProductConsumer::NativeProgramRun);
+    native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &product)
+}
+
+/// WRITE A VERIFIED RESTORED EXECUTABLE AND MAKE IT EXECUTABLE. `std::fs::write` creates a 0644 file — the
+/// executable bit is lost and a later `Command::spawn` fails with EACCES, which is exactly what broke restored
+/// native claim and serve programs. A native product is meant to be run, so the mode is set explicitly here.
+/// The restore calls this with the bytes `lookup` verified against the manifest, and the executed controls drive
+/// this exact function and then SPAWN the result, so the control and production share the install path
+/// (gunbc.design_argument::witness_one_interface).
+fn install_restored_executable(verified_bytes: &[u8], binary_path: &Path) -> Result<(), String> {
+    if let Some(parent) = binary_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "V2-NATIVE REFUSAL cause=NativeProductNotRestored — mkdir {}: {e}",
+                parent.display()
+            )
+        })?;
+    }
+    std::fs::write(binary_path, verified_bytes).map_err(|e| {
+        format!(
+            "V2-NATIVE REFUSAL cause=NativeProductNotRestored — write {}: {e}",
+            binary_path.display()
+        )
+    })?;
+    std::fs::set_permissions(binary_path, std::fs::Permissions::from_mode(0o755)).map_err(|e| {
+        format!(
+            "V2-NATIVE REFUSAL cause=NativeProductNotExecutable — chmod {}: {e}",
+            binary_path.display()
+        )
+    })?;
+    Ok(())
+}
+
+/// ADMIT AND INSTALL ONE VERIFIED SERVE: install first, and count the hit only once the
+/// executable is on disk and runnable — an entry whose install failed was never served, so
+/// counting it as a hit would credit the store with a product the run could not execute. An
+/// install failure is counted exactly once with the installer's own cause, leaving the entry
+/// standing for the writer. The production restore and the unit controls share this function
+/// (gunbc.design_argument::witness_one_interface).
+fn admit_restored_serve(
+    root: &Path,
+    entry: &str,
+    key: &super::native_product_cache::ProductKey,
+    manifest: &super::native_product_cache::Manifest,
+    verified_bytes: &[u8],
+    binary_path: &Path,
+) -> Result<(), String> {
+    if let Err(cause) = install_restored_executable(verified_bytes, binary_path) {
+        super::native_product_cache::record_outcome(
+            root,
+            entry,
+            key,
+            "refused",
+            Some(&cause),
+            None,
+        );
+        return Err(cause);
+    }
+    super::native_product_cache::record_outcome(
+        root,
+        entry,
+        key,
+        "hit",
+        None,
+        Some(&manifest.seed_sha256),
+    );
+    Ok(())
 }
 
 /// The emitted compiler's build as the receipt records it — mirror of
@@ -464,152 +889,364 @@ fn prepare_emitted_compiler_for_entry(
         entry,
         true,
         crate::v1_compiler_artifact::RenderTarget::Rust,
+        // BOTH NATIVE ENTRIES (self-host and v2-native-cli) are emitted HERE and realized as their
+        // partitioned Cargo workspace through `write_probe_crate` -> `write_emitted_workspace`. That
+        // route supersedes the standalone crate root and population manifest by path
+        // (v1.compiler.emitted_workspace emitted_file_placement PlacedSuperseded), so the request
+        // states WorkspaceFinalFiles and the emitter renders each final file once, where it is
+        // consumed (gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards).
+        crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
-    let prepared = super::emission::prepare(&request, super::IndexResidency::SharedProcessPool)
-        .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
-    let product_key = store
-        .as_ref()
-        .map(|_| {
-            super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
-        })
-        .transpose()?;
-    if let (Some(root), Some(key)) = (&store, &product_key) {
-        let mut looked = super::native_product_cache::lookup(root, key);
-        let mut restore_miss: Option<&'static str> = None;
-        if matches!(looked, super::native_product_cache::Lookup::Miss) {
-            match super::native_product_cache::restore_from_shared_store(
-                source_roots,
-                root,
-                key,
-                &workspace,
+    // An entry with a complete, still-current read set can try its product
+    // before resolving. Missing evidence and all fresh runs use the cold route.
+    let build_location = super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+    std::fs::create_dir_all(&build_location).map_err(|e| {
+        PreparationRefusal::from(format!(
+            "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
+        ))
+    })?;
+    let early = store.as_ref().and_then(|root| {
+        super::native_product_cache::probe_entry(
+            root,
+            &workspace,
+            &build_location,
+            source_roots,
+            entry,
+        )
+    });
+    let prepare = || {
+        let resolve =
+            || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
+        let (prepared, reads) = if store.is_some()
+            && super::native_product_cache::event_may_publish(
+                std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
             ) {
-                super::native_product_cache::RestoreOutcome::Restored => eprintln!(
-                    "v2-native-route: native product SHARED-RESTORED key={}",
-                    key.digest
-                ),
-                super::native_product_cache::RestoreOutcome::Unavailable { cause, detail } => {
-                    eprintln!(
+            let (result, reads) = super::demand_acquire::with_read_facts(resolve);
+            (result, Some(reads))
+        } else {
+            (resolve(), None)
+        };
+        let prepared = prepared
+            .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
+        let key = store
+            .as_ref()
+            .map(|_| {
+                super::native_product_cache::derive_key(
+                    &prepared.sources,
+                    entry,
+                    &workspace,
+                    &build_location,
+                )
+                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
+            })
+            .transpose()?;
+        let inputs = match (&store, &key, reads) {
+            (Some(root), Some(key), Some(reads)) => {
+                super::native_product_cache::capture_entry_inputs(
+                    root,
+                    &workspace,
+                    source_roots,
+                    entry,
+                    key,
+                    &prepared,
+                    &reads,
+                )
+            }
+            _ => None,
+        };
+        // Even a product with no local emission must supply the current workspace.
+        // Emit at most once and retain this run for a cold build after any refusal.
+        eprintln!("v2-native-route: emitting {entry} (seed, in-process)");
+        let run = prepared.emit();
+        match &run.disposition {
+            super::CompileDisposition::Completed { .. } => {}
+            super::CompileDisposition::Refused { phase, cause }
+            | super::CompileDisposition::NotExecuted {
+                earlier_phase: phase,
+                cause,
+            } => {
+                return Err(PreparationRefusal::emission(phase, cause));
+            }
+        }
+        let inputs =
+            inputs.and_then(|i| super::native_product_cache::capture_entry_emission(i, &run));
+        Ok::<_, PreparationRefusal>((run, key, inputs))
+    };
+    let prepared_once = if early.is_none() {
+        Some(prepare()?)
+    } else {
+        None
+    };
+    let lookup_key = early
+        .as_ref()
+        .map(|probe| &probe.key)
+        .or_else(|| prepared_once.as_ref().and_then(|(_, key, _)| key.as_ref()));
+    // A labeled block so an INCOMPATIBLE Hit can fall through to the cold-production path
+    // below -- the same route a miss takes -- instead of refusing the preparation.
+    'product: {
+        if let (Some(root), Some(key)) = (&store, lookup_key) {
+            let mut looked = super::native_product_cache::lookup(root, key);
+            let mut restore_miss: Option<&'static str> = None;
+            if matches!(looked, super::native_product_cache::Lookup::Miss) {
+                match super::native_product_cache::restore_from_shared_store(
+                    source_roots,
+                    root,
+                    key,
+                    &workspace,
+                ) {
+                    super::native_product_cache::RestoreOutcome::Restored => eprintln!(
+                        "v2-native-route: native product SHARED-RESTORED key={}",
+                        key.digest
+                    ),
+                    super::native_product_cache::RestoreOutcome::Unavailable { cause, detail } => {
+                        eprintln!(
                         "v2-native-route: native product NativeProductRestoreUnavailable cause={cause} key={} — {detail}; counted as a MISS, building cold",
                         key.digest
                     );
-                    restore_miss = Some(cause);
+                        restore_miss = Some(cause);
+                    }
                 }
+                looked = super::native_product_cache::lookup(root, key);
             }
-            looked = super::native_product_cache::lookup(root, key);
-        }
-        // ONE structured record per preparation: the final outcome and, for a miss, the restore cause.
-        match &looked {
-            super::native_product_cache::Lookup::Hit { .. } => {
-                super::native_product_cache::record_outcome(root, entry, key, "hit", None)
-            }
-            super::native_product_cache::Lookup::Miss => {
-                super::native_product_cache::record_outcome(root, entry, key, "miss", restore_miss)
-            }
-            super::native_product_cache::Lookup::Refused { cause } => {
-                super::native_product_cache::record_outcome(
-                    root,
-                    entry,
-                    key,
-                    "refused",
-                    Some(cause),
-                )
-            }
-        }
-        match looked {
-            super::native_product_cache::Lookup::Hit {
-                executable,
-                manifest,
-            } => {
-                let binary_path = probe_root.target_dir().join("release").join(
-                    super::emitted_closure_compile_host::probe_package_name(entry),
-                );
-                std::fs::create_dir_all(binary_path.parent().unwrap_or(Path::new(".")))
-                    .and_then(|_| std::fs::copy(&executable, &binary_path).map(|_| ()))
-                    .map_err(|e| {
-                        format!("V2-NATIVE REFUSAL cause=NativeProductNotRestored — {e}")
-                    })?;
-                let binary_identity = sha256_file(&binary_path)?;
-                if binary_identity != manifest.binary_sha256 {
-                    return Err(PreparationRefusal::from(format!(
-                        "V2-NATIVE REFUSAL cause=NativeProductRestoredDifferently — restored \
-                         {binary_identity}, manifest records {}",
-                        manifest.binary_sha256
-                    )));
-                }
-                // THE ORACLE COMPILER IS THIS HOST'S, NOT THE PRODUCER'S. `manifest.compiler_path`
-                // names the executable on the host that built the product; a shared-store restore
-                // carries it to a host where it does not exist. Resolve this host's compiler and
-                // require it to be the toolchain the manifest records -- a different identity is a
-                // refusal, never a silent substitution of another compiler as the oracle.
-                let (local_compiler, local_identity) =
-                    super::emitted_closure_compile_host::resolve_local_compiler(
-                        &super::process_workspace_root(),
+            // ONE structured record per preparation: the final outcome and, for a miss, the restore cause.
+            match &looked {
+                // The hit outcome is NOT counted here: compatibility must settle first (the serve
+                // path below counts exactly one final outcome for a Hit entry).
+                super::native_product_cache::Lookup::Hit { .. } => {}
+                super::native_product_cache::Lookup::Miss => {
+                    super::native_product_cache::record_outcome(
+                        root,
+                        entry,
+                        key,
+                        "miss",
+                        restore_miss,
+                        None,
                     )
-                    .map_err(|cause| {
-                        format!("V2-NATIVE REFUSAL cause=NativeProductCompilerUnresolved — {cause}")
-                    })?;
-                if local_identity != manifest.rustc_identity {
-                    return Err(PreparationRefusal::from(format!(
-                        "V2-NATIVE REFUSAL cause=NativeProductToolchainDiffers — this host's \
-                         compiler {local_compiler} is `{local_identity}`, the product was built \
-                         by `{}`",
-                        manifest.rustc_identity
-                    )));
                 }
-                let seed_identity = sha256_file(&std::env::current_exe().map_err(|e| {
-                    format!("V2-NATIVE REFUSAL cause=SeedIdentityUnreadable — current_exe: {e}")
-                })?)?;
-                eprintln!(
-                    "v2-native-route: native product HIT entry={entry} key={} axes={:?} \
-                     binary_sha256={binary_identity} — reconcile, emit, build and red skipped",
-                    key.digest, key.axes
-                );
-                // THE GATED PARSE-COMPILER IDENTITY NEEDS EMITTED RUST. A product HIT has the
-                // binary and not the per-module .rs, so it must not write `.parse_compiler_identity`
-                // under a second preimage (source + binary sha). The required job is always fresh.
-                return Ok(EmittedPreparation {
-                    binary_path,
-                    binary_identity,
-                    closure_identity: manifest.closure_identity,
-                    parse_compiler_identity: String::new(),
-                    seed_identity,
-                    build: EmittedBuildObserved {
-                        cargo_argv: manifest.cargo_argv,
-                        rustflags: manifest.rustflags,
-                        compiler_path: local_compiler,
-                        rustc_identity: manifest.rustc_identity,
-                        exit_status: manifest.exit_status,
-                        warning_count: manifest.warning_count,
-                        warning_headers: manifest.warning_headers,
-                    },
-                    _probe_root: probe_root,
-                    emitted_crate_dir: None,
-                });
+                super::native_product_cache::Lookup::Refused { cause } => {
+                    super::native_product_cache::record_outcome(
+                        root,
+                        entry,
+                        key,
+                        "refused",
+                        Some(cause),
+                        None,
+                    )
+                }
             }
-            super::native_product_cache::Lookup::Refused { cause } => eprintln!(
-                "v2-native-route: native product REFUSED entry={entry} key={} cause={cause} — \
+            match looked {
+                super::native_product_cache::Lookup::Hit {
+                    executable: _,
+                    verified_bytes,
+                    manifest,
+                } => {
+                    let binary_path = probe_root.target_dir().join("release").join(
+                        super::emitted_closure_compile_host::probe_package_name(entry),
+                    );
+                    // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE. `lookup` read and hashed the
+                    // store's executable ONCE and returned the bytes proven to hash to `manifest.binary_sha256`;
+                    // the restore never re-reads or re-hashes the store, so the bytes this run runs are the
+                    // verified bytes (one hash over the whole path, no re-open of the file). The parent directory
+                    // and the executable mode are the installer's job — `install_restored_executable` creates the
+                    // parent and chmods (the executed controls drive that same function and spawn the result), so
+                    // the caller does not duplicate the mkdir.
+                    // THE ORACLE COMPILER IS THIS HOST'S, NOT THE PRODUCER'S, and compatibility
+                    // SETTLES BEFORE ANY OUTCOME IS RECORDED OR ANY BYTE IS INSTALLED: resolve this
+                    // host's compiler and require it to be the toolchain the manifest records. An
+                    // incompatible entry is counted exactly once with its key and cause, is NEVER
+                    // installed and NEVER deleted -- a same-key rustc mismatch proves reader-side
+                    // drift or observation divergence, not an entry no other host can use, and
+                    // deleting shared-store entries is the writer's standing, not the reader's
+                    // (gunbc.native_product_shared_store) -- and the run falls through to the
+                    // cold-production path, the same route a miss takes.
+                    let (local_compiler, local_identity) =
+                        match super::emitted_closure_compile_host::resolve_local_compiler(
+                            &super::process_workspace_root(),
+                        ) {
+                            Ok(pair) => pair,
+                            Err(cause) => {
+                                // A host that cannot name its own compiler has proven nothing about
+                                // the entry: count once, build cold, leave the entry standing.
+                                super::native_product_cache::record_outcome(
+                                    root,
+                                    entry,
+                                    key,
+                                    "refused",
+                                    Some(&format!(
+                                        "cause=NativeProductCompilerUnresolved — {cause}"
+                                    )),
+                                    None,
+                                );
+                                break 'product;
+                            }
+                        };
+                    if let Err(cause) = super::native_product_cache::serve_identity_verification(
+                        &manifest,
+                        &local_compiler,
+                        &local_identity,
+                    ) {
+                        super::native_product_cache::record_outcome(
+                            root,
+                            entry,
+                            key,
+                            "refused",
+                            Some(&cause),
+                            None,
+                        );
+                        break 'product;
+                    }
+                    // THE SERVE WRITES THE PRODUCER'S WORKSPACE, AND IT IS ADMITTED ONLY UNDER THE
+                    // RECORDED CLOSURE IDENTITY. The workspace this run wrote from its own emission
+                    // must hash (relative paths + bytes, `emitted_closure_identity`) to the value the
+                    // manifest records beside the verified binary hash. A mismatch means this host's
+                    // emitted view diverges from the producer's: count exactly once with the cause,
+                    // leave the entry standing (deletion is the writer's standing), and fall to the
+                    // cold path -- the consumers never see a foreign workspace.
+                    // Use the ordinary writer in both cases. An earlier verified
+                    // emission supplies its input files, edges and crate declarations,
+                    // never a previously built directory or a carried parse identity.
+                    let emitted = if let Some(probe) = &early {
+                        let snapshot = &probe.emission;
+                        match super::emitted_closure_compile_host::write_probe_crate_files(
+                            &snapshot.files,
+                            &snapshot.edges,
+                            &snapshot.crates,
+                            &probe_root,
+                            entry,
+                        ) {
+                            Ok(emitted) => emitted,
+                            Err(cause) => {
+                                super::native_product_cache::record_outcome(
+                                    root,
+                                    entry,
+                                    key,
+                                    "refused",
+                                    Some(&cause),
+                                    None,
+                                );
+                                break 'product;
+                            }
+                        }
+                    } else {
+                        let (run, _, _) = prepared_once
+                            .as_ref()
+                            .expect("an ordinary lookup has its emission");
+                        super::emitted_closure_compile_host::write_probe_crate(
+                            run,
+                            &probe_root,
+                            entry,
+                        )
+                        .map_err(|cause| {
+                            format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}")
+                        })?
+                    };
+                    let served_closure =
+                        emitted_closure_identity(&emitted).map_err(PreparationRefusal::from)?;
+                    if let Err(cause) = super::native_product_cache::serve_workspace_verification(
+                        &manifest,
+                        &served_closure,
+                    ) {
+                        super::native_product_cache::record_outcome(
+                            root,
+                            entry,
+                            key,
+                            "refused",
+                            Some(&cause),
+                            None,
+                        );
+                        break 'product;
+                    }
+                    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
+                        parse_compiler_identity(
+                            source_roots,
+                            &workspace,
+                            &emitted,
+                            &manifest.rustc_identity,
+                        )
+                        .map_err(PreparationRefusal::from)?
+                    } else {
+                        String::new()
+                    };
+                    // INSTALL AND COUNT IN THAT ORDER: compatibility settled against this host AND
+                    // the workspace admitted under the recorded closure; then the executable lands,
+                    // and only then the hit is counted. The producer's recorded seed rides on the
+                    // receipt as builder PROVENANCE; the reader is the hit-rate audit reading
+                    // `receipt.jsonl`, and the seed never gates admission. An install failure is
+                    // counted once with the installer's cause and this run falls to the cold path.
+                    // The bytes are exactly those `lookup` verified against `manifest.binary_sha256`;
+                    // nothing re-hashes, so the executed binary's content identity is that value.
+                    if admit_restored_serve(
+                        root,
+                        entry,
+                        key,
+                        &manifest,
+                        &verified_bytes,
+                        &binary_path,
+                    )
+                    .is_err()
+                    {
+                        break 'product;
+                    }
+                    if let Some(probe) = &early {
+                        super::demand_acquire::read_set_replay(&probe.reads);
+                        eprintln!("v2-native-route: verified entry before resolution entry={entry} key={}", key.digest);
+                    }
+                    let seed_identity = std::env::current_exe()
+                        .ok()
+                        .and_then(|exe| sha256_file(&exe).ok())
+                        .unwrap_or_else(|| "unobserved".to_string());
+                    let binary_identity = manifest.binary_sha256.clone();
+                    // THE SERVE CARRIES REAL EVIDENCE: the workspace this run wrote under the admitted
+                    // closure identity, and the parse-compiler identity derived from those served emitted
+                    // inputs through the fresh path's single derivation. NO usable-hit decision is made
+                    // HERE: the restore serves the verified bytes AND the admitted workspace to EVERY
+                    // consumer; the consuming OPERATION decides with `native_hit_consumer_refusal`, which
+                    // reads the evidence off the preparation.
+                    let restored = EmittedPreparation {
+                        binary_path,
+                        binary_identity,
+                        closure_identity: manifest.closure_identity,
+                        parse_compiler_identity,
+                        seed_identity,
+                        build: EmittedBuildObserved {
+                            cargo_argv: manifest.cargo_argv,
+                            rustflags: manifest.rustflags,
+                            compiler_path: local_compiler,
+                            rustc_identity: manifest.rustc_identity,
+                            exit_status: manifest.exit_status,
+                            warning_count: manifest.warning_count,
+                            warning_headers: manifest.warning_headers,
+                        },
+                        _probe_root: probe_root,
+                        emitted_crate_dir: Some(emitted.root),
+                        restored: true,
+                    };
+                    eprintln!(
+                        "v2-native-route: native product RESTORED entry={entry} key={} axes={:?}",
+                        key.digest, key.axes
+                    );
+                    return Ok(restored);
+                }
+                super::native_product_cache::Lookup::Refused { cause } => eprintln!(
+                    "v2-native-route: native product REFUSED entry={entry} key={} cause={cause} — \
                  entry left in place, rebuilding",
-                key.digest
-            ),
-            super::native_product_cache::Lookup::Miss => eprintln!(
-                "v2-native-route: native product MISS entry={entry} key={} axes={:?}",
-                key.digest, key.axes
-            ),
+                    key.digest
+                ),
+                super::native_product_cache::Lookup::Miss => eprintln!(
+                    "v2-native-route: native product MISS entry={entry} key={} axes={:?}",
+                    key.digest, key.axes
+                ),
+            }
         }
     }
-    eprintln!("v2-native-route: emitting {entry} (seed, in-process)");
-    let run = prepared.emit();
-    match &run.disposition {
-        super::CompileDisposition::Completed { .. } => {}
-        super::CompileDisposition::Refused { phase, cause }
-        | super::CompileDisposition::NotExecuted {
-            earlier_phase: phase,
-            cause,
-        } => {
-            return Err(PreparationRefusal::emission(phase, cause));
-        }
-    }
+    drop(early);
+    eprintln!("v2-native-route: building {entry} cold (seed, in-process)");
+    // A refused early hit has not performed acquisition yet. Key the
+    // replacement on what the actual emission consumes, even if inputs moved.
+    let (run, product_key, inputs) = match prepared_once {
+        Some(cold) => cold,
+        None => prepare()?,
+    };
     let emitted = super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
         .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}"))?;
     let crate_dir = emitted.root.clone();
@@ -815,9 +1452,14 @@ fn prepare_emitted_compiler_for_entry(
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "unset(GITHUB_SHA absent: an operator-local run)".to_string());
-        let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
+        let build_location =
+            super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+        let toolchain =
+            super::emitted_closure_compile_host::toolchain_axis_for_key(&build_location)?;
         let build_configuration =
-            super::emitted_closure_compile_host::probe_build_configuration_for_key();
+            super::emitted_closure_compile_host::probe_build_configuration_for_key(
+                &build_location,
+            )?;
         eprintln!(
             "v2-native-route: FRESH PRODUCT RECEIPT entry={entry} realization=fresh \
              source_tree={source_tree} closure_identity={closure_identity} \
@@ -836,8 +1478,30 @@ fn prepare_emitted_compiler_for_entry(
         red_completed,
         std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
     );
+    // Self-host emits `v2.compiler.compile` and does not include parse-verdict schema .rs.
+    // The sidecar is only owed by the native-cli generation-one keep. The parse identity is derived ONCE
+    // here, from this run's emitted inputs, for the gated sidecar — it is never recomputed. It is NOT stored
+    // in the cache manifest: a later run cannot verify it on a restore (it depends on this run's emitted Rust),
+    // so there is no consumer for a committed copy, and a never-trusted identity in the manifest only invites
+    // someone to trust it later (gunbc.design_argument::consumption).
+    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
+        let digest =
+            parse_compiler_identity(source_roots, &workspace, &emitted, &build.rustc_identity)?;
+        eprintln!(
+            "v2-native-route: parse-compiler identity {digest} \
+             (every module the per-file parse answer reaches; their emitted Rust; the emitted \
+             runtime, manifests and lock; the build configuration; the toolchain)"
+        );
+        digest
+    } else {
+        String::new()
+    };
+    // Only the protected writer retains local emission inputs. A restored
+    // consumer must still establish its own parse identity and workspace.
+    // The required fresh route has no store and never enters this block.
     if let (true, Some(root), Some(key)) = (publish, &store, &product_key) {
         let manifest = super::native_product_cache::Manifest {
+            inputs,
             key: key.digest.clone(),
             binary_sha256: binary_identity.clone(),
             closure_identity: closure_identity.clone(),
@@ -845,6 +1509,7 @@ fn prepare_emitted_compiler_for_entry(
             rustflags: build.rustflags.clone(),
             compiler_path: build.compiler_path.clone(),
             rustc_identity: build.rustc_identity.clone(),
+            seed_sha256: seed_identity.clone(),
             exit_status: build.exit_status,
             warning_count: build.warning_count,
             warning_headers: build.warning_headers.clone(),
@@ -862,25 +1527,6 @@ fn prepare_emitted_compiler_for_entry(
             ),
         }
     }
-
-    // Self-host emits `v2.compiler.compile` and does not include parse-verdict schema .rs.
-    // The sidecar is only owed by the native-cli generation-one keep.
-    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
-        let digest = parse_compiler_identity_digest(
-            source_roots,
-            &workspace,
-            Some(&emitted),
-            &build.rustc_identity,
-        )?;
-        eprintln!(
-            "v2-native-route: parse-compiler identity {digest} \
-             (tokenize+parse+schema import_closure_live; emitted rust of those modules; \
-             src/v1/stage0_runtime; rustc)"
-        );
-        digest
-    } else {
-        String::new()
-    };
     Ok(EmittedPreparation {
         binary_path,
         binary_identity,
@@ -890,6 +1536,7 @@ fn prepare_emitted_compiler_for_entry(
         build,
         _probe_root: probe_root,
         emitted_crate_dir: Some(crate_dir),
+        restored: false,
     })
 }
 
@@ -1060,31 +1707,90 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         at.get(name)
             .ok_or_else(|| format!("{variant} carries no {name}: {at}"))
     };
+    let numbered = |name: &str| -> Result<u64, String> {
+        match field(name)?.as_u64() {
+            Some(0) => Err(format!(
+                "{variant} field {name} is not a positive whole number"
+            )),
+            Some(n) => Ok(n),
+            None => Err(format!("{variant} field {name} is not a whole number")),
+        }
+    };
+    let column = |name: &str| -> Result<u64, String> {
+        match field(name)?.get("value") {
+            None => Err(format!("{variant} field {name} carries no value")),
+            Some(value) => match value.as_u64() {
+                Some(0) => Err(format!(
+                    "{variant} field {name} value is not a positive whole number"
+                )),
+                Some(n) => Ok(n),
+                None => Err(format!(
+                    "{variant} field {name} value is not a whole number"
+                )),
+            },
+        }
+    };
+    let counted = |name: &str| -> Result<u64, String> {
+        match field(name)?.get("value") {
+            None => Err(format!("{variant} field {name} carries no value")),
+            Some(value) => match value.as_u64() {
+                Some(n) => Ok(n),
+                None => Err(format!(
+                    "{variant} field {name} value is not a whole number"
+                )),
+            },
+        }
+    };
+    let named = |name: &str, what: &str| -> Result<String, String> {
+        let value = field(name)?;
+        if value.is_string() {
+            Ok(value.to_string())
+        } else {
+            Err(format!("{variant} field {name} is not {what}"))
+        }
+    };
     Ok(match variant {
-        // `byte_column` is the `v2.std.source_position` `SourceByteColumn` brand, so its number is
-        // its `value`; a bare number there is a shape this decoder does not admit.
-        "FileRefusalAtLine" => format!(
-            "{}:{}",
-            field("line")?,
-            field("byte_column")?
-                .get("value")
-                .ok_or_else(|| format!("FileRefusalAtLine byte_column carries no value: {at}"))?
-        ),
+        "FileRefusalAtLine" => format!("{}:{}", numbered("line")?, column("byte_column")?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
-        "FileRefusalAtOtherFile" => format!("<other-file {}>", field("file")?),
-        "FileRefusalAtInvariant" => format!("<invariant {}>", field("invariant")?),
-        "FileRefusalAtDeclaration" => format!("<declaration {}>", field("declaration")?),
+        "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "a file name")?),
+        "FileRefusalAtOtherFileLine" => format!(
+            "<other-file {} at {}:{}>",
+            named("file", "a file name")?,
+            numbered("line")?,
+            column("byte_column")?
+        ),
+        "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "a name")?),
+        "FileRefusalAtDeclaration" => {
+            let value = field("declaration")?;
+            let parts = value.as_array().ok_or_else(|| {
+                format!("{variant} field declaration is not a qualified name: {value}")
+            })?;
+            for part in parts {
+                if !part.is_string() {
+                    return Err(format!(
+                        "{variant} field declaration carries a part that is not a name: {value}"
+                    ));
+                }
+            }
+            format!("<declaration {value}>")
+        }
+        "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
+        "FileRefusalAtOccurrenceUnowned" => {
+            format!("<occurrence-unowned {}>", counted("occurrence")?)
+        }
+        "FileRefusalAtFileNotAbsorbed" => {
+            format!("<file-not-absorbed {}>", named("file", "a file name")?)
+        }
+        "FileRefusalAtSpanNotRecorded" => format!(
+            "<span-not-recorded {} in {}>",
+            counted("occurrence")?,
+            named("file", "a file name")?
+        ),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
         other => return Err(format!("unknown file refusal locus variant {other}: {at}")),
     })
 }
 
-/// THE REFUSED FILES, NAMED, WITH THE CHAIN STRUCTURED. The summary used to carry
-/// `file_refusals=N` and nothing else, so each identity lived only in driver-rows.jsonl, and a
-/// reader who grepped reasons there saw the chain HEAD (identical on every file) far more often
-/// than the cause -- 209 heads to 1 cause in one run, read three times as the cause. Here the
-/// fatal cause leads each line and the head is printed only as `head=` when it differs, after a
-/// grouped tally of FATAL causes, which is the population a causal account is about.
 fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
     // First-seen order, one map probe per refusal (gunbc.design_argument::how_to_work bare minimum cost: no linear
     // scan per row, whatever the cause count is today).
@@ -1183,91 +1889,23 @@ struct NativeTerminalMarker {
     /// `v2.workflow.native_frontier_ratchet` `native_frontier_verdict_word`, read verbatim. Empty on a
     /// census marker, which carries no population to judge; nothing reads it there.
     frontier: String,
-}
-
-/// `v2.compiler.native_test_vocabulary` `NativeTestVerdict`, mirrored at the discriminant only.
-///
-/// The fold this feeds reads ONLY which arm a row carries, so the stage and diagnostics the real
-/// row also holds are deliberately not decoded here: decoding a payload nothing reads would be a
-/// second representation of the row, free to drift from the one the driver serialized.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NativeMemberVerdict {
-    Passed,
-    ReturnedFalse,
-    ReturnedOther,
-    Refused,
-}
-
-/// `v2.workflow.native_route_member_termination` `native_route_member_termination`'s result, mirrored.
-///
-/// Three arms rather than four: `InvocationRefused` is not reachable from a population fold, so an
-/// arm for it here would be a constructor nothing can build -- the decoration gunbc.design_argument::guarantee_ladder
-/// warns reads as coverage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NativeMemberTermination {
-    ObservationHeld,
-    ObservationDidNotHold,
-    SubjectUnreached,
-}
-
-/// `v2.workflow.native_route_member_termination` `native_route_member_termination`, mirrored arm for arm INCLUDING the
-/// precedence, which is the one decision in that fold that could have gone the other way.
-///
-/// A definite failure outranks an unobserved sibling; an unobserved member outranks the passes
-/// around it; and an EMPTY population is `SubjectUnreached`, never `ObservationHeld`, because
-/// "every row passed" is vacuously true of no rows and reporting that as a pass is the
-/// absence-is-not-success defect. The `.dag` witness carries a discriminating red for each of those
-/// three, so this mirror drifting from it is detectable there rather than only by reading.
-///
-/// COMPLETENESS IS PASSED IN, NOT ASSUMED. The rows are what the run PRINTED; the run also reports
-/// how many identities the selection held and how many sources it could not read at all. Folding
-/// the printed rows alone answered `ObservationHeld` for a selection where two tests passed and a
-/// third emitted no row because its file refused -- exit 0 beside a lane refusing
-/// `population_omissions_present` (review 70091). Both counts come off the same terminal marker
-/// this function's caller already logs, so nothing new is observed to close it.
-fn native_member_termination(
-    rows: &[NativeMemberVerdict],
-    universe: u64,
-    file_refusals: u64,
-) -> NativeMemberTermination {
-    let observed_failure = rows.iter().any(|v| {
-        matches!(
-            v,
-            NativeMemberVerdict::ReturnedFalse | NativeMemberVerdict::ReturnedOther
-        )
-    });
-    let unobserved = rows
-        .iter()
-        .any(|v| matches!(v, NativeMemberVerdict::Refused));
-    // THE FOUR WAYS A SELECTION GOES UNOBSERVED ARE NAMED SEPARATELY AND THEN JOINED, rather than
-    // written as four `else if` arms returning the same value. They are four distinct facts and the
-    // `.dag` fold keeps them as four arms; here they collapse because Rust arms returning identical
-    // blocks are a clippy refusal (`if_same_then_else`) and this repository treats a warning as an
-    // error. Naming each condition keeps the reasons legible at the site -- which is what the arms
-    // were carrying -- without an `#[allow]`, and an escape hatch for a lint is the shape
-    // gunbc.design_argument::fail_closed refuses. The behaviour is identical and the witnesses that discriminate each reason
-    // are unchanged.
-    let a_member_was_not_observed = unobserved;
-    let the_population_is_short = rows.len() as u64 != universe;
-    let a_source_could_not_be_read = file_refusals != 0;
-    let nothing_was_selected = rows.is_empty();
-    if observed_failure {
-        NativeMemberTermination::ObservationDidNotHold
-    } else if a_member_was_not_observed
-        || the_population_is_short
-        || a_source_could_not_be_read
-        || nothing_was_selected
-    {
-        NativeMemberTermination::SubjectUnreached
-    } else {
-        NativeMemberTermination::ObservationHeld
-    }
+    /// `gunbc.invocation_termination` `invocation_termination_word`, read verbatim: the member fold's
+    /// answer over the population this run emitted, as `v2.workflow.native_route_member_termination`
+    /// `native_route_member_termination` decided it INSIDE the emitted binary. This host no longer
+    /// folds, so a marker without the word is a refusal rather than a stand-in. Empty on a census
+    /// marker, which carries no population to judge, and nothing reads it there.
+    member_termination: String,
+    /// The same word for the member fold under the lane's qualification, from
+    /// `native_route_termination_under_qualification`. THIS is the word `gunbc test <operand>` exits
+    /// on: the emitted binary holds both inputs -- the fold's answer and `native_route_admitted` --
+    /// so the clamp is applied where its operands are and no consumer re-derives it. Empty on a
+    /// census marker for the same reason as `member_termination`.
+    termination: String,
 }
 
 struct NativeRunOutput {
     file_refusals: Vec<NativeFileRefusalObserved>,
     advised_files: Vec<NativeFileAdvisoriesObserved>,
-    members: Vec<NativeMemberVerdict>,
     terminal: NativeTerminalMarker,
 }
 
@@ -1327,7 +1965,6 @@ fn advised_files_agree(reported: u64, rows: &[NativeFileAdvisoriesObserved]) -> 
 fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
     let mut file_refusals = Vec::new();
     let mut advised_files: Vec<NativeFileAdvisoriesObserved> = Vec::new();
-    let mut members: Vec<NativeMemberVerdict> = Vec::new();
     let mut terminal: Option<NativeTerminalMarker> = None;
     for line in stdout.lines() {
         if line.trim().is_empty() {
@@ -1387,9 +2024,13 @@ fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
                     admitted: false,
                     summary: String::new(),
                     frontier: String::new(),
+                    member_termination: String::new(),
+                    termination: String::new(),
                 },
                 "adjudicate" => NativeTerminalMarker {
                     frontier: need_str("frontier")?,
+                    member_termination: need_str("member_termination")?,
+                    termination: need_str("termination")?,
                     rows: need_u64("rows")?,
                     universe: need_u64("universe")?,
                     admitted: value
@@ -1469,35 +2110,24 @@ fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
         // undeclared drop of the rule the base states in as many words: the binary's stdout is a
         // receipt surface, and an unrecognized line on it is a harness defect, not noise.
         //
-        // A POPULATION ROW IS NOW DECODED AT ITS DISCRIMINANT, because a SECOND consumer wants a
-        // different fact from this surface than the marker carries. The marker answers the LANE'S
-        // whole-route qualification; `gunbc test <operand>` asks what the operator's own selection
-        // did, and only the per-identity verdicts answer that. Recognizing the row and dropping it
-        // was right while nothing asked; it would now be the absent member-scoped standing that
-        // made the verb consume the lane's bit instead.
+        // A POPULATION ROW IS RECOGNIZED AND ITS VERDICT IS NOT RE-DECODED HERE. The two facts this
+        // host needs from the population -- what the operator's selection did, and whether the lane
+        // qualified -- arrive on the terminal marker as words the .dag authorities minted inside the
+        // emitted binary, so a per-row mirror here was a second fold of rows the authority had
+        // already judged.
         //
-        // AN UNKNOWN VARIANT REFUSES RATHER THAN DEFAULTING. Mapping an unrecognized arm onto one
-        // of the four would be the absorbing fallback gunbc.design_argument::fail_closed forbids, and it would fail
-        // in the worst direction: a new verdict arm silently counted as a pass.
+        // THE ROW IS STILL REQUIRED TO CARRY A VERDICT, so dropping the arm decode does not drop the
+        // shape check: a population row without one is a malformed receipt and refuses, which is also
+        // how the persisted-receipt count filter below reads the same lines. WHAT A NEW VERDICT ARM
+        // MEANS IS NO LONGER DECIDED AT THIS BOUNDARY --
+        // `v2.workflow.native_route_member_termination` `native_route_termination_step` and the
+        // emitted main's operator-visible match are both exhaustive over
+        // `v2.compiler.native_test_vocabulary` `NativeTestVerdict`, so a new arm refuses to BUILD
+        // rather than being defaulted by a host that had not heard of it.
         if value.get("identity").is_some() {
-            let variant = value
+            value
                 .get("verdict")
-                .and_then(|v| v.get("_variant"))
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| format!("population row carries no verdict._variant: {line}"))?;
-            members.push(match variant {
-                "NativeTestPassed" => NativeMemberVerdict::Passed,
-                "NativeTestReturnedFalse" => NativeMemberVerdict::ReturnedFalse,
-                "NativeTestReturnedOther" => NativeMemberVerdict::ReturnedOther,
-                "NativeTestRefused" => NativeMemberVerdict::Refused,
-                other => {
-                    return Err(format!(
-                        "population row carries an unrecognized verdict variant {other:?} — the \
-                         host mirrors v2.compiler.native_test_vocabulary NativeTestVerdict and a \
-                         new arm must be mirrored rather than defaulted: {line}"
-                    ))
-                }
-            });
+                .ok_or_else(|| format!("population row carries no verdict: {line}"))?;
             continue;
         }
         return Err(format!(
@@ -1511,7 +2141,6 @@ fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
     Ok(NativeRunOutput {
         file_refusals,
         advised_files,
-        members,
         terminal,
     })
 }
@@ -1964,8 +2593,31 @@ fn walk_eval_driver_door(binary: &Path, workspace: &Path) -> Result<String, Stri
 /// run refuses; the required lane asks for a fresh product. Every expected identity must have
 /// executed and passed (`run_runtime_calibration_suite`).
 fn run_runtime_calibration(prepared: &EmittedPreparation) -> Result<(), String> {
+    // THE DECISION IS THE SHARED USABLE-HIT GUARD, run ONLY on a restored candidate. A fresh preparation is
+    // a product this run emitted and built; it owes no hit-evidence verification and proceeds straight to
+    // the calibration suite. A restored candidate carries no workspace and no binary-bound calibration
+    // evidence, so the guard requests fresh production rather than reporting calibration it did not run.
+    if prepared.restored {
+        let self_host_product = native_hit_product_from_preparation(
+            prepared,
+            NativeProductConsumer::SelfHostCalibration,
+        );
+        if let Some(refusal) = native_hit_consumer_refusal(
+            NativeProductConsumer::SelfHostCalibration,
+            &self_host_product,
+        ) {
+            return Err(refusal);
+        }
+    }
     let Some(crate_dir) = &prepared.emitted_crate_dir else {
-        return Err("V2-NATIVE REFUSAL cause=RuntimeCalibrationSuiteNotRun — the product was restored, not built by this run, so there is no emitted workspace to run counting_allocator_tests against; require a fresh product".to_string());
+        // Unreachable: the guard above refuses exactly the no-workspace case (and, through the same
+        // missing-evidence function, the no-calibration-input case). Kept so the borrow of the workspace
+        // below has no optional.
+        return Err(
+            "V2-NATIVE REFUSAL cause=RuntimeCalibrationSuiteNotRun — no emitted workspace to \
+                    run counting_allocator_tests against; require a fresh product"
+                .to_string(),
+        );
     };
     let started = std::time::Instant::now();
     let executed = super::emitted_closure_compile_host::run_runtime_calibration_suite(
@@ -2847,18 +3499,21 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         ));
     }
 
-    let two_obs = run_cli_door(
-        binary,
-        &[
-            "emit".into(),
-            "--entry".into(),
-            "test.fixture.native_ingest_two_roots_entry".into(),
-            "--source-root".into(),
-            two_dag.display().to_string(),
-            "--source-root".into(),
-            two_v2.display().to_string(),
-        ],
-    )?;
+    let emit_two_roots = |second: &Path| {
+        run_cli_door(
+            binary,
+            &[
+                "emit".into(),
+                "--entry".into(),
+                "test.fixture.native_ingest_two_roots_entry".into(),
+                "--source-root".into(),
+                two_dag.display().to_string(),
+                "--source-root".into(),
+                second.display().to_string(),
+            ],
+        )
+    };
+    let two_obs = emit_two_roots(&two_v2)?;
     if two_obs.status != Some(0)
         || !two_obs.stdout.contains("native_ingest_dag_entry_value")
         || two_obs.stdout.contains("native_ingest_v2_other_value")
@@ -2872,18 +3527,7 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         ));
     }
 
-    let duplicate_obs = run_cli_door(
-        binary,
-        &[
-            "emit".into(),
-            "--entry".into(),
-            "test.fixture.native_ingest_two_roots_entry".into(),
-            "--source-root".into(),
-            two_dag.display().to_string(),
-            "--source-root".into(),
-            copied_dag.display().to_string(),
-        ],
-    )?;
+    let duplicate_obs = emit_two_roots(&copied_dag)?;
     if duplicate_obs.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
         || !duplicate_obs.stdout.is_empty()
         || !duplicate_obs
@@ -3607,18 +4251,7 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
     Ok(())
 }
 
-const PARSE_COMPILER_TOKENIZE_ENTRY: &str = "src/v2/compiler/tokenize.dag";
-const PARSE_COMPILER_PARSE_ENTRY: &str = "src/v2/compiler/parse.dag";
-const PARSE_COMPILER_SCHEMA_ENTRY: &str = "dag/gunbc/parse_verdict_schema.dag";
-const PARSE_COMPILER_RUNTIME_CRATE: &str = "src/v1/stage0_runtime";
-
-fn parse_compiler_identity_entries() -> [&'static str; 3] {
-    [
-        PARSE_COMPILER_TOKENIZE_ENTRY,
-        PARSE_COMPILER_PARSE_ENTRY,
-        PARSE_COMPILER_SCHEMA_ENTRY,
-    ]
-}
+const PARSE_COMPILER_ENTRY: &str = "src/v2/compiler/member_parse.dag";
 
 fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
     use sha2::Digest;
@@ -3630,8 +4263,7 @@ fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
 
 /// Module `a.b.c` is stored at `<root(a)>/b/c.dag` (`gunbc.source_layout`: `v2` under `src/v2`,
 /// every other top-level namespace under `dag/`), so the name is read from the path, never from
-/// the file's text. Also read by `required_regen_host::edited_population_from_diff`, which names a
-/// departed module (no file left to read a module line from) by its path.
+/// the file's text. Its one consumer is `parse_compiler_identity_digest` below.
 pub(super) fn dag_module_name_from_path(rel: &str) -> Option<String> {
     let (prefix, rest) = match rel.strip_prefix("src/v2/") {
         Some(rest) => (Some("v2"), rest),
@@ -3648,72 +4280,26 @@ pub(super) fn dag_module_name_from_path(rel: &str) -> Option<String> {
     })
 }
 
-fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(), String> {
-    let root = workspace.join(PARSE_COMPILER_RUNTIME_CRATE);
-    if !root.is_dir() {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=IdentityUnknown: missing runtime crate {}",
-            root.display()
-        ));
-    }
-    let mut files = Vec::new();
-    let mut stack = vec![root.clone()];
-    while let Some(dir) = stack.pop() {
-        let entries = std::fs::read_dir(&dir).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                dir.display()
-            )
-        })?;
-        for entry in entries {
-            let entry = entry.map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                    dir.display()
-                )
-            })?;
-            let path = entry.path();
-            let name = entry.file_name();
-            if name == "target" || name == ".git" {
-                continue;
-            }
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.is_file() {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    for path in files {
-        let rel = path
-            .strip_prefix(workspace)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_else(|_| path.display().to_string());
-        let bytes = std::fs::read(&path).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                path.display()
-            )
-        })?;
-        feed_identity_file(hasher, &rel, &bytes);
-    }
-    Ok(())
-}
-
-/// Retain the source bytes of the declared-import closure in path order.
-fn parse_compiler_import_sources(
+/// Retain, in path order, the source bytes of every module the entry reaches, by the closure the
+/// loaders share (`import_closure_dag_files`: imports and references).
+fn parse_compiler_sources(
     workspace: &Path,
     source_roots: &[String],
-    entries: &[&str],
+    entry: &str,
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
-    let roots = super::pool_roots_abs(source_roots);
+    let roots: Vec<PathBuf> = super::pool_roots_abs(source_roots)
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    let closure = super::entry_resolve::import_closure_dag_files(workspace, &roots, &[entry])
+        .map_err(|e| format!("V2-NATIVE REFUSAL cause=IdentityUnknown: parse closure: {e}"))?;
+    if closure.len() <= 1 {
+        return Err(format!(
+            "V2-NATIVE REFUSAL cause=IdentityUnknown: {entry} reaches no other module"
+        ));
+    }
     let mut sources = std::collections::BTreeMap::new();
-    let mut pending: Vec<_> = entries.iter().copied().map(str::to_owned).collect();
-    while let Some(rel) = pending.pop() {
-        if sources.contains_key(&rel) {
-            continue;
-        }
+    for rel in closure {
         let path = workspace.join(&rel);
         let bytes = std::fs::read(&path).map_err(|e| {
             format!(
@@ -3722,72 +4308,73 @@ fn parse_compiler_import_sources(
             )
         })?;
         super::demand_acquire::read_set_record("file", &rel);
-        // The module graph carries declared imports of files in these roots. A named
-        // entry outside them still contributes its own bytes, as the old closure did.
-        if roots.iter().any(|root| path.starts_with(root)) {
-            let content = std::str::from_utf8(&bytes).map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
-                    path.display()
-                )
-            })?;
-            for module in super::extract_import_paths(content) {
-                if let Some(target) = super::keyed_module_lookup::keyed_module_path(&roots, &module)
-                {
-                    pending.push(target);
-                }
-            }
-        }
         sources.insert(rel, bytes);
     }
     Ok(sources)
 }
 
-/// Hash the tokenize, parse and schema sources and their emitted Rust, followed by
-/// the runtime crate and rustc identity.
-fn parse_compiler_identity_digest(
+/// The identity of the per-file parse answer this run emitted. The fresh build and the admitted
+/// product hit both call this.
+fn parse_compiler_identity(
     source_roots: &[String],
     workspace: &Path,
-    emitted: Option<&super::EmittedWorkspace>,
+    emitted: &super::EmittedWorkspace,
+    rustc_identity: &str,
+) -> Result<String, String> {
+    let sources = parse_compiler_sources(workspace, source_roots, PARSE_COMPILER_ENTRY)?;
+    let cargo = super::emitted_closure_compile_host::probe_resolved_cargo_binary();
+    parse_compiler_identity_digest(&sources, emitted, &cargo, rustc_identity)
+}
+
+/// Hash the sources and their emitted Rust, then what those modules are built with, the build
+/// configuration and the toolchain.
+fn parse_compiler_identity_digest(
+    sources: &std::collections::BTreeMap<String, Vec<u8>>,
+    emitted: &super::EmittedWorkspace,
+    cargo: &str,
     rustc_identity: &str,
 ) -> Result<String, String> {
     use sha2::Digest;
-    let sources =
-        parse_compiler_import_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
+    let unknown = |cause: String| format!("V2-NATIVE REFUSAL cause=IdentityUnknown: {cause}");
     let mut hasher = sha2::Sha256::new();
-    for (rel, bytes) in &sources {
+    let mut modules = std::collections::BTreeSet::new();
+    for (rel, bytes) in sources {
         feed_identity_file(&mut hasher, rel, bytes);
-        if let Some(emitted) = emitted {
-            let Some(module_name) = dag_module_name_from_path(rel) else {
-                return Err(format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: {rel} is outside the source layout"
-                ));
-            };
-            let want = format!(
-                "{}.rs",
-                crate::gunbc_rust_emitted_edge::rust_module_emit_filename(module_name)
-            );
-            let Some(emitted_rel) = emitted
-                .files
-                .iter()
-                .find(|p| Path::new(p).file_name().is_some_and(|n| n == want.as_str()))
-            else {
-                return Err(format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: no emitted Rust {want} for {rel}"
-                ));
-            };
-            let emitted_path = emitted.root.join(emitted_rel);
-            let emitted_bytes = std::fs::read(&emitted_path).map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                    emitted_path.display()
-                )
-            })?;
-            feed_identity_file(&mut hasher, emitted_rel, &emitted_bytes);
-        }
+        let module_name = dag_module_name_from_path(rel)
+            .ok_or_else(|| unknown(format!("{rel} is outside the source layout")))?;
+        let module = crate::gunbc_rust_emitted_edge::rust_module_emit_filename(module_name);
+        let want = format!("{module}.rs");
+        modules.insert(module);
+        let emitted_rel = emitted
+            .files
+            .iter()
+            .find(|p| Path::new(p).file_name().is_some_and(|n| n == want.as_str()))
+            .ok_or_else(|| unknown(format!("no emitted Rust {want} for {rel}")))?;
+        let emitted_path = emitted.root.join(emitted_rel);
+        let emitted_bytes = std::fs::read(&emitted_path)
+            .map_err(|e| unknown(format!("read {}: {e}", emitted_path.display())))?;
+        feed_identity_file(&mut hasher, emitted_rel, &emitted_bytes);
     }
-    feed_runtime_crate(&mut hasher, workspace)?;
-    feed_identity_file(&mut hasher, "rustc_identity", rustc_identity.as_bytes());
+    let built_with = super::emitted_crate_workspace_host::emitted_build_inputs(emitted, &modules)
+        .map_err(unknown)?;
+    for (name, content) in &built_with {
+        feed_identity_file(&mut hasher, name, content.as_bytes());
+    }
+    let build_configuration =
+        super::emitted_closure_compile_host::probe_build_configuration_for_key(&emitted.root)
+            .map_err(unknown)?;
+    feed_identity_file(
+        &mut hasher,
+        "build_configuration",
+        build_configuration.as_bytes(),
+    );
+    let toolchain = super::emitted_closure_compile_host::toolchain_axis_from_cargo(
+        cargo,
+        &emitted.root,
+        rustc_identity,
+    )
+    .map_err(unknown)?;
+    feed_identity_file(&mut hasher, "toolchain", toolchain.as_bytes());
     Ok(format!("{:x}", hasher.finalize()))
 }
 
@@ -3913,6 +4500,17 @@ pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, Str
         "v2-native-cli: v1 -> v2 — seed emits {V2_NATIVE_CLI_ENTRY}, assembles the crate, and builds it"
     );
     let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    // THE CLI USABLE-HIT DECISION, BOUND TO THIS CONSUMING OPERATION (not the entry). This consumer is the
+    // one that PUBLISHES the gated parse-compiler identity; a restored candidate carries none this run can
+    // establish (see the finding at `native_hit_product_from_preparation`), so it must NOT publish a hit it
+    // cannot verify — the decision refuses the restored candidate and requests fresh production, BEFORE the
+    // live door runs and before `write_parse_verdict_github_outputs`. The emit-only consumer
+    // (`run_v2_native_cli_emit`) runs the SAME restored candidate: it publishes no identity, so a hit is
+    // enough for it. The decision is reached through `native_hit_consumer_refusal`, the single surface the
+    // executed controls drive (gunbc.design_argument::witness_one_interface).
+    if let Some(refusal) = cli_product_hit_refusal(&prepared) {
+        return Err(refusal);
+    }
     let wall_s = started.elapsed().as_secs();
     eprintln!(
         "v2-native-cli: emit and build completed — exit_status={} warning_count={} wall_s={wall_s}",
@@ -3960,6 +4558,14 @@ pub fn run_v2_native_cli_emit(
     entries: &[String],
 ) -> Result<Vec<(String, Option<i32>, String, String)>, String> {
     let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    // THE EMIT-ONLY / PROGRAM-RUN OPERATION: it consumes the emitted results of running the program and
+    // publishes NO parse identity, so a verified, executable restored candidate is USABLE here — the same
+    // preparation the CLI-product operation refuses is admitted. Bound to the consuming operation, not the
+    // entry (gunbc.design_argument::witness_one_interface: the executed controls drive this same
+    // `native_program_hit_refusal`). The only thing that stops it is no executable to run.
+    if let Some(refusal) = native_program_hit_refusal(&prepared) {
+        return Err(refusal);
+    }
     let mut runs = Vec::new();
     for entry in entries {
         let mut args = vec!["emit".to_string(), "--entry".to_string(), entry.clone()];
@@ -4116,7 +4722,7 @@ pub fn run_native_claim_program(
 /// `gunbc.native_serve_probe` `native_serve_probe_standing` needs and nothing it decides: the line
 /// each instance announced, the responses in request order, each refused launch's status and stderr,
 /// and each deadline launch's announcement, response and exit status. Every argv is the reader's
-/// (`gunbc.native_serve_probe_plan` `native_serve_probe_launch`); the host spells no flag. A status
+/// (`gunbc.http_ingress` `native_serve_probe_launch`); the host spells no flag. A status
 /// is None when the process had to be killed at the run deadline, which the reader receives as a
 /// negative status and so as a process that did not exit by itself.
 pub struct NativeServeProgramRun {
@@ -4628,21 +5234,28 @@ fn native_serve_start(
 #[derive(Debug)]
 /// TWO QUESTIONS, CARRIED SEPARATELY, BECAUSE TWO CONSUMERS ASK DIFFERENT ONES. The lane asks
 /// whether the ROUTE qualified; `gunbc test <operand>` asks what the operator's OWN SELECTION did.
-/// Both arms therefore carry `members`, the per-identity fold's answer, beside the lane summary --
-/// and neither consumer has to recover the other's fact from a value that does not hold it.
+/// Both arms therefore carry the two WORDS the emitted binary printed -- `member_termination`, the
+/// fold's answer over the population this run emitted, and `termination`, that answer under the
+/// lane's qualification -- beside the lane summary, and neither consumer has to recover the other's
+/// fact from a value that does not hold it. Both are read verbatim from
+/// `gunbc.invocation_termination` `invocation_termination_word`; this file holds no fold and no word list
+/// of its own, and the single match over the words is `target_invocation_host`
+/// `native_member_outcome`, which refuses a word it does not know.
 pub enum NativeRouteOutcome {
     /// The emitted binary adjudicated and the LANE'S QUALIFICATION held. Says nothing per target;
-    /// `members` is what does.
+    /// `member_termination` is what does.
     LaneQualificationHeld {
         summary: String,
-        members: NativeMemberTermination,
+        member_termination: String,
+        termination: String,
     },
     /// The emitted binary adjudicated and the LANE'S QUALIFICATION refused. The cause may be any
     /// of the route-integrity clauses and need not involve any selected test at all, which is
-    /// exactly why `members` is carried beside it rather than inferred from it.
+    /// exactly why the member word is carried beside it rather than inferred from it.
     LaneQualificationRefused {
         summary: String,
-        members: NativeMemberTermination,
+        member_termination: String,
+        termination: String,
     },
     /// No adjudication was produced, so there is no population to fold and no member standing.
     Unreached { cause: String },
@@ -4659,12 +5272,14 @@ pub fn run_required_v2_native(
             if admission.admitted {
                 NativeRouteOutcome::LaneQualificationHeld {
                     summary: admission.summary,
-                    members: admission.members,
+                    member_termination: admission.member_termination,
+                    termination: admission.termination,
                 }
             } else {
                 NativeRouteOutcome::LaneQualificationRefused {
                     summary: admission.summary,
-                    members: admission.members,
+                    member_termination: admission.member_termination,
+                    termination: admission.termination,
                 }
             }
         }
@@ -4696,7 +5311,8 @@ pub fn run_v2_native_frontier(source_roots: &[String]) -> Result<NativeFrontierR
 struct NativeRunAdmission {
     admitted: bool,
     summary: String,
-    members: NativeMemberTermination,
+    member_termination: String,
+    termination: String,
     frontier: String,
 }
 
@@ -4855,65 +5471,388 @@ fn run_required_v2_native_inner(
     // value inside the binary (`native_lane_run` derives the summary from the admission it
     // returns), so the terminal line and the admission cannot disagree about what was decided.
     eprintln!("v2-native-route: admission {}", run.terminal.summary);
-    // THE MEMBER FOLD IS APPLIED HERE, ON THE POPULATION THIS RUN ACTUALLY EMITTED, so the value
-    // that leaves this function already answers both questions and no consumer re-derives either.
+    // THE MEMBER FOLD IS APPLIED INSIDE THE EMITTED BINARY, over the population it actually
+    // emitted, by `v2.workflow.native_route_member_termination` `native_route_member_termination` and
+    // `native_route_termination_under_qualification`. This host carries those two words and decides
+    // nothing between them: the two inputs the clamp needs -- the fold and `native_route_admitted` --
+    // are both values the binary holds, so the clamp is applied where its operands are.
     Ok(NativeRunAdmission {
         frontier: run.terminal.frontier.clone(),
         admitted: run.terminal.admitted,
         summary: run.terminal.summary,
-        members: native_member_termination(
-            &run.members,
-            run.terminal.universe,
-            run.terminal.file_refusals,
-        ),
+        member_termination: run.terminal.member_termination.clone(),
+        termination: run.terminal.termination.clone(),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn write_identity_file(root: &Path, rel: &str, content: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    const IDENTITY_FIXTURE_RUNTIME: &str = "src/v1/v2-emitted-runtime";
+    const IDENTITY_FIXTURE_WORKSPACE: &str = "[package]\nname = \"fx\"\nedition = \"2021\"\n[dependencies]\nim = \"15.1\"\nv2-emitted-u0 = { path = \"src/v1/v2-emitted-u0\" }\n\n[workspace]\nresolver = \"2\"\nmembers = [\n    \"src/v1/v2-emitted-u0\",\n]\n";
+    const IDENTITY_FIXTURE_MEMBER: &str = "[package]\nname = \"v2-emitted-u\"\nedition = \"2021\"\n[dependencies]\nim = \"15.1\"\nv2-emitted-runtime = { path = \"../v2-emitted-runtime\" }\n";
+    const IDENTITY_FIXTURE_ROOT: &str = "#![recursion_limit = \"256\"]\npub use v2_emitted_runtime::*;\n#[rustfmt::skip]\n#[path = \"../../stage0/src/fx_a.rs\"]\npub mod fx_a;\n";
+    const IDENTITY_FIXTURE_LOCK: &str = "version = 4\n\n[[package]]\nname = \"im\"\nversion = \"15.1.0\"\nsource = \"registry+x\"\nchecksum = \"aa\"\n\n[[package]]\nname = \"v2-emitted-u1\"\nversion = \"0.1.0\"\n";
+
+    fn identity_fixture_emission(root: &Path, modules: &[&str]) -> super::super::EmittedWorkspace {
+        let module_dir = "src/v1/stage0/src";
+        let mut files: Vec<(String, &str)> = modules
+            .iter()
+            .map(|m| (format!("{module_dir}/{m}.rs"), "pub fn f() {}\n"))
+            .collect();
+        files.push((format!("{module_dir}/v1_rt.rs"), "pub fn rt() {}\n"));
+        files.push((
+            format!("{IDENTITY_FIXTURE_RUNTIME}/Cargo.toml"),
+            "[package]\nname = \"v2-emitted-runtime\"\n[features]\ndefault = []\n[dependencies]\nim = \"15.1\"\n",
+        ));
+        for (i, _) in modules.iter().enumerate() {
+            files.push((
+                format!("src/v1/v2-emitted-u{i}/Cargo.toml"),
+                IDENTITY_FIXTURE_MEMBER,
+            ));
+            files.push((
+                format!("src/v1/v2-emitted-u{i}/src/lib.rs"),
+                IDENTITY_FIXTURE_ROOT,
+            ));
+        }
+        files.push((
+            format!("{IDENTITY_FIXTURE_RUNTIME}/src/lib.rs"),
+            "pub mod v1_rt;\n",
+        ));
+        files.push(("Cargo.toml".to_string(), IDENTITY_FIXTURE_WORKSPACE));
+        files.push(("Cargo.lock".to_string(), IDENTITY_FIXTURE_LOCK));
+        for (rel, content) in &files {
+            write_identity_file(root, rel, content);
+        }
+        super::super::EmittedWorkspace {
+            root: root.to_path_buf(),
+            module_dir: root.join(module_dir),
+            modules: modules.iter().map(|m| m.to_string()).collect(),
+            crate_count: modules.len() + 2,
+            members: modules
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (format!("src/v1/v2-emitted-u{i}"), vec![m.to_string()]))
+                .chain(std::iter::once((
+                    IDENTITY_FIXTURE_RUNTIME.to_string(),
+                    vec!["v1_rt".to_string()],
+                )))
+                .collect(),
+            files: files.into_iter().map(|(rel, _)| rel).collect(),
+        }
+    }
+
     #[test]
-    fn parse_compiler_identity_reads_only_declared_imports_and_hashes_their_current_bytes() {
+    fn parse_compiler_identity_reads_every_reached_module_and_hashes_its_current_bytes() {
         let workspace = super::super::workspace_root();
-        let relative = format!("target/native-parse-imports-{}", std::process::id());
+        let relative = format!("target/native-parse-closure-{}", std::process::id());
         let dir = workspace.join(&relative);
-        std::fs::create_dir_all(&dir).unwrap();
-        let entry = format!("{relative}/entry.dag");
-        let imported = format!("{relative}/dep.dag");
-        let outside = dir.join("outside.dag");
-        let roots = [dir.display().to_string()];
-        std::fs::write(workspace.join(&entry), "module fx.native.entry\nimport fx.native.dep { dep }\nfn use_dep() -> Int { fx.native.outside.unused() }\n").unwrap();
-        std::fs::write(
-            workspace.join(&imported),
-            "module fx.native.dep\nfn dep() -> Int { 1 }\n",
-        )
-        .unwrap();
-        std::fs::write(
-            &outside,
-            "module fx.native.outside\nfn unused() -> Int { 2 }\n",
-        )
-        .unwrap();
-        let read = || parse_compiler_import_sources(&workspace, &roots, &[&entry]).unwrap();
-        let baseline = read();
-        let oracle = super::super::entry_resolve::build_module_graph_facts_live(&roots);
-        assert_eq!(
-            baseline.keys().cloned().collect::<Vec<_>>(),
-            super::super::entry_resolve::import_closure_live_paths_with_facts(&entry, &oracle)
+        let file = |name: &str| format!("dag/fx/native/{name}.dag");
+        let write = |name: &str, content: &str| write_identity_file(&dir, &file(name), content);
+        let entry = format!("{relative}/{}", file("entry"));
+        write(
+            "entry",
+            "module fx.native.entry\nimport fx.native.imported { one }\n\
+             fn use_both() -> Int { one() + fx.native.named.two() }\n",
         );
-        assert_eq!(baseline.len(), 2);
-        std::fs::write(
-            &outside,
-            "module fx.native.outside\nfn unused() -> Int { 3 }\n",
-        )
-        .unwrap();
-        assert_eq!(read(), baseline);
-        std::fs::write(
-            workspace.join(&imported),
-            "module fx.native.dep\nfn dep() -> Int { 4 }\n",
-        )
-        .unwrap();
-        assert_ne!(read()[&imported], baseline[&imported]);
+        write(
+            "imported",
+            "module fx.native.imported\nfn one() -> Int { 1 }\n",
+        );
+        write(
+            "named",
+            "module fx.native.named\nfn two() -> Int { fx.native.behind.three() }\n",
+        );
+        write(
+            "behind",
+            "module fx.native.behind\nfn three() -> Int { 3 }\n",
+        );
+        write(
+            "outside",
+            "module fx.native.outside\nfn unused() -> Int { 4 }\n",
+        );
+        let roots = [dir.join("dag").display().to_string()];
+        let emitted = identity_fixture_emission(
+            &dir.join("emitted"),
+            &[
+                "fx_native_entry",
+                "fx_native_imported",
+                "fx_native_named",
+                "fx_native_behind",
+            ],
+        );
+        let read = || -> std::collections::BTreeMap<String, Vec<u8>> {
+            parse_compiler_sources(&workspace, &roots, &entry)
+                .unwrap()
+                .into_iter()
+                .map(|(rel, bytes)| {
+                    let rel = rel.strip_prefix(&format!("{relative}/")).unwrap();
+                    (rel.to_string(), bytes)
+                })
+                .collect()
+        };
+        let digest =
+            || parse_compiler_identity_digest(&read(), &emitted, "cargo", "rustc").unwrap();
+        let mut reached: Vec<_> = ["entry", "imported", "named", "behind"]
+            .iter()
+            .map(|name| file(name))
+            .collect();
+        reached.sort();
+        assert_eq!(read().keys().cloned().collect::<Vec<_>>(), reached);
+        let identity = digest();
+        write(
+            "outside",
+            "module fx.native.outside\nfn unused() -> Int { 5 }\n",
+        );
+        assert_eq!(digest(), identity);
+        for (name, body) in [
+            (
+                "entry",
+                "module fx.native.entry\nimport fx.native.imported { one }\n\
+                 fn use_both() -> Int { one() + fx.native.named.two() + 1 }\n",
+            ),
+            (
+                "imported",
+                "module fx.native.imported\nfn one() -> Int { 6 }\n",
+            ),
+            (
+                "named",
+                "module fx.native.named\nfn two() -> Int { fx.native.behind.three() + 1 }\n",
+            ),
+            (
+                "behind",
+                "module fx.native.behind\nfn three() -> Int { 7 }\n",
+            ),
+        ] {
+            let before = digest();
+            write(name, body);
+            assert_ne!(digest(), before, "{name} is not hashed");
+        }
+        write("alone", "module fx.native.alone\nfn eight() -> Int { 8 }\n");
+        let alone = format!("{relative}/{}", file("alone"));
+        let alone = parse_compiler_sources(&workspace, &roots, &alone).unwrap_err();
+        assert!(alone.contains("reaches no other module"), "{alone}");
+        write(
+            "behind",
+            "module fx.native.behind\nfn three( -> Int { 7 }\n",
+        );
+        assert!(parse_compiler_sources(&workspace, &roots, &entry).is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parse_compiler_identity_hashes_what_the_emitted_compiler_is_built_with() {
+        let base = std::env::temp_dir().join(format!("parse-identity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let sources: std::collections::BTreeMap<String, Vec<u8>> =
+            [("dag/fx/a.dag".to_string(), b"module fx.a\n".to_vec())].into();
+        let emitted = identity_fixture_emission(&base.join("fresh/crate"), &["fx_a", "fx_b"]);
+        let digest = |e: &super::super::EmittedWorkspace| {
+            parse_compiler_identity_digest(&sources, e, "cargo", "rustc 1")
+        };
+        let identity = digest(&emitted).unwrap();
+        let elsewhere = identity_fixture_emission(&base.join("served/crate"), &["fx_a", "fx_b"]);
+        assert_eq!(digest(&elsewhere).unwrap(), identity);
+        let other_rustc =
+            parse_compiler_identity_digest(&sources, &emitted, "cargo", "rustc 2").unwrap();
+        assert_ne!(other_rustc, identity);
+        let other_cargo = base.join("cargo");
+        write_identity_file(&base, "cargo", "#!/bin/sh\necho cargo 0.0.0\n");
+        std::fs::set_permissions(
+            &other_cargo,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let other_cargo = other_cargo.to_str().unwrap();
+        let under_other_cargo =
+            parse_compiler_identity_digest(&sources, &emitted, other_cargo, "rustc 1");
+        assert_ne!(under_other_cargo.unwrap(), identity);
+
+        let root = &emitted.root;
+        let runtime_manifest = format!("{IDENTITY_FIXTURE_RUNTIME}/Cargo.toml");
+        let runtime_root = format!("{IDENTITY_FIXTURE_RUNTIME}/src/lib.rs");
+        let member = "src/v1/v2-emitted-u0/Cargo.toml";
+        let other_member = "src/v1/v2-emitted-u1/Cargo.toml";
+        let member_root = "src/v1/v2-emitted-u0/src/lib.rs";
+        let other_root = "src/v1/v2-emitted-u1/src/lib.rs";
+        for (rel, from, to, moves) in [
+            ("src/v1/stage0/src/fx_a.rs", "fn f", "fn g", true),
+            ("src/v1/stage0/src/fx_b.rs", "fn f", "fn g", false),
+            ("src/v1/stage0/src/v1_rt.rs", "fn rt", "fn other", true),
+            (runtime_manifest.as_str(), "15.1", "16", true),
+            (runtime_root.as_str(), "v1_rt", "other", true),
+            (
+                "Cargo.toml",
+                "\n[workspace]",
+                "[profile.release]\noverflow-checks = true\n[workspace]",
+                true,
+            ),
+            ("Cargo.toml", "resolver = \"2\"", "resolver = \"1\"", true),
+            (
+                "Cargo.toml",
+                "members = [\n",
+                "members = [\n    \"src/v1/v2-emitted-u9\",\n",
+                false,
+            ),
+            (
+                "Cargo.toml",
+                "v2-emitted-u0 = {",
+                "v2-emitted-u9 = { path = \"src/v1/v2-emitted-u9\" }\nv2-emitted-u0 = {",
+                false,
+            ),
+            (
+                member,
+                "[dependencies]",
+                "[features]\nx = []\n[dependencies]",
+                true,
+            ),
+            (
+                member,
+                "[dependencies]",
+                "[unknown]\nx = 1\n[dependencies]",
+                true,
+            ),
+            (
+                member,
+                "runtime\" }",
+                "runtime\", features = [\"x\"] }",
+                true,
+            ),
+            (
+                member,
+                "name = \"v2-emitted-u\"",
+                "name = \"v2-emitted-u7\"",
+                false,
+            ),
+            (
+                member,
+                "v2-emitted-runtime = {",
+                "v2-emitted-u9 = { path = \"../v2-emitted-u9\" }\nv2-emitted-runtime = {",
+                false,
+            ),
+            (
+                other_member,
+                "[dependencies]",
+                "[features]\nx = []\n[dependencies]",
+                true,
+            ),
+            (
+                other_member,
+                "im = \"15.1\"",
+                "im = { version = \"15.1\", features = [\"serde\"] }",
+                true,
+            ),
+            (
+                other_member,
+                "name = \"v2-emitted-u\"",
+                "name = \"v2-emitted-u8\"",
+                false,
+            ),
+            (member_root, "256", "128", true),
+            (member_root, "pub use v2", "pub use other::*;\npub use v2", true),
+            (member_root, "../../stage0/src/fx_a.rs", "fx_a.rs", true),
+            (
+                member_root,
+                "#[rustfmt::skip]",
+                "#[rustfmt::skip]\n#[path = \"../../stage0/src/fx_z.rs\"]\npub mod fx_z;\n#[rustfmt::skip]",
+                false,
+            ),
+            (member_root, "pub use v2", "pub use v2_emitted_u1::*;\npub use v2", false),
+            (other_root, "256", "128", false),
+            ("Cargo.lock", "\"aa\"", "\"bb\"", true),
+            ("Cargo.lock", "v2-emitted-u1", "v2-emitted-u2", false),
+        ] {
+            let was = std::fs::read_to_string(root.join(rel)).unwrap();
+            assert_eq!(was.matches(from).count(), 1, "{rel}: {from}");
+            let now = was.replace(from, to);
+            if rel.ends_with("Cargo.toml") {
+                now.parse::<toml::Table>().expect(&now);
+            }
+            write_identity_file(root, rel, &now);
+            assert_eq!(digest(&emitted).unwrap() != identity, moves, "{rel}: {to}");
+            std::fs::remove_file(root.join(rel)).unwrap();
+            let unread = rel == other_root || rel.ends_with("fx_b.rs");
+            assert_eq!(digest(&emitted).is_err(), !unread, "{rel} absent");
+            write_identity_file(root, rel, &was);
+        }
+        for (at, member) in ["v2-emitted-u1", "v2-emitted-u0", "v2-emitted-runtime"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut scripted =
+                identity_fixture_emission(&base.join(format!("script-{at}")), &["fx_a", "fx_b"]);
+            assert_eq!(digest(&scripted).unwrap(), identity);
+            let script = format!("src/v1/{member}/build.rs");
+            write_identity_file(&scripted.root, &script, "fn main() {}\n");
+            scripted.files.push(script);
+            let refused = digest(&scripted).unwrap_err();
+            assert!(refused.contains("BuildInputUnknown"), "{member}: {refused}");
+        }
+        let workspace_manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        for setting in [
+            "[profile.release.package.v2-emitted-u0]\nopt-level = 0\n",
+            "[profile.dev]\npackage = { v2-emitted-u0 = { opt-level = 0 } }\n",
+        ] {
+            let now = format!("{workspace_manifest}{setting}");
+            now.parse::<toml::Table>().expect(&now);
+            write_identity_file(root, "Cargo.toml", &now);
+            let refused = digest(&emitted).unwrap_err();
+            assert!(
+                refused.contains("BuildInputUnknown"),
+                "{setting}: {refused}"
+            );
+        }
+        write_identity_file(root, "Cargo.toml", &workspace_manifest);
+
+        let both: std::collections::BTreeMap<String, Vec<u8>> = ["a", "b"]
+            .map(|m| (format!("dag/fx/{m}.dag"), Vec::new()))
+            .into();
+        let of_both =
+            || parse_compiler_identity_digest(&both, &emitted, "cargo", "rustc 1").unwrap();
+        let special = |rel: &str| {
+            let was = std::fs::read_to_string(root.join(rel)).unwrap();
+            let now = was.replace("2021", "2018");
+            now.parse::<toml::Table>().expect(&now);
+            write_identity_file(root, rel, &now);
+            let identity = of_both();
+            write_identity_file(root, rel, &was);
+            identity
+        };
+        assert_ne!(special(member), special(other_member), "swapped manifests");
+
+        assert_eq!(digest(&emitted).unwrap(), identity);
+        write_identity_file(
+            &base.join("fresh"),
+            ".cargo/config.toml",
+            "[profile.release]\nopt-level = 0\n",
+        );
+        assert_ne!(digest(&emitted).unwrap(), identity);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn parse_compiler_identity_reads_the_per_file_answer_and_what_it_calls() {
+        let workspace = super::super::workspace_root();
+        let roots = ["dag".to_string(), "src/v2".to_string()];
+        let sources = parse_compiler_sources(&workspace, &roots, PARSE_COMPILER_ENTRY).unwrap();
+        for reached in [
+            "src/v2/compiler/member_parse.dag",
+            "src/v2/compiler/tokenize.dag",
+            "src/v2/compiler/parse.dag",
+            "dag/gunbc/parse_verdict_schema.dag",
+            "src/v2/std/grammar.dag",
+            "src/v2/std/compilers/lexing.dag",
+            "src/v2/std/diagnostic.dag",
+        ] {
+            assert!(sources.contains_key(reached), "{reached} is not covered");
+        }
+        assert!(!sources.contains_key("src/v2/compiler/infer.dag"));
     }
 
     /// THE IDENTITY IS THE WORKSPACE'S FILES, NOT ITS MODULE DIRECTORY. Relocating identical files
@@ -4948,6 +5887,7 @@ mod tests {
                     module_dir: root.join("src/v1/stage0/src"),
                     modules: vec!["a".to_string()],
                     crate_count: 2,
+                    members: Vec::new(),
                     files: files.iter().map(|(p, _)| p.to_string()).collect(),
                 }
             };
@@ -5086,109 +6026,96 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// THE MEMBER FOLD, HANDED REAL PRODUCER BYTES.
+    /// THE MARKER'S WORDS ARE CARRIED VERBATIM, NOT RE-DECIDED.
     ///
     /// This row is VERBATIM from an executed native run -- `session/sharp-bear-756` at
     /// `6032d50be7d`, where the emitted compiler built clean under `-D warnings`, adjudicated
     /// `universe=3992 population=3992`, and persisted 3,483,310 bytes of per-identity rows
     /// byte-for-byte verified. All 3992 carried `NativeTestRefused`. So this is a reading of the
     /// shape the real producer emits, not a hypothesis about it, and it needs no closure to run --
-    /// which is the point: a decoder over rows must be reddable by handing it rows.
+    /// which is the point: a decoder over a receipt surface must be reddable by handing it bytes.
+    /// What the ROW MEANS is no longer this host's question:
+    /// `v2.workflow.native_route_member_termination` `native_route_member_termination` decides it
+    /// inside the emitted binary, and `v2.test.claim.native_route_member_termination` carries the
+    /// discriminating rows (empty population, omitted identity, file refusals, a definite failure
+    /// outranking an unobserved sibling, a Typed member reading as unobserved). What is asserted
+    /// here is the boundary: the two words arrive, unchanged.
     const REAL_REFUSED_ROW: &str = r#"{"identity":{"module":"v2.test.v2_native_route","declaration":"a_divergence_is_refused"},"verdict":{"_variant":"NativeTestRefused","stage":{"_variant":"NativeTestStageContext"},"diagnostics":{"head":{"reason":"parse_g0_tokens_remain","at":{"_variant":"Textual","file":"src/v2/test/v2_native_route.dag","extent":{"_variant":"WholeFile"}},"correction":{"_variant":"Unavailable","reason":{"_variant":"UserInputBoundary"}}},"tail":[]}}}"#;
 
+    /// An adjudicate marker as the emitted main prints it. The two words are named per control
+    /// because WHICH word the authority minted is the fact under test; every other field is fixture.
+    fn adjudicate_marker(
+        rows: u64,
+        universe: u64,
+        file_refusals: u64,
+        admitted: bool,
+        summary: &str,
+        member_termination: &str,
+        termination: &str,
+    ) -> String {
+        format!(
+            "{{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":{rows},\"universe\":{universe},\"file_refusals\":{file_refusals},\"advised_files\":0,\"admitted\":{admitted},\"summary\":\"{summary}\",\"frontier\":\"held\",\"member_termination\":\"{member_termination}\",\"termination\":\"{termination}\"}}"
+        )
+    }
+
     #[test]
-    fn a_real_refused_row_decodes_and_folds_to_subject_unreached() {
+    fn a_real_refused_row_decodes_and_carries_the_authoritys_words() {
         let stdout = format!(
             "{REAL_REFUSED_ROW}\n{}\n",
-            "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":1,\"universe\":1,\
-             \"file_refusals\":0,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\"}"
+            adjudicate_marker(
+                1,
+                1,
+                0,
+                false,
+                "s",
+                "subject_unreached",
+                "subject_unreached"
+            )
         );
         let out = parse_native_run_output(&stdout).expect("the real row must decode");
-        assert_eq!(out.members, vec![NativeMemberVerdict::Refused]);
-        assert_eq!(
-            native_member_termination(&out.members, 1, 0),
-            NativeMemberTermination::SubjectUnreached
-        );
+        assert_eq!(out.terminal.member_termination, "subject_unreached");
+        assert_eq!(out.terminal.termination, "subject_unreached");
     }
 
-    /// THE EMPTY POPULATION IS NOT THE ALL-PASSED POPULATION. Vacuous truth reported as a pass is
-    /// the absence-is-not-success defect; this is the arm a reviewer will suggest collapsing.
+    /// AN ADJUDICATE MARKER WITHOUT EITHER WORD REFUSES. The emitted main always prints both --
+    /// `gunbc.invocation_termination` `invocation_termination_word` over the fold's answer, and over the
+    /// fold under the lane's qualification -- so a marker missing one is a binary this host was not
+    /// built against. Defaulting it would be the absorbing arm `gunbc.design_argument::fail_closed`
+    /// refuses, and here the direction is the expensive one: the word that is missing IS the
+    /// operand's exit status.
     #[test]
-    fn an_empty_population_is_unreached_not_held() {
-        assert_eq!(
-            native_member_termination(&[], 0, 0),
-            NativeMemberTermination::SubjectUnreached
-        );
-        assert_eq!(
-            native_member_termination(&[NativeMemberVerdict::Passed], 1, 0),
-            NativeMemberTermination::ObservationHeld
-        );
+    fn an_adjudicate_marker_without_the_termination_words_refuses() {
+        for (dropped, expected) in [
+            ("member_termination", "carries no member_termination"),
+            ("termination", "carries no termination"),
+        ] {
+            let marker = adjudicate_marker(0, 0, 0, true, "s", "held", "held")
+                .replace(&format!(",\"{dropped}\":\"held\""), "");
+            let cause = match parse_native_run_output(&format!("{marker}\n")) {
+                Err(cause) => cause,
+                Ok(_) => panic!("a marker without {dropped} must refuse, not default"),
+            };
+            assert!(cause.contains(expected), "got: {cause}");
+        }
     }
 
-    /// THE REVIEWER'S CASE (review 70091), WHICH FAILED GREEN. Two tests pass and a third identity
-    /// of the selection emits NO ROW because its file refused. Folding the printed rows alone saw
-    /// two passes and answered held -- exit 0 -- beside a lane refusing population_omissions_present.
+    /// A POPULATION ROW MUST STILL CARRY A VERDICT. Dropping the arm decode must not drop the shape
+    /// check: a row with no verdict is a malformed receipt, and this is the same predicate the
+    /// persisted-receipt count reads over the same bytes. That a NEW verdict arm reads as unobserved
+    /// rather than as a pass is no longer decided here -- `native_route_termination_step` and the
+    /// emitted main's operator-visible match are both exhaustive over
+    /// `v2.compiler.native_test_vocabulary` `NativeTestVerdict`, so a new arm refuses to BUILD.
     #[test]
-    fn an_incompletely_observed_selection_cannot_hold() {
-        let two_passes = [NativeMemberVerdict::Passed, NativeMemberVerdict::Passed];
-        // universe of three, only two rows printed: one identity was never observed.
-        assert_eq!(
-            native_member_termination(&two_passes, 3, 0),
-            NativeMemberTermination::SubjectUnreached
-        );
-        // counts agree but a source could not be read at all -- the real run's shape
-        // (universe=3992 population=3992 file_refusals=259).
-        assert_eq!(
-            native_member_termination(&two_passes, 2, 259),
-            NativeMemberTermination::SubjectUnreached
-        );
-        // complete and clean is the only way to hold.
-        assert_eq!(
-            native_member_termination(&two_passes, 2, 0),
-            NativeMemberTermination::ObservationHeld
-        );
-    }
-
-    /// THE PRECEDENCE, MIRRORED FROM THE `.dag` FOLD. A definite failure outranks an unobserved
-    /// sibling, and an unobserved member outranks the passes around it.
-    #[test]
-    fn the_precedence_matches_the_modeled_fold() {
-        assert_eq!(
-            native_member_termination(
-                &[
-                    NativeMemberVerdict::Refused,
-                    NativeMemberVerdict::ReturnedFalse
-                ],
-                2,
-                0
-            ),
-            NativeMemberTermination::ObservationDidNotHold
-        );
-        assert_eq!(
-            native_member_termination(
-                &[NativeMemberVerdict::Passed, NativeMemberVerdict::Refused],
-                2,
-                0
-            ),
-            NativeMemberTermination::SubjectUnreached
-        );
-        assert_eq!(
-            native_member_termination(&[NativeMemberVerdict::ReturnedOther], 1, 0),
-            NativeMemberTermination::ObservationDidNotHold
-        );
-    }
-
-    /// AN UNKNOWN VERDICT ARM REFUSES RATHER THAN DEFAULTING. A new arm upstream counted as a pass
-    /// is the failure direction that costs the most.
-    #[test]
-    fn an_unrecognized_verdict_variant_refuses() {
-        let stdout = "{\"identity\":{\"module\":\"m\",\"declaration\":\"d\"},\
-                      \"verdict\":{\"_variant\":\"NativeTestSomethingNew\"}}\n";
-        let err = match parse_native_run_output(stdout) {
-            Ok(_) => panic!("an unknown verdict arm must refuse, not decode"),
-            Err(e) => e,
+    fn a_population_row_without_a_verdict_refuses() {
+        let stdout = "{\"identity\":{\"module\":\"m\",\"declaration\":\"d\"}}\n";
+        let cause = match parse_native_run_output(stdout) {
+            Ok(_) => panic!("a population row without a verdict must refuse, not pass"),
+            Err(cause) => cause,
         };
-        assert!(err.contains("unrecognized verdict variant"), "{err}");
+        assert!(
+            cause.contains("population row carries no verdict"),
+            "{cause}"
+        );
     }
 
     /// STORAGE INTEGRITY, BOTH ARMS. The mutation is a SAME-COUNT substitution -- one verdict
@@ -5232,7 +6159,7 @@ mod tests {
     /// fire, which is the state this PR has already had to repair twice.
     #[test]
     fn a_nonzero_exit_claiming_admitted_is_refused() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"held\"}";
         let result = run_native_binary(
             Path::new("/bin/sh"),
             &["-c".to_string(), format!("echo '{marker}'; exit 1")],
@@ -5252,7 +6179,7 @@ mod tests {
     /// discriminates on the disagreement rather than on the fixture.
     #[test]
     fn a_zero_exit_claiming_admitted_is_accepted() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"held\"}";
         let parsed = run_native_binary(
             Path::new("/bin/sh"),
             &["-c".to_string(), format!("echo '{marker}'; exit 0")],
@@ -5266,7 +6193,7 @@ mod tests {
     /// carrying a REFUSED receipt is equally a disagreement between two observations of one run.
     #[test]
     fn a_zero_exit_claiming_refused_is_refused() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}";
         let result = run_native_binary(
             Path::new("/bin/sh"),
             &["-c".to_string(), format!("echo '{marker}'; exit 0")],
@@ -5313,7 +6240,7 @@ mod tests {
             "{\"file_refusal\":{\"path\":\"a.dag\",",
             "\"chain\":{\"head\":{\"reason\":\"f\",\"at\":{\"_variant\":\"FileRefusalAtWholeFile\"}},\"tail\":[]}}}\n",
             "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":3,\"universe\":3,",
-            "\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"REFUSED: population_omissions_present\",\"frontier\":\"held\"}\n"
+            "\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"REFUSED: population_omissions_present\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}\n"
         );
         let parsed = parse_native_run_output(stdout).expect("the marker parses");
         assert!(!parsed.terminal.admitted);
@@ -5331,7 +6258,7 @@ mod tests {
     /// head at an invariant port, the fatal at line 12 byte column 5.
     #[test]
     fn a_file_refusal_row_decodes_its_fatal_line_and_byte_column() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}";
         let located = format!(
             "{{\"file_refusal\":{{\"path\":\"a.dag\",\"module\":{{\"_variant\":\"Absent\"}},\"chain\":{{\"head\":{{\"reason\":\"advisory_head_x\",\"at\":{{\"_variant\":\"FileRefusalAtInvariant\",\"invariant\":\"grammar_choice_overlap\"}}}},\"tail\":[{{\"reason\":\"parse_g0_tokens_remain\",\"at\":{{\"_variant\":\"FileRefusalAtLine\",\"line\":12,\"byte_column\":{{\"value\":5}}}}}}]}}}}}}\n{marker}\n"
         );
@@ -5370,6 +6297,262 @@ mod tests {
         assert!(cause.contains("carries no head"), "got: {cause}");
         // An arm the vocabulary does not declare is a decoder refusal, never a blank position.
         assert!(file_refusal_at_text(&serde_json::json!({"_variant": "Somewhere"})).is_err());
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_other_file_line_with_its_column() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": 7,
+            "byte_column": { "value": 3 }
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the owner's line"),
+            "<other-file \"b.dag\" at 7:3>"
+        );
+        let bare = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": 7,
+            "byte_column": 3
+        });
+        assert!(file_refusal_at_text(&bare)
+            .unwrap_err()
+            .contains("byte_column carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_synthetic_occurrence_and_refuses_a_nearer_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtOccurrenceSynthetic" });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the synthetic answer"),
+            "<occurrence-synthetic>"
+        );
+        let near = serde_json::json!({ "_variant": "FileRefusalAtSynthetic" });
+        assert!(file_refusal_at_text(&near)
+            .unwrap_err()
+            .contains("unknown file refusal locus variant"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_unowned_occurrence_by_its_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": { "value": 7 }
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the occurrence"),
+            "<occurrence-unowned 7>"
+        );
+        let unbranded = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": 7
+        });
+        assert!(file_refusal_at_text(&unbranded)
+            .unwrap_err()
+            .contains("occurrence carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_file_not_absorbed_and_refuses_without_its_file() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag" });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the unread file"),
+            "<file-not-absorbed \"b.dag\">"
+        );
+        let nameless = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed" });
+        assert!(file_refusal_at_text(&nameless)
+            .unwrap_err()
+            .contains("carries no file"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_names_the_occurrence_and_the_file_whose_table_lacks_it() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": { "value": 4 },
+            "file": "b.dag"
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence and its file"),
+            "<span-not-recorded 4 in \"b.dag\">"
+        );
+        let nameless = serde_json::json!({ "_variant": "FileRefusalAtSpanNotRecorded" });
+        assert!(file_refusal_at_text(&nameless)
+            .unwrap_err()
+            .contains("carries no occurrence"));
+        let fileless = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": { "value": 4 }
+        });
+        assert!(file_refusal_at_text(&fileless)
+            .unwrap_err()
+            .contains("carries no file"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_line_that_is_not_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": "7",
+            "byte_column": { "value": 3 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_column_whose_value_is_not_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 7,
+            "byte_column": { "value": "x" }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field byte_column value is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_file_that_is_not_a_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtOtherFile", "file": false });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field file is not a file name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_other_file_line_without_a_numbered_line() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": null,
+            "byte_column": { "value": 3 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_unowned_occurrence_without_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": { "value": "x" }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field occurrence value is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_not_absorbed_place_without_a_file_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": 5 });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field file is not a file name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_span_not_recorded_without_a_recorded_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": 4,
+            "file": "b.dag"
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field occurrence carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_line_of_zero() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 0,
+            "byte_column": { "value": 1 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a positive whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_column_of_zero() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 1,
+            "byte_column": { "value": 0 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field byte_column value is not a positive whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_invariant_that_is_not_a_name() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtInvariant",
+            "invariant": false
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field invariant is not a name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_declaration_that_is_not_a_qualified_name() {
+        let number = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": 5
+        });
+        assert!(file_refusal_at_text(&number)
+            .unwrap_err()
+            .contains("field declaration is not a qualified name"));
+        let record = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": {}
+        });
+        assert!(file_refusal_at_text(&record)
+            .unwrap_err()
+            .contains("field declaration is not a qualified name"));
+        let unnamed = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": [5]
+        });
+        assert!(file_refusal_at_text(&unnamed)
+            .unwrap_err()
+            .contains("carries a part that is not a name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_a_declaration_by_its_parts() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": ["T", "A"]
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the qualified name"),
+            "<declaration [\"T\",\"A\"]>"
+        );
+        let missing = serde_json::json!({ "_variant": "FileRefusalAtDeclaration" });
+        assert!(file_refusal_at_text(&missing)
+            .unwrap_err()
+            .contains("carries no declaration"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_an_empty_qualified_name() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": []
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("the empty list is writable as std.algebra.Empty"),
+            "<declaration []>"
+        );
     }
 
     /// ACCEPTED FILES' ADVISORIES ARE DECODED BY IDENTITY AND COUNTED. Two accepted files, one
@@ -6078,4 +7261,857 @@ pub fn run_self_host_frontier(
         "V2-NATIVE REFUSAL cause=NativeRunKilled — the self-host-frontier child exited without a status"
             .to_string()
     })
+}
+#[cfg(test)]
+mod native_hit_evidence_tests {
+    //! THE EXECUTED RED AND GREEN for the usable-hit decision, driven on the functions PRODUCTION runs, and
+    //! for the executable install the restore performs — including a REAL spawn.
+    //!
+    //! The decision is bound to the CONSUMING OPERATION, not the entry. Three operations share one surface,
+    //! `native_hit_consumer_refusal`, reached through their own thin helpers so a test sees exactly what the
+    //! consumer computes: `cli_product_hit_refusal` (the identity-publishing `run_v2_native_cli`),
+    //! `self_host_refusal_on_preparation` (the calibration operation), and `native_program_hit_refusal`
+    //! (the emit-only `run_v2_native_cli_emit`). Evidence is read from the REAL `EmittedPreparation` (a real
+    //! executable on disk in a real private probe root), never from a supplied Bool
+    //! (gunbc.design_argument::witness_one_interface).
+    //!
+    //! UNDER DESIGN (b): a restored candidate is a BINARY ONLY. The CLI-product operation owes a parse identity
+    //! this run cannot establish for a product it did not emit, so it REFUSES a restored candidate and requests
+    //! fresh; the self-host calibration operation owes the workspace it built, so it is cold; the EMIT-ONLY
+    //! operation publishes no identity, so a restored candidate is USABLE for it. A FRESH preparation carries
+    //! this run's own identity and workspace, so all three operations ADMIT it and reach their live checks. The
+    //! `Manifest::hit_identity` field, its writer, and the two-record model are deleted.
+    //!
+    //! P1-A EXECUTABLE: the restore installs the verified bytes with `install_restored_executable`, which sets
+    //! the mode explicitly — `std::fs::write` alone leaves a 0644 file whose spawn fails with EACCES. A control
+    //! spawns a restored REAL executable; its counterpart writes a 0644 file WITHOUT the chmod and shows the
+    //! spawn is refused, so the executable-mode handling is what is under test, not a vacuous success.
+    //!
+    //! The binary-content binding (bytes hashed once in `native_product_cache::lookup`, compared to
+    //! `manifest.binary_sha256`) and the manifest-key match are exercised by the cache witnesses
+    //! `corrupted_executable_is_refused_and_left_for_the_writer` and
+    //! `a_manifest_naming_another_key_is_refused_and_is_left`. An implementation-mutation witness (make the CLI
+    //! arm usable for a restored candidate) is run separately and its red recorded on the PR.
+    //!
+    //! Run LOCALLY (seed cargo suite); the required lane runs none of these (declared drop
+    //! gunbc.rung_drop::v1_required_lanes_withdrawn) — a mitigation-rung control, not a gate.
+
+    use super::super::emitted_closure_compile_host::lane_emit_compile_probe_root;
+    use super::*;
+
+    // ---- REAL-ARTEFACT FIXTURE BUILDERS ---------------------------------------------
+
+    fn temp_fixture(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let id = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "native_hit_evidence_{}_{}_{}",
+            tag,
+            std::process::id(),
+            id
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create fixture dir");
+        dir
+    }
+
+    fn write_file(path: &Path, bytes: &[u8]) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("create parent");
+        }
+        std::fs::write(path, bytes).expect("write fixture file");
+    }
+
+    fn observed_build() -> EmittedBuildObserved {
+        EmittedBuildObserved {
+            cargo_argv: vec![],
+            rustflags: "-D warnings".to_string(),
+            compiler_path: "rustc".to_string(),
+            rustc_identity: "rustc 1".to_string(),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+        }
+    }
+
+    /// A restored preparation exactly as the restore installs it: a real executable on disk, a real private
+    /// probe root, `restored: true`, an EMPTY parse identity and NO emitted workspace.
+    fn restored_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
+        let bin = dir.join(name);
+        write_file(&bin, bytes);
+        let prep = EmittedPreparation {
+            binary_path: bin.clone(),
+            binary_identity: "verified-binary-sha".to_string(),
+            closure_identity: "closure".to_string(),
+            parse_compiler_identity: String::new(),
+            seed_identity: "seed".to_string(),
+            build: observed_build(),
+            _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
+            emitted_crate_dir: None,
+            restored: true,
+        };
+        (bin, prep)
+    }
+
+    /// A fresh preparation as this run builds it: a real executable, a NON-EMPTY parse identity derived this
+    /// run, and the emitted workspace it built (`emitted_crate_dir: Some`).
+    fn fresh_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
+        let bin = dir.join(name);
+        write_file(&bin, bytes);
+        let crate_dir = dir.join("emitted_crate");
+        std::fs::create_dir_all(&crate_dir).expect("create emitted crate dir");
+        let prep = EmittedPreparation {
+            binary_path: bin.clone(),
+            binary_identity: "verified-binary-sha".to_string(),
+            closure_identity: "closure".to_string(),
+            parse_compiler_identity: "identity-this-run-derived".to_string(),
+            seed_identity: "seed".to_string(),
+            build: observed_build(),
+            _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
+            emitted_crate_dir: Some(crate_dir),
+            restored: false,
+        };
+        (bin, prep)
+    }
+
+    /// The self-host arm: build the evidence off a preparation and ask for the refusal, the surface the
+    /// calibration operation uses.
+    fn self_host_refusal_on_preparation(prep: &EmittedPreparation) -> Option<String> {
+        let product =
+            native_hit_product_from_preparation(prep, NativeProductConsumer::SelfHostCalibration);
+        native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &product)
+    }
+
+    // ---- PUBLISHING OPERATION: restored CLI candidate ALWAYS requests fresh ----------
+
+    #[test]
+    fn a_restored_cli_candidate_always_requests_fresh() {
+        let dir = temp_fixture("cli_fresh");
+        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        let r = cli_product_hit_refusal(&prep).expect(
+            "a restored CLI candidate carries no verifiable parse identity: it must request fresh",
+        );
+        assert!(r.contains(NATIVE_HIT_LIVE_CHECK_CLI), "{r}");
+        assert!(r.contains("requires a fresh product"), "{r}");
+    }
+
+    #[test]
+    fn a_fresh_cli_product_is_admitted_to_its_live_door() {
+        // The fresh counterpart reaches its live check unchanged: this run derived its own identity, so the
+        // publishing operation's decision is None (no restored candidate to refuse).
+        let dir = temp_fixture("cli_admit");
+        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        assert_eq!(cli_product_hit_refusal(&prep), None);
+    }
+
+    #[test]
+    fn a_restored_cli_candidate_with_no_binary_is_refused_before_the_identity() {
+        let dir = temp_fixture("cli_nobin");
+        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        std::fs::remove_file(&bin).expect("remove the restored binary");
+        let r = cli_product_hit_refusal(&prep).expect("a product with no binary is refused");
+        assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
+    }
+
+    // ---- OPERATION BINDING: the SAME restored preparation is refused by the publisher and admitted by the
+    // emit-only consumer. This is the control that the decision is bound to the OPERATION, not the entry. ----
+
+    #[test]
+    fn a_restored_cli_candidate_is_refused_to_publish_yet_admitted_to_run() {
+        let dir = temp_fixture("op_bind");
+        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        // The identity-publishing operation refuses it...
+        assert!(
+            cli_product_hit_refusal(&prep).is_some(),
+            "the CLI-product operation must refuse an unverifiable restored hit"
+        );
+        // ...while the emit-only operation (run_v2_native_cli_emit) runs it, since it publishes no identity.
+        assert_eq!(
+            native_program_hit_refusal(&prep),
+            None,
+            "the emit-only operation must stay usable on a restored candidate"
+        );
+    }
+
+    #[test]
+    fn the_emit_only_operation_is_refused_only_when_there_is_no_binary() {
+        let dir = temp_fixture("emit_nobin");
+        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        std::fs::remove_file(&bin).expect("remove the restored binary");
+        let r = native_program_hit_refusal(&prep)
+            .expect("no executable to run is a refusal for the emit-only operation too");
+        assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
+    }
+
+    // ---- SELF-HOST CALIBRATION OPERATION: restored is cold, fresh is admitted ---------
+
+    #[test]
+    fn a_restored_self_host_candidate_is_cold() {
+        let dir = temp_fixture("selfhost");
+        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"compiler-A");
+        let r = self_host_refusal_on_preparation(&prep).expect(
+            "a restored self-host candidate has no workspace to calibrate against: it is cold",
+        );
+        assert!(r.contains(NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE), "{r}");
+        assert!(r.contains(NATIVE_HIT_LIVE_CHECK_SELF_HOST), "{r}");
+    }
+
+    #[test]
+    fn a_fresh_self_host_product_is_admitted_to_its_suite() {
+        let dir = temp_fixture("selfhost_admit");
+        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
+        assert_eq!(self_host_refusal_on_preparation(&prep), None);
+    }
+
+    // ---- P1-A: the restore installs the verified bytes EXECUTABLE and they SPAWN ------
+
+    #[test]
+    fn a_restored_executable_installs_executable_and_spawns() {
+        // Drive the exact function the restore calls, then SPAWN the result. A native product is meant to be
+        // run; if the executable mode were not set, this spawn would fail with EACCES.
+        let dir = temp_fixture("spawn_ok");
+        let target = dir.join("release").join("native-program");
+        let script = b"#!/bin/sh\necho restored-executable-ok\n";
+        install_restored_executable(script, &target).expect("install the restored executable");
+        let mode = std::fs::metadata(&target)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_ne!(
+            mode & 0o111,
+            0,
+            "the installed file must be executable (mode {mode:o})"
+        );
+        let out = Command::new(&target)
+            .output()
+            .expect("spawn the restored executable (EACCES if the exec bit were lost)");
+        assert!(out.status.success(), "spawned program did not exit 0");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("restored-executable-ok"),
+            "spawned program did not run the installed bytes"
+        );
+    }
+
+    #[test]
+    fn a_plain_written_restored_file_without_the_chmod_is_not_spawnable() {
+        // The regression control: `std::fs::write` (0644) — what the buggy restore used — leaves a file that
+        // is NOT executable and whose spawn is refused. This is what `install_restored_executable`'s chmod fixes.
+        let dir = temp_fixture("spawn_noexec");
+        let target = dir.join("release").join("native-program");
+        let script = b"#!/bin/sh\necho should-not-run\n";
+        write_file(&target, script);
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644))
+            .expect("force 0644, as std::fs::write would leave it");
+        let mode = std::fs::metadata(&target)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o111,
+            0,
+            "fixture must be non-executable (mode {mode:o})"
+        );
+        let spawn = Command::new(&target).output();
+        let err = match spawn {
+            Ok(out) if out.status.success() => {
+                panic!("a 0644 file must not be spawnable; it ran — the fixture did not reproduce the bug")
+            }
+            Ok(_) => panic!("a 0644 file must not be spawnable"),
+            Err(e) => e,
+        };
+        assert!(
+            err.kind() == std::io::ErrorKind::PermissionDenied
+                || format!("{err}")
+                    .to_lowercase()
+                    .contains("permission denied"),
+            "expected EACCES / permission denied for a 0644 spawn, got: {err}"
+        );
+    }
+
+    // ---- THE DECISION'S CONTRACT (input-variation over the pure decision) -------------
+
+    fn product(binary: bool, identity_present: bool, bound: bool) -> NativeHitProduct {
+        NativeHitProduct {
+            binary_present: binary,
+            parse_compiler_identity_present: identity_present,
+            original_identity_bound_to_binary: bound,
+        }
+    }
+
+    #[test]
+    fn a_fully_evidenced_product_is_admitted_to_its_live_check() {
+        assert_eq!(
+            native_hit_consumer_refusal(
+                NativeProductConsumer::CliProduct,
+                &product(true, true, true)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_missing_binary_names_before_a_missing_identity_for_the_cli() {
+        let p = product(false, false, false);
+        let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &p)
+            .expect("no binary is a refusal");
+        assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
+    }
+}
+
+#[cfg(test)]
+/// Shared fixture for the served-restore control modules: ONE lock over the process-wide
+/// store-root binding and ONE seeding implementation, so both modules serialize their
+/// mutations of GUNBC_NATIVE_CACHE_ROOT against each other.
+mod native_served_fixture {
+    use super::*;
+    use std::sync::Mutex;
+
+    pub(super) static SERVE_ENV: Mutex<()> = Mutex::new(());
+
+    pub(super) fn temp_store(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let id = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "native_served_restore_{}_{}_{}",
+            tag,
+            std::process::id(),
+            id
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create store dir");
+        dir
+    }
+
+    /// The fields one seeding control may forge; every other manifest field carries the
+    /// real seed product's value.
+    #[derive(Default)]
+    pub(super) struct SeedOpts<'a> {
+        pub(super) forged_rustc: Option<&'a str>,
+        pub(super) forged_seed: Option<&'a str>,
+        pub(super) forged_closure: Option<&'a str>,
+    }
+
+    pub(super) struct SeedProduct {
+        pub(super) store: PathBuf,
+        pub(super) root: PathBuf,
+        pub(super) key: super::super::native_product_cache::ProductKey,
+        pub(super) expected_parse_identity: String,
+    }
+
+    /// Seed one product entry for `entry` under a bound store: emit the real subject once,
+    /// hash a committed product binary, and record the manifest a producer run would have
+    /// written — with the REAL served closure identity, the real recorded seed and the real
+    /// recorded toolchain unless the options forge one of them. The store environment stays
+    /// bound for the caller's prepare. The probe root is removed only after the closure
+    /// identity and the expected parse identity were read from the emitted workspace.
+    pub(super) fn seed_product_store(
+        roots: &[String],
+        entry: &str,
+        opts: SeedOpts<'_>,
+    ) -> SeedProduct {
+        let store = temp_store(entry);
+        std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
+        let root = super::super::native_product_cache::store_root().expect("bound store root");
+        let workspace = super::super::process_workspace_root();
+        let request = super::super::CompileRequest::entry(
+            roots,
+            entry,
+            true,
+            crate::v1_compiler_artifact::RenderTarget::Rust,
+            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
+        );
+        let (resolved, reads) = super::super::demand_acquire::with_read_facts(|| {
+            super::super::emission::prepare(
+                &request,
+                super::super::IndexResidency::SharedProcessPool,
+            )
+        });
+        let prepared = match resolved {
+            Ok(prepared) => prepared,
+            Err(_) => panic!("seed preparation"),
+        };
+        let probe_base = std::env::temp_dir().join(format!(
+            "native_served_probe_{}_{}",
+            std::process::id(),
+            entry.replace('/', "_")
+        ));
+        let probe_root =
+            super::super::emitted_closure_compile_host::create_private_probe_root(&probe_base)
+                .expect("seed probe root");
+        let build_location =
+            super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+        std::fs::create_dir_all(&build_location).expect("seed build location");
+        let key = super::super::native_product_cache::derive_key(
+            &prepared.sources,
+            entry,
+            &workspace,
+            &build_location,
+        )
+        .expect("seed key");
+        let inputs = super::super::native_product_cache::capture_entry_inputs(
+            &root, &workspace, roots, entry, &key, &prepared, &reads,
+        )
+        .expect("native entry read set");
+        let run = prepared.emit();
+        assert!(
+            matches!(
+                run.disposition,
+                super::super::CompileDisposition::Completed { .. }
+            ),
+            "seed emission completed"
+        );
+        let inputs = super::super::native_product_cache::capture_entry_emission(inputs, &run)
+            .expect("seed Rust emission");
+        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
+        let emitted =
+            super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
+                .expect("seed crate");
+        drop(run);
+        let closure_identity = match opts.forged_closure {
+            Some(forged) => forged.to_string(),
+            None => emitted_closure_identity(&emitted).expect("seed closure"),
+        };
+        let (compiler_path, rustc_identity) =
+            super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
+                .expect("seed compiler");
+        let expected_parse_identity = if entry == V2_NATIVE_CLI_ENTRY {
+            parse_compiler_identity(roots, &workspace, &emitted, &rustc_identity)
+                .expect("seed parse identity")
+        } else {
+            String::new()
+        };
+        drop(probe_root);
+        let rustc_identity = match opts.forged_rustc {
+            Some(forged) => forged.to_string(),
+            None => rustc_identity,
+        };
+        let product_binary = store.join("producer-product-binary");
+        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
+        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
+        let seed_sha256 = match opts.forged_seed {
+            Some(forged) => forged.to_string(),
+            None => sha256_file(&std::env::current_exe().expect("seed exe")).expect("seed hash"),
+        };
+        let manifest = super::super::native_product_cache::Manifest {
+            inputs: Some(inputs),
+            key: key.digest.clone(),
+            binary_sha256,
+            closure_identity,
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path,
+            rustc_identity,
+            seed_sha256,
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        };
+        super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
+            .expect("seed commit");
+        let early = super::super::native_product_cache::probe_entry(
+            &root,
+            &workspace,
+            &build_location,
+            roots,
+            entry,
+        )
+        .expect("the seeded product is eligible before acquisition");
+        assert_eq!(early.key.digest, key.digest);
+        SeedProduct {
+            store,
+            root,
+            key,
+            expected_parse_identity,
+        }
+    }
+
+    pub(super) fn receipt_lines(root: &Path) -> Vec<String> {
+        let mut lines = Vec::new();
+        for path in root
+            .parent()
+            .map(|p| p.join("receipt.jsonl"))
+            .into_iter()
+            .chain(std::iter::once(root.join("receipt.jsonl")))
+        {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                lines.extend(text.lines().map(|line| line.to_string()));
+            }
+        }
+        lines
+    }
+}
+
+#[cfg(test)]
+/// Serve-time controls for committed products: the recorded builder seed is provenance recorded
+/// on the hit receipt, while admission is the manifest's recorded identity that this host can
+/// verify (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01).
+mod native_served_restore_tests {
+    use super::*;
+
+    use super::native_served_fixture::{
+        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
+    };
+    use std::sync::Mutex;
+
+    #[test]
+    #[ignore = "full-subject serve: the recorded seed is provenance, not a compatibility axis"]
+    fn a_restore_admits_a_product_recorded_by_a_differing_seed() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let forged_seed = "1".repeat(64);
+        let seed = seed_product_store(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            SeedOpts {
+                forged_seed: Some(&forged_seed),
+                ..SeedOpts::default()
+            },
+        );
+        let root = seed.root;
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect(
+            "a product recorded by a differing seed is admitted: the seed is provenance, not a \
+             compatibility axis",
+        );
+        assert!(
+            prepared.restored,
+            "the preparation came from the store, not a cold build"
+        );
+        let lines = receipt_lines(&root);
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert_eq!(hits.len(), 1, "exactly one hit is counted: {lines:?}");
+        assert!(
+            hits[0].contains(&format!("\"seed_sha256\":\"{forged_seed}\"")),
+            "the hit receipt records the producer's recorded seed as provenance: {}",
+            hits[0]
+        );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: an incompatible entry is counted once and falls to cold"]
+    fn a_restore_refuses_an_incompatible_product_counted_once_and_builds_cold() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let seed = seed_product_store(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            SeedOpts {
+                forged_rustc: Some("9.9.9-faultserve"),
+                ..SeedOpts::default()
+            },
+        );
+        let (root, key) = (seed.root, seed.key);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect(
+            "an incompatible entry falls through to the cold-production path, not a refusal",
+        );
+        assert!(
+            !prepared.restored,
+            "the incompatible entry was not served; this run built the product itself"
+        );
+        let lines = receipt_lines(&root);
+        let for_key: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&format!("\"key\":\"{}\"", key.digest)))
+            .collect();
+        let refused: Vec<&String> = for_key
+            .iter()
+            .copied()
+            .filter(|line| {
+                line.contains("\"outcome\":\"refused\"")
+                    && line.contains("cause=NativeProductToolchainDiffers")
+            })
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "the incompatible entry is counted exactly once with its key and cause: {for_key:?}"
+        );
+        assert!(
+            !for_key
+                .iter()
+                .any(|line| line.contains("\"outcome\":\"hit\"")),
+            "no hit is counted for the incompatible entry: {for_key:?}"
+        );
+        // The reader does not DELETE what it cannot prove wrong: an entry that verifies
+        // structurally stands for every other host; the key, not deletion, is the answer.
+        assert!(
+            matches!(
+                super::super::native_product_cache::lookup(&root, &key),
+                super::super::native_product_cache::Lookup::Hit { .. }
+            ),
+            "the incompatible entry was counted, not deleted: the store stands untouched"
+        );
+    }
+
+    #[test]
+    fn an_install_failure_counts_no_hit_and_refuses_once() {
+        let store = temp_store("install-fail");
+        let root = store.join("native-products");
+        std::fs::create_dir_all(&root).expect("create store root");
+        let key = super::super::native_product_cache::ProductKey {
+            digest: "installfailure".to_string(),
+            axes: vec![],
+        };
+        let manifest = super::super::native_product_cache::Manifest {
+            inputs: None,
+            key: key.digest.clone(),
+            binary_sha256: "0".repeat(64),
+            closure_identity: "install-fail-closure".to_string(),
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path: "/bin/cargo".to_string(),
+            rustc_identity: "rustc-test".to_string(),
+            seed_sha256: "2".repeat(64),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        };
+        let blocker = store.join("blocked-binary");
+        std::fs::write(&blocker, b"not-a-directory").expect("blocker file");
+        let binary_path = blocker.join("release/gunbc");
+        let cause = admit_restored_serve(
+            &root,
+            V2_NATIVE_CLI_ENTRY,
+            &key,
+            &manifest,
+            b"verified-bytes",
+            &binary_path,
+        )
+        .expect_err("an unusable destination refuses the serve");
+        assert!(
+            cause.contains("cause=NativeProductNotRestored"),
+            "the installer's own cause reaches the refusal: {cause}"
+        );
+        let lines = receipt_lines(&root);
+        let refused: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "the failed install is counted exactly once with its cause: {lines:?}"
+        );
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert!(
+            hits.is_empty(),
+            "an entry that was never installed is never a hit: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn an_admitted_install_counts_exactly_one_hit() {
+        let store = temp_store("install-ok");
+        let root = store.join("native-products");
+        std::fs::create_dir_all(&root).expect("create store root");
+        let key = super::super::native_product_cache::ProductKey {
+            digest: "admittedinstall".to_string(),
+            axes: vec![],
+        };
+        let manifest = super::super::native_product_cache::Manifest {
+            inputs: None,
+            key: key.digest.clone(),
+            binary_sha256: "0".repeat(64),
+            closure_identity: "install-ok-closure".to_string(),
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path: "/bin/cargo".to_string(),
+            rustc_identity: "rustc-test".to_string(),
+            seed_sha256: "3".repeat(64),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        };
+        let binary_path = store.join("okbin/release/gunbc");
+        admit_restored_serve(
+            &root,
+            V2_NATIVE_CLI_ENTRY,
+            &key,
+            &manifest,
+            b"verified-bytes",
+            &binary_path,
+        )
+        .expect("the serve installs and admits");
+        assert!(binary_path.exists(), "the restored executable is on disk");
+        let lines = receipt_lines(&root);
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert_eq!(
+            hits.len(),
+            1,
+            "the admitted serve counts exactly one hit: {lines:?}"
+        );
+        let refused: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
+            .collect();
+        assert!(
+            refused.is_empty(),
+            "a successful serve is never counted as refused: {lines:?}"
+        );
+    }
+}
+
+#[cfg(test)]
+/// Controls for the SERVED restore: a product admitted from the native product store must carry the
+/// evidence its required consumers owe — the emitted workspace, written by this run under the closure
+/// identity the manifest records, and the parse-compiler identity derived from those served emitted
+/// inputs. A serve whose workspace closure differs from the manifest falls to the cold path, counted
+/// once, with the entry left in place. The fresh rule was withdrawn by
+/// gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01.
+///
+/// Run LOCALLY (seed cargo suite, `-- --ignored`); the required lane runs none of these (declared drop
+/// gunbc.rung_drop::v1_required_lanes_withdrawn).
+mod native_served_workspace_tests {
+    use super::*;
+
+    use super::native_served_fixture::{
+        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
+    };
+    use std::sync::Mutex;
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_cli_restore_admits_the_identity_publishing_operation() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
+        let expected_parse_identity = seed.expected_parse_identity;
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect("served restore");
+        assert!(
+            prepared.restored,
+            "the preparation came from the store, not a fresh build"
+        );
+        let served = prepared
+            .emitted_crate_dir
+            .as_ref()
+            .expect("the served restore writes the producer's workspace");
+        assert!(
+            served.join("src").exists(),
+            "the served workspace carries its sources"
+        );
+        assert_eq!(
+            prepared.parse_compiler_identity, expected_parse_identity,
+            "the served restore derives the parse identity from the served emitted inputs — \
+             equal to the seeded workspace's own derivation, so a fabricated identity fails"
+        );
+        assert_eq!(
+            cli_product_hit_refusal(&prepared),
+            None,
+            "the identity-publishing operation admits the served product"
+        );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_self_host_restore_admits_the_calibration_operation() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::self_host_source_roots();
+        let _seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
+        let outcome = prepare_emitted_compiler(&roots);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect("served restore");
+        assert!(
+            prepared.restored,
+            "the preparation came from the store, not a fresh build"
+        );
+        let served = prepared
+            .emitted_crate_dir
+            .as_ref()
+            .expect("the served restore writes the producer's workspace");
+        assert!(
+            served.join("src").exists(),
+            "the served workspace carries its sources"
+        );
+        let product = native_hit_product_from_preparation(
+            &prepared,
+            NativeProductConsumer::SelfHostCalibration,
+        );
+        assert_eq!(
+            native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &product),
+            None,
+            "the calibration operation admits the served product and runs its suite live"
+        );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_restore_falls_cold_and_counts_once_when_the_closure_is_not_the_recorded_one() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let seed = seed_product_store(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            SeedOpts {
+                forged_closure: Some("closure-not-the-served-workspace"),
+                ..SeedOpts::default()
+            },
+        );
+        let (root, key) = (seed.root, seed.key);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared =
+            outcome.expect("an incompatible serve falls to the cold path, not a refusal");
+        assert!(
+            !prepared.restored,
+            "the entry built cold instead of serving a foreign workspace"
+        );
+        let lines = receipt_lines(&root);
+        let refused: Vec<&String> = lines
+            .iter()
+            .filter(|line| {
+                line.contains(&key.digest)
+                    && line.contains("\"outcome\":\"refused\"")
+                    && line.contains("cause=ClosureIdentityDiffers")
+            })
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "the incompatible entry is counted exactly once with its cause: {lines:?}"
+        );
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert!(
+            hits.is_empty(),
+            "an incompatible entry is never counted as a hit: {lines:?}"
+        );
+        assert!(
+            matches!(
+                super::super::native_product_cache::lookup(&root, &key),
+                super::super::native_product_cache::Lookup::Hit { .. }
+            ),
+            "the entry stays in place; a read does not mutate the store"
+        );
+    }
 }

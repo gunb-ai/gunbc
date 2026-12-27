@@ -1,58 +1,45 @@
 module v2.test.lens_complexity.typescript_type_alias_task
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.languages.typescript { ts_task_type_alias_emitted }
-import v2.lens.complexity { ComplexityBound, ComplexityAssessment, complexity_lens, linear_complexity }
-import v2.lens.cost { LinearCost, SizeVariable, SymbolicCost, cost_lens }
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile
-}
-import v2.std.node { Atom, ComputationNode, Edge, Loop, LoopBoundEdge, Node, Positional, Symbol, TypeNode, core_edge_label, NotADeclaration, NodeOccurrence }
-import v2.std.witness { Witness }
 
 type LensComplexityClaim {
-  input: Node
-  expected_cost: SymbolicCost
-  expected_complexity: ComplexityBound
-  falsification: Diagnostic
+  input: v2.std.node.Node
+  expected_cost: v2.lens.cost.SymbolicCost
+  expected_complexity: v2.lens.complexity.ComplexityBound
+  falsification: v2.std.diagnostic.Diagnostic
 }
 
-data ts_task_complexity_measure: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^ts_task_complexity_measure_atom } },
+data ts_task_complexity_measure: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ts_task_complexity_measure_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data ts_task_complexity_input: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data ts_task_complexity_input: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [
-    Edge { label: Positional, target: ts_task_type_alias_emitted(), declaration: NotADeclaration },
-    Edge { label: core_edge_label(marker: LoopBoundEdge), target: ts_task_complexity_measure, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.typescript.ts_task_type_alias_emitted(), declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: ts_task_complexity_measure, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 data ts_task_complexity_claim: LensComplexityClaim = LensComplexityClaim {
   input: ts_task_complexity_input,
-  expected_cost: LinearCost { variable: SizeVariable { source: NodeOccurrence { node: ts_task_complexity_measure } } },
-  expected_complexity: linear_complexity(
-    size_var: SizeVariable { source: NodeOccurrence { node: ts_task_complexity_measure } }
+  expected_cost: v2.lens.cost.LinearCost { variable: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: ts_task_complexity_measure } } },
+  expected_complexity: v2.lens.complexity.linear_complexity(
+    size_var: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: ts_task_complexity_measure } }
   ),
-  falsification: Diagnostic {
+  falsification: v2.std.diagnostic.Diagnostic {
     reason: ^ts_task_complexity_reason,
-    at: Textual { file: ^ts_task_complexity_file, extent: WholeFile },
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.Textual { file: ^ts_task_complexity_file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn ts_task_actual_cost() -> Witness<SymbolicCost> {
-  cost_lens(n: ts_task_complexity_input)
+fn ts_task_actual_cost() -> v2.std.witness.Witness<v2.lens.cost.SymbolicCost> {
+  v2.lens.cost.cost_lens(n: ts_task_complexity_input)
 }
 
-fn ts_task_actual_complexity() -> ComplexityAssessment {
-  complexity_lens(n: ts_task_complexity_input)
+fn ts_task_actual_complexity() -> v2.lens.complexity.ComplexityAssessment {
+  v2.lens.complexity.complexity_lens(n: ts_task_complexity_input)
 }

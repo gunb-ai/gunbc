@@ -1,192 +1,249 @@
 module test.claim.fleet.fleet_enrollment_policy_witness
 
-import std.logic { Bool }
-import std.types { List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
-  operator_host_srv9, operator_host_srv14, operator_host_mtcollins1,
-}
-import gunbc.fleet.fleet_enrollment {
-  HostEnrollmentIntent,
-  HostKeyLoginAdmitted,
-  HostKeyLoginRefused,
-  FreshStandup,
-  ExistingHostQuiescentReload,
-  converge_apply_mode_label,
-  NoRunScopedFederation,
-  RunScopedFederationNames,
-  host_key_login_unavailable_reason,
-  fleet_enrollments,
-  apply_mode_for_host,
-  reach_policy_for_host,
-  host_run_scoped_federation,
-  hosts_with_run_scoped_federation,
-}
-import gunbc.runner.runner_connectivity_recovery { host_reach_admission_for_fleet_host }
-import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
-import gunbc.auth.branch_dispatch_federation {
-  host_run_scoped_boot_federation, host_run_scoped_federations, run_scoped_mode_named, run_scoped_account_id,
-}
-import gunbc.auth.managed_host_boot_federation { boot_federation_for, provisioned_federation_of }
 
-// R4 (gunbc.plans.fleet_machine_authority): the enrollment policy the fleet DECIDES about a host --
-// which reload mode its converge uses, whether recovery may reach it at all, and the names its
-// run-scoped branch federation is minted under -- is read from that host's own `HostEnrollmentIntent`
-// row. These are the falsifiers of the three claims that make that true:
-//   1. every machine is answered from ITS row, including machines the absorbed branches never asked about;
-//   2. a machine the roster does not carry is answered by a typed refusal, never a default;
-//   3. a run-scoped federation exists only because some row asked for it.
-
-fn is_host(a: HostIdentity, b: HostIdentity) -> Bool {
-  host_identity_eq(a: a, b: b)
+fn is_host(a: product.host_identity.HostIdentity, b: product.host_identity.HostIdentity) -> Bool {
+  product.host_identity.host_identity_eq(a: a, b: b)
 }
 
-// ── 1. REACH ADMISSION ────────────────────────────────────────────────────────────────────────
-// The absorbed arm refused srv3 and srv4 and ADMITTED everything else through an `else` that had never
-// been asked about srv14, the CAX guests, or a machine that is not enrolled at all.
-
-fn refused_naming(host: HostIdentity, expected: HostIdentity, reason: NonEmptyStr) -> Bool {
-  is_host(a: host, b: expected) && (reason as String) == (host_key_login_unavailable_reason as String)
+fn refused_naming(host: product.host_identity.HostIdentity, expected: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr) -> Bool {
+  is_host(a: host, b: expected) && (reason as String) == (gunbc.fleet.fleet_enrollment.host_key_login_unavailable_reason as String)
 }
 
 test fn srv3_is_refused_by_its_own_row() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_srv3) {
-    HostReachAdmitted => false
-    HostReachRefused { host: refused, reason: reason } => refused_naming(host: refused, expected: operator_host_srv3, reason: reason)
+  match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => false
+    gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: refused, reason: reason } => refused_naming(host: refused, expected: gunbc.fleet.fleet_host_identity.operator_host_74c35a, reason: reason)
   }
 }
 
+test fn dan_is_admitted_on_its_own_fleet_read_receipt() -> Bool {
+  gunbc.fleet.fleet_enrollment.fleet_enrollments.any(e =>
+    is_host(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+      && match e.reach_policy {
+           gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: _ } => false
+           gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: ev } => match ev {
+             gunbc.fleet.fleet_enrollment.AdmittedByFleetRead { receipt: r } => r.run.value == gunbc.fleet.fleet_enrollment.dan_administrator_access_read_receipt.run.value
+             gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: _ } => false
+           }
+         })
+    && match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+         gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => true
+         gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: _, reason: _ } => false
+       }
+}
+
 test fn srv4_is_refused_by_its_own_row() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_srv4) {
-    HostReachAdmitted => false
-    HostReachRefused { host: refused, reason: reason } => refused_naming(host: refused, expected: operator_host_srv4, reason: reason)
+  match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => false
+    gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: refused, reason: reason } => refused_naming(host: refused, expected: gunbc.fleet.fleet_host_identity.operator_host_ab7230, reason: reason)
   }
 }
 
 test fn the_reachable_hosts_are_admitted_by_their_own_rows() -> Bool {
-  all([operator_host_srv1, operator_host_srv2, operator_host_srv14], h =>
-    match host_reach_admission_for_fleet_host(host: h) {
-      HostReachAdmitted => true
-      HostReachRefused { host: _, reason: _ } => false
+  all([gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_3598aa], h =>
+    match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: h) {
+      gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => true
+      gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: _, reason: _ } => false
     }
   )
 }
 
-// A fixture machine outside srv1-srv4 gets a REAL answer, not a borrowed one: srv14 became a fleet
-// host after the absorbed branch was written, and the branch never spoke about it.
 test fn a_machine_outside_srv1_to_srv4_is_answered_from_its_own_row() -> Bool {
-  match reach_policy_for_host(host: operator_host_srv14) {
-    Present { value: HostKeyLoginAdmitted } => true
-    Present { value: HostKeyLoginRefused { reason: _ } } => false
-    Absent => false
+  match gunbc.fleet.fleet_enrollment.reach_policy_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Present { value: gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: _ } } => true
+    std.optional.Present { value: gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: _ } } => false
+    std.optional.Absent => false
   }
 }
 
-// And a machine the roster does not carry is not silently admitted: the answer names the roster it is
-// missing from. This is the claim an `else { HostReachAdmitted }` made unfalsifiable before.
 test fn a_machine_the_roster_does_not_carry_is_refused_by_name() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_srv9) {
-    HostReachAdmitted => false
-    HostReachRefused { host: refused, reason: reason } =>
-      is_host(a: refused, b: operator_host_srv9)
+  match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => false
+    gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: refused, reason: reason } =>
+      is_host(a: refused, b: gunbc.fleet.fleet_host_identity.operator_host_5b57b9)
         && string_contains(s: reason as String, pattern: "not an enrolled fleet host")
         && string_contains(s: reason as String, pattern: "fleet_enrollments")
   }
 }
 
-// The row states a POLICY and carries no identity, so the machine a refusal names cannot be a value
-// copied onto the row: it is the machine that was queried. Folded over the whole roster, every refused
-// row answers for itself. (This is the mismatch that a `HostReachRefused { host: ... }` column would
-// have allowed to be written.)
+fn refused_row_reason(e: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> String {
+  match e.reach_policy {
+    gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: _ } => ""
+    gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: r } => r as String
+  }
+}
+
 test fn a_refusal_always_names_the_host_queried() -> Bool {
-  let refused_rows = filter(fleet_enrollments, e =>
+  let refused_rows = filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e =>
     match e.reach_policy {
-      HostKeyLoginAdmitted => false
-      HostKeyLoginRefused { reason: _ } => true
+      gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: _ } => false
+      gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: _ } => true
     })
   length(refused_rows) > 0
     && all(refused_rows, e =>
-      match host_reach_admission_for_fleet_host(host: e.host) {
-        HostReachAdmitted => false
-        HostReachRefused { host: refused, reason: reason } =>
-          is_host(a: refused, b: e.host) && (reason as String) == (host_key_login_unavailable_reason as String)
+      match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: e.host) {
+        gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => false
+        gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: refused, reason: reason } =>
+          is_host(a: refused, b: e.host) && (reason as String) == refused_row_reason(e: e)
       })
 }
 
-// And the same asked of a host that is NOT the one whose row refuses: srv1 is admitted, and asking for
-// it can never return srv3's refusal.
 test fn asking_for_an_admitted_host_cannot_return_another_hosts_refusal() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_srv1) {
-    HostReachAdmitted => true
-    HostReachRefused { host: _, reason: _ } => false
+  match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => true
+    gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: _, reason: _ } => false
   }
 }
 
-// ── 2. APPLY MODE ─────────────────────────────────────────────────────────
-// The absorbed arm said srv3 stands up fresh and EVERY OTHER host reloads quiescently.
+fn on_pre_receipt_arm(e: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
+  match e.reach_policy {
+    gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: ev } =>
+      match ev {
+        gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: _ } => true
+        gunbc.fleet.fleet_enrollment.AdmittedByFleetRead { receipt: _ } => false
+      }
+    gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: _ } => false
+  }
+}
 
-fn stands_up_fresh(e: HostEnrollmentIntent) -> Bool {
+fn admitted(e: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
+  match gunbc.fleet.fleet_reach_admission.reach_admission_for_enrollment(intent: e) {
+    gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => true
+    gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: _, reason: _ } => false
+  }
+}
+
+test fn the_pre_receipt_rows_are_exactly_the_ruled_population_and_each_is_admitted() -> Bool {
+  let on_arm = map(filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => on_pre_receipt_arm(e: e)), e => e.host)
+  let ruled = concat([gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_4a10df], map(gunbc.fleet.hetzner_cloud_acquisition.hetzner_guest_bindings, g => g.host))
+  length(on_arm) == length(ruled)
+    && all(ruled, h => any(on_arm, x => is_host(a: x, b: h)))
+    && all(on_arm, h => any(ruled, x => is_host(a: x, b: h)))
+    && all(filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => on_pre_receipt_arm(e: e)), e => admitted(e: e))
+}
+
+fn ken_row_with(policy: gunbc.fleet.fleet_enrollment.HostReachPolicy) -> gunbc.fleet.fleet_enrollment.HostEnrollmentIntent? {
+  match std.list.first_where(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => is_host(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) {
+    std.optional.Present { value: e } => std.optional.Present { value: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent { host: e.host, participation: e.participation, backing: e.backing, apply_mode: e.apply_mode, reach_policy: policy, run_scoped_federation: e.run_scoped_federation } }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn refuses_naming_the_ruling(row: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent?) -> Bool {
+  match row {
+    std.optional.Absent => false
+    std.optional.Present { value: e } =>
+      match gunbc.fleet.fleet_reach_admission.reach_admission_for_enrollment(intent: e) {
+        gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => false
+        gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: h, reason: r } =>
+          is_host(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+            && string_contains(s: r as String, pattern: "reach_admission_carries_its_evidence_operator_ruled_2026_12_13")
+            && string_contains(s: r as String, pattern: "receipt")
+      }
+  }
+}
+
+test fn a_seventh_row_on_the_pre_receipt_arm_refuses() -> Bool {
+  refuses_naming_the_ruling(row: ken_row_with(policy: gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: gunbc.fleet.fleet_enrollment.PreReceiptSrv1 } }))
+    && refuses_naming_the_ruling(row: ken_row_with(policy: gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: gunbc.fleet.fleet_enrollment.PreReceiptHetznerGuests } }))
+    && refuses_naming_the_ruling(row: ken_row_with(policy: gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: gunbc.fleet.fleet_enrollment.PreReceiptRentedAllocation } }))
+}
+
+fn vast_guest_row(row: gunbc.fleet.fleet_enrollment.PreReceiptAdmittedRow) -> gunbc.fleet.fleet_enrollment.HostEnrollmentIntent? {
+  match first(gunbc.fleet.fleet_enrollment.hetzner_guest_intents) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: g } =>
+      match g.backing {
+        gunbc.fleet.fleet_host_backing.ProviderGuest { route: r, entitlement: en, resource: res } =>
+          std.optional.Present { value: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+            host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticHostRentedFixture),
+            participation: gunbc.fleet.fleet_enrollment.inference_serving_enrollment_participation,
+            backing: gunbc.fleet.fleet_host_backing.ProviderGuest { route: product.fabric.provider_route.ProviderRoute { provider: product.supplier.vast_ai.vast_ai_provider_ref(), service: r.service, region: r.region }, entitlement: en, resource: res },
+            apply_mode: g.apply_mode,
+            reach_policy: gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: row } },
+            run_scoped_federation: g.run_scoped_federation,
+          } }
+        gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => std.optional.Absent
+      }
+  }
+}
+
+test fn the_rented_allocation_variant_admits_a_vast_guest_that_the_hetzner_variant_refuses() -> Bool {
+  match vast_guest_row(row: gunbc.fleet.fleet_enrollment.PreReceiptRentedAllocation) {
+    std.optional.Absent => false
+    std.optional.Present { value: rented } =>
+      admitted(e: rented)
+        && match vast_guest_row(row: gunbc.fleet.fleet_enrollment.PreReceiptHetznerGuests) {
+             std.optional.Absent => false
+             std.optional.Present { value: borrowed } => admitted(e: borrowed) == false
+           }
+  }
+}
+
+test fn a_new_admission_carrying_a_receipt_is_admitted() -> Bool {
+  match ken_row_with(policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission()) {
+    std.optional.Present { value: e } => admitted(e: e)
+    std.optional.Absent => false
+  }
+}
+
+fn stands_up_fresh(e: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
   match e.apply_mode {
-    FreshStandup => true
-    ExistingHostQuiescentReload => false
+    gunbc.fleet.fleet_enrollment.FreshStandup => true
+    gunbc.fleet.fleet_enrollment.ExistingHostQuiescentReload => false
   }
 }
 
-test fn srv3_is_the_only_host_the_roster_stands_up_fresh() -> Bool {
-  let fresh = filter(fleet_enrollments, e => stands_up_fresh(e: e))
-  length(fresh) == 1 && all(fresh, e => is_host(a: e.host, b: operator_host_srv3))
+data expected_fresh_hosts: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+]
+
+test fn each_fresh_host_has_one_standup_row() -> Bool {
+  let fresh = filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => stands_up_fresh(e: e))
+  length(fresh) == length(expected_fresh_hosts)
+    && all(expected_fresh_hosts, host => count(filter(fresh, e => is_host(a: e.host, b: host))) == 1)
 }
 
 test fn every_other_row_reloads_quiescently() -> Bool {
-  all(fleet_enrollments, e => stands_up_fresh(e: e) == is_host(a: e.host, b: operator_host_srv3))
+  all(gunbc.fleet.fleet_enrollment.fleet_enrollments, e =>
+    stands_up_fresh(e: e) == any(expected_fresh_hosts, host => is_host(a: e.host, b: host)))
 }
 
 test fn the_srv3_mode_is_read_from_its_row() -> Bool {
-  match apply_mode_for_host(host: operator_host_srv3) {
-    Present { value: mode } => converge_apply_mode_label(m: mode) == "fresh_standup"
-    Absent => false
+  match gunbc.fleet.fleet_enrollment.apply_mode_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Present { value: mode } => gunbc.fleet.fleet_enrollment.converge_apply_mode_label(m: mode) == "fresh_standup"
+    std.optional.Absent => false
   }
 }
 
-// Never a default: a host outside the roster has NO apply mode, and the converge that asks is refused
-// rather than handed a quiescent reload invented for it.
 test fn an_unenrolled_machine_has_no_apply_mode_to_claim() -> Bool {
-  match apply_mode_for_host(host: operator_host_srv9) {
-    Present { value: _ } => false
-    Absent => true
+  match gunbc.fleet.fleet_enrollment.apply_mode_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-// ── 3. RUN-SCOPED FEDERATION NAMES ────────────────────────────────────────────────────────────
-// The absorbed declaration copied the generic mint and named the boot host in code. What remains is
-// minted BY the row: a row that declares none mints none, and the names that come out are the row's.
-
-fn declares_a_run_scoped_federation(e: HostEnrollmentIntent) -> Bool {
+fn declares_a_run_scoped_federation(e: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
   match e.run_scoped_federation {
-    NoRunScopedFederation => false
-    RunScopedFederationNames { mode: _, label: _, service_account_id: _, service_account: _, display_name: _ } =>
+    gunbc.fleet.fleet_enrollment.NoRunScopedFederation => false
+    gunbc.fleet.fleet_enrollment.RunScopedFederationNames { mode: _, label: _, service_account_id: _, service_account: _, display_name: _ } =>
       true
   }
 }
 
 test fn only_the_boot_hosts_row_declares_a_run_scoped_federation() -> Bool {
-  all(fleet_enrollments, e => declares_a_run_scoped_federation(e: e) == is_host(a: e.host, b: operator_host_mtcollins1))
-    && length(hosts_with_run_scoped_federation()) == length(filter(fleet_enrollments, e => declares_a_run_scoped_federation(e: e)))
+  all(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => declares_a_run_scoped_federation(e: e) == is_host(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df))
+    && length(gunbc.fleet.fleet_enrollment.hosts_with_run_scoped_federation()) == length(filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => declares_a_run_scoped_federation(e: e)))
 }
 
-// The account the boot host's row names is the account the fleet mints, with the row's label and
-// display name, and its grants still come from the host's admitted boot federation -- so rotating a
-// pinned secret version stays one edit on gunbc.auth.managed_host_boot_federation.
 test fn the_minted_federation_carries_its_row_names() -> Bool {
-  match host_run_scoped_federation(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: NoRunScopedFederation } => false
-    Present { value: RunScopedFederationNames { mode: _, label: label, service_account_id: id, service_account: email, display_name: display } } =>
-      match host_run_scoped_boot_federation(host: operator_host_mtcollins1) {
-        Absent => false
-        Present { value: minted } =>
+  match gunbc.fleet.fleet_enrollment.host_run_scoped_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.fleet.fleet_enrollment.NoRunScopedFederation } => false
+    std.optional.Present { value: gunbc.fleet.fleet_enrollment.RunScopedFederationNames { mode: _, label: label, service_account_id: id, service_account: email, display_name: display } } =>
+      match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
+        std.optional.Absent => false
+        std.optional.Present { value: minted } =>
           (minted.label as String) == (label as String)
             && (minted.service_account_id as String) == (id as String)
             && (minted.service_account as String) == (email as String)
@@ -196,47 +253,41 @@ test fn the_minted_federation_carries_its_row_names() -> Bool {
 }
 
 test fn the_minted_federation_grants_are_the_admitted_ones() -> Bool {
-  match host_run_scoped_boot_federation(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: minted } =>
-      match provisioned_federation_of(s: boot_federation_for(host: operator_host_mtcollins1)) {
-        Absent => false
-        Present { value: admitted } =>
+  match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
+    std.optional.Absent => false
+    std.optional.Present { value: minted } =>
+      match gunbc.auth.managed_host_boot_federation.provisioned_federation_of(s: gunbc.auth.managed_host_boot_federation.boot_federation_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)) {
+        std.optional.Absent => false
+        std.optional.Present { value: admitted } =>
           length(minted.secret_grants) == length(admitted.secret_grants) && length(minted.secret_grants) > 0
       }
   }
 }
 
-// A row that declares no run-scoped federation mints none: srv3 is enrolled, reachable and
-// fresh-standing, and it still has no run-scoped account to sign in as.
 test fn a_row_that_declares_none_mints_none() -> Bool {
-  match host_run_scoped_boot_federation(host: operator_host_srv3) {
-    Present { value: _ } => false
-    Absent => true
+  match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-// And a machine outside the roster mints none either: the mint cannot be reached by a name the roster
-// does not carry.
 test fn a_machine_outside_the_roster_mints_none() -> Bool {
-  match host_run_scoped_boot_federation(host: operator_host_srv9) {
-    Present { value: _ } => false
-    Absent => true
+  match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-// The dispatch mode the boot lane runs under is stood up BY the row: the mode name and the account are
-// both the row's, and the roster folds to exactly one minted federation per declaring row.
 test fn the_boot_dispatch_mode_is_the_row_read() -> Bool {
-  match host_run_scoped_federation(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: NoRunScopedFederation } => false
-    Present { value: RunScopedFederationNames { mode: m, label: _, service_account_id: id, service_account: _, display_name: _ } } =>
-      match run_scoped_mode_named(mode: m) {
-        Absent => false
-        Present { value: row } =>
-          (run_scoped_account_id(m: row) as String) == (id as String)
-            && length(host_run_scoped_federations()) == length(hosts_with_run_scoped_federation())
+  match gunbc.fleet.fleet_enrollment.host_run_scoped_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.fleet.fleet_enrollment.NoRunScopedFederation } => false
+    std.optional.Present { value: gunbc.fleet.fleet_enrollment.RunScopedFederationNames { mode: m, label: _, service_account_id: id, service_account: _, display_name: _ } } =>
+      match gunbc.auth.branch_dispatch_federation.run_scoped_mode_named(mode: m) {
+        std.optional.Absent => false
+        std.optional.Present { value: row } =>
+          (gunbc.auth.branch_dispatch_federation.run_scoped_account_id(m: row) as String) == (id as String)
+            && length(gunbc.auth.branch_dispatch_federation.host_run_scoped_federations()) == length(gunbc.fleet.fleet_enrollment.hosts_with_run_scoped_federation())
       }
   }
 }

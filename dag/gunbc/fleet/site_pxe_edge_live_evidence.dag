@@ -1,68 +1,39 @@
 module gunbc.fleet.site_pxe_edge_live_evidence
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim, skip, take_prefix }
-import std.content_hash { ContentHash, Sha256Hash, sha256_hex_digest, content_hash_equal }
-import extdeps.crypto.hash { sha256sum_file_command }
-import extdeps.tools.gnu_coreutils { realpath_canonical_command, mkdir_create_only_with_mode_command, install_file_mode_command, ln_hard_command, rm_force_command }
-import extdeps.tools.findutils { find_path_probe_command }
-import extdeps.sudo.elevation { sudo_elevate_command }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import gunbc.host_command_binding { CommandHost }
-import gunbc.machine_intake.mtcollins1_census_member_readback {
-  MemberReading, IsoReading,
-  answer_on, read_member_on, member_scratch_path, iso_reading_of, MemberRead, MemberUnread, IsoMeasured, IsoUnmeasured, StockSide, CasperKernel, CasperInitrd,
-  HostLeg, LegAnswered, LegNotDispatched, LegUnanswered,
-}
-import gunbc.fleet.site_pxe_edge_live_boot_pair {
-  SitePxeEdgeLiveBootFile,
-  SitePxeEdgeLiveExtraction,
-  SitePxeEdgeLiveServed,
-  SitePxeEdgeLiveServedReading,
-  ServedBootFileMeasured,
-  ServedBootFileUnread,
-}
-
-// THE PRODUCERS OF THE LIVE BOOT PAIR'S EVIDENCE, as pure readings over answers a host gave. Two are separate on purpose:
-// the EXTRACTION is taken from the ISO (xorriso into a scratch directory, then sha256sum of the extracted file, the census member readback's
-// own read_member_on) and the SERVED reading is taken from the TFTP root by the exact absolute path the edge serves. Neither is rebuilt from
-// the other or from a receipt: the served reading is a function of the asked path and the answer alone, and takes no digest as input.
-// These producers establish that the values were READ; site_pxe_edge_live_evidence_on seals them, and admission consumes only the sealed evidence.
 
 type SitePxeEdgeLiveExtractionReading
-  = LiveExtractionRead { extraction: SitePxeEdgeLiveExtraction }
+  = LiveExtractionRead { extraction: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveExtraction }
   | LiveExtractionUnread { reason: String }
 
-fn site_pxe_edge_live_hash_of_hex(hex: NonEmptyStr) -> ContentHash? {
-  match sha256_hex_digest(hex: hex as String) {
+fn site_pxe_edge_live_hash_of_hex(hex: std.types.NonEmptyStr) -> std.content_hash.ContentHash? {
+  match std.content_hash.sha256_hex_digest(hex: hex as String) {
     Absent => Absent
-    Present { value: d } => Present { value: Sha256Hash(d) }
+    Present { value: d } => Present { value: std.content_hash.Sha256Hash(d) }
   }
 }
 
-fn site_pxe_edge_live_boot_file_of(reading: MemberReading) -> SitePxeEdgeLiveBootFile? {
+fn site_pxe_edge_live_boot_file_of(reading: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading) -> gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveBootFile? {
   match reading {
-    MemberUnread { reason: _ } => Absent
-    MemberRead { digest: hex } =>
+    gunbc.machine_intake.mtcollins1_census_member_readback.MemberUnread { reason: _ } => Absent
+    gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex } =>
       match site_pxe_edge_live_hash_of_hex(hex: hex) {
         Absent => Absent
-        Present { value: h } => Present { value: SitePxeEdgeLiveBootFile { digest: h } }
+        Present { value: h } => Present { value: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveBootFile { digest: h } }
       }
   }
 }
 
-fn site_pxe_edge_live_unread_reason(role: String, reading: MemberReading) -> String {
+fn site_pxe_edge_live_unread_reason(role: String, reading: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading) -> String {
   match reading {
-    MemberUnread { reason: r } => concat(concat("the ", role), concat(" was not extracted and measured: ", r))
-    MemberRead { digest: _ } => concat(concat("the ", role), "'s extracted digest is not a sha256 digest")
+    gunbc.machine_intake.mtcollins1_census_member_readback.MemberUnread { reason: r } => concat(concat("the ", role), concat(" was not extracted and measured: ", r))
+    gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: _ } => concat(concat("the ", role), "'s extracted digest is not a sha256 digest")
   }
 }
 
-// The join of the three readings; any unread member is an unread extraction, never a partial receipt.
-fn site_pxe_edge_live_extraction_of(iso: IsoReading, kernel: MemberReading, initrd: MemberReading) -> SitePxeEdgeLiveExtractionReading {
+fn site_pxe_edge_live_extraction_of(iso: gunbc.machine_intake.mtcollins1_census_member_readback.IsoReading, kernel: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading, initrd: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading) -> SitePxeEdgeLiveExtractionReading {
   match iso {
-    IsoUnmeasured { reason: r } => LiveExtractionUnread { reason: concat("the image was not measured: ", r) }
-    IsoMeasured { digest: iso_hex } =>
+    gunbc.machine_intake.mtcollins1_census_member_readback.IsoUnmeasured { reason: r } => LiveExtractionUnread { reason: concat("the image was not measured: ", r) }
+    gunbc.machine_intake.mtcollins1_census_member_readback.IsoMeasured { digest: iso_hex } =>
       match site_pxe_edge_live_hash_of_hex(hex: iso_hex) {
         Absent => LiveExtractionUnread { reason: "the image's measured digest is not a sha256 digest" }
         Present { value: iso_digest } =>
@@ -71,51 +42,46 @@ fn site_pxe_edge_live_extraction_of(iso: IsoReading, kernel: MemberReading, init
             Present { value: k } =>
               match site_pxe_edge_live_boot_file_of(reading: initrd) {
                 Absent => LiveExtractionUnread { reason: site_pxe_edge_live_unread_reason(role: "initrd", reading: initrd) }
-                Present { value: i } => LiveExtractionRead { extraction: SitePxeEdgeLiveExtraction { iso_digest: iso_digest, kernel: k, initrd: i } }
+                Present { value: i } => LiveExtractionRead { extraction: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveExtraction { iso_digest: iso_digest, kernel: k, initrd: i } }
               }
           }
       }
   }
 }
 
-// THE EXTRACTION PRODUCER: measures the ISO at iso_path and extracts casper/vmlinuz and casper/initrd from it into `dir` (a scratch directory the
-// caller owns), recording each member under the TFTP path the edge will serve it at.
-fn site_pxe_edge_live_extraction_on(host: CommandHost, dir: NonEmptyStr, iso_path: NonEmptyStr) -> SitePxeEdgeLiveExtractionReading {
+fn site_pxe_edge_live_extraction_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr) -> SitePxeEdgeLiveExtractionReading {
   site_pxe_edge_live_extraction_of(
-    iso: iso_reading_of(measure: answer_on(host: host, command: sha256sum_file_command(path: iso_path as String))),
-    kernel: read_member_on(host: host, dir: dir, iso_path: iso_path, side: StockSide, member: CasperKernel),
-    initrd: read_member_on(host: host, dir: dir, iso_path: iso_path, side: StockSide, member: CasperInitrd),
+    iso: gunbc.machine_intake.mtcollins1_census_member_readback.iso_reading_of(measure: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: iso_path as String))),
+    kernel: gunbc.machine_intake.mtcollins1_census_member_readback.read_member_on(host: host, dir: dir, iso_path: iso_path, side: gunbc.machine_intake.mtcollins1_census_member_readback.StockSide, member: gunbc.machine_intake.mtcollins1_census_member_readback.CasperKernel),
+    initrd: gunbc.machine_intake.mtcollins1_census_member_readback.read_member_on(host: host, dir: dir, iso_path: iso_path, side: gunbc.machine_intake.mtcollins1_census_member_readback.StockSide, member: gunbc.machine_intake.mtcollins1_census_member_readback.CasperInitrd),
   )
 }
 
-fn site_pxe_edge_live_absolute_path(tftp_root: NonEmptyStr, tftp_path: NonEmptyStr) -> NonEmptyStr {
-  concat(tftp_root as String, "/", tftp_path as String) as NonEmptyStr
+fn site_pxe_edge_live_absolute_path(tftp_root: std.types.NonEmptyStr, tftp_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(tftp_root as String, "/", tftp_path as String) as std.types.NonEmptyStr
 }
 
-// ONE SERVED FILE, READ BY THE PATH IT WAS ASKED AT. `sha256sum` prints "<hex>  <path>"; the printed path must be the absolute path that was
-// asked, else the line is another file's and the reading is unread. The measurement is then bound to the tftp-relative path asked, and there
-// is no digest among this function's inputs to rebuild it from.
-fn site_pxe_edge_live_served_reading(tftp_path: NonEmptyStr, absolute: NonEmptyStr, answer: HostLeg) -> SitePxeEdgeLiveServedReading {
+fn site_pxe_edge_live_served_reading(tftp_path: std.types.NonEmptyStr, absolute: std.types.NonEmptyStr, answer: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServedReading {
   match answer {
-    LegNotDispatched { reason: why } =>
-      ServedBootFileUnread { reason: concat("the readback was never dispatched: ", why) }
-    LegUnanswered { cause: why } =>
-      ServedBootFileUnread { reason: concat("the readback was dispatched but got no answer: ", why) }
-    LegAnswered { exit_code: code, stdout: out, stderr: err } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: why } =>
+      gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: concat("the readback was never dispatched: ", why) }
+    gunbc.host_command_binding.LegUnanswered { cause: why } =>
+      gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: concat("the readback was dispatched but got no answer: ", why) }
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: err } =>
       if code != 0 {
-        ServedBootFileUnread { reason: concat("sha256sum exit=", to_string(code), " ", trim(s: err)) }
+        gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: concat("sha256sum exit=", to_string(code), " ", std.algebra.trim(s: err)) }
       } else {
-        let fields: List<String> = filter(split(s: out, delimiter: " "), t => t != "")
+        let fields: std.types.List<String> = filter(split(s: out, delimiter: " "), t => t != "")
         match first(fields) {
-          Absent => ServedBootFileUnread { reason: "sha256sum printed no digest field" }
+          Absent => gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "sha256sum printed no digest field" }
           Present { value: hex } =>
             let canonical = concat(hex, "  ", absolute as String)
             if out != canonical && out != concat(canonical, "\n") {
-              ServedBootFileUnread { reason: "sha256sum printed anything other than one digest, the separator and the path asked" }
+              gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "sha256sum printed anything other than one digest, the separator and the path asked" }
             } else {
-              match sha256_hex_digest(hex: hex) {
-                Absent => ServedBootFileUnread { reason: "sha256sum printed a field that is not a sha256 digest" }
-                Present { value: d } => ServedBootFileMeasured { path: tftp_path, digest: Sha256Hash(d) }
+              match std.content_hash.sha256_hex_digest(hex: hex) {
+                Absent => gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "sha256sum printed a field that is not a sha256 digest" }
+                Present { value: d } => gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: tftp_path, digest: std.content_hash.Sha256Hash(d) }
               }
             }
         }
@@ -123,28 +89,23 @@ fn site_pxe_edge_live_served_reading(tftp_path: NonEmptyStr, absolute: NonEmptyS
   }
 }
 
-// A ROOT-RELATIVE PATH (TFTP or HTTP root alike) stays under its root: no leading slash, and no empty, "." or ".." segment.
-fn site_pxe_edge_live_root_relative_contained(path: NonEmptyStr) -> Bool {
-  let segments: List<String> = split(s: path as String, delimiter: "/")
+fn site_pxe_edge_live_root_relative_contained(path: std.types.NonEmptyStr) -> Bool {
+  let segments: std.types.List<String> = split(s: path as String, delimiter: "/")
   length(filter(segments, t => t == "" || t == "." || t == "..")) == 0
 }
 
-// A SYMLINK UNDER THE ROOT CAN POINT OUT OF IT, and a lexical check cannot see that. The served file's canonical path (realpath -e, every link
-// resolved) must lie strictly under the root's own canonical path; anything else, including a failed or unparseable resolution, is not contained.
-// ONE CANONICAL ABSOLUTE PATH: realpath prints exactly one line, which is absolute and has no empty, "." or ".." segment. Anything else (several
-// lines, a relative path, an empty answer, an embedded or doubled newline) is not a path. The one trailing newline realpath prints is the line end.
-fn site_pxe_edge_live_canonical_path(answer: HostLeg) -> NonEmptyStr? {
+fn site_pxe_edge_live_canonical_path(answer: gunbc.host_command_binding.HostLeg) -> std.types.NonEmptyStr? {
   match answer {
-    LegNotDispatched { reason: _ } => Absent
-    LegUnanswered { cause: _ } => Absent
-    LegAnswered { exit_code: code, stdout: out, stderr: _ } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => Absent
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => Absent
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: _ } =>
       if code != 0 {
         Absent
       } else {
         let text = if ends_with(s: out, suffix: "\n") { substring(s: out, start: 0, end: string_length(out) - 1) } else { out }
-        let segments: List<String> = split(s: text, delimiter: "/")
-        if text != "" && starts_with(s: text, prefix: "/") && !string_contains(s: text, pattern: "\n") && length(filter(skip(xs: segments, n: 1), t => t == "" || t == "." || t == "..")) == 0 {
-          Present { value: text as NonEmptyStr }
+        let segments: std.types.List<String> = split(s: text, delimiter: "/")
+        if text != "" && starts_with(s: text, prefix: "/") && !string_contains(s: text, pattern: "\n") && length(filter(std.algebra.skip(xs: segments, n: 1), t => t == "" || t == "." || t == "..")) == 0 {
+          Present { value: text as std.types.NonEmptyStr }
         } else {
           Absent
         }
@@ -152,46 +113,38 @@ fn site_pxe_edge_live_canonical_path(answer: HostLeg) -> NonEmptyStr? {
   }
 }
 
-// A SYMLINK UNDER THE ROOT CAN POINT OUT OF IT, and a lexical check cannot see that. The served file's canonical path (realpath -e, every link
-// resolved) must lie strictly under the root's own canonical path.
-fn site_pxe_edge_live_realpath_contained(root: HostLeg, file: HostLeg) -> Bool {
+fn site_pxe_edge_live_realpath_contained(root: gunbc.host_command_binding.HostLeg, file: gunbc.host_command_binding.HostLeg) -> Bool {
   match site_pxe_edge_live_canonical_path(answer: root) {
     Absent => false
     Present { value: r } =>
       match site_pxe_edge_live_canonical_path(answer: file) {
         Absent => false
-        Present { value: f } => r != "/" as NonEmptyStr && starts_with(s: f as String, prefix: concat(r as String, "/"))
+        Present { value: f } => r != "/" as std.types.NonEmptyStr && starts_with(s: f as String, prefix: concat(r as String, "/"))
       }
   }
 }
 
-fn site_pxe_edge_live_canonical_path_or(answer: HostLeg, fallback: NonEmptyStr) -> NonEmptyStr {
+fn site_pxe_edge_live_canonical_path_or(answer: gunbc.host_command_binding.HostLeg, fallback: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match site_pxe_edge_live_canonical_path(answer: answer) {
     Absent => fallback
     Present { value: c } => c
   }
 }
 
-// Whether a realpath leg established a usable canonical path, or the leg could not be observed at all. A
-// never-dispatched or unanswered realpath is UNVERIFIABLE -- it is not evidence that the file "does not
-// resolve", because we never saw realpath's answer. Only an answered realpath can say contained/not-contained.
-fn site_pxe_edge_live_leg_unobserved(answer: HostLeg) -> String? {
+fn site_pxe_edge_live_leg_unobserved(answer: gunbc.host_command_binding.HostLeg) -> String? {
   match answer {
-    LegNotDispatched { reason: why } => Present { value: concat("never dispatched: ", why) }
-    LegUnanswered { cause: why } => Present { value: concat("dispatched but got no answer: ", why) }
-    LegAnswered { exit_code: _, stdout: _, stderr: _ } => Absent
+    gunbc.host_command_binding.LegNotDispatched { reason: why } => Present { value: concat("never dispatched: ", why) }
+    gunbc.host_command_binding.LegUnanswered { cause: why } => Present { value: concat("dispatched but got no answer: ", why) }
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => Absent
   }
 }
 
-// The containment verdict over the two realpath legs, as a sum. A realpath that was never dispatched or
-// dispatched without an answer is ContainmentUnverifiable -- it is NOT evidence the path escapes the root.
-// Only when both legs answered can the lexical containment verdict (Contained / NotContained) be made.
 type SitePxeEdgeLiveContainment
   = Contained
   | NotContained
   | ContainmentUnverifiable { reason: String }
 
-fn site_pxe_edge_live_containment_verdict(root: HostLeg, file: HostLeg) -> SitePxeEdgeLiveContainment {
+fn site_pxe_edge_live_containment_verdict(root: gunbc.host_command_binding.HostLeg, file: gunbc.host_command_binding.HostLeg) -> SitePxeEdgeLiveContainment {
   match site_pxe_edge_live_leg_unobserved(answer: root) {
     Present { value: why } => ContainmentUnverifiable { reason: concat("the root realpath was ", why) }
     Absent =>
@@ -202,58 +155,45 @@ fn site_pxe_edge_live_containment_verdict(root: HostLeg, file: HostLeg) -> SiteP
   }
 }
 
-fn site_pxe_edge_live_served_file_on(host: CommandHost, tftp_root: NonEmptyStr, tftp_path: NonEmptyStr) -> SitePxeEdgeLiveServedReading {
+fn site_pxe_edge_live_served_file_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr, tftp_path: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServedReading {
   if !site_pxe_edge_live_root_relative_contained(path: tftp_path) {
-    ServedBootFileUnread { reason: "the TFTP path escapes the root or has an empty segment; nothing was dispatched" }
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "the TFTP path escapes the root or has an empty segment; nothing was dispatched" }
   } else {
     let absolute = site_pxe_edge_live_absolute_path(tftp_root: tftp_root, tftp_path: tftp_path)
-    let root_answer = answer_on(host: host, command: realpath_canonical_command(path: tftp_root as String))
-    let file_answer = answer_on(host: host, command: realpath_canonical_command(path: absolute as String))
+    let root_answer = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: tftp_root as String))
+    let file_answer = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: absolute as String))
     match site_pxe_edge_live_containment_verdict(root: root_answer, file: file_answer) {
       ContainmentUnverifiable { reason: why } =>
-        ServedBootFileUnread { reason: concat("the served file's containment under the TFTP root could not be verified (", why, "); it was not measured") }
+        gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: concat("the served file's containment under the TFTP root could not be verified (", why, "); it was not measured") }
       NotContained =>
-        ServedBootFileUnread { reason: "the served file does not resolve (symlinks followed) to a path under the TFTP root; it was not measured" }
+        gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "the served file does not resolve (symlinks followed) to a path under the TFTP root; it was not measured" }
       Contained => {
-        // THE MEASURED PATH IS THE CHECKED PATH: sha256sum reads the canonical path the containment check approved, not the spelling that was resolved.
         let canonical = site_pxe_edge_live_canonical_path_or(answer: file_answer, fallback: absolute)
-        site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: canonical, answer: answer_on(host: host, command: sha256sum_file_command(path: canonical as String)))
+        site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: canonical, answer: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: canonical as String)))
       }
     }
   }
 }
 
-// THE TFTP-ROOT READBACK: asked of the paths alone (never of a receipt), over the host that serves them.
-fn site_pxe_edge_live_served_on(host: CommandHost, tftp_root: NonEmptyStr, kernel_path: NonEmptyStr, initrd_path: NonEmptyStr) -> SitePxeEdgeLiveServed {
-  SitePxeEdgeLiveServed {
+fn site_pxe_edge_live_served_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr, kernel_path: std.types.NonEmptyStr, initrd_path: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServed {
+  gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServed {
     kernel: site_pxe_edge_live_served_file_on(host: host, tftp_root: tftp_root, tftp_path: kernel_path),
     initrd: site_pxe_edge_live_served_file_on(host: host, tftp_root: tftp_root, tftp_path: initrd_path),
   }
 }
 
-// THE LIVE BOOT PAIR'S EVIDENCE, SEALED. The extraction receipt and the TFTP-root readback are plain records anyone can build, so a request
-// carrying them proves consistency, never that anything was read. This carrier is sole_constructor: its only mint is site_pxe_edge_live_evidence_on
-// below, which dispatches the extraction (xorriso into a scratch directory, sha256sum of each member) and the TFTP-root readback (realpath
-// containment, sha256sum of the canonical path) on the host, for THIS image's exact paths. The paths are fields, so admission compares the sealed paths to
-// the request's own and an evidence set taken for another image or another served path is refused, not consumed.
 type SitePxeEdgeLiveBootEvidence sole_constructor {
-  iso_path: NonEmptyStr
-  kernel_path: NonEmptyStr
-  initrd_path: NonEmptyStr
-  extraction: SitePxeEdgeLiveExtraction
-  served: SitePxeEdgeLiveServed
+  iso_path: std.types.NonEmptyStr
+  kernel_path: std.types.NonEmptyStr
+  initrd_path: std.types.NonEmptyStr
+  extraction: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveExtraction
+  served: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServed
 }
 
 type SitePxeEdgeLiveEvidenceReading
   = LiveEvidenceRead { evidence: SitePxeEdgeLiveBootEvidence }
   | LiveEvidenceUnread { reason: String }
 
-// An unread extraction is an unread evidence set, never a partial one. An unread served file is carried INSIDE the evidence (its reading is
-// typed Unread) so admission names it; the extraction half has no such arm because a receipt that was not extracted does not exist.
-// WHERE THE EXTRACTED BOOT PAIR GOES. The extraction leaves each member in the scratch directory the caller owns; the TFTP root is a served
-// tree, so copying into it is an effect that happens only under Apply, and only AFTER the extraction produced a receipt AND that receipt's image digest equals the pinned one (so a wrong or
-// tampered image places nothing) and BEFORE the served readback (which reads what the
-// placement wrote). Observe-only never copies: the served reading then reports what is already there.
 type SitePxeEdgeLivePlacementMode
   = LivePlaceFromStaging
   | LiveDoNotPlace
@@ -263,68 +203,43 @@ type SitePxeEdgeLivePlacement
   | LivePlacementDone
   | LivePlacementRefused { step: String, reason: String }
 
-// CONTENT-ADDRESSED PLACEMENT (side-chat review of b145e987, F1-F3). Each member goes to <tftp>/live/<its own sha256>/<name>, and the path is the
-// digest the extraction measured, so (F3) the bytes served at a path are the bytes whose digest names it: a scratch file swapped after extraction
-// installs at a path that does not match what it hashes to, and the served readback (digest of the installed file) refuses it. (F1) Each directory
-// level (live, live/<digest>) is checked WITHOUT following links before anything is written: present means `stat -c %F` must say "directory"
-// (a symlink says "symbolic link" and is refused), absent means it is created with a create-only mkdir (which never follows a link). Nothing is
-// written through a link. (F2) A partial pair is an unreferenced orphan: the kernel's directory may exist while the initrd's does not, and no
-// grub cfg names either until admission has seen both served readbacks match (the cfg is written last, from the admitted evidence). Orphans are
-// inert and their collection is the typed frontier site_pxe_edge_live_orphan_collection_frontier.
-fn site_pxe_edge_live_cas_dir(digest: ContentHash) -> NonEmptyStr? {
+fn site_pxe_edge_live_cas_dir(digest: std.content_hash.ContentHash) -> std.types.NonEmptyStr? {
   match digest {
-    Sha256Hash(d) => Present { value: concat("live/", d.hex as String) as NonEmptyStr }
+    std.content_hash.Sha256Hash(d) => Present { value: concat("live/", d.hex as String) as std.types.NonEmptyStr }
     _ => Absent
   }
 }
 
-// A digest of another family names no sha256 directory, so it has no path (Absent): placement refuses before any write, and admission's path comparison is false.
-fn site_pxe_edge_live_cas_path(digest: ContentHash, name: String) -> NonEmptyStr? {
+fn site_pxe_edge_live_cas_path(digest: std.content_hash.ContentHash, name: String) -> std.types.NonEmptyStr? {
   match site_pxe_edge_live_cas_dir(digest: digest) {
-    Present { value: d } => Present { value: concat(d as String, "/", name) as NonEmptyStr }
+    Present { value: d } => Present { value: concat(d as String, "/", name) as std.types.NonEmptyStr }
     Absent => Absent
   }
 }
 
-fn site_pxe_edge_live_cas_path_is(path: NonEmptyStr, digest: ContentHash, name: String) -> Bool {
+fn site_pxe_edge_live_cas_path_is(path: std.types.NonEmptyStr, digest: std.content_hash.ContentHash, name: String) -> Bool {
   match site_pxe_edge_live_cas_path(digest: digest, name: name) {
     Present { value: p } => (p as String) == (path as String)
     Absent => false
   }
 }
 
-// THE PROBE OF ONE PATH, DECIDED OVER ITS ANSWERS (fox fix 1). `find P -maxdepth 0 -type K -user root -not -perm /022` prints P iff P is itself (links not followed) a K
-// owned by root and writable by neither group nor other; `find P -maxdepth 0 -type d -o -not -type d` prints P iff anything is there (the implicit print covers the whole expression). `stat -c %F` is not used: the fleet SSH argument boundary
-// refuses its `%`, and that refusal used to read as absent. ABSENT is only find's own "No such file or directory"; any other failed observation refuses.
 type SitePxeEdgeLivePathStanding
   = | PathAsRequired
   | PathAbsent
   | PathPresentButNotAsRequired
-  // PRESENCE WITHOUT A COMPLETED PROPERTY READ (fox round 3 at 649e7857). The existence probe printed the path, so
-  // something IS there, but the probe that decides the requirements (root-owned regular file, closed to group and
-  // other writes) was dispatched and got NO ANSWER. The requirement is neither confirmed nor refuted, so the reason
-  // carries the lost-reply cause; it is never PathPresentButNotAsRequired, which would fabricate the completed
-  // property check that is the only thing entitled to say "not as required".
   | PathPresenceUnverified { reason: String }
   | PathObservationFailed { reason: String }
 
-// ABSENCE IS ONLY AN EXECUTED find'S OWN DIAGNOSTIC FOR THE EXACT PATH ASKED. A leg that was never dispatched is not a find at all: HostLeg carries it apart
-// (LegNotDispatched), so it is never read as a path's diagnostic, and an executed find that reports a DIFFERENT path absent is no observation of this path.
-fn site_pxe_edge_live_find_names_absent_path(path: String, answer: HostLeg) -> Bool {
+fn site_pxe_edge_live_find_names_absent_path(path: String, answer: gunbc.host_command_binding.HostLeg) -> Bool {
   match answer {
-    LegNotDispatched { reason: _ } => false
-    LegUnanswered { cause: _ } => false
-    LegAnswered { exit_code: code, stdout: _, stderr: err } =>
-      code > 0 && trim(s: err) == concat("find: '", path, "': No such file or directory")
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: _, stderr: err } =>
+      code > 0 && std.algebra.trim(s: err) == concat("find: '", path, "': No such file or directory")
   }
 }
 
-// THE PROPERTY REPLY IS CLASSIFIED ON ITS RAW BYTES, NEVER TRIMMED (fox round 7 at 40207278). A real negative find
-// prints ZERO bytes; a positive one prints the path, with at most ONE trailing newline. Trimming first makes both
-// verdicts forgeable by whitespace: " \t\n" would pass as the empty negative and hand a confirmed presence to
-// PathPresentButNotAsRequired -- a refuted requirement nobody measured -- and " /srv/tftp/live " would pass as the
-// path itself, satisfied by a reply that never named the path. Anything other than those raw shapes printed no
-// verdict about THIS path, and is reported as such.
 fn site_pxe_edge_live_property_reply_is_negative(reply: String) -> Bool {
   reply == ""
 }
@@ -333,8 +248,6 @@ fn site_pxe_edge_live_property_reply_is_positive(reply: String, path: String) ->
   reply == path || reply == concat(path, "\n")
 }
 
-// A MALFORMED REPLY IS RENDERED ESCAPED, so the whitespace that made it malformed is VISIBLE to the operator instead
-// of invisible inside the reason they read.
 fn site_pxe_edge_live_render_reply_escaped(reply: String) -> String {
   let slashes = replace(s: reply, from: "\\", to: "\\\\")
   let tabs = replace(s: slashes, from: "\t", to: "\\t")
@@ -343,59 +256,37 @@ fn site_pxe_edge_live_render_reply_escaped(reply: String) -> String {
   replace(s: returns, from: " ", to: "\\s")
 }
 
-fn site_pxe_edge_live_path_standing(path: String, as_required: HostLeg, anything: HostLeg) -> SitePxeEdgeLivePathStanding {
+fn site_pxe_edge_live_path_standing(path: String, as_required: gunbc.host_command_binding.HostLeg, anything: gunbc.host_command_binding.HostLeg) -> SitePxeEdgeLivePathStanding {
   match as_required {
-    LegAnswered { exit_code: ar_code, stdout: ar_out, stderr: ar_err } =>
+    gunbc.host_command_binding.LegAnswered { exit_code: ar_code, stdout: ar_out, stderr: ar_err } =>
       if ar_code == 0 && site_pxe_edge_live_property_reply_is_positive(reply: ar_out, path: path) {
-        // (a) The property find printed EXACTLY the path (one trailing newline allowed): measured and MET.
         PathAsRequired
       } else if ar_code == 0 && site_pxe_edge_live_property_reply_is_negative(reply: ar_out) {
-        // (b) The property probe SUCCEEDED and printed NOTHING AT ALL -- zero raw bytes, not a trimmed approximation
-        // of nothing: the requirement was measured and found unmet. This is the ONLY route to
-        // PathPresentButNotAsRequired, and only when the existence probe confirms the path is there (a completed,
-        // empty property read says nothing about absence).
         site_pxe_edge_live_path_standing_from_anything(path: path, anything: anything)
       } else if ar_code == 0 {
-        // (c) THE REPLY IS MALFORMED (fox round 5 at 153ae43d). A property find that exited 0 but printed something
-        // that is neither the path nor nothing -- "notice\n/srv/tftp/live\n", another path, a warning line -- printed
-        // no verdict about THIS path's properties. Exit 0 alone is not a measurement: like a lost reply, it may
-        // accompany a confirmed presence but can never refute the requirement, and its own text is kept so the
-        // operator sees the malformed reply instead of a fabricated mismatch. Absence and a failed existence probe
-        // are still decided by the existence leg, which did complete.
         site_pxe_edge_live_property_read_lost(
           path: path,
           property_cause: concat("the property probe exited 0 with an unexpected reply: <", site_pxe_edge_live_render_reply_escaped(reply: ar_out), ">"),
           anything: anything,
         )
       } else {
-        // The property probe itself ERRORED: the requirement was never measured, so an answered existence probe may
-        // establish presence but can never establish a mismatch (fox round 4 at 5b5829eb, Blocker 2). The property
-        // probe's own exit and stderr are kept.
         site_pxe_edge_live_property_read_lost(
           path: path,
-          property_cause: concat("the property probe failed: exit=", to_string(ar_code), " ", trim(s: ar_err)),
+          property_cause: concat("the property probe failed: exit=", to_string(ar_code), " ", std.algebra.trim(s: ar_err)),
           anything: anything,
         )
       }
-    LegNotDispatched { reason: why } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: why } =>
       site_pxe_edge_live_property_read_lost(path: path, property_cause: concat("the property probe was never dispatched: ", why), anything: anything)
-    LegUnanswered { cause: why } =>
+    gunbc.host_command_binding.LegUnanswered { cause: why } =>
       site_pxe_edge_live_property_read_lost(path: path, property_cause: concat("the property probe was dispatched but got no answer: ", why), anything: anything)
   }
 }
 
-// A PROPERTY READ THAT NEVER GAVE A VERDICT KEEPS ITS CAUSE (fox round 3 at 649e7857; widened at round 4 to an
-// ERRORED probe and at round 5 to a MALFORMED one). The property probe is the ONLY thing that can refute "as
-// required", so while its reply is lost, was never handed to the host, ERRORED, or exited 0 printing something that
-// is neither the path nor nothing, the existence probe may establish PRESENCE but may never establish a MISMATCH:
-// PathPresentButNotAsRequired is reserved for a property find that SUCCEEDED and printed nothing while the path
-// itself printed. Presence without a completed property check reads PathPresenceUnverified carrying the property
-// probe's cause; an absence or a failed existence probe is still decided by the existence leg alone, which did
-// complete -- including find's own exact-path "No such file or directory", which stays absence.
-fn site_pxe_edge_live_property_read_lost(path: String, property_cause: String, anything: HostLeg) -> SitePxeEdgeLivePathStanding {
+fn site_pxe_edge_live_property_read_lost(path: String, property_cause: String, anything: gunbc.host_command_binding.HostLeg) -> SitePxeEdgeLivePathStanding {
   match anything {
-    LegAnswered { exit_code: code, stdout: out, stderr: _ } =>
-      if code == 0 && trim(s: out) == path {
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: _ } =>
+      if code == 0 && std.algebra.trim(s: out) == path {
         PathPresenceUnverified { reason: concat("the path is present but its required properties could not be verified: ", property_cause) }
       } else {
         site_pxe_edge_live_path_standing_from_anything(path: path, anything: anything)
@@ -404,38 +295,36 @@ fn site_pxe_edge_live_property_read_lost(path: String, property_cause: String, a
   }
 }
 
-fn site_pxe_edge_live_path_standing_from_anything(path: String, anything: HostLeg) -> SitePxeEdgeLivePathStanding {
+fn site_pxe_edge_live_path_standing_from_anything(path: String, anything: gunbc.host_command_binding.HostLeg) -> SitePxeEdgeLivePathStanding {
   match anything {
-    LegNotDispatched { reason: why } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: why } =>
       PathObservationFailed { reason: concat("the existence probe was never dispatched: ", why) }
-    LegUnanswered { cause: why } =>
+    gunbc.host_command_binding.LegUnanswered { cause: why } =>
       PathObservationFailed { reason: concat("the existence probe was dispatched but got no answer: ", why) }
-    LegAnswered { exit_code: code, stdout: out, stderr: err } =>
-      if code == 0 && trim(s: out) == path {
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: err } =>
+      if code == 0 && std.algebra.trim(s: out) == path {
         PathPresentButNotAsRequired
       } else if site_pxe_edge_live_find_names_absent_path(path: path, answer: anything) {
         PathAbsent
       } else {
-        PathObservationFailed { reason: concat("the existence probe failed: exit=", to_string(code), " ", trim(s: err)) }
+        PathObservationFailed { reason: concat("the existence probe failed: exit=", to_string(code), " ", std.algebra.trim(s: err)) }
       }
   }
 }
 
-fn site_pxe_edge_live_path_standing_on(host: CommandHost, path: String, kind: String) -> SitePxeEdgeLivePathStanding {
+fn site_pxe_edge_live_path_standing_on(host: gunbc.host_command_binding.CommandHost, path: String, kind: String) -> SitePxeEdgeLivePathStanding {
   site_pxe_edge_live_path_standing(
     path: path,
-    as_required: answer_on(host: host, command: find_path_probe_command(path: path, kind: kind, clause: ["-user", "root", "-not", "-perm", "/022"])),
-    anything: answer_on(host: host, command: find_path_probe_command(path: path, kind: "d", clause: ["-o", "-not", "-type", "d"])),
+    as_required: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.findutils.find_path_probe_command(path: path, kind: kind, clause: ["-user", "root", "-not", "-perm", "/022"])),
+    anything: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.findutils.find_path_probe_command(path: path, kind: "d", clause: ["-o", "-not", "-type", "d"])),
   )
 }
 
-// THE TRUSTED CHAIN (fox F2): the TFTP root and every ancestor up to "/" must be a root-owned directory closed to group and other writes, or nothing is placed; an
-// ancestor another user can write could swap the root entry between the check and the install. Checked from "/" downward; an absent or unobservable ancestor refuses.
-fn site_pxe_edge_live_ancestor_prefix(segments: List<String>, n: Int) -> String {
-  if n <= 0 { "/" } else { concat("/", join(take_prefix(xs: segments, n: n), "/")) }
+fn site_pxe_edge_live_ancestor_prefix(segments: std.types.List<String>, n: Int) -> String {
+  if n <= 0 { "/" } else { concat("/", join(std.algebra.take_prefix(xs: segments, n: n), "/")) }
 }
 
-fn site_pxe_edge_live_trusted_chain_to(host: CommandHost, segments: List<String>, n: Int) -> SitePxeEdgeLivePlacement {
+fn site_pxe_edge_live_trusted_chain_to(host: gunbc.host_command_binding.CommandHost, segments: std.types.List<String>, n: Int) -> SitePxeEdgeLivePlacement {
   if n < 0 {
     LivePlacementDone
   } else {
@@ -455,14 +344,12 @@ fn site_pxe_edge_live_trusted_chain_to(host: CommandHost, segments: List<String>
   }
 }
 
-fn site_pxe_edge_live_trusted_chain_on(host: CommandHost, tftp_root: NonEmptyStr) -> SitePxeEdgeLivePlacement {
-  let segments: List<String> = filter(split(s: tftp_root as String, delimiter: "/"), t => t != "")
+fn site_pxe_edge_live_trusted_chain_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr) -> SitePxeEdgeLivePlacement {
+  let segments: std.types.List<String> = filter(split(s: tftp_root as String, delimiter: "/"), t => t != "")
   site_pxe_edge_live_trusted_chain_to(host: host, segments: segments, n: length(segments))
 }
 
-// One directory level (fox fix 2): a real directory owned by root and not group/other-writable stays; an absent one is created create-only (mode 0755, never follows a link);
-// anything else, including a failed observation, is the refusal. Nothing is written through a link or into a directory another user can change.
-fn site_pxe_edge_live_ensure_real_dir_on(host: CommandHost, tftp_root: NonEmptyStr, rel: String) -> SitePxeEdgeLivePlacement {
+fn site_pxe_edge_live_ensure_real_dir_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr, rel: String) -> SitePxeEdgeLivePlacement {
   let path: String = concat(tftp_root as String, "/", rel)
   match site_pxe_edge_live_path_standing_on(host: host, path: path, kind: "d") {
     PathAsRequired => LivePlacementDone
@@ -470,83 +357,74 @@ fn site_pxe_edge_live_ensure_real_dir_on(host: CommandHost, tftp_root: NonEmptyS
     PathPresenceUnverified { reason: r } => LivePlacementRefused { step: concat("find ", path), reason: concat("something is at the path but its required properties could not be verified: ", r, "; nothing was written through it") }
     PathObservationFailed { reason: r } => LivePlacementRefused { step: concat("find ", path), reason: concat(r, "; absence was not established, so nothing was created") }
     PathAbsent => {
-      let c = sudo_elevate_command(command: argv_words(command: mkdir_create_only_with_mode_command(path: path, octal_mode: "0755" as NonEmptyStr)))
-      let made = answer_on(host: host, command: c)
+      let c = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.mkdir_create_only_with_mode_command(path: path, octal_mode: "0755" as std.types.NonEmptyStr)))
+      let made = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: c)
       match made {
-        LegAnswered { exit_code: code, stdout: _, stderr: err } =>
-          if code == 0 { LivePlacementDone } else { LivePlacementRefused { step: join(argv_words(command: c), " "), reason: concat("exit=", to_string(code), " ", trim(s: err)) } }
-        LegNotDispatched { reason: why } => LivePlacementRefused { step: join(argv_words(command: c), " "), reason: why }
-        LegUnanswered { cause: why } => LivePlacementRefused { step: join(argv_words(command: c), " "), reason: join(["dispatched, no answer: ", why], "") }
+        gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: _, stderr: err } =>
+          if code == 0 { LivePlacementDone } else { LivePlacementRefused { step: join(extdeps.exec.command.argv_words(command: c), " "), reason: concat("exit=", to_string(code), " ", std.algebra.trim(s: err)) } }
+        gunbc.host_command_binding.LegNotDispatched { reason: why } => LivePlacementRefused { step: join(extdeps.exec.command.argv_words(command: c), " "), reason: why }
+        gunbc.host_command_binding.LegUnanswered { cause: why } => LivePlacementRefused { step: join(extdeps.exec.command.argv_words(command: c), " "), reason: join(["dispatched, no answer: ", why], "") }
       }
     }
   }
 }
 
-// Whether a dispatched step succeeded. The exit status is read only from a LegAnswered; a leg that was never dispatched never succeeded.
-fn site_pxe_edge_live_leg_succeeded(a: HostLeg) -> Bool {
+fn site_pxe_edge_live_leg_succeeded(a: gunbc.host_command_binding.HostLeg) -> Bool {
   match a {
-    LegNotDispatched { reason: _ } => false
-    LegUnanswered { cause: _ } => false
-    LegAnswered { exit_code: code, stdout: _, stderr: _ } => code == 0
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: _, stderr: _ } => code == 0
   }
 }
 
-fn site_pxe_edge_live_step_refusal(c: ArgvCommand, a: HostLeg) -> SitePxeEdgeLivePlacement {
-  let step: String = join(argv_words(command: c), " ")
+fn site_pxe_edge_live_step_refusal(c: extdeps.exec.command.ArgvCommand, a: gunbc.host_command_binding.HostLeg) -> SitePxeEdgeLivePlacement {
+  let step: String = join(extdeps.exec.command.argv_words(command: c), " ")
   match a {
-    LegNotDispatched { reason: why } => LivePlacementRefused { step: step, reason: why }
-    LegUnanswered { cause: why } => LivePlacementRefused { step: step, reason: join(["dispatched, no answer: ", why], "") }
-    LegAnswered { exit_code: code, stdout: _, stderr: err } => LivePlacementRefused { step: step, reason: concat("exit=", to_string(code), " ", trim(s: err)) }
+    gunbc.host_command_binding.LegNotDispatched { reason: why } => LivePlacementRefused { step: step, reason: why }
+    gunbc.host_command_binding.LegUnanswered { cause: why } => LivePlacementRefused { step: step, reason: join(["dispatched, no answer: ", why], "") }
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: _, stderr: err } => LivePlacementRefused { step: step, reason: concat("exit=", to_string(code), " ", std.algebra.trim(s: err)) }
   }
 }
 
-// A file already published at a digest-addressed path is immutable (fox fix 3): it is reused when its bytes are the digest, refused when they are not, never overwritten.
-// But "not that digest" is a claim only about a file we actually MEASURED. When the readback could not be obtained (never dispatched, no answer, sha256sum failed or
-// printed garbage) the digest is UNVERIFIED -- we must not report a mismatch for a file whose bytes we never saw.
 type SitePxeEdgeLivePublishedMatch
   = PublishedDigestMatch
   | PublishedDigestMismatch
   | PublishedDigestUnverified { reason: String }
 
-// Pure: given a served reading and the expected digest, decide the match. A reading that was never measured
-// (never dispatched, dispatched-no-answer, or a failed/unparseable sha256sum) is PublishedDigestUnverified,
-// never a mismatch -- an unread digest is not evidence the bytes differ.
-fn site_pxe_edge_live_classify_published_digest(reading: SitePxeEdgeLiveServedReading, expected: ContentHash) -> SitePxeEdgeLivePublishedMatch {
+fn site_pxe_edge_live_classify_published_digest(reading: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServedReading, expected: std.content_hash.ContentHash) -> SitePxeEdgeLivePublishedMatch {
   match reading {
-    ServedBootFileMeasured { path: _, digest: d } => if content_hash_equal(left: d, right: expected) { PublishedDigestMatch } else { PublishedDigestMismatch }
-    ServedBootFileUnread { reason: r } => PublishedDigestUnverified { reason: r }
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: _, digest: d } => if std.content_hash.content_hash_equal(left: d, right: expected) { PublishedDigestMatch } else { PublishedDigestMismatch }
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: r } => PublishedDigestUnverified { reason: r }
   }
 }
 
-fn site_pxe_edge_live_published_matches_on(host: CommandHost, tftp_root: NonEmptyStr, tftp_path: NonEmptyStr, digest: ContentHash) -> SitePxeEdgeLivePublishedMatch {
+fn site_pxe_edge_live_published_matches_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr, tftp_path: std.types.NonEmptyStr, digest: std.content_hash.ContentHash) -> SitePxeEdgeLivePublishedMatch {
   let absolute = site_pxe_edge_live_absolute_path(tftp_root: tftp_root, tftp_path: tftp_path)
   site_pxe_edge_live_classify_published_digest(
-    reading: site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: absolute, answer: answer_on(host: host, command: sha256sum_file_command(path: absolute as String))),
+    reading: site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: absolute, answer: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: absolute as String))),
     expected: digest,
   )
 }
 
-// Publish create-only: the pinned bytes are installed under a staging name in the same root-owned directory, verified against the digest, then hard-linked to the
-// published name (ln never replaces, so it fails if anything appeared there) and the staging name is removed. A failed run leaves only an inert staging file.
-fn site_pxe_edge_live_publish_on(host: CommandHost, tftp_root: NonEmptyStr, source: NonEmptyStr, tftp_path: NonEmptyStr, digest: ContentHash) -> SitePxeEdgeLivePlacement {
+fn site_pxe_edge_live_publish_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, tftp_path: std.types.NonEmptyStr, digest: std.content_hash.ContentHash) -> SitePxeEdgeLivePlacement {
   let dest: String = site_pxe_edge_live_absolute_path(tftp_root: tftp_root, tftp_path: tftp_path) as String
   let stage: String = concat(dest, ".stage")
-  let put = sudo_elevate_command(command: argv_words(command: install_file_mode_command(source: source as String, destination: stage, mode: "0644" as NonEmptyStr)))
-  let put_a = answer_on(host: host, command: put)
-  let stage_match = site_pxe_edge_live_published_matches_on(host: host, tftp_root: tftp_root, tftp_path: concat(tftp_path as String, ".stage") as NonEmptyStr, digest: digest)
+  let put = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: source as String, destination: stage, mode: "0644" as std.types.NonEmptyStr)))
+  let put_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: put)
+  let stage_match = site_pxe_edge_live_published_matches_on(host: host, tftp_root: tftp_root, tftp_path: concat(tftp_path as String, ".stage") as std.types.NonEmptyStr, digest: digest)
   if !site_pxe_edge_live_leg_succeeded(a: put_a) {
     site_pxe_edge_live_step_refusal(c: put, a: put_a)
   } else { match stage_match {
     PublishedDigestMismatch => LivePlacementRefused { step: concat("verify ", stage), reason: "the staged bytes are not the member's digest; nothing was published" }
     PublishedDigestUnverified { reason: r } => LivePlacementRefused { step: concat("verify ", stage), reason: concat("the staged bytes' digest could not be verified (", r, "); nothing was published") }
     PublishedDigestMatch => {
-      let link = sudo_elevate_command(command: argv_words(command: ln_hard_command(source: stage, destination: dest)))
-      let link_a = answer_on(host: host, command: link)
+      let link = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: dest)))
+      let link_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: link)
       if !site_pxe_edge_live_leg_succeeded(a: link_a) {
         site_pxe_edge_live_step_refusal(c: link, a: link_a)
       } else {
-        let drop = sudo_elevate_command(command: argv_words(command: rm_force_command(path: stage)))
-        let drop_a = answer_on(host: host, command: drop)
+        let drop = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: stage)))
+        let drop_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: drop)
         if site_pxe_edge_live_leg_succeeded(a: drop_a) { LivePlacementDone } else { site_pxe_edge_live_step_refusal(c: drop, a: drop_a) }
       }
     }
@@ -554,12 +432,6 @@ fn site_pxe_edge_live_publish_on(host: CommandHost, tftp_root: NonEmptyStr, sour
   }
 }
 
-// WHAT A STANDING REPORTS AT THE PLACE (fox round 3 at 649e7857). The operator's reason is decided from the
-// standing ALONE, in one place, so the placement below cannot drift from what a witness asserts, and so a lost
-// property reply is reported as ITS OWN cause rather than as the mismatch wording: only a property check that
-// COMPLETED may say "not as required". The last two arms are what the standing itself never refuses -- the digest
-// check decides an already-required path and the publish decides an absent one -- and are named so the match is
-// total. Wording: an unread requirement "could not be verified", never "was not checked".
 fn site_pxe_edge_live_standing_refusal_reason(standing: SitePxeEdgeLivePathStanding) -> String {
   match standing {
     PathPresentButNotAsRequired => "something that is not a root-owned regular file closed to group and other writes is already at the digest-addressed path; it was not overwritten"
@@ -570,11 +442,6 @@ fn site_pxe_edge_live_standing_refusal_reason(standing: SitePxeEdgeLivePathStand
   }
 }
 
-// WHAT THE PLACEMENT DOES WITH A STANDING (fox round 4 at 5b5829eb, Blocker 1). The decision is EXTRACTED so the
-// wet path and the witness share one authority and one arm list: a frontend typecheck cannot see match-ARM ORDER,
-// and at 5b5829eb a catch-all `other =>` arm placed above `PathAbsent` silently turned a confirmed-absent
-// destination into a refusal, making first publication unreachable while every typecheck stayed green. No catch-all
-// remains -- every arm of the standing is named, and the witness asserts each one through THIS function.
 type SitePxeEdgeLiveMemberDispatch
   = DispatchPublish
   | DispatchVerifyPublishedDigest
@@ -590,11 +457,11 @@ fn site_pxe_edge_live_member_dispatch(standing: SitePxeEdgeLivePathStanding) -> 
   }
 }
 
-fn site_pxe_edge_live_install_member_on(host: CommandHost, tftp_root: NonEmptyStr, source: NonEmptyStr, name: String, digest: ContentHash) -> SitePxeEdgeLivePlacement {
+fn site_pxe_edge_live_install_member_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, name: String, digest: std.content_hash.ContentHash) -> SitePxeEdgeLivePlacement {
   match site_pxe_edge_live_cas_dir(digest: digest) {
     Absent => LivePlacementRefused { step: "content-addressed path", reason: "the member's digest is not a sha256, so it names no content-addressed directory; nothing was written" }
     Present { value: cas } =>
-  let tftp_path: NonEmptyStr = concat(cas as String, "/", name) as NonEmptyStr
+  let tftp_path: std.types.NonEmptyStr = concat(cas as String, "/", name) as std.types.NonEmptyStr
   match site_pxe_edge_live_trusted_chain_on(host: host, tftp_root: tftp_root) {
     LivePlacementDone =>
   match site_pxe_edge_live_ensure_real_dir_on(host: host, tftp_root: tftp_root, rel: "live") {
@@ -622,19 +489,17 @@ fn site_pxe_edge_live_install_member_on(host: CommandHost, tftp_root: NonEmptySt
   }
 }
 
-// Kernel then initrd; the first refusal stops the sequence and is the refusal (the kernel may then be an orphan, never a half-served pair).
-fn site_pxe_edge_live_place_on(host: CommandHost, mode: SitePxeEdgeLivePlacementMode, dir: NonEmptyStr, tftp_root: NonEmptyStr, extraction: SitePxeEdgeLiveExtraction) -> SitePxeEdgeLivePlacement {
+fn site_pxe_edge_live_place_on(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLivePlacementMode, dir: std.types.NonEmptyStr, tftp_root: std.types.NonEmptyStr, extraction: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveExtraction) -> SitePxeEdgeLivePlacement {
   match mode {
     LiveDoNotPlace => LivePlacementNotAttempted
     LivePlaceFromStaging =>
-      match site_pxe_edge_live_install_member_on(host: host, tftp_root: tftp_root, source: member_scratch_path(dir: dir, side: StockSide, member: CasperKernel), name: "vmlinuz", digest: extraction.kernel.digest) {
-        LivePlacementDone => site_pxe_edge_live_install_member_on(host: host, tftp_root: tftp_root, source: member_scratch_path(dir: dir, side: StockSide, member: CasperInitrd), name: "initrd", digest: extraction.initrd.digest)
+      match site_pxe_edge_live_install_member_on(host: host, tftp_root: tftp_root, source: gunbc.machine_intake.mtcollins1_census_member_readback.member_scratch_path(dir: dir, side: gunbc.machine_intake.mtcollins1_census_member_readback.StockSide, member: gunbc.machine_intake.mtcollins1_census_member_readback.CasperKernel), name: "vmlinuz", digest: extraction.kernel.digest) {
+        LivePlacementDone => site_pxe_edge_live_install_member_on(host: host, tftp_root: tftp_root, source: gunbc.machine_intake.mtcollins1_census_member_readback.member_scratch_path(dir: dir, side: gunbc.machine_intake.mtcollins1_census_member_readback.StockSide, member: gunbc.machine_intake.mtcollins1_census_member_readback.CasperInitrd), name: "initrd", digest: extraction.initrd.digest)
         other => other
       }
   }
 }
 
-// A refused placement (the kernel's, or the initrd's after the kernel was published) is evidence UNREAD, never a pair: the decision is pure so a witness reaches it without a host.
 fn site_pxe_edge_live_placement_refusal_reading(placement: SitePxeEdgeLivePlacement) -> SitePxeEdgeLiveEvidenceReading? {
   match placement {
     LivePlacementRefused { step: st, reason: r } => Present { value: LiveEvidenceUnread { reason: concat("the extracted boot pair could not be placed in the TFTP root (", st, "): ", r) } }
@@ -642,20 +507,17 @@ fn site_pxe_edge_live_placement_refusal_reading(placement: SitePxeEdgeLivePlacem
   }
 }
 
-// The one decision that gates placement: the extraction measured exactly the pinned image.
-fn site_pxe_edge_live_image_is_pinned(extraction: SitePxeEdgeLiveExtraction, pinned: ContentHash) -> Bool {
-  content_hash_equal(left: extraction.iso_digest, right: pinned)
+fn site_pxe_edge_live_image_is_pinned(extraction: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveExtraction, pinned: std.content_hash.ContentHash) -> Bool {
+  std.content_hash.content_hash_equal(left: extraction.iso_digest, right: pinned)
 }
 
-fn site_pxe_edge_live_evidence_on(host: CommandHost, dir: NonEmptyStr, iso_path: NonEmptyStr, tftp_root: NonEmptyStr, pinned_iso_digest: ContentHash, placement: SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveEvidenceReading {
+fn site_pxe_edge_live_evidence_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr, tftp_root: std.types.NonEmptyStr, pinned_iso_digest: std.content_hash.ContentHash, placement: SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveEvidenceReading {
   match site_pxe_edge_live_extraction_on(host: host, dir: dir, iso_path: iso_path) {
     LiveExtractionUnread { reason: r } => LiveEvidenceUnread { reason: concat("the extraction receipt could not be produced: ", r) }
     LiveExtractionRead { extraction: measured } =>
-      // THE IMAGE IS THE PINNED IMAGE BEFORE ANYTHING IS PLACED (review 94576): the bytes go into the served root only for the pinned image's own extraction.
       if site_pxe_edge_live_image_is_pinned(extraction: measured, pinned: pinned_iso_digest) == false {
         LiveEvidenceUnread { reason: "the extracted image is not the pinned image (measured digest differs from the pin); nothing was placed in the TFTP root" }
       } else {
-        // The served paths are the members' own digests (content-addressed), so placement and readback derive them from the receipt's digests (the receipt records none).
         match site_pxe_edge_live_cas_path(digest: measured.kernel.digest, name: "vmlinuz") {
           Absent => LiveEvidenceUnread { reason: "a measured boot member's digest is not a sha256, so it has no content-addressed path; nothing was placed in the TFTP root" }
           Present { value: kp } =>

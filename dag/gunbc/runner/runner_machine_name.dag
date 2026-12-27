@@ -1,0 +1,77 @@
+module gunbc.runner.runner_machine_name
+
+
+fn rekey_runner_bindings(
+  bindings: std.types.List<gunbc.runner.runner_registration_bindings.RetainedRunnerBinding>,
+  before: product.host_identity.HostIdentity,
+  after: product.host_identity.HostIdentity,
+) -> std.types.List<gunbc.runner.runner_registration_bindings.RetainedRunnerBinding> {
+  map(bindings, row =>
+    if row.host == before { gunbc.runner.runner_registration_bindings.RetainedRunnerBinding { host: after, label: row.label } } else { row })
+}
+
+fn runner_name_for_allocation(host: product.host_identity.HostIdentity, name: extdeps.dns.domain_name.DnsLabel, retained: std.types.List<gunbc.runner.runner_registration_bindings.RetainedRunnerBinding>) -> String? {
+  let matches = filter(retained, row => row.host == host)
+  match matches.first() {
+    std.optional.Absent =>
+      if any(gunbc.runner.runner_registration_bindings.pre_cutover_runner_keys, key => key == host) || any(retained, row => row.label == name) {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: name as String }
+      }
+    std.optional.Present { value: binding } =>
+      if count(matches) != 1 || (binding.label as String) == "" || count(filter(retained, row => row.label == binding.label)) != 1 {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: binding.label as String }
+      }
+  }
+}
+
+fn runner_host_label_in(
+  names: std.allocation_roster.AllocationAdmission<extdeps.dns.domain_name.DnsLabel>,
+  retained: std.types.List<gunbc.runner.runner_registration_bindings.RetainedRunnerBinding>,
+  host: product.host_identity.HostIdentity,
+) -> String? {
+  match names {
+    std.allocation_roster.AllocationAdmitted { roster: roster } =>
+      match std.allocation_roster.allocation_lookup(roster: roster, wanted: host as String) {
+        std.optional.Absent => none
+        std.optional.Present { value: name } =>
+          match runner_name_for_allocation(host: host, name: name, retained: retained) {
+            std.optional.Absent => none
+            std.optional.Present { value: label } =>
+              if label != (name as String) && map_get(roster.secondary_claimed, label) == (std.optional.Present { value: true }) {
+                std.optional.Absent
+              } else {
+                std.optional.Present { value: label }
+              }
+          }
+      }
+    _ => none
+  }
+}
+
+fn runner_host_label(host: product.host_identity.HostIdentity) -> String? {
+  runner_host_label_in(names: gunbc.hostname_allocation.fleet_name_admission, retained: gunbc.runner.runner_registration_bindings.retained_runner_bindings, host: host)
+}
+
+fn runner_dispatch_selector(hosts: std.types.List<product.host_identity.HostIdentity>, input: String) -> String {
+  runner_dispatch_selector_in(hosts: hosts, input: input, names: gunbc.hostname_allocation.fleet_name_admission, retained: gunbc.runner.runner_registration_bindings.retained_runner_bindings)
+}
+
+fn runner_dispatch_selector_in(
+  hosts: std.types.List<product.host_identity.HostIdentity>,
+  input: String,
+  names: std.allocation_roster.AllocationAdmission<extdeps.dns.domain_name.DnsLabel>,
+  retained: std.types.List<gunbc.runner.runner_registration_bindings.RetainedRunnerBinding>,
+) -> String {
+  fold(hosts, init: input, f: (acc, host) =>
+    match runner_host_label_in(names: names, retained: retained, host: host) {
+      std.optional.Absent => ""
+      std.optional.Present { value: label } =>
+        if acc == "" || label == (host as String) { acc } else {
+          join([input, " == '", host as String, "' && '", label, "' || ", acc], "")
+        }
+    })
+}

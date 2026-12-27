@@ -1,0 +1,500 @@
+module v2.test.claim.name_resolve.bounded_context_census_entries
+
+
+data prefix: String = "[rcl]"
+
+data governed_root: String = "src/v2"
+
+data importer_modules: List<String> = ["v2.lens.visibility", "v2.lens.determinism"]
+
+data census_modules: List<String> = [
+  "v2.lens.simulated_relationship",
+  "v2.lens.structural_similarity",
+  "v2.lens.table_decision_tree",
+  "v2.lens.identical_variant_payload",
+  "v2.lens.mock_totality",
+  "v2.lens.application_serializer",
+  "v2.lens.disposition_redundancy"
+]
+
+fn mark(field: String, value: String) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.mark_under(prefix: prefix, field: field, value: value)
+}
+
+fn read_full(home: String) -> Optional<v2.compiler.normalized_tree.NormalizedTree> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _, tree: tree } => std.optional.optional_present(tree)
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: c } => {
+          let _m = mark(field: concat("full_unread_", h), value: c)
+          std.optional.optional_absent()
+        }
+      }
+  }
+}
+
+fn read_census(home: String) -> Optional<v2.compiler.normalized_tree.CensusTree> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_census_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleCensusParsed { home: _, file: _, root: _, tree: tree } => std.optional.optional_present(tree)
+        v2.compiler.module_file_read.HomeModuleCensusUnread { home: h, file: _, cause: c } => {
+          let _m = mark(field: concat("census_unread_", h), value: c)
+          std.optional.optional_absent()
+        }
+      }
+  }
+}
+
+
+fn all_full_roots() -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
+  std.algebra.fold_list(
+    xs: std.algebra.list_append(left: importer_modules, right: census_modules),
+    empty: std.algebra.Empty,
+    cons: fn(acc, m) {
+      match read_full(home: m) {
+        std.optional.Present { value: t } => std.algebra.list_snoc_item(xs: acc, item: t)
+        std.optional.Absent => acc
+      }
+    }
+  )
+}
+
+fn importer_roots() -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
+  std.algebra.fold_list(
+    xs: importer_modules,
+    empty: std.algebra.Empty,
+    cons: fn(acc, m) {
+      match read_full(home: m) {
+        std.optional.Present { value: t } => std.algebra.list_snoc_item(xs: acc, item: t)
+        std.optional.Absent => acc
+      }
+    }
+  )
+}
+
+fn census_side_roots() -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.CensusTree> {
+  std.algebra.fold_list(
+    xs: census_modules,
+    empty: std.algebra.Empty,
+    cons: fn(acc, m) {
+      match read_census(home: m) {
+        std.optional.Present { value: t } => std.algebra.list_snoc_item(xs: acc, item: t)
+        std.optional.Absent => acc
+      }
+    }
+  )
+}
+
+fn module_paths_full() -> List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
+    xs: all_full_roots(),
+    empty: [],
+    cons: fn(acc, tr) {
+      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: tr.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+        v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => std.algebra.list_snoc_item(xs: acc, item: qn)
+      }
+    }
+  )
+}
+
+fn under_any_module(prefixes: List<v2.std.qualified_name.QualifiedName>, key: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.fold_list(xs: prefixes, empty: false, cons: fn(acc, p) {
+    acc || std.algebra.is_prefix_of(prefix: p, xs: key, eq: v2.std.node.symbol_eq)
+  })
+}
+
+fn key_roster(index: v2.std.symbol_index.SymbolIndex, prefixes: List<v2.std.qualified_name.QualifiedName>) -> List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
+    xs: std.algebra.map_support_keys(m: index.entries),
+    empty: [],
+    cons: fn(acc, k) {
+      if under_any_module(prefixes: prefixes, key: k) {
+        std.algebra.list_snoc_item(xs: acc, item: k)
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn census_roster() -> List<v2.std.qualified_name.QualifiedName> {
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      key_roster(index: ctx.symbol_index, prefixes: module_paths_full())
+  }
+}
+
+fn importer_roster() -> List<v2.std.qualified_name.QualifiedName> {
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      key_roster(index: ctx.symbol_index, prefixes: module_paths_full())
+  }
+}
+
+fn census_module_paths() -> List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
+    xs: census_side_roots(),
+    empty: [],
+    cons: fn(acc, tr) {
+      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: tr.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+        v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => std.algebra.list_snoc_item(xs: acc, item: qn)
+      }
+    }
+  )
+}
+
+fn importer_module_paths() -> List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
+    xs: importer_roots(),
+    empty: [],
+    cons: fn(acc, tr) {
+      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: tr.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+        v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => std.algebra.list_snoc_item(xs: acc, item: qn)
+      }
+    }
+  )
+}
+
+fn census_roster_from_full() -> List<v2.std.qualified_name.QualifiedName> {
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      key_roster(index: ctx.symbol_index, prefixes: census_module_paths())
+  }
+}
+
+fn importer_roster_from_full() -> List<v2.std.qualified_name.QualifiedName> {
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      key_roster(index: ctx.symbol_index, prefixes: importer_module_paths())
+  }
+}
+
+fn probe_roster() -> List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.list_append(left: importer_roster_from_full(), right: census_roster_from_full())
+}
+
+fn absent_probe_key(keys: List<v2.std.qualified_name.QualifiedName>) -> v2.std.qualified_name.QualifiedName {
+  let last = std.algebra.fold_list(xs: keys, empty: scope_subject_qn(), cons: fn(_acc, k) { k })
+  v2.std.qualified_name.qualified_name_snoc(qn: last, segment: v2.std.node.symbol_intern_lexeme(lexeme: "__rcl_definitely_absent__"))
+}
+
+fn absent_key_absent(index: v2.std.symbol_index.SymbolIndex, keys: List<v2.std.qualified_name.QualifiedName>) -> Bool {
+  match v2.std.symbol_index.symbol_index_entry_at(index: index, qualified_path: absent_probe_key(keys: keys)) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+fn present_count(index: v2.std.symbol_index.SymbolIndex, keys: List<v2.std.qualified_name.QualifiedName>) -> Int {
+  std.algebra.fold_list(
+    xs: keys,
+    empty: 0,
+    cons: fn(acc, k) {
+      match v2.std.symbol_index.symbol_index_entry_at(index: index, qualified_path: k) {
+        std.optional.Present { value: _ } => acc + 1
+        std.optional.Absent => acc
+      }
+    }
+  )
+}
+
+fn nodes_in_symbol_index(ix: v2.std.symbol_index.SymbolIndex) -> Int {
+  let entry_keys = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: ix.entries), empty: [], cons: fn(acc, k) { std.algebra.list_snoc_item(xs: acc, item: k) })
+  let bare_keys = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: ix.global_bare), empty: [], cons: fn(acc, k) { std.algebra.list_snoc_item(xs: acc, item: k) })
+  let param_keys = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: ix.declared_type_params), empty: [], cons: fn(acc, k) { std.algebra.list_snoc_item(xs: acc, item: k) })
+  let e = std.algebra.fold_list(xs: entry_keys, empty: 0, cons: fn(acc, k) {
+    acc + match ix.entries.lookup(k) {
+      std.optional.Present { value: node } => std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: node))
+      std.optional.Absent => 0
+    }
+  })
+  let g = std.algebra.fold_list(xs: bare_keys, empty: 0, cons: fn(acc, k) {
+    acc + match ix.global_bare.lookup(k) {
+      std.optional.Present { value: st } => match st {
+        v2.std.symbol_index.GlobalBareUnique { node: node, path: _ } => std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: node))
+        v2.std.symbol_index.GlobalBareAmbiguous { paths: _ } => 0
+      }
+      std.optional.Absent => 0
+    }
+  })
+  let d = std.algebra.fold_list(xs: param_keys, empty: 0, cons: fn(acc, k) {
+    acc + match ix.declared_type_params.lookup(k) {
+      std.optional.Present { value: node } => std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: node))
+      std.optional.Absent => 0
+    }
+  })
+  e + g + d
+}
+
+fn nodes_in_namespace_entry(entry: v2.compiler.name_resolve.NamespaceProviderEntry) -> Int {
+  match entry.admitted {
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+      nodes_in_symbol_index(admitted.namespace.symbol_index)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+  }
+}
+
+fn ctx_total_nodes(ctx: v2.compiler.name_resolve.ResolutionContext) -> Int {
+  let roots_part = std.algebra.fold_list(xs: ctx.roots.roots, empty: 0, cons: fn(acc, tr) {
+    acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: tr.root))
+  })
+  let ns_keys = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: ctx.namespaces), empty: [], cons: fn(acc, k) { std.algebra.list_snoc_item(xs: acc, item: k) })
+  let ns_part = std.algebra.fold_list(xs: ns_keys, empty: 0, cons: fn(acc, k) {
+    acc + match ctx.namespaces.lookup(k) {
+      std.optional.Present { value: entry } => nodes_in_namespace_entry(entry)
+      std.optional.Absent => 0
+    }
+  })
+  let cl_part = match ctx.closure_declarations {
+    std.optional.Present { value: ci } => nodes_in_symbol_index(ci.declarations)
+    std.optional.Absent => 0
+  }
+  roots_part + nodes_in_symbol_index(ctx.symbol_index) + ns_part + cl_part
+}
+
+fn held_nodes(index: v2.std.symbol_index.SymbolIndex, keys: List<v2.std.qualified_name.QualifiedName>) -> Int {
+  std.algebra.fold_list(
+    xs: keys,
+    empty: 0,
+    cons: fn(acc, k) {
+      match v2.std.symbol_index.symbol_index_entry_at(index: index, qualified_path: k) {
+        std.optional.Present { value: n } => acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: n))
+        std.optional.Absent => acc
+      }
+    }
+  )
+}
+
+fn bounded_census_entries_present_v() -> Bool {
+  let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  match ctx_b {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _m = mark(field: "bounded_ctx_refused", value: "resolution_context_of_importer_roots_and_census_roots refused")
+      false
+    }
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+      let facts = census_roster()
+      let held = present_count(index: ctx.symbol_index, keys: facts)
+      let _a = mark(field: "bounded_census_present", value: to_string(value: held))
+      let _b = mark(field: "bounded_census_total", value: to_string(value: std.algebra.length(xs: facts)))
+      let absent_ok = absent_key_absent(index: ctx.symbol_index, keys: facts)
+      let _d = mark(field: "bounded_absent_ok", value: to_string(value: absent_ok))
+      (std.algebra.length(xs: facts) > 0) && (held == std.algebra.length(xs: facts)) && absent_ok
+    }
+  }
+}
+
+fn full_census_entries_present_v() -> Bool {
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+      let facts = census_roster()
+      let held = present_count(index: ctx.symbol_index, keys: facts)
+      let _a = mark(field: "full_census_present", value: to_string(value: held))
+      let absent_ok = absent_key_absent(index: ctx.symbol_index, keys: facts)
+      let _b = mark(field: "full_absent_ok", value: to_string(value: absent_ok))
+      (std.algebra.length(xs: facts) > 0) && (held == std.algebra.length(xs: facts)) && absent_ok
+    }
+  }
+}
+
+fn bounded_and_full_agree_on_presence_v() -> Bool {
+  let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  let facts = probe_roster()
+  let total = std.algebra.length(xs: facts)
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: full_ctx, diagnostics: _ } =>
+      match ctx_b {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: bounded_ctx, diagnostics: _ } => {
+          let full_held = present_count(index: full_ctx.symbol_index, keys: facts)
+          let bounded_held = present_count(index: bounded_ctx.symbol_index, keys: facts)
+          let _a = mark(field: "agree_full", value: to_string(value: full_held))
+          let _b = mark(field: "agree_bounded", value: to_string(value: bounded_held))
+          let _c = mark(field: "agree_total", value: to_string(value: total))
+          (total > 0) && (full_held == total) && (bounded_held == total)
+        }
+      }
+  }
+}
+
+fn bounded_retention_is_smaller_v() -> Bool {
+  let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  let facts = census_roster()
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: full_ctx, diagnostics: _ } =>
+      match ctx_b {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: bounded_ctx, diagnostics: _ } => {
+          let full_nodes = held_nodes(index: full_ctx.symbol_index, keys: facts)
+          let bounded_nodes = held_nodes(index: bounded_ctx.symbol_index, keys: facts)
+          let full_total = ctx_total_nodes(ctx: full_ctx)
+          let bounded_total = ctx_total_nodes(ctx: bounded_ctx)
+          let _a = mark(field: "nodes_full", value: to_string(value: full_nodes))
+          let _b = mark(field: "nodes_bounded", value: to_string(value: bounded_nodes))
+          let _c = mark(field: "total_full", value: to_string(value: full_total))
+          let _d = mark(field: "total_bounded", value: to_string(value: bounded_total))
+          let _e = mark(field: "peak_after_both", value: to_string(value: std.realization_measurement.observed_peak_resident_bytes()))
+          (bounded_total > 0) && (full_total > 0) && (bounded_total < full_total)
+        }
+      }
+  }
+}
+
+fn full_only() -> std.process.ProcessExit {
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  match ctx_f {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rcl: the full context refused")
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+      let facts = probe_roster()
+      let held = present_count(index: ctx.symbol_index, keys: facts)
+      let _a = mark(field: "twin_held", value: to_string(value: held))
+      let _b = mark(field: "twin_total", value: to_string(value: std.algebra.length(xs: facts)))
+      let _c = mark(field: "twin_nodes", value: to_string(value: held_nodes(index: ctx.symbol_index, keys: facts)))
+      if (std.algebra.length(xs: facts) > 0) && (held == std.algebra.length(xs: facts)) {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: "rcl: twin population not fully indexed")
+      }
+    }
+  }
+}
+
+fn scope_subject_qn() -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_snoc(
+    qn: v2.std.qualified_name.qualified_name_snoc(
+      qn: v2.std.qualified_name.qualified_name_snoc(qn: std.algebra.Empty, segment: v2.std.node.symbol_intern_lexeme(lexeme: "v2")),
+      segment: v2.std.node.symbol_intern_lexeme(lexeme: "lens")
+    ),
+    segment: v2.std.node.symbol_intern_lexeme(lexeme: "mock_totality")
+  )
+}
+
+fn bounded_scope_refusal_v() -> Bool {
+  let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  let mod_qn = scope_subject_qn()
+  let adm = v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: mod_qn }, imports: std.algebra.Empty }
+  match v2.compiler.name_resolve.resolve_in_context(context: ctx_b, admission: adm) {
+    v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
+      let not_found = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
+      let _mr = mark(field: "scope_r_not_found", value: to_string(value: not_found))
+      match v2.std.diagnostic.outcome_accepted_value(o: r) {
+        Present { value: _ } => {
+          let _m = mark(field: "scope_accept_leak", value: "true")
+          false
+        }
+        Absent => not_found
+      }
+    }
+  }
+}
+
+fn full_side_scope_accept_v() -> Bool {
+  let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
+  let mod_qn = scope_subject_qn()
+  let adm = v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: mod_qn }, imports: std.algebra.Empty }
+  match v2.compiler.name_resolve.resolve_in_context(context: ctx_f, admission: adm) {
+    v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
+      let not_found = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
+      let _mn0 = mark(field: "scope_t_not_found", value: to_string(value: not_found))
+      match v2.std.diagnostic.outcome_accepted_value(o: r) {
+        Present { value: _ } => {
+          let _m = mark(field: "scope_t_accepted", value: "true")
+          true
+        }
+        Absent => {
+          let _m = mark(field: "scope_t_refused", value: "true")
+          !not_found
+        }
+      }
+    }
+  }
+}
+
+fn claim_all() -> std.process.ProcessExit {
+  let c1 = bounded_census_entries_present_v()
+  let c2 = full_census_entries_present_v()
+  let c3 = bounded_and_full_agree_on_presence_v()
+  let c4 = bounded_retention_is_smaller_v()
+  let c5 = bounded_scope_refusal_v()
+  let c6 = full_side_scope_accept_v()
+  let _a = mark(field: "c1_bounded_census_present", value: to_string(value: c1))
+  let _b = mark(field: "c2_full_census_present", value: to_string(value: c2))
+  let _c = mark(field: "c3_agree_presence", value: to_string(value: c3))
+  let _d = mark(field: "c4_bounded_smaller", value: to_string(value: c4))
+  let _e = mark(field: "c5_scope_refusal", value: to_string(value: c5))
+  let _f = mark(field: "c6_scope_twin_accept", value: to_string(value: c6))
+  if c1 && c2 && c3 && c4 && c5 && c6 {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcl: a cell refused; read the marks")
+  }
+}
+
+fn bounded_census_entries_present() -> std.process.ProcessExit {
+  if bounded_census_entries_present_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcl: cell bounded_census_entries_present is false on this population")
+  }
+}
+
+fn full_census_entries_present() -> std.process.ProcessExit {
+  if full_census_entries_present_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcl: cell full_census_entries_present is false on this population")
+  }
+}
+
+fn bounded_and_full_agree_on_presence() -> std.process.ProcessExit {
+  if bounded_and_full_agree_on_presence_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcl: cell bounded_and_full_agree_on_presence is false on this population")
+  }
+}
+
+fn bounded_retention_is_smaller() -> std.process.ProcessExit {
+  if bounded_retention_is_smaller_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcl: cell bounded_retention_is_smaller is false on this population")
+  }
+}
+
+fn bounded_scope_refusal() -> std.process.ProcessExit {
+  if bounded_scope_refusal_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcl: cell bounded_scope_refusal is false -- the name-table subject was not refused by the scope clause")
+  }
+}
+
+fn full_side_scope_accept() -> std.process.ProcessExit {
+  if full_side_scope_accept_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcl: cell full_side_scope_accept (twin) is false -- the full context refused a RETAINED subject with the SCOPE clause reason resolve_module_not_found")
+  }
+}

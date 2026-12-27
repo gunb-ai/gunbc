@@ -1,0 +1,31 @@
+module gunbc.recurring_failure_mode.an_emitted_service_test_lands_outside_the_crate_that_can_build_it
+
+
+data an_emitted_service_test_lands_outside_the_crate_that_can_build_it: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "an_emitted_service_test_lands_outside_the_crate_that_can_build_it" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CeilingNotStated },
+
+  receipts: [
+    "**an emitted service test cannot see what it tests, where it is put** (INVALID STATE: a generated module's test fragment resolves references that exist only in the library crate, and the emission that wrote it reports no blocking error.",
+
+    "HOW IT WAS SEEN: by emitting, 2026-12-24 with the compiler at main (a71af93a573, --target rust, 0 blocking errors): the test fragment of extdeps.linux.procfs landed in the output folder, under tests/, beside that module's own generated file. Cargo builds a file under tests/ as an integration-test crate of its own, so the fragment's use super::*; resolves to THAT crate's root, where no service is declared, and crate::dry_run::DryRunMode names that root too, which has no such module: the fragment cannot see the service it tests. cargo was not run on the file; the row states no compiler refusal, only what the emission produced and where.",
+
+    "SECOND OBSERVATION, A DIFFERENT DEFECT IN THE SAME FRAGMENT: for a service operation parameter of type NonEmptyStr the fragment writes compile_error!(\"no test default for type: NonEmptyStr\") where a test default should have been generated. Moving the text into the module's own file does not repair it: it is a missing test default, not a placement error, and it is recorded here so it is not lost with the placement row.",
+
+    "HARM: a module with services carries a test fragment whose references resolve in no crate, so the service's own checks can neither be built nor run, and the emission that wrote the file reports 0 blocking errors, so no consumer is refused.",
+
+    "THE SOURCES, AS DECLARATIONS: v1.compiler.emit_rust rust_test_file_path builds the destination from the language carrier's file_dir, which for the Rust carrier (v1.compiler.languages rust_spec) is tests/, and that is what routes the text out of the module's own file; v1.compiler.emit_rust emit_test_file and emit_operation_test write the fragment, and neither knows which crate the text will land in, so super:: and the crate:: path are written against the library crate while the file is placed outside it.",
+
+    "WHERE THE FIX GOES: emit_test_file emits the fragment into the module's own generated file, where those references already resolve, or emits it naming the library crate by path -- the choice belongs to the carrier that decides file_dir, not to a hand edit of one emitted file, which the next generation rewrites.",
+
+    "NEIGHBOURS: gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target is about an emitted program the target compiler refuses, and gunbc.recurring_failure_mode.a_rust_test_target_that_does_not_compile_reads_green about a hand-authored seed test module no target compiles; neither covers a generated fragment placed in a crate that cannot see its references.",
+  ],
+
+  evidence: [
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "rust_test_file_path", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "emit_test_file", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "emit_operation_test", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.languages", decl_name: "rust_spec", field: std.decl_ref.WholeDeclaration },
+  ],
+}

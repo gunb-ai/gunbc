@@ -1,0 +1,27 @@
+module test.claim.lua_short_string_literal_witness
+
+
+test fn plain_text_is_quoted_unchanged() -> Bool {
+  extdeps.languages.lua.emit.lua_short_string_literal(s: "qwen4-35b-a3b-compact") == "'qwen4-35b-a3b-compact'"
+}
+
+test fn an_apostrophe_cannot_end_the_string() -> Bool {
+  extdeps.languages.lua.emit.lua_short_string_literal(s: "vendor's") == "'vendor\\'s'"
+}
+
+test fn a_backslash_and_a_double_quote_are_escaped() -> Bool {
+  extdeps.languages.lua.emit.lua_short_string_literal(s: "a\\b\"c") == "'a\\\\b\\\"c'"
+}
+
+test fn line_breaks_are_escapes_not_raw_newlines() -> Bool {
+  extdeps.languages.lua.emit.lua_short_string_literal(s: concat("a\nb", concat("\u{d}", "c"))) == "'a\\nb\\rc'"
+}
+
+test fn other_control_characters_use_three_digit_decimal() -> Bool {
+  extdeps.languages.lua.emit.lua_short_string_literal(s: concat("a", concat("\u{9}", "b"))) == "'a\\009b'"
+}
+
+test fn the_qwen4_quote_row_escapes_its_method_apostrophe() -> Bool {
+  let line = gunbc.serving.router_dev_policy.router_dev_comparison_row_line(q: gunbc.serving.router_dev_policy.qwen4_35b_a3b_reference_quote(model: "qwen4-35b-a3b-compact", quantization: "q4_lite"))
+  contains(s: line, p: "method='Alibaba") && contains(s: line, p: "the vendor\\'s own listing") && !contains(s: line, p: "vendor's")
+}

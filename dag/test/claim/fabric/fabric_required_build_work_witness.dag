@@ -1,44 +1,28 @@
 module test.claim.fabric.fabric_required_build_work_witness
 
-import std.algebra { FreeSemigroup }
-import gunbc.floor.floor_demand { floor_execution_requirements }
-import gunbc.instrument_targets { self_host_label, v2_native_cli_label }
-import gunbc.repository { gunbc_repository }
-import std.types { Bool, NonEmptyStr }
-import extdeps.git.object_store { GitObjectId, git_sha1_object_id }
-import product.fabric.identity { WorkKey }
-import gunbc.fabric.fabric_witness_run {
-  FabricCiSource, ExactGitSource, MovingGitRef, WorkingDirectorySource, ClaimSetRun,
-  GitCommitTreeVerified, GitCommitTreeMismatch, verify_git_commit_tree,
-  FabricCiEnvironmentEntry, FabricCiExecutionSpec,
-  FabricCiWorkBinding, FabricCiWorkBound, FabricCiWorkRefused,
-  FabricCiMovingRefRefused, FabricCiWorkingDirectoryRefused,
-  FabricCiCoordinateMissing,
-  bind_fabric_ci_work,
-}
 
-fn fixture_oid(hex: NonEmptyStr) -> GitObjectId? {
-  git_sha1_object_id(hex: hex)
+fn fixture_oid(hex: std.types.NonEmptyStr) -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_sha1_object_id(hex: hex)
 }
 
 fn fixture_spec(
-  source: FabricCiSource,
+  source: gunbc.fabric.fabric_witness_run.FabricCiSource,
   command_mutated: Bool,
-  environment_value: NonEmptyStr,
-  toolchain: NonEmptyStr,
-  output: NonEmptyStr,
-) -> FabricCiExecutionSpec {
-  FabricCiExecutionSpec {
-    subject: ClaimSetRun {
-      repository: gunbc_repository,
-      claims: FreeSemigroup { head: if command_mutated { v2_native_cli_label() } else { self_host_label() }, tail: [] },
-      requirements: floor_execution_requirements(),
+  environment_value: std.types.NonEmptyStr,
+  toolchain: std.types.NonEmptyStr,
+  output: std.types.NonEmptyStr,
+) -> gunbc.fabric.fabric_witness_run.FabricCiExecutionSpec {
+  gunbc.fabric.fabric_witness_run.FabricCiExecutionSpec {
+    subject: gunbc.fabric.fabric_witness_run.ClaimSetRun {
+      repository: gunbc.repository.gunbc_repository,
+      claims: std.algebra.FreeSemigroup { head: if command_mutated { gunbc.instrument_targets.v2_native_cli_label() } else { gunbc.instrument_targets.self_host_label() }, tail: [] },
+      requirements: gunbc.floor.floor_demand.floor_execution_requirements(),
     },
     source: source,
     checkout_materialization: ["actions/checkout@v4", "fetch-depth=0", "verify-HEAD-tree"],
     toolchain_provenance: [toolchain, "component:rustfmt"],
     executable_provenance: ["cargo-build:--release --bins", "target/release/gunbc"],
-    environment: [FabricCiEnvironmentEntry { name: "RUSTUP_TOOLCHAIN", value: environment_value }],
+    environment: [gunbc.fabric.fabric_witness_run.FabricCiEnvironmentEntry { name: "RUSTUP_TOOLCHAIN", value: environment_value }],
     cache_policy: ["setup-rust-cache=false", "persistent-host-cargo-home", "step-reuse-permitted"],
     permitted_credential_refs: ["github.actions.checkout-token"],
     output_manifest: [output, "claim-run-log"],
@@ -46,14 +30,14 @@ fn fixture_spec(
   }
 }
 
-fn exact_source(tree_hex: NonEmptyStr) -> FabricCiSource? {
+fn exact_source(tree_hex: std.types.NonEmptyStr) -> gunbc.fabric.fabric_witness_run.FabricCiSource? {
   match fixture_oid(hex: "e9eaa579ed0b6585a48965842b43ee09af5671a1") {
     Absent => none
     Present { value: commit } => match fixture_oid(hex: tree_hex) {
       Absent => none
-      Present { value: tree } => match verify_git_commit_tree(commit: commit, declared_tree: tree, observed_commit_tree: tree) {
-        GitCommitTreeMismatch { commit: _, declared_tree: _, observed_commit_tree: _ } => none
-        GitCommitTreeVerified { subject } => Present { value: ExactGitSource { subject: subject } }
+      Present { value: tree } => match gunbc.fabric.fabric_witness_run.verify_git_commit_tree(commit: commit, declared_tree: tree, observed_commit_tree: tree) {
+        gunbc.fabric.fabric_witness_run.GitCommitTreeMismatch { commit: _, declared_tree: _, observed_commit_tree: _ } => none
+        gunbc.fabric.fabric_witness_run.GitCommitTreeVerified { subject } => Present { value: gunbc.fabric.fabric_witness_run.ExactGitSource { subject: subject } }
       }
     }
   }
@@ -66,24 +50,24 @@ test fn mismatched_commit_tree_refuses_before_source_construction() -> Bool {
       Absent => false
       Present { value: declared_tree } => match fixture_oid(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
         Absent => false
-        Present { value: observed_commit_tree } => match verify_git_commit_tree(commit: commit, declared_tree: declared_tree, observed_commit_tree: observed_commit_tree) {
-          GitCommitTreeMismatch { commit: _, declared_tree: _, observed_commit_tree: _ } => true
-          GitCommitTreeVerified { subject: _ } => false
+        Present { value: observed_commit_tree } => match gunbc.fabric.fabric_witness_run.verify_git_commit_tree(commit: commit, declared_tree: declared_tree, observed_commit_tree: observed_commit_tree) {
+          gunbc.fabric.fabric_witness_run.GitCommitTreeMismatch { commit: _, declared_tree: _, observed_commit_tree: _ } => true
+          gunbc.fabric.fabric_witness_run.GitCommitTreeVerified { subject: _ } => false
         }
       }
     }
   }
 }
 
-fn binding_key(binding: FabricCiWorkBinding) -> WorkKey? {
+fn binding_key(binding: gunbc.fabric.fabric_witness_run.FabricCiWorkBinding) -> product.fabric.identity.WorkKey? {
   match binding {
-    FabricCiWorkRefused { cause: _ } => none
-    FabricCiWorkBound { work, source_tree_digest: _, environment_materialization_digest: _ } => Present { value: work.id.key }
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: _ } => none
+    gunbc.fabric.fabric_witness_run.FabricCiWorkBound { work, source_tree_digest: _, environment_materialization_digest: _ } => Present { value: work.id.key }
   }
 }
 
-fn bound_for(source: FabricCiSource, command_mutated: Bool, environment_value: NonEmptyStr, toolchain: NonEmptyStr, output: NonEmptyStr) -> FabricCiWorkBinding {
-  bind_fabric_ci_work(
+fn bound_for(source: gunbc.fabric.fabric_witness_run.FabricCiSource, command_mutated: Bool, environment_value: std.types.NonEmptyStr, toolchain: std.types.NonEmptyStr, output: std.types.NonEmptyStr) -> gunbc.fabric.fabric_witness_run.FabricCiWorkBinding {
+  gunbc.fabric.fabric_witness_run.bind_fabric_ci_work(
     principal: "gunbc",
     spec: fixture_spec(source: source, command_mutated: command_mutated, environment_value: environment_value, toolchain: toolchain, output: output),
   )
@@ -100,7 +84,7 @@ test fn identical_semantic_inputs_derive_identical_work_identity() -> Bool {
   }
 }
 
-fn identity_changes(left: FabricCiWorkBinding, right: FabricCiWorkBinding) -> Bool {
+fn identity_changes(left: gunbc.fabric.fabric_witness_run.FabricCiWorkBinding, right: gunbc.fabric.fabric_witness_run.FabricCiWorkBinding) -> Bool {
   binding_key(binding: left) != binding_key(binding: right)
 }
 
@@ -129,7 +113,7 @@ test fn separator_in_list_value_cannot_collapse_work_identity() -> Bool {
     Absent => false
     Present { value: source } => {
       let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
-      let split = FabricCiExecutionSpec {
+      let split = gunbc.fabric.fabric_witness_run.FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,
         checkout_materialization: ["a", "b"],
@@ -141,7 +125,7 @@ test fn separator_in_list_value_cannot_collapse_work_identity() -> Bool {
         output_manifest: base.output_manifest,
         terminal_result_manifest: base.terminal_result_manifest,
       }
-      let joined = FabricCiExecutionSpec {
+      let joined = gunbc.fabric.fabric_witness_run.FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,
         checkout_materialization: ["a\u{1e}b"],
@@ -154,8 +138,8 @@ test fn separator_in_list_value_cannot_collapse_work_identity() -> Bool {
         terminal_result_manifest: base.terminal_result_manifest,
       }
       identity_changes(
-        left: bind_fabric_ci_work(principal: "gunbc", spec: split),
-        right: bind_fabric_ci_work(principal: "gunbc", spec: joined),
+        left: gunbc.fabric.fabric_witness_run.bind_fabric_ci_work(principal: "gunbc", spec: split),
+        right: gunbc.fabric.fabric_witness_run.bind_fabric_ci_work(principal: "gunbc", spec: joined),
       )
     }
   }
@@ -166,33 +150,33 @@ test fn environment_name_value_boundaries_cannot_collapse_work_identity() -> Boo
     Absent => false
     Present { value: source } => {
       let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
-      let value_contains_equals = FabricCiExecutionSpec {
+      let value_contains_equals = gunbc.fabric.fabric_witness_run.FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,
         checkout_materialization: base.checkout_materialization,
         toolchain_provenance: base.toolchain_provenance,
         executable_provenance: base.executable_provenance,
-        environment: [FabricCiEnvironmentEntry { name: "a", value: "b=c" }],
+        environment: [gunbc.fabric.fabric_witness_run.FabricCiEnvironmentEntry { name: "a", value: "b=c" }],
         cache_policy: base.cache_policy,
         permitted_credential_refs: base.permitted_credential_refs,
         output_manifest: base.output_manifest,
         terminal_result_manifest: base.terminal_result_manifest,
       }
-      let name_contains_equals = FabricCiExecutionSpec {
+      let name_contains_equals = gunbc.fabric.fabric_witness_run.FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,
         checkout_materialization: base.checkout_materialization,
         toolchain_provenance: base.toolchain_provenance,
         executable_provenance: base.executable_provenance,
-        environment: [FabricCiEnvironmentEntry { name: "a=b", value: "c" }],
+        environment: [gunbc.fabric.fabric_witness_run.FabricCiEnvironmentEntry { name: "a=b", value: "c" }],
         cache_policy: base.cache_policy,
         permitted_credential_refs: base.permitted_credential_refs,
         output_manifest: base.output_manifest,
         terminal_result_manifest: base.terminal_result_manifest,
       }
       identity_changes(
-        left: bind_fabric_ci_work(principal: "gunbc", spec: value_contains_equals),
-        right: bind_fabric_ci_work(principal: "gunbc", spec: name_contains_equals),
+        left: gunbc.fabric.fabric_witness_run.bind_fabric_ci_work(principal: "gunbc", spec: value_contains_equals),
+        right: gunbc.fabric.fabric_witness_run.bind_fabric_ci_work(principal: "gunbc", spec: name_contains_equals),
       )
     }
   }
@@ -232,18 +216,18 @@ test fn output_declaration_changes_work_identity() -> Bool {
 }
 
 test fn moving_branch_refuses_before_work_construction() -> Bool {
-  match bound_for(source: MovingGitRef { ref_name: "main" }, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary") {
-    FabricCiWorkRefused { cause: FabricCiMovingRefRefused { ref_name: _ } } => true
-    FabricCiWorkRefused { cause: _ } => false
-    FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
+  match bound_for(source: (gunbc.fabric.fabric_witness_run.MovingGitRef { ref_name: "main" }), command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary") {
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: gunbc.fabric.fabric_witness_run.FabricCiMovingRefRefused { ref_name: _ } } => true
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: _ } => false
+    gunbc.fabric.fabric_witness_run.FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
   }
 }
 
 test fn working_directory_refuses_before_work_construction() -> Bool {
-  match bound_for(source: WorkingDirectorySource { path: "." }, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary") {
-    FabricCiWorkRefused { cause: FabricCiWorkingDirectoryRefused { path: _ } } => true
-    FabricCiWorkRefused { cause: _ } => false
-    FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
+  match bound_for(source: (gunbc.fabric.fabric_witness_run.WorkingDirectorySource { path: "." }), command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary") {
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: gunbc.fabric.fabric_witness_run.FabricCiWorkingDirectoryRefused { path: _ } } => true
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: _ } => false
+    gunbc.fabric.fabric_witness_run.FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
   }
 }
 
@@ -252,7 +236,7 @@ test fn missing_required_coordinate_refuses_instead_of_defaulting() -> Bool {
     Absent => false
     Present { value: source } => {
       let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
-      let missing = FabricCiExecutionSpec {
+      let missing = gunbc.fabric.fabric_witness_run.FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,
         checkout_materialization: base.checkout_materialization,
@@ -264,10 +248,10 @@ test fn missing_required_coordinate_refuses_instead_of_defaulting() -> Bool {
         output_manifest: base.output_manifest,
         terminal_result_manifest: base.terminal_result_manifest,
       }
-      match bind_fabric_ci_work(principal: "gunbc", spec: missing) {
-        FabricCiWorkRefused { cause: FabricCiCoordinateMissing { coordinate } } => coordinate == "toolchain-provenance"
-        FabricCiWorkRefused { cause: _ } => false
-        FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
+      match gunbc.fabric.fabric_witness_run.bind_fabric_ci_work(principal: "gunbc", spec: missing) {
+        gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: gunbc.fabric.fabric_witness_run.FabricCiCoordinateMissing { coordinate } } => coordinate == "toolchain-provenance"
+        gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: _ } => false
+        gunbc.fabric.fabric_witness_run.FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
       }
     }
   }

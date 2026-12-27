@@ -1,63 +1,29 @@
 module gunbc.ci.ci_fleet
 
-import gunbc.fleet.fleet_enrollment { CiRunnerParticipation, hosts_enrolled_for, enrollment_for_host }
-import gunbc.fleet.fleet_host_backing { backing_converge_realization, ConvergeApplied, ImageBaked, ConvergeRealization }
-import gunbc.fleet.fleet_intent {
-  ComputeHost,
-  ExecutionSurface,
-  PerformanceReceipt,
-  ProviderIdentity,
-  CpuProcessor,
-  MemoryDevice,
-  fleet_intent_execution_surface,
-  srv1_host,
-  srv2_host,
-  srv3_host,
-  srv4_host,
-  fleet_host_memory_nominal_vs_usable_note,
-  supermicro_h11ssl_unit3_host,
-}
-import gunbc.fleet.fleet_intent { IsolationBoundary, PerJobFilesystem }
-import extdeps.cpu.ampere { altra_q6430_catalog, altra_q8030_catalog }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, ObservedByReceipt, observed_receipt }
-import std.decl_ref { decl_ref }
-import std.goal_assessment { ObservationEstablished, ObservationRefused }
-import gunbc.host.host_memory_observation { mtcollins1_census_cpu_bios_model }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import extdeps.cpu.types { CpuFacts, CpuDeploymentFacts }
-import extdeps.memory.types { MemoryKind, Dram }
-import product.host_identity { HostIdentity }
-import extdeps.currency.currency { CurrencyCode }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, NamedField }
-import std.measure { byte_size, hertz, MoneyAmountMicro, money_amount_micro_count }
-import std.nat { Nat }
-import std.types { NonEmptyStr, List, LogicalTime, Bool, String }
-import std.os.types { OperatingSystemSurface, Linux, Posix, PosixProcess }
 
 type CostClass = OwnedMarginalZero | PerSecondBilled | Metered | DeveloperAttention
 
 type CostModel { cost_class: CostClass }
 
-type AvailabilityWindow { open: LogicalTime, close: LogicalTime? }
+type AvailabilityWindow { open: std.types.LogicalTime, close: std.types.LogicalTime? }
 
-type CostEstimate { model: CostModel, unit_price: MoneyAmountMicro, currency: CurrencyCode }
+type CostEstimate { model: CostModel, unit_price: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode }
 
 type ComputeSupplyFacts {
-  physical: ComputeHost
-  execution: ExecutionSurface
+  physical: gunbc.fleet.fleet_intent.ComputeHost
+  execution: gunbc.fleet.fleet_intent.ExecutionSurface
   cost: CostModel?
-  observed_performance: List<PerformanceReceipt>
+  observed_performance: std.types.List<gunbc.fleet.fleet_intent.PerformanceReceipt>
 }
 
 type ComputeOffer {
-  provider: ProviderIdentity
+  provider: gunbc.fleet.fleet_intent.ProviderIdentity
   supply: ComputeSupplyFacts
   available_window: AvailabilityWindow
   cost_quote: CostEstimate?
 }
 
-fn per_second_billed_cost_quote(unit_price: MoneyAmountMicro, currency: CurrencyCode) -> CostEstimate {
+fn per_second_billed_cost_quote(unit_price: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode) -> CostEstimate {
   CostEstimate {
     model: CostModel { cost_class: PerSecondBilled },
     unit_price: unit_price,
@@ -65,8 +31,8 @@ fn per_second_billed_cost_quote(unit_price: MoneyAmountMicro, currency: Currency
   }
 }
 
-fn cost_estimate_unit_price_micros(quote: CostEstimate) -> Nat {
-  money_amount_micro_count(m: quote.unit_price)
+fn cost_estimate_unit_price_micros(quote: CostEstimate) -> std.nat.Nat {
+  std.measure.money_amount_micro_count(m: quote.unit_price)
 }
 
 fn operator_owned_cost() -> CostModel {
@@ -76,8 +42,8 @@ fn operator_owned_cost() -> CostModel {
 data srv1_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-srv1",
   supply: ComputeSupplyFacts {
-    physical: srv1_host,
-    execution: fleet_intent_execution_surface(),
+    physical: gunbc.fleet.fleet_intent.srv1_host,
+    execution: gunbc.fleet.fleet_intent.fleet_intent_execution_surface(),
     cost: Present { value: operator_owned_cost() },
     observed_performance: [],
   },
@@ -88,8 +54,8 @@ data srv1_offer: ComputeOffer = ComputeOffer {
 data srv2_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-srv2",
   supply: ComputeSupplyFacts {
-    physical: srv2_host,
-    execution: fleet_intent_execution_surface(),
+    physical: gunbc.fleet.fleet_intent.srv2_host,
+    execution: gunbc.fleet.fleet_intent.fleet_intent_execution_surface(),
     cost: Present { value: operator_owned_cost() },
     observed_performance: [],
   },
@@ -100,8 +66,8 @@ data srv2_offer: ComputeOffer = ComputeOffer {
 data srv3_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-srv3",
   supply: ComputeSupplyFacts {
-    physical: srv3_host,
-    execution: fleet_intent_execution_surface(),
+    physical: gunbc.fleet.fleet_intent.srv3_host,
+    execution: gunbc.fleet.fleet_intent.fleet_intent_execution_surface(),
     cost: Present { value: operator_owned_cost() },
     observed_performance: [],
   },
@@ -112,8 +78,8 @@ data srv3_offer: ComputeOffer = ComputeOffer {
 data srv4_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-srv4",
   supply: ComputeSupplyFacts {
-    physical: srv4_host,
-    execution: fleet_intent_execution_surface(),
+    physical: gunbc.fleet.fleet_intent.srv4_host,
+    execution: gunbc.fleet.fleet_intent.fleet_intent_execution_surface(),
     cost: Present { value: operator_owned_cost() },
     observed_performance: [],
   },
@@ -121,41 +87,12 @@ data srv4_offer: ComputeOffer = ComputeOffer {
   cost_quote: none,
 }
 
-// The owned machines' offers are per-host facts; WHICH of them the CI fleet offers is the enrolled CI
-// population (gunbc.fleet.fleet_enrollment), so a host leaves or joins the offered set by its enrollment and
-// never by an edit here. A provider guest has no offer in this catalog: its supply is its provider's
-// entitlement, admitted through gunbc.host.provider_guest_adoption rather than authored as an owned offer.
-// MT. COLLINS UNIT 1 AS A DISKLESS EPHEMERAL CI RUNNER HOST, AT ITS MEASURED ONE-SOCKET SHAPE.
-// Operator ruling 2026-10-03: the unit is admissible with socket 1 out (bent pins), so the offer
-// carries ONE processor. The board is a two-socket Mt. Collins, and offering its spec would admit
-// twice the CPU width the machine can run. Every one-socket boot in
-// gunbc.machine_intake.mtcollins1_socket1_investigation_observation read sockets 1, cpus 80,
-// numa_nodes 1, and the witness checks this offer's thread count against those readings.
-//
-// THE PART IDENTITY IS READ, NOT DEDUCED: mtcollins1_socket0_cpu_part_standing is observed by the census
-// capture's lscpu BIOS model line (dmidecode, run 39010930690) and falls back to a typed bet (gunbc.design_argument::epistemic_humility)
-// if that line stops naming the row. The operator reports an Ampere Altra engineering sample in socket 0
-// (mtcollins1_socket_cpus). Q80-30 is the corpus's only
-// 80-core Altra row, chosen because its thread count equals the measured 80. Width reads that
-// count; catalog model number and Hertz are TranscribedUncited until the census reads them.
-//
-// NO MEMORY DEVICES ARE LISTED. Nominal DIMM capacity is not what placement charges. Usable RAM
-// arrives as HostUsableRamMeasured, read by gunbc.host.host_memory_observation host_usable_ram_from_capture
-// from a census boot's meminfo receipt, and only from a HostCaptureBound envelope.
-//
-// IN fleet_owned_compute_offer_catalog: its committed width is derived through fleet_intent_offers like
-// any enrolled host's. The CPU axis has a second consumer on this row: compute_host_cpu_admitted_width
-// reads its processors.
-// The standing is a fold over the census capture, so a capture whose firmware string does not name the
-// catalog row's model number falls back to the typed bet rather than keeping a citation it lost. Only the
-// MODEL NUMBER is matched; the catalog's sustained Hertz is the vendor brief's figure, which the line's
-// "@ 3.0GHz" corroborates but this fold does not parse.
-fn mtcollins1_socket0_cpu_part_standing() -> CitedFigureStanding {
-  match mtcollins1_census_cpu_bios_model() {
-    ObservationEstablished { observed: line } =>
-      if cpu_bios_line_names_part(line: line, model_number: altra_q8030_catalog.model_number) {
-        ObservedByReceipt {
-          observed: observed_receipt(receipt: decl_ref(
+fn mtcollins1_socket0_cpu_part_standing() -> extdeps.external_authority.CitedFigureStanding {
+  match gunbc.host.host_memory_observation.mtcollins1_census_cpu_bios_model() {
+    std.goal_assessment.ObservationEstablished { observed: line } =>
+      if cpu_bios_line_names_part(line: line, model_number: extdeps.cpu.ampere.altra_q8030_catalog.model_number) {
+        extdeps.external_authority.ObservedByReceipt {
+          observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(
             module_path: "gunbc.host.host_memory_observation",
             decl_name: "mtcollins1_census_cpu_bios_model",
           ))
@@ -163,7 +100,7 @@ fn mtcollins1_socket0_cpu_part_standing() -> CitedFigureStanding {
       } else {
         mtcollins1_socket0_cpu_part_bet()
       }
-    ObservationRefused { cause: _ } => mtcollins1_socket0_cpu_part_bet()
+    std.goal_assessment.ObservationRefused { cause: _ } => mtcollins1_socket0_cpu_part_bet()
   }
 }
 
@@ -171,21 +108,21 @@ fn cpu_bios_line_names_part(line: String, model_number: String) -> Bool {
   string_contains(s: line, pattern: concat("Processor ", model_number, " "))
 }
 
-fn mtcollins1_socket0_cpu_part_bet() -> CitedFigureStanding {
-  TranscribedUncited {
+fn mtcollins1_socket0_cpu_part_bet() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited {
     read_obligation: "read the Ampere model number and advertised per-thread frequency off socket 0 on a one-socket census boot (lscpu Model name / dmidecode type 4); until that read, binding altra_q8030_catalog (and its Hertz) is a bet matching the measured 80 threads, not a deduced part identity",
   }
 }
 
-data mtcollins1_socket0_cpu: CpuFacts = CpuFacts {
-  catalog: altra_q8030_catalog,
-  deployment: CpuDeploymentFacts { sustained_per_thread_hz: altra_q8030_catalog.nominal_sustained_per_thread_hz },
+data mtcollins1_socket0_cpu: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
+  catalog: extdeps.cpu.ampere.altra_q8030_catalog,
+  deployment: extdeps.cpu.types.CpuDeploymentFacts { sustained_per_thread_hz: extdeps.cpu.ampere.altra_q8030_catalog.nominal_sustained_per_thread_hz },
 }
 
-data mtcollins1_runner_host: ComputeHost = ComputeHost {
-  identity: operator_host_mtcollins1,
+data mtcollins1_runner_host: gunbc.fleet.fleet_intent.ComputeHost = gunbc.fleet.fleet_intent.ComputeHost {
+  identity: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
   baseboard: none,
-  processors: [CpuProcessor { cpu: mtcollins1_socket0_cpu }],
+  processors: [gunbc.fleet.fleet_intent.CpuProcessor { cpu: mtcollins1_socket0_cpu }],
   memory: [],
   storage: [],
   network_interfaces: [],
@@ -195,7 +132,7 @@ data mtcollins1_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-mtcollins1",
   supply: ComputeSupplyFacts {
     physical: mtcollins1_runner_host,
-    execution: fleet_intent_execution_surface(),
+    execution: gunbc.fleet.fleet_intent.fleet_intent_execution_surface(),
     cost: Present { value: operator_owned_cost() },
     observed_performance: [],
   },
@@ -203,17 +140,11 @@ data mtcollins1_offer: ComputeOffer = ComputeOffer {
   cost_quote: none,
 }
 
-// BUTCH'S OFFER IS THE MTCOLLINS1 SHAPE, NOT A HAND-CAPPED ONE: max_slots is none because butch's
-// width is DERIVED — the B3a fold through gunbc.runner.runner_slot_allocation gunbc_runner_committed_width
-// spends butch's own memory rows (usable RAM from its MemTotal read, fixed overhead excluding its two
-// Strata engines, whose ceiling the B4a serving reservation charges separately) and the CPU axis from
-// srv14_host.cpu. B1's srv14_host.runner_slots carries 8 as inventory context only; nothing on the
-// width path reads it (the fold reads the offer's max_slots, which is none).
 data srv14_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-srv14",
   supply: ComputeSupplyFacts {
-    physical: srv14_host,
-    execution: fleet_intent_execution_surface(),
+    physical: gunbc.fleet.fleet_intent.srv14_host,
+    execution: gunbc.fleet.fleet_intent.fleet_intent_execution_surface(),
     cost: Present { value: operator_owned_cost() },
     observed_performance: [],
   },
@@ -221,37 +152,11 @@ data srv14_offer: ComputeOffer = ComputeOffer {
   cost_quote: none,
 }
 
-// THE HAND-INSTALLED H11SSL-i (host-e2d4b7) OFFERS ITSELF TO CI ON WHAT IS ACTUALLY KNOWN ABOUT IT.
-// Its supply facts are the fleet-intent row above: board family stated, BMC endpoint at the family's protocol
-// floor, and NO processor, memory or storage census, because the hand install captured none and the box has no
-// fleet SSH roster yet to read them. That is the honest shape of a machine that has been installed but never
-// surveyed -- the offer is what makes it a fleet member; the census is what makes it a sized one, and the second
-// has not happened.
-//
-// THE REFUSAL IS IN THE DERIVATION, NOT IN THIS COMMENT. compute_host_cpu_admitted_width
-// (gunbc.runner.runner_slot_allocation) asks whether a census exists before it does any arithmetic, so an offer
-// that lists no processors puts the cores axis at AxisUnmeasured and the width at RunnerWidthUnresolved with cause
-// WidthCpuCensusAbsent -- the same "states no width, and that is not a width of zero" shape as the no-offer case,
-// with its own sentence. Witnessed in dag/test/claim/runner/runner_slot_allocation_witness.dag, not asserted here.
-//
-// WHAT THIS DOES NOT CLAIM. The unit is not yet a member of the fleet's build substrate -- that is the separate
-// serving decision, and no build-pool slot is held for it today: the carve is granted in ONE place,
-// gunbc.runner.runner_slot_desired::host_build_pool_reservation, from host facts (on the serving roster, and
-// resolving no dashboard instance), and this unit is on neither footing -- so the capacity plan converts zero carve
-// into zero held slots. His pending join lives on the open register row, not in the plan. And the OTHER empty lists
-// on this row are safe to carry BECAUSE THEY ARE NOW READ AS AN ABSENCE:
-// gunbc.fleet.fleet_intent::host_hardware_census_of answers each axis -- processors, memory, storage -- as read or
-// unread, and all four reads of these lists (primary CPU, thread fold, RAM total, admitted CPU width) derive their
-// refusal from their own axis, so no fold reaches a consumer with a zero nobody measured (review 96379; the controls
-// are test.claim.fleet.fleet_intent_memory_witness::unsurveyed_census_refuses_the_host_ram_read and
-// ::unsurveyed_census_refuses_threads_and_primary_cpu). What stays open is the READ itself, on
-// gunbc.integration_concern::h11ssl_unit3_empty_census_lists_still_read_as_measured_nothing: the in-band SMBIOS reads
-// this unit's intake rows name, after which each axis carries real rows.
 data supermicro_h11ssl_unit3_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-host-e2d4b7",
   supply: ComputeSupplyFacts {
-    physical: supermicro_h11ssl_unit3_host,
-    execution: fleet_intent_execution_surface(),
+    physical: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host,
+    execution: gunbc.fleet.fleet_intent.fleet_intent_execution_surface(),
     cost: Present { value: operator_owned_cost() },
     observed_performance: [],
   },
@@ -259,35 +164,30 @@ data supermicro_h11ssl_unit3_offer: ComputeOffer = ComputeOffer {
   cost_quote: none,
 }
 
-data fleet_owned_compute_offer_catalog: List<ComputeOffer> = [srv1_offer, srv2_offer, srv3_offer, srv4_offer, mtcollins1_offer, srv14_offer, supermicro_h11ssl_unit3_offer]
+data fleet_owned_compute_offer_catalog: std.types.List<ComputeOffer> = [srv1_offer, srv2_offer, srv3_offer, srv4_offer, mtcollins1_offer, srv14_offer, supermicro_h11ssl_unit3_offer]
 
-data fleet_intent_offers: List<ComputeOffer> = filter(
-  fleet_owned_compute_offer_catalog,
-  o => any(hosts_enrolled_for(wanted: CiRunnerParticipation), h => (h as String) == (o.supply.physical.identity as String)),
-)
+data fleet_intent_offers: std.types.List<ComputeOffer> = offers_enrolled_among(catalog: fleet_owned_compute_offer_catalog, enrolled: gunbc.fleet.fleet_enrollment.hosts_enrolled_for(wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation))
 
-// THE PARTITION OF THE ENROLLED OFFERS BY HOW THEIR RUNNER PROGRAM IS REALIZED, stated once here so no
-// reader branches on OS delivery: a reader that SSH-applies a host takes the converge-applied arm, the
-// image build input takes the image-baked arm. fleet_intent_offers stays the union (width, offer lookup
-// and registration read the host whichever way it is realized).
-fn offer_realization_is(o: ComputeOffer, wanted: ConvergeRealization) -> Bool {
-  match enrollment_for_host(host: o.supply.physical.identity) {
+fn offers_enrolled_among(catalog: std.types.List<ComputeOffer>, enrolled: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<ComputeOffer> {
+  filter(catalog, o => any(enrolled, h => (h as String) == (o.supply.physical.identity as String)))
+}
+
+fn offer_realization_is(o: ComputeOffer, wanted: gunbc.fleet.fleet_host_backing.ConvergeRealization) -> Bool {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: o.supply.physical.identity) {
     Absent => false
-    Present { value: e } => backing_converge_realization(backing: e.backing) == wanted
+    Present { value: e } => gunbc.fleet.fleet_host_backing.backing_converge_realization(backing: e.backing) == wanted
   }
 }
 
-data fleet_converge_applied_offers: List<ComputeOffer> = filter(fleet_intent_offers, o => offer_realization_is(o: o, wanted: ConvergeApplied))
+data fleet_converge_applied_offers: std.types.List<ComputeOffer> = filter(fleet_intent_offers, o => offer_realization_is(o: o, wanted: gunbc.fleet.fleet_host_backing.ConvergeApplied))
 
-data fleet_image_baked_offers: List<ComputeOffer> = filter(fleet_intent_offers, o => offer_realization_is(o: o, wanted: ImageBaked))
+data fleet_image_baked_offers: std.types.List<ComputeOffer> = filter(fleet_intent_offers, o => offer_realization_is(o: o, wanted: gunbc.fleet.fleet_host_backing.ImageBaked))
 
-// THE SAME CLASSIFIER ANSWERS "WHY IS THIS ENROLLED HOST ABSENT FROM THE CONVERGE-APPLIED PLAN": it is
-// realized by image, not unenrolled. runner_host_deployment_for reads this for its refusal cause.
-fn fleet_host_is_image_baked(host: HostIdentity) -> Bool {
+fn fleet_host_is_image_baked(host: product.host_identity.HostIdentity) -> Bool {
   any(fleet_image_baked_offers, o => (o.supply.physical.identity as String) == (host as String))
 }
 
-fn fleet_compute_offer_for(host: HostIdentity) -> ComputeOffer? {
+fn fleet_compute_offer_for(host: product.host_identity.HostIdentity) -> ComputeOffer? {
   fold(fleet_intent_offers, init: none, f: (acc, o) =>
     if o.supply.physical.identity == host {
       Present { value: o }
@@ -297,37 +197,37 @@ fn fleet_compute_offer_for(host: HostIdentity) -> ComputeOffer? {
   )
 }
 
-data gunbc_ci_host_identity: HostIdentity = "gunbc-ci-fleet"
+data gunbc_ci_host_identity: product.host_identity.HostIdentity = "gunbc-ci-fleet"
 
-data gunbc_ci_cpu: CpuFacts = CpuFacts {
-  catalog: altra_q6430_catalog,
-  deployment: CpuDeploymentFacts { sustained_per_thread_hz: hertz(3000000000) },
+data gunbc_ci_cpu: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
+  catalog: extdeps.cpu.ampere.altra_q6430_catalog,
+  deployment: extdeps.cpu.types.CpuDeploymentFacts { sustained_per_thread_hz: std.measure.hertz(3000000000) },
 }
 
-data gunbc_ci_linux_surface: OperatingSystemSurface = OperatingSystemSurface {
-  kernel: Linux,
+data gunbc_ci_linux_surface: std.os.types.OperatingSystemSurface = std.os.types.OperatingSystemSurface {
+  kernel: std.os.types.Linux,
   distro_or_product: none,
   version: none,
-  filesystem_semantics: Posix,
-  process_semantics: PosixProcess,
+  filesystem_semantics: std.os.types.Posix,
+  process_semantics: std.os.types.PosixProcess,
 }
 
-data gunbc_ci_host_memory_deferral_note: String = fleet_host_memory_nominal_vs_usable_note
+data gunbc_ci_host_memory_deferral_note: String = gunbc.fleet.fleet_intent.fleet_host_memory_nominal_vs_usable_note
 
-data gunbc_ci_host_memory_deferral_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_ci_host_memory_deferral_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.ci.ci_fleet",
     decl_name: "gunbc_ci_host",
-    field: NamedField { field_name: "memory" },
+    field: std.decl_ref.NamedField { field_name: "memory" },
   },
 }
 
-data gunbc_ci_host: ComputeHost = ComputeHost {
+data gunbc_ci_host: gunbc.fleet.fleet_intent.ComputeHost = gunbc.fleet.fleet_intent.ComputeHost {
   identity: gunbc_ci_host_identity,
   baseboard: none,
-  processors: [CpuProcessor { cpu: gunbc_ci_cpu }],
-  memory: [MemoryDevice { capacity: byte_size(134217728000), memory_kind: Dram, bandwidth: none }],
+  processors: [gunbc.fleet.fleet_intent.CpuProcessor { cpu: gunbc_ci_cpu }],
+  memory: [gunbc.fleet.fleet_intent.MemoryDevice { capacity: std.measure.byte_size(134217728000), memory_kind: extdeps.memory.types.Dram, bandwidth: none }],
   storage: [],
   network_interfaces: [],
 }
@@ -336,9 +236,9 @@ data gunbc_ci_fleet_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-ci-fleet",
   supply: ComputeSupplyFacts {
     physical: gunbc_ci_host,
-    execution: ExecutionSurface {
+    execution: gunbc.fleet.fleet_intent.ExecutionSurface {
       os: gunbc_ci_linux_surface,
-      isolation: PerJobFilesystem,
+      isolation: gunbc.fleet.fleet_intent.PerJobFilesystem,
       container_engine: none,
       toolchains: [],
       mounted_storage: [],
@@ -350,4 +250,3 @@ data gunbc_ci_fleet_offer: ComputeOffer = ComputeOffer {
   available_window: AvailabilityWindow { open: "always-open", close: none },
   cost_quote: none,
 }
-

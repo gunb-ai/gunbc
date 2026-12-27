@@ -1,40 +1,24 @@
 module extdeps.languages.css.properties
 
-import std.types { String, Bool, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/Style/CSS/all-properties.en.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.css.properties",
       decl_name: "CssPropertyName",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
-
-// Cited upstream: the W3C CSS property index (the union of the CSS module specs — box, fonts,
-// flexbox, backgrounds-and-borders, ...). This is the BOUNDED grain (D5): CssPropertyName
-// enumerates EXACTLY the properties the register emits today (upstream spellings), so a property
-// name is a typed row, not a raw string inside an otherwise-typed rule — a misspelled property is
-// unwritable for the modeled set. Deliberately NOT the whole CSS property ocean (gunbc.design_argument::how_to_work,
-// priced by displaced cost, not completeness). Two honest escapes: CustomProperty carries a
-// --custom-property author-defined name (CSS Custom Properties / cascading variables, the register's
-// token/theme vars — an open namespace, correctly not enumerable); RawProperty is a COUNTED frontier
-// for a name outside the modeled set (today: the single non-standard 'code-spacing' in the accent
-// study — a flag that its name is unmodeled or invalid, dissolving as the set grows or the site lane
-// fixes it). The full CSS VALUE grammar (a decl's right-hand side) stays a named arc, out of scope.
 
 type CssPropertyName
   = AlignItems

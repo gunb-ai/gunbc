@@ -1,67 +1,54 @@
 module gunbc.roadmap.roadmap_belt_commit
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState }
-import gunbc.roadmap.roadmap_belt_obligation { belt_worker_ended }
-import gunbc.roadmap.roadmap_submission {
-  SubmissionObservation,
-  SubmissionCapture,
-  WorkerSubmission,
-  CandidateDecision,
-  CandidateFresh,
-  CandidateCheckpoint,
-  submission_candidate_decision,
-}
 
-// SUBMISSION ≠ CHECKPOINT (docs/plans/harness-work-lifecycle.md rule 2). Both are commits the belt
-// makes over a dirty terminal worktree, but they answer different questions and the vocabulary keeps
-// them apart end to end: a CANDIDATE commit is the captured handoff -- created only when a fresh,
-// decodable submission declares it -- and only it may advance to authoritative verification; a
-// CHECKPOINT commit is preservation only, and its note says why no candidate was declared (no
-// artifact, an undecodable artifact, or a declaration already captured at an earlier head). The
-// purity boundary is unchanged from the pre-submission design: this module decides from values, the
-// belt performs every read and write.
+
 type BeltCommitDecision
-  = CandidateCommitNeeded { message: NonEmptyStr, submission: WorkerSubmission, digest: String }
-  | CheckpointCommitNeeded { message: NonEmptyStr, note: String }
-  | CommitNotNeeded { reason: NonEmptyStr }
+  = CandidateCommitNeeded { message: std.types.NonEmptyStr, submission: gunbc.roadmap.roadmap_submission.WorkerSubmission, digest: String }
+  | CheckpointCommitNeeded { message: std.types.NonEmptyStr, note: String }
+  | CommitNotNeeded { reason: std.types.NonEmptyStr }
 
-fn belt_candidate_commit_message(node_id: String, attempt_key: String) -> NonEmptyStr {
-  join(["dispatch candidate: ", node_id, " a", attempt_key], "") as NonEmptyStr
+fn belt_candidate_commit_message(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.types.NonEmptyStr {
+  join([belt_candidate_commit_prefix, node_id as String, " a", attempt_key], "") as std.types.NonEmptyStr
 }
 
-// THE INVERSE OF THE CANDIDATE MESSAGE, beside its one producer: the attempt a candidate commit was
-// captured from, read back from the message belt_candidate_commit_message wrote. Absent for any
-// message that producer could not have written -- a caller treats that as underivable, never as
-// "no attempt". A commit's BASE is typed since the BaseAdvance follow-up (its parent's intake
-// record, gunbc.scm.intake); its capturing ATTEMPT is not, so this producer's format remains the only
-// record of it, read only here and only for a line that predates the typed base record.
 type CandidateCommitSubject {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
 }
 
 data belt_candidate_commit_prefix: String = "dispatch candidate: "
 
-fn belt_candidate_commit_subject(message: String) -> CandidateCommitSubject? {
+type CandidateCommitSubjectRead
+  = CandidateCommitSubjectHeld { subject: CandidateCommitSubject }
+  | CandidateCommitSubjectRefused { detail: String }
+  | NotACandidateCommit
+
+fn belt_candidate_commit_subject(message: String) -> CandidateCommitSubjectRead {
   if !starts_with(s: message, prefix: belt_candidate_commit_prefix) {
-    none
+    NotACandidateCommit
   } else {
     let rest = substring(s: message, start: string_length(s: belt_candidate_commit_prefix), end: string_length(s: message))
     let parts = split(s: rest, delimiter: " a")
     if count(parts) != 2 {
-      none
+      NotACandidateCommit
     } else {
       match parts.first() {
-        Absent => none
-        Present { value: node_id } =>
+        Absent => NotACandidateCommit
+        Present { value: key } =>
           match parts.last() {
-            Absent => none
+            Absent => NotACandidateCommit
             Present { value: attempt_key } =>
-              if node_id == "" || attempt_key == "" || (belt_candidate_commit_message(node_id: node_id, attempt_key: attempt_key) as String) != message {
-                none
+              if key == "" || attempt_key == "" {
+                NotACandidateCommit
               } else {
-                Present { value: CandidateCommitSubject { node_id: node_id, attempt_key: attempt_key } }
+                let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: key)
+                match subject {
+                  gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => CandidateCommitSubjectRefused { detail: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["candidate commit '", message, "'"], "")) }
+                  gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => CandidateCommitSubjectRefused { detail: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["candidate commit '", message, "'"], "")) }
+                  gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity } =>
+                    if (belt_candidate_commit_message(node_id: identity, attempt_key: attempt_key) as String) != message { NotACandidateCommit }
+                    else { CandidateCommitSubjectHeld { subject: CandidateCommitSubject { node_id: identity, attempt_key: attempt_key } } }
+                }
               }
           }
       }
@@ -69,28 +56,28 @@ fn belt_candidate_commit_subject(message: String) -> CandidateCommitSubject? {
   }
 }
 
-fn belt_checkpoint_commit_message(node_id: String, attempt_key: String) -> NonEmptyStr {
-  join(["dispatch checkpoint: ", node_id, " a", attempt_key], "") as NonEmptyStr
+fn belt_checkpoint_commit_message(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.types.NonEmptyStr {
+  join(["dispatch checkpoint: ", node_id as String, " a", attempt_key], "") as std.types.NonEmptyStr
 }
 
 fn belt_commit_decision_for_terminal(
-  node_id: String,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   entries_nul: String,
-  submission: SubmissionObservation,
-  captures: List<SubmissionCapture>,
+  submission: gunbc.roadmap.roadmap_submission.SubmissionObservation,
+  captures: std.types.List<gunbc.roadmap.roadmap_submission.SubmissionCapture>,
 ) -> BeltCommitDecision {
   if entries_nul == "" {
     CommitNotNeeded { reason: "worktree clean" }
   } else {
-    match submission_candidate_decision(observation: submission, captures: captures) {
-      CandidateFresh { submission, digest } =>
+    match gunbc.roadmap.roadmap_submission.submission_candidate_decision(observation: submission, captures: captures) {
+      gunbc.roadmap.roadmap_submission.CandidateFresh { submission, digest } =>
         CandidateCommitNeeded {
           message: belt_candidate_commit_message(node_id: node_id, attempt_key: attempt_key),
           submission: submission,
           digest: digest,
         }
-      CandidateCheckpoint { note } =>
+      gunbc.roadmap.roadmap_submission.CandidateCheckpoint { note } =>
         CheckpointCommitNeeded {
           message: belt_checkpoint_commit_message(node_id: node_id, attempt_key: attempt_key),
           note: note,
@@ -99,12 +86,8 @@ fn belt_commit_decision_for_terminal(
   }
 }
 
-// THE CAPTURE CORE ACTS ON THE SAME "WORKER ENDED" READING THE OBLIGATION PASS OWES CAPTURE ON
-// (gunbc.roadmap.roadmap_belt_obligation belt_worker_ended): a terminal provider, or a run known gone with no
-// recovery record holding its session open. Reading the provider alone here would run an owed capture and record
-// nothing, so the commit step would settle a gone worker's head without ever committing its work.
-fn belt_commit_decision(provider: ProviderExecutionState, run_gone_session_ended: Bool, node_id: String, attempt_key: String, entries_nul: String, submission: SubmissionObservation, captures: List<SubmissionCapture>) -> BeltCommitDecision {
-  if belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) {
+fn belt_commit_decision(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, run_gone_session_ended: Bool, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, entries_nul: String, submission: gunbc.roadmap.roadmap_submission.SubmissionObservation, captures: std.types.List<gunbc.roadmap.roadmap_submission.SubmissionCapture>) -> BeltCommitDecision {
+  if gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) {
     belt_commit_decision_for_terminal(node_id: node_id, attempt_key: attempt_key, entries_nul: entries_nul, submission: submission, captures: captures)
   } else {
     CommitNotNeeded { reason: "provider not completed" }

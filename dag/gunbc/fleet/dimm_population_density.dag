@@ -1,0 +1,98 @@
+module gunbc.fleet.dimm_population_density
+
+
+type PopulatedDimmSlot {
+  slot: std.types.NonEmptyStr
+  module: extdeps.memory.types.DramModuleCatalogRow
+}
+
+type HostDimmPopulation {
+  host: product.host_identity.HostIdentity
+  slot_rows: extdeps.cited_field.RowField<std.types.List<extdeps.boards.types.DimmSlotRow>>
+  populated: std.types.List<PopulatedDimmSlot>
+}
+
+type DimmDensity
+  = DenseAdjacentPair { slot: std.types.NonEmptyStr, neighbour: std.types.NonEmptyStr, dies: Int }
+  | NotDense
+  | DensityUndecided { cause: std.types.NonEmptyStr }
+
+data dense_dimm_die_count_floor: Int = 72
+
+type AdjacentScan {
+  previous: std.types.NonEmptyStr?
+  found: DimmDensity?
+}
+
+fn populated_module_at(populated: std.types.List<PopulatedDimmSlot>, slot: std.types.NonEmptyStr) -> extdeps.memory.types.DramModuleCatalogRow? {
+  match filter(populated, p => p.slot == slot).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: p } => std.optional.Present { value: p.module }
+  }
+}
+
+fn dense_pair(populated: std.types.List<PopulatedDimmSlot>, slot: std.types.NonEmptyStr, neighbour: std.types.NonEmptyStr) -> DimmDensity? {
+  match populated_module_at(populated: populated, slot: slot) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: a } => match populated_module_at(populated: populated, slot: neighbour) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: b } =>
+        let dies_a = extdeps.memory.types.dram_module_die_count(module: a)
+        let dies_b = extdeps.memory.types.dram_module_die_count(module: b)
+        let dies = if dies_a < dies_b { dies_b } else { dies_a }
+        if dies < dense_dimm_die_count_floor {
+          std.optional.Absent
+        } else {
+          std.optional.Present { value: DenseAdjacentPair { slot: slot, neighbour: neighbour, dies: dies } }
+        }
+    }
+  }
+}
+
+fn dense_pair_in_row(populated: std.types.List<PopulatedDimmSlot>, row: extdeps.boards.types.DimmSlotRow) -> DimmDensity? {
+  fold(row.slots, init: AdjacentScan { previous: std.optional.Absent, found: std.optional.Absent }, f: (acc, s) => match acc.found {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => match acc.previous {
+      std.optional.Absent => AdjacentScan { previous: std.optional.Present { value: s }, found: std.optional.Absent }
+      std.optional.Present { value: p } => AdjacentScan { previous: std.optional.Present { value: s }, found: dense_pair(populated: populated, slot: p, neighbour: s) }
+    }
+  }).found
+}
+
+fn slot_is_in_a_row(rows: std.types.List<extdeps.boards.types.DimmSlotRow>, slot: std.types.NonEmptyStr) -> Bool {
+  any(rows, r => any(r.slots, s => s == slot))
+}
+
+fn slot_recorded_once(populated: std.types.List<PopulatedDimmSlot>, slot: std.types.NonEmptyStr) -> Bool {
+  filter(populated, p => p.slot == slot).length() == 1
+}
+
+fn host_population_density(population: HostDimmPopulation) -> DimmDensity {
+  match extdeps.cited_field.row_field_value(field: population.slot_rows) {
+    std.optional.Absent => DensityUndecided { cause: "the board's DIMM slot order is unread, so adjacency cannot be judged" as std.types.NonEmptyStr }
+    std.optional.Present { value: rows } =>
+      if population.populated.length() == 0 {
+        DensityUndecided { cause: "no populated slot is recorded, which is an unread population and not an empty board" as std.types.NonEmptyStr }
+      } else if !population.populated.all(p => slot_recorded_once(populated: population.populated, slot: p.slot)) {
+        DensityUndecided { cause: "a slot is recorded twice, so its module is contradictory" as std.types.NonEmptyStr }
+      } else if !population.populated.all(p => slot_is_in_a_row(rows: rows, slot: p.slot)) {
+        DensityUndecided { cause: "a populated slot is in none of the board's slot rows, so its neighbours are unknown" as std.types.NonEmptyStr }
+      } else {
+        fold(rows, init: NotDense, f: (acc, r) => match acc {
+          NotDense => match dense_pair_in_row(populated: population.populated, row: r) {
+            std.optional.Absent => NotDense
+            std.optional.Present { value: d } => d
+          }
+          _ => acc
+        })
+      }
+  }
+}
+
+fn altrad8ud_population(host: product.host_identity.HostIdentity, populated: std.types.List<PopulatedDimmSlot>) -> HostDimmPopulation {
+  HostDimmPopulation { host: host, slot_rows: extdeps.boards.asrock_rack.asrock_altrad8ud_dimm_slot_rows, populated: populated }
+}
+
+fn same_module_in(slots: std.types.List<std.types.NonEmptyStr>, module: extdeps.memory.types.DramModuleCatalogRow) -> std.types.List<PopulatedDimmSlot> {
+  slots.map(s => PopulatedDimmSlot { slot: s, module: module })
+}

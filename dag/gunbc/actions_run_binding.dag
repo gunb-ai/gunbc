@@ -1,43 +1,6 @@
 module gunbc.actions_run_binding
 
-import std.types { String, Bool, NonEmptyStr, Int, List }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.shell
-import extdeps.github.actions_environment {
-  github_sha_variable_name,
-  github_run_id_variable_name,
-  github_run_attempt_variable_name,
-  github_repository_variable_name,
-  github_workflow_ref_variable_name,
-  github_step_summary_variable_name,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, json_kv, json_string, json_object }
-import extdeps.languages.json.parse {
-  json_object_unique_member,
-  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import gunbc.running_release_identity { release_revision_text_valid }
 
-// ONE RUN BINDING, READ ONCE PER RUN, CARRIED ON EVERY RECEIPT THE RUN PRODUCES. The Roadmap Launch
-// MVP's RLM-2 transaction is four workflow runs (plan, apply, dashboard deploy, final receipt) that
-// must all have executed at ONE main revision R, in ONE repository, through ONE workflow file. Each
-// run therefore records the four facts the runner supplies about itself -- GITHUB_REPOSITORY,
-// GITHUB_WORKFLOW_REF, GITHUB_RUN_ID, GITHUB_SHA (extdeps.github.actions_environment) -- and every
-// downstream join compares bindings rather than trusting a workflow input. The expected revision is
-// an INDEPENDENT input (RLM_EXPECTED_REVISION, a workflow_dispatch input the operator types), so
-// `run_revision == expected` is a comparison of two origins and can fail; deriving both from the
-// checkout would compare git to itself (gunbc.live_rust_observation LiveRustObservationRequest).
-// Every absence is its own typed arm: outside Actions the variables are legitimately unset, and a
-// run must refuse to mint a receipt it cannot bind rather than mint one bound to nothing.
-//
-// TWO REVISIONS, TWO MEANINGS (gunbc.design_argument::single_authority, meaning fork). run_revision is the commit GitHub DISPATCHED the
-// run at (GITHUB_SHA): it is what the workflow-runs API attests as head_sha, so an API-provenance
-// comparison reads it. execution_revision is the commit whose tree the run CHECKED OUT AND BUILT:
-// apply and dashboard_deploy execute at the plan's revision while dispatched from main's later head,
-// so the two differ there and agree everywhere else. Plan/binary/checkout/deployment agreement
-// reads execution_revision; API provenance reads run_revision. Neither field stands in for the other.
 type ActionsRunBinding {
   repository: String
   workflow_ref: String
@@ -54,45 +17,41 @@ type ActionsVariableRead
   = ActionsVariablePresent { value: String }
   | ActionsVariableAbsent { variable: String, detail: String }
 
-fn actions_variable_read(name: String) -> ActionsVariableRead {
-  match shell.Env.Get(name: name as NonEmptyStr).value {
-    Absent => ActionsVariableAbsent { variable: name, detail: "not set" }
-    Present { value: v } =>
-      if trim(s: v) == "" {
-        ActionsVariableAbsent { variable: name, detail: "set but empty" }
+fn actions_variable_read(name: String) -> gunbc.actions_run_binding.ActionsVariableRead {
+  gunbc.actions_run_binding.actions_variable_reading(name: name, value: extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value)
+}
+
+fn actions_variable_reading(name: String, value: String?) -> gunbc.actions_run_binding.ActionsVariableRead {
+  match value {
+    std.optional.Absent => gunbc.actions_run_binding.ActionsVariableAbsent { variable: name, detail: "not set" }
+    std.optional.Present { value: v } =>
+      if std.algebra.trim(s: v) == "" {
+        gunbc.actions_run_binding.ActionsVariableAbsent { variable: name, detail: "set but empty" }
       } else {
-        ActionsVariablePresent { value: trim(s: v) }
+        gunbc.actions_run_binding.ActionsVariablePresent { value: std.algebra.trim(s: v) }
       }
   }
 }
 
-fn actions_variable_trimmed(name: NonEmptyStr) -> String {
+fn actions_variable_trimmed(name: std.types.NonEmptyStr) -> String {
   match actions_variable_read(name: name as String) {
     ActionsVariablePresent { value: v } => v
     ActionsVariableAbsent { variable: _, detail: _ } => ""
   }
 }
 
-// THE ONE APPEND TO THE RUN'S STEP SUMMARY: read the summary, then write the prior text plus the block. An unset
-// variable, or a summary that cannot be read for any reason but absence, is a typed failure, never silence, and an
-// unreadable summary is never overwritten with this block alone. Every writer of the summary appends here: the boot's
-// disk reading (gunbc.machine_intake.mtcollins1_boot_run), the fan gate (gunbc.machine_intake.mtcollins1_boot_fan_gate),
-// the SOL notice (gunbc.machine_intake.mtcollins1_sol_notice) and the ntfy retirement receipt
-// (gunbc.fleet.approval_ntfy_retirement).
 type ActionsStepSummaryWrite
-  = ActionsStepSummaryAppended { path: NonEmptyStr }
+  = ActionsStepSummaryAppended { path: std.types.NonEmptyStr }
   | ActionsStepSummaryNotWritten { reason: String }
 
-// The summary's path is the caller's when it already holds it (the SOL notice binds its paths once, so a witness can
-// supply them); "" is the unset variable.
 fn actions_step_summary_append_at(path: String, block: String) -> ActionsStepSummaryWrite {
   if path == "" {
     ActionsStepSummaryNotWritten { reason: "GITHUB_STEP_SUMMARY is unset" }
   } else {
-    let prior = Filesystem.Read(path: path)
+    let prior = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
     if prior.success || prior.error_kind == "not_found" {
-      let w = Filesystem.Write(path: path, content: concat(if prior.success { prior.content } else { "" }, block))
-      if w.success { ActionsStepSummaryAppended { path: path as NonEmptyStr } } else { ActionsStepSummaryNotWritten { reason: w.error } }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: concat(if prior.success { prior.content } else { "" }, block))
+      if w.success { ActionsStepSummaryAppended { path: path as std.types.NonEmptyStr } } else { ActionsStepSummaryNotWritten { reason: w.error } }
     } else {
       ActionsStepSummaryNotWritten { reason: concat("the step summary could not be read: ", prior.error) }
     }
@@ -100,43 +59,40 @@ fn actions_step_summary_append_at(path: String, block: String) -> ActionsStepSum
 }
 
 fn actions_step_summary_path() -> String {
-  actions_variable_trimmed(name: github_step_summary_variable_name as NonEmptyStr)
+  actions_variable_trimmed(name: extdeps.github.actions_environment.github_step_summary_variable_name as std.types.NonEmptyStr)
 }
 
 fn actions_step_summary_append(block: String) -> ActionsStepSummaryWrite {
   actions_step_summary_append_at(path: actions_step_summary_path(), block: block)
 }
 
-// ONE LABEL PER RUN AND RUN ATTEMPT, for a fleet-converge mode that owns per-run names or paths (the qualification
-// attempt's branch and SSH context, the lost-boot sweep dry run's SSH context). The prefix names the mode and a re-run
-// is a different label; it is a single ref and path segment. An unset coordinate is no label, never a default.
-fn actions_run_attempt_label(prefix: String, run_id: String, run_attempt: String) -> NonEmptyStr? {
-  if trim(s: run_id) == "" || trim(s: run_attempt) == "" { none } else { Present { value: join([prefix, "-", trim(s: run_id), "-", trim(s: run_attempt)], "") as NonEmptyStr } }
+fn actions_run_attempt_label(prefix: String, run_id: String, run_attempt: String) -> std.types.NonEmptyStr? {
+  if std.algebra.trim(s: run_id) == "" || std.algebra.trim(s: run_attempt) == "" { none } else { std.optional.Present { value: join([prefix, "-", std.algebra.trim(s: run_id), "-", std.algebra.trim(s: run_attempt)], "") as std.types.NonEmptyStr } }
 }
 
-fn actions_run_attempt_label_of_run(prefix: String) -> NonEmptyStr? {
+fn actions_run_attempt_label_of_run(prefix: String) -> std.types.NonEmptyStr? {
   actions_run_attempt_label(
     prefix: prefix,
-    run_id: actions_variable_trimmed(name: github_run_id_variable_name as NonEmptyStr),
-    run_attempt: actions_variable_trimmed(name: github_run_attempt_variable_name as NonEmptyStr),
+    run_id: actions_variable_trimmed(name: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr),
+    run_attempt: actions_variable_trimmed(name: extdeps.github.actions_environment.github_run_attempt_variable_name as std.types.NonEmptyStr),
   )
 }
 
 fn observe_actions_run_binding() -> ActionsRunBindingObservation {
-  match actions_variable_read(name: github_repository_variable_name) {
+  match actions_variable_read(name: extdeps.github.actions_environment.github_repository_variable_name) {
     ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
     ActionsVariablePresent { value: repository } =>
-      match actions_variable_read(name: github_workflow_ref_variable_name) {
+      match actions_variable_read(name: extdeps.github.actions_environment.github_workflow_ref_variable_name) {
         ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
         ActionsVariablePresent { value: workflow_ref } =>
-          match actions_variable_read(name: github_run_id_variable_name) {
+          match actions_variable_read(name: extdeps.github.actions_environment.github_run_id_variable_name) {
             ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
             ActionsVariablePresent { value: run_id } =>
-              match actions_variable_read(name: github_sha_variable_name) {
+              match actions_variable_read(name: extdeps.github.actions_environment.github_sha_variable_name) {
                 ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
                 ActionsVariablePresent { value: sha } =>
-                  if !release_revision_text_valid(text: sha) {
-                    ActionsRunUnbound { variable: github_sha_variable_name, detail: join(["not a 40-digit lower-hex revision: ", sha], "") }
+                  if !gunbc.running_release_identity.release_revision_text_valid(text: sha) {
+                    ActionsRunUnbound { variable: extdeps.github.actions_environment.github_sha_variable_name, detail: join(["not a 40-digit lower-hex revision: ", sha], "") }
                   } else {
                     ActionsRunBound {
                       binding: ActionsRunBinding {
@@ -154,35 +110,14 @@ fn observe_actions_run_binding() -> ActionsRunBindingObservation {
   }
 }
 
-// THE EXPECTED REVISION IS A WORKFLOW INPUT, NOT A DERIVED FACT. One name for every mode of the
-// transaction, so a receipt produced by any of the four runs is comparable to any other.
 data rlm_expected_revision_env_name: String = "RLM_EXPECTED_REVISION"
 
 data fleet_converge_expected_host_env_name: String = "FLEET_CONVERGE_EXPECTED_HOST"
 
-// THE SUBJECT, NAMED SEPARATELY FROM THE EXECUTOR (operator ruling 2026-10-24, after run 40085967610).
-// The host-file modes (converge, withdraw, restore) pin their job to `inputs.host` -- the EXECUTOR -- and
-// act on a DIFFERENT host named here, over the FleetSsh edge. The reason is the drain: capping the host
-// the job itself runs on means the bracket waits for its own executor slot to drain, which never
-// happens (srv3-13 ran the converge that tried to drain srv3). A mode whose executor equals its subject
-// refuses as a precondition, before any drain or mask actuation, and readback stays an edge read.
 data fleet_converge_subject_host_env_name: String = "FLEET_CONVERGE_SUBJECT_HOST"
 
-// WHICH MODE THE DISPATCH NAMED, bound as an env name for any step that must decide per-mode. The
-// split gate no longer reads it -- the gate reads the RULE (fleet_converge_subject_rule_env_name below),
-// because the two split refusals are per-mode rules, not one rule for every mode that ever names a subject,
-// and per-mode rules belong on the facts row that declares them
-// (gunbc.fleet.fleet_converge_workflow fleet_converge_mode_facts, field subject_rule). The name is still what
-// other steps bind it as
-// (gunbc.fleet.fleet_release_bins_key release_bins_mode_env); one spelling, no fork.
 data fleet_converge_mode_env_name: String = "FLEET_CONVERGE_MODE"
 
-// The mode's SUBJECT RULE, rendered by the workflow emitter out of the mode-facts table
-// (gunbc.fleet.fleet_converge_workflow fleet_converge_mode_facts, field subject_rule) and read back by
-// the gate script and by the serving entries (gunbc.fleet.fleet_converge_executor_subject_split
-// fleet_converge_install_subject_read). It rides the environment because the value is DECIDED in the
-// workflow module and CONSUMED in modules that cannot import it back (fleet_converge_workflow.dag:161
-// already imports the compute module that hosts those entries).
 data fleet_converge_subject_rule_env_name: String = "FLEET_CONVERGE_SUBJECT_RULE"
 
 data fleet_converge_arrival_subject_env_name: String = "FLEET_CONVERGE_ARRIVAL_SUBJECT"
@@ -196,7 +131,7 @@ fn read_expected_revision() -> ExpectedRevisionRead {
   match actions_variable_read(name: rlm_expected_revision_env_name) {
     ActionsVariableAbsent { variable: v, detail: d } => ExpectedRevisionAbsent { variable: v, detail: d }
     ActionsVariablePresent { value: r } =>
-      if release_revision_text_valid(text: r) {
+      if gunbc.running_release_identity.release_revision_text_valid(text: r) {
         ExpectedRevisionPresent { revision: r }
       } else {
         ExpectedRevisionMalformed { variable: rlm_expected_revision_env_name, value: r }
@@ -216,11 +151,6 @@ fn admit_run_revision(binding: ActionsRunBinding, expected: String) -> RunRevisi
   }
 }
 
-// A DISPATCH MAY OMIT expected_revision. The checkout is then the event sha (github.sha), and that
-// is R. Operator 2026-10-10: this optional input is a cross-check, not a second revision authority;
-// revision for a dispatch is the event sha. A present value still has to match the checkout. A
-// present-but-malformed value is its own arm and refuses: absence is not a 40-digit check hidden in
-// Absent.detail prose.
 fn admit_optional_expected_revision_given(read: ExpectedRevisionRead, binding: ActionsRunBinding) -> RunRevisionAdmission {
   match read {
     ExpectedRevisionPresent { revision: expected_r } => admit_run_revision(binding: binding, expected: expected_r)
@@ -235,14 +165,10 @@ fn admit_optional_expected_revision(binding: ActionsRunBinding) -> RunRevisionAd
   admit_optional_expected_revision_given(read: read_expected_revision(), binding: binding)
 }
 
-// GITHUB_WORKFLOW_REF is `<repository>/<workflow path>@<ref>`; the binding names a FILE when the
-// prefix up to the `@` is exactly repository + "/" + path.
 fn run_binding_names_workflow_file(binding: ActionsRunBinding, workflow_path: String) -> Bool {
   starts_with(s: binding.workflow_ref, prefix: join([binding.repository, "/", workflow_path, "@"], ""))
 }
 
-// TWO RUNS OF ONE TRANSACTION agree on repository, workflow file and revision. run_id is what
-// distinguishes them and is compared by the join that knows which run is expected where.
 fn run_bindings_share_transaction(left: ActionsRunBinding, right: ActionsRunBinding, workflow_path: String) -> Bool {
   left.repository == right.repository
     && left.execution_revision == right.execution_revision
@@ -250,29 +176,27 @@ fn run_bindings_share_transaction(left: ActionsRunBinding, right: ActionsRunBind
     && run_binding_names_workflow_file(binding: right, workflow_path: workflow_path)
 }
 
-fn actions_run_binding_json(binding: ActionsRunBinding) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "repository", value: json_string(s: binding.repository)),
-    json_kv(key: "workflow_ref", value: json_string(s: binding.workflow_ref)),
-    json_kv(key: "run_id", value: json_string(s: binding.run_id)),
-    json_kv(key: "run_revision", value: json_string(s: binding.run_revision)),
-    json_kv(key: "execution_revision", value: json_string(s: binding.execution_revision)),
+fn actions_run_binding_json(binding: ActionsRunBinding) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "repository", value: extdeps.languages.json.emit.json_string(s: binding.repository)),
+    extdeps.languages.json.emit.json_kv(key: "workflow_ref", value: extdeps.languages.json.emit.json_string(s: binding.workflow_ref)),
+    extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: binding.run_id)),
+    extdeps.languages.json.emit.json_kv(key: "run_revision", value: extdeps.languages.json.emit.json_string(s: binding.run_revision)),
+    extdeps.languages.json.emit.json_kv(key: "execution_revision", value: extdeps.languages.json.emit.json_string(s: binding.execution_revision)),
   ])
 }
 
-// A SHARED READER FOR REQUIRED STRING MEMBERS, so every receipt decoder in this transaction
-// refuses the same four ways with the same words.
 type JsonStringMember
   = JsonStringMemberFound { value: String }
   | JsonStringMemberRefused { reason: String }
 
-fn json_required_string_member(doc: JsonValue, key: String) -> JsonStringMember {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => JsonStringMemberFound { value: s }
-    JsonMemberFound { value: _ } => JsonStringMemberRefused { reason: join([key, " is not a string"], "") }
-    JsonMemberAbsent => JsonStringMemberRefused { reason: join([key, " is missing"], "") }
-    JsonMemberDuplicated { count: _ } => JsonStringMemberRefused { reason: join([key, " is duplicated"], "") }
-    JsonMemberNotAnObject => JsonStringMemberRefused { reason: "document is not an object" }
+fn json_required_string_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> JsonStringMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => JsonStringMemberFound { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => JsonStringMemberRefused { reason: join([key, " is not a string"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => JsonStringMemberRefused { reason: join([key, " is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => JsonStringMemberRefused { reason: join([key, " is duplicated"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => JsonStringMemberRefused { reason: "document is not an object" }
   }
 }
 
@@ -280,7 +204,7 @@ type ActionsRunBindingDecode
   = ActionsRunBindingDecoded { binding: ActionsRunBinding }
   | ActionsRunBindingUnreadable { reason: String }
 
-fn actions_run_binding_of_json(doc: JsonValue) -> ActionsRunBindingDecode {
+fn actions_run_binding_of_json(doc: extdeps.languages.json.emit.JsonValue) -> ActionsRunBindingDecode {
   match json_required_string_member(doc: doc, key: "repository") {
     JsonStringMemberRefused { reason: r } => ActionsRunBindingUnreadable { reason: r }
     JsonStringMemberFound { value: repository } =>
@@ -296,9 +220,9 @@ fn actions_run_binding_of_json(doc: JsonValue) -> ActionsRunBindingDecode {
                   match json_required_string_member(doc: doc, key: "execution_revision") {
                     JsonStringMemberRefused { reason: r } => ActionsRunBindingUnreadable { reason: r }
                     JsonStringMemberFound { value: execution_revision } =>
-                      if !release_revision_text_valid(text: run_revision) {
+                      if !gunbc.running_release_identity.release_revision_text_valid(text: run_revision) {
                         ActionsRunBindingUnreadable { reason: "run_revision is not a 40-digit lower-hex revision" }
-                      } else if !release_revision_text_valid(text: execution_revision) {
+                      } else if !gunbc.running_release_identity.release_revision_text_valid(text: execution_revision) {
                         ActionsRunBindingUnreadable { reason: "execution_revision is not a 40-digit lower-hex revision" }
                       } else {
                         ActionsRunBindingDecoded {
@@ -318,12 +242,12 @@ fn actions_run_binding_of_json(doc: JsonValue) -> ActionsRunBindingDecode {
   }
 }
 
-fn actions_run_binding_of_member(doc: JsonValue, key: String) -> ActionsRunBindingDecode {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: inner } => actions_run_binding_of_json(doc: inner)
-    JsonMemberAbsent => ActionsRunBindingUnreadable { reason: join([key, " is missing"], "") }
-    JsonMemberDuplicated { count: _ } => ActionsRunBindingUnreadable { reason: join([key, " is duplicated"], "") }
-    JsonMemberNotAnObject => ActionsRunBindingUnreadable { reason: "document is not an object" }
+fn actions_run_binding_of_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ActionsRunBindingDecode {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: inner } => actions_run_binding_of_json(doc: inner)
+    extdeps.languages.json.parse.JsonMemberAbsent => ActionsRunBindingUnreadable { reason: join([key, " is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ActionsRunBindingUnreadable { reason: join([key, " is duplicated"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ActionsRunBindingUnreadable { reason: "document is not an object" }
   }
 }
 

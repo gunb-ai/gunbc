@@ -6,7 +6,6 @@ use self::BinOp::*;
 use self::BodyKind::*;
 use self::ItemFormKind::*;
 use self::LiteralValue::*;
-pub use crate::std_types::List;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -176,6 +175,13 @@ pub struct ParseEnvironment {
     pub syntax_spec: Rc<SyntaxSpec>,
     pub non_name_keywords: Rc<HashMap<String, bool>>,
     pub non_pattern_binder_keywords: Rc<HashMap<String, bool>>,
+    pub source_comment_ban: Option<Rc<SourceCommentBan>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SourceCommentBan {
+    pub namespaces: Rc<Vec<String>>,
+    pub except_modules: Rc<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

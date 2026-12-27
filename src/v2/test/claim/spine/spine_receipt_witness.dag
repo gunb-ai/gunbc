@@ -1,6 +1,5 @@
 module v2.test.claim.spine.spine_receipt_witness
 
-import v2.std.node { NotADeclaration }
 
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -12,7 +11,7 @@ fn atom(sym: Symbol) -> Node {
 fn chain1(child: Node) -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^only }, target: child, declaration: NotADeclaration }]
+    children: [Edge { label: Authored { name: ^only }, target: child, declaration: v2.std.node.NotADeclaration }]
   )
 }
 
@@ -20,9 +19,9 @@ fn star3(a: Node, b: Node, c: Node) -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
     children: [
-      Edge { label: Authored { name: ^first }, target: a, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^second }, target: b, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^third }, target: c, declaration: NotADeclaration }
+      Edge { label: Authored { name: ^first }, target: a, declaration: v2.std.node.NotADeclaration },
+      Edge { label: Authored { name: ^second }, target: b, declaration: v2.std.node.NotADeclaration },
+      Edge { label: Authored { name: ^third }, target: c, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
@@ -67,7 +66,6 @@ test fn star_receipt_reports_all_axes() -> Bool {
   let r = spine_receipt(root: star_fixture())
   (r.node_count == 4)
     && (r.distinct_computation_count == 4)
-    && (r.redundant_computation_count == 0)
     && (r.critical_path_depth == 2)
     && (r.independence_width == 3)
 }

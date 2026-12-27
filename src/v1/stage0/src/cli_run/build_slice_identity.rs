@@ -87,7 +87,17 @@ pub const BUILD_TOOLCHAIN_IDENTITY_ENV: &str = "GUNBC_BUILD_TOOLCHAIN_IDENTITY";
 /// the under-approximation every key here is built to avoid, so the build stops instead.
 pub fn observed_build_toolchain_identity() -> Result<String, String> {
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let output = std::process::Command::new(&rustc)
+    observe_rustc(&rustc, None)
+}
+
+/// When the executable is a rustup shim, resolve the pin in the candidate
+/// checkout. Keep the build and deployment observations byte-for-byte alike.
+pub fn observe_rustc(rustc: &str, checkout: Option<&Path>) -> Result<String, String> {
+    let mut command = std::process::Command::new(rustc);
+    if let Some(dir) = checkout {
+        command.current_dir(dir);
+    }
+    let output = command
         .arg("--version")
         .arg("--verbose")
         .output()

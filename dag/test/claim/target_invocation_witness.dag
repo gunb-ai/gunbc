@@ -1,192 +1,56 @@
 module test.claim.target_invocation_witness
 
-import std.decl_ref { decl_ref }
-import extdeps.bazel.label {
-  Label, PackagePath, TargetName,
-  LabelRefusal, TargetPattern, MissingRepositoryRootPrefix,
-  render_label, label_eq,
-  LabelCanonicality, LabelCanonical, LabelNonCanonical, label_canonicality,
-  LabelCanonicalityCause, RenderedLabelRefused, RenderedLabelStructureMismatch,
-}
-import gunbc.instruments.compute_wrong_capture {
-  // IMPORTING THE INSTRUMENT MODULE IS THE POINT OF THESE ROWS. No witness imported this module
-  // before C5, so an unparseable instrument file routed fine here, resolve-failed only at dispatch
-  // time on the fleet, and the run still printed a plausible verdict line. These rows make a parse
-  // refusal in that file refuse THIS corpus instead.
-  WrongCaptureArm,
-  wrong_capture_top_crate_arm,
-  wrong_capture_dependency_arm,
-  wrong_capture_direction,
-  // The entry points, not just the arm data: what failed on the fleet was an ENTRY function's
-  // reference closure (cause=parse-failed), so resolving only the arms would leave the guard partial.
-  // One import for both purposes -- this line replaces the separate `compute_wrong_capture_exit`
-  // import #14165 added, so the module is imported exactly once.
-  compute_wrong_capture_exit,
-  compute_dependency_wrong_capture_exit,
-}
 
-import gunbc.target_binding {
-  TargetBinding,
-  TargetBindingIndex,
-  TargetBindingIndexBuild, TargetBindingIndexReady, TargetBindingIndexRefused,
-  build_target_binding_index,
-  TargetProducer, HeadsReadingDifferentialProducer, SelfHostProducer,
-  HeadsReadingDifferentialStanding,
-  HeadsReadingDifferentialCompleted, HeadsReadingDifferentialSubjectUnreached,
-  HeadsReadingDifferentialRefused,
-  HeadsReadingDifferentialObservation,
-  DifferentialSourceRootAbsent, DifferentialReadingExecutionRefused,
-  SelfHostBehavioralEquivalenceProducer,
-  SelfHostFrontierProducer,
-  CardinalityRealizationProducer,
-  CliWireProgramProducer,
-}
-import gunbc.target_invocation {
-  ClaimRouteLocatedLine, claim_route_located_line, claim_route_verdict_word, claim_route_verdict_of_word,
-  ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged,
-  claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
-  BinaryProvenanceObservation, ProvenanceObserved, CheckoutSliceUnreadable,
-  BinaryFreshness, BinaryFresh, BinaryStale, BinaryFreshnessUndecided,
-  assess_binary_freshness, binary_freshness_rendered,
-  TargetInvocationRoute, TargetInvocationRouted, TargetInvocationRouteRefused,
-  TargetInvocationRefusal,
-  OperandNotALabel, InvocationRegistryRefused, InvocationLabelNotCanonical,
-  invocation_refusal_rendered,
-  TargetIsUnknown, TargetHasNoProducer,
-  InvocationTermination,
-  InvocationObservationHeld, InvocationObservationDidNotHold,
-  InvocationSubjectUnreached, InvocationRefused,
-  route_target_invocation, route_target_invocation_in, invocation_exit_status,
-  TestOperandExactTarget, TestOperandSetForm, TestOperandNativeRoute, TestOperandRefused,
-  admit_test_operand, test_operand_refusal_rendered, test_operand_set_form_refusal_rendered,
-  TestOperandClaimRoute, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
-  claim_route_termination, claim_route_unmatched_operands, claim_route_batch_termination,
-  ClaimSourceRefusalCause, ClaimSourceUnparseable, ClaimSourceModuleHeaderAbsent,
-  ClaimSourceUnreadable, ClaimSourceRootUnreadable, ClaimSourceDirectoryNamedDag, ClaimSourceModuleCollision,
-  claim_source_refusal_rendered,
-}
-// `TargetPattern` IS DELIBERATELY NOT IMPORTED HERE, and the omission is the point. This module
-// already imports `extdeps.bazel.label`'s `TargetPattern`, which is a `LabelRefusal` CONSTRUCTOR
-// (a single target was expected and a pattern was given) and is matched as one below. The pattern
-// TYPE of the same spelling is a materially different meaning, so importing both would put one
-// name on two meanings in one scope and let import ORDER decide which wins -- the meaning fork
-// gunbc.design_argument::single_authority names, arriving through a binding table rather than through a type. The type is
-// spelled QUALIFIED at its one use site instead.
-import extdeps.bazel.target_pattern {
-  PatternNotAbsolute, PatternAllTargetsUnsupported, PatternLabelRefused,
-  SingleTarget, PackageTargets, SubtreeTargets,
-  render_target_pattern, target_pattern_within,
-}
-import gunbc.instrument_targets {
-  heads_reading_differential_label,
-  heads_reading_differential_target,
-  heads_reading_differential_binding,
-  self_host_behavioral_equivalence_label,
-  self_host_frontier_label,
-  cardinality_realization_label,
-  compute_run_unit_cold_label,
-  compute_wrong_capture_label,
-  compute_dependency_wrong_capture_label,
-  instrument_targets, instrument_bindings,
-  invoke_target,
-  heads_reading_differential_termination,
-  heads_reading_differential_standing_rendered,
-}
-import gunbc.build_target {
-  BuildTarget, TestRule,
-  TestStanding, TestMeasuredByHeadsReadingDifferential,
-  StandingVerdict, StandingSatisfied, StandingUnsatisfied,
-  StandingCause, TestProducerOutsideRequiredAggregate,
-  test_standing_verdict,
-  BlazeTestStatusExport, BlazeTestStatusExported, TestStandingNotExportable,
-  blaze_test_status_of_test_standing,
-}
-import gunbc.discovery_census {
-  DiscoveredSite,
-  SiteCensus, CensusAccepted, CensusRefused,
-  discovery_census, census_planned_labels, claim_route_universe, site_label_text,
-  RequiredAggregateDerivation, RequiredAggregateDerived, RequiredAggregateUnderivable,
-  required_aggregate_from_census,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.integer { Int }
-import std.measure { millisecond }
 
-// EVERY FIXTURE IN THIS MODULE IS AUTHORED IN THE SOURCE, so the whole file is hermetic and says
-// so. Without the declaration the floor's fail-closed default reads the module as live-tree
-// reading and DECLINES it: discovered, counted, never run.
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn differential_operand() -> String {
   "//gunbc/instruments:heads-reading-differential"
 }
 
-fn label_in(labels: List<Label>, wanted: Label) -> Bool {
-  fold(labels, init: false, f: fn(acc, l) { acc || label_eq(a: l, b: wanted) })
+fn label_in(labels: List<extdeps.bazel.label.Label>, wanted: extdeps.bazel.label.Label) -> Bool {
+  fold(labels, init: false, f: fn(acc, l) { acc || extdeps.bazel.label.label_eq(a: l, b: wanted) })
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE ACCEPTANCE CASE: AN EXACT LABEL REACHES ITS REAL PRODUCER
-// ---------------------------------------------------------------------------------------------
-
-// THE COMMAND THE SEAM EXISTS FOR, AS THE OPERAND TEXT A SHELL WOULD HAND IT. The route is asked
-// exactly what argv carries -- a string -- and the assertion is that it ends at the producer the
-// live registry binds, not merely that it parses.
 test fn the_acceptance_operand_routes_to_the_real_differential_producer() -> Bool {
-  match invoke_target(operand: differential_operand()) {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: heads_reading_differential_label())
-        && (b.producer == HeadsReadingDifferentialProducer {})
-    TargetInvocationRouteRefused { cause: _ } => false
+  match gunbc.instrument_targets.invoke_target(operand: differential_operand()) {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.heads_reading_differential_label())
+        && (b.producer == gunbc.target_binding.HeadsReadingDifferentialProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
-// THE DISCRIMINATING RED FOR THE ROUTE ITSELF. A label of the same SHAPE that names no registered
-// target must refuse rather than reach a producer -- without this, the assertion above is
-// satisfied by any function that returns the one binding it knows.
 test fn a_well_formed_label_naming_no_registered_target_refuses() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:no-such-instrument") {
-    TargetInvocationRouted { binding: _ } => false
-    TargetInvocationRouteRefused { cause: c } =>
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:no-such-instrument") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: _ } => false
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: c } =>
       match c {
-        TargetIsUnknown { target: t } =>
-          render_label(l: t) == "//gunbc/instruments:no-such-instrument"
-        OperandNotALabel { operand: _, cause: _ } => false
-        InvocationRegistryRefused { cause: _ } => false
-        InvocationLabelNotCanonical { target: _, cause: _ } => false
-        TargetHasNoProducer { target: _ } => false
+        gunbc.target_invocation.TargetIsUnknown { target: t } =>
+          extdeps.bazel.label.render_label(l: t) == "//gunbc/instruments:no-such-instrument"
+        gunbc.target_invocation.OperandNotALabel { operand: _, cause: _ } => false
+        gunbc.target_invocation.InvocationRegistryRefused { cause: _ } => false
+        gunbc.target_invocation.InvocationLabelNotCanonical { target: _, cause: _ } => false
+        gunbc.target_invocation.TargetHasNoProducer { target: _ } => false
       }
   }
 }
 
-// THE MATCH IS EXACT AND THERE IS NO NEAR MISS. A prefix of a registered label is a different
-// target, and a seam that ran the registered one because the operand looked close would run
-// something the caller did not name.
 test fn a_prefix_of_a_registered_label_is_not_the_registered_target() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:heads-reading") {
-    TargetInvocationRouted { binding: _ } => false
-    TargetInvocationRouteRefused { cause: _ } => true
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:heads-reading") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: _ } => false
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => true
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// PATTERNS REFUSE, AND THE CITED GRAMMAR IS WHAT REFUSES THEM
-// ---------------------------------------------------------------------------------------------
-
-// THE THREE PATTERN FORMS THE LABEL AUTHORITY NAMES, EACH ARRIVING AS ITS OWN CAUSE. The
-// assertion is not merely that they refuse: it is that the refusal carries `TargetPattern`, which
-// is what distinguishes "name one target" from every other malformed-operand remedy. A second
-// pattern test written at the CLI layer would satisfy the first half and lose the second.
 fn operand_refuses_as_pattern(operand: String) -> Bool {
-  match invoke_target(operand: operand) {
-    TargetInvocationRouted { binding: _ } => false
-    TargetInvocationRouteRefused { cause: c } =>
+  match gunbc.instrument_targets.invoke_target(operand: operand) {
+    gunbc.target_invocation.TargetInvocationRouted { binding: _ } => false
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: c } =>
       match c {
-        OperandNotALabel { operand: _, cause: lc } =>
+        gunbc.target_invocation.OperandNotALabel { operand: _, cause: lc } =>
           match lc {
-            TargetPattern { pattern: _ } => true
+            extdeps.bazel.label.TargetPattern { pattern: _ } => true
             _ => false
           }
         _ => false
@@ -200,16 +64,14 @@ test fn target_patterns_refuse_with_the_cited_grammars_own_cause() -> Bool {
     && operand_refuses_as_pattern(operand: "//gunbc/...")
 }
 
-// A RELATIVE OPERAND IS A DIFFERENT REFUSAL WITH A DIFFERENT REMEDY, and asserting that keeps the
-// pattern witness above from being satisfied by a route that refuses everything malformed alike.
 test fn a_relative_operand_refuses_as_not_absolute_and_not_as_a_pattern() -> Bool {
-  match invoke_target(operand: ":heads-reading-differential") {
-    TargetInvocationRouted { binding: _ } => false
-    TargetInvocationRouteRefused { cause: c } =>
+  match gunbc.instrument_targets.invoke_target(operand: ":heads-reading-differential") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: _ } => false
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: c } =>
       match c {
-        OperandNotALabel { operand: _, cause: lc } =>
+        gunbc.target_invocation.OperandNotALabel { operand: _, cause: lc } =>
           match lc {
-            MissingRepositoryRootPrefix { text: _ } => true
+            extdeps.bazel.label.MissingRepositoryRootPrefix { text: _ } => true
             _ => false
           }
         _ => false
@@ -217,12 +79,8 @@ test fn a_relative_operand_refuses_as_not_absolute_and_not_as_a_pattern() -> Boo
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE PRODUCER'S NATIVE STANDING, NOT THE AGGREGATE'S VERDICT
-// ---------------------------------------------------------------------------------------------
-
-fn held_observation() -> HeadsReadingDifferentialObservation {
-  HeadsReadingDifferentialObservation {
+fn held_observation() -> gunbc.target_binding.HeadsReadingDifferentialObservation {
+  gunbc.target_binding.HeadsReadingDifferentialObservation {
     modules_compared: 3
     divergent: []
     narrowed: ["dag/one.dag"]
@@ -231,8 +89,8 @@ fn held_observation() -> HeadsReadingDifferentialObservation {
   }
 }
 
-fn divergent_observation() -> HeadsReadingDifferentialObservation {
-  HeadsReadingDifferentialObservation {
+fn divergent_observation() -> gunbc.target_binding.HeadsReadingDifferentialObservation {
+  gunbc.target_binding.HeadsReadingDifferentialObservation {
     modules_compared: 3
     divergent: ["dag/two.dag"]
     narrowed: []
@@ -241,264 +99,181 @@ fn divergent_observation() -> HeadsReadingDifferentialObservation {
   }
 }
 
-// A NARROWING IS NOT A DEFECT AND A DIVERGENCE IS, which is the producer's own criterion and the
-// reason this classification lives beside the producer rather than in a consumer. Both arms are
-// asserted together: an implementation that answered `Held` unconditionally passes the first, and
-// one that counted `narrowed` as a defect passes the second.
 test fn narrowing_holds_while_divergence_does_not() -> Bool {
-  (heads_reading_differential_termination(
-     s: HeadsReadingDifferentialCompleted { observation: held_observation() }
-   ) == InvocationObservationHeld {})
-  && (heads_reading_differential_termination(
-        s: HeadsReadingDifferentialCompleted { observation: divergent_observation() }
-      ) == InvocationObservationDidNotHold {})
+  (gunbc.instrument_targets.heads_reading_differential_termination(
+     s: gunbc.target_binding.HeadsReadingDifferentialCompleted { observation: held_observation() }
+   ) == gunbc.invocation_termination.InvocationObservationHeld {})
+  && (gunbc.instrument_targets.heads_reading_differential_termination(
+        s: gunbc.target_binding.HeadsReadingDifferentialCompleted { observation: divergent_observation() }
+      ) == gunbc.invocation_termination.InvocationObservationDidNotHold {})
 }
 
-// AN UNREACHED SUBJECT IS NOT A FAILED READING, AND THE STATUSES SEPARATE THEM. Collapsing the two
-// would announce a defect where no reading was taken -- and a caller reading only the status could
-// not tell an instrument that found divergence from one that never ran.
 test fn an_unreached_subject_is_not_reported_as_a_failed_reading() -> Bool {
-  let unreached = heads_reading_differential_termination(
-    s: HeadsReadingDifferentialSubjectUnreached {
+  let unreached = gunbc.instrument_targets.heads_reading_differential_termination(
+    s: gunbc.target_binding.HeadsReadingDifferentialSubjectUnreached {
       source_roots: ["dag"],
-      cause: DifferentialSourceRootAbsent {}
+      cause: gunbc.target_binding.DifferentialSourceRootAbsent {}
     }
   )
-  let diverged = heads_reading_differential_termination(
-    s: HeadsReadingDifferentialCompleted { observation: divergent_observation() }
+  let diverged = gunbc.instrument_targets.heads_reading_differential_termination(
+    s: gunbc.target_binding.HeadsReadingDifferentialCompleted { observation: divergent_observation() }
   )
-  (unreached == InvocationSubjectUnreached {})
-    && (invocation_exit_status(t: unreached) == 2)
-    && (invocation_exit_status(t: diverged) == 1)
-    && (invocation_exit_status(t: InvocationObservationHeld {}) == 0)
+  (unreached == gunbc.invocation_termination.InvocationSubjectUnreached {})
+    && (gunbc.invocation_termination.invocation_exit_status(t: unreached) == 2)
+    && (gunbc.invocation_termination.invocation_exit_status(t: diverged) == 1)
+    && (gunbc.invocation_termination.invocation_exit_status(t: gunbc.invocation_termination.InvocationObservationHeld {}) == 0)
 }
 
-// THE OUTPUT-POLICY TRAP, ASSERTED FROM BOTH SIDES.
-//
-// This is the whole reason a direct invocation has its own rendering. The SAME completed, HELD
-// observation that this seam reports as an ordinary reading is what `//:required` aggregate policy
-// refuses as out-of-aggregate, and what the Blaze export refuses as unexportable. Both of those
-// are correct at their own seams; either one consulted here would report a healthy instrument as
-// a problem. The witness pins all three answers together, so a later change that routed the direct
-// result through either policy reds here rather than in production.
 test fn the_direct_standing_is_not_the_aggregate_verdict_nor_the_blaze_export() -> Bool {
-  let standing = HeadsReadingDifferentialCompleted { observation: held_observation() }
-  let direct_holds = heads_reading_differential_termination(s: standing) == InvocationObservationHeld {}
-  let aggregate_refuses = match test_standing_verdict(
-    t: TestMeasuredByHeadsReadingDifferential { standing: standing }
+  let standing = gunbc.target_binding.HeadsReadingDifferentialCompleted { observation: held_observation() }
+  let direct_holds = gunbc.instrument_targets.heads_reading_differential_termination(s: standing) == gunbc.invocation_termination.InvocationObservationHeld {}
+  let aggregate_refuses = match gunbc.build_target.test_standing_verdict(
+    t: (gunbc.build_target.TestMeasuredByHeadsReadingDifferential { standing: standing })
   ) {
-    StandingSatisfied => false
-    StandingUnsatisfied { cause: c } =>
+    gunbc.build_target.StandingSatisfied => false
+    gunbc.build_target.StandingUnsatisfied { cause: c } =>
       match c {
-        TestProducerOutsideRequiredAggregate { producer: p } =>
-          p == HeadsReadingDifferentialProducer {}
+        gunbc.build_target.TestProducerOutsideRequiredAggregate { producer: p } =>
+          p == gunbc.target_binding.HeadsReadingDifferentialProducer {}
         _ => false
       }
   }
-  let export_refuses = match blaze_test_status_of_test_standing(
-    t: TestMeasuredByHeadsReadingDifferential { standing: standing }
+  let export_refuses = match gunbc.build_target.blaze_test_status_of_test_standing(
+    t: (gunbc.build_target.TestMeasuredByHeadsReadingDifferential { standing: standing })
   ) {
-    BlazeTestStatusExported { status: _ } => false
-    TestStandingNotExportable { producer: p } => p == HeadsReadingDifferentialProducer {}
+    gunbc.build_target.BlazeTestStatusExported { status: _ } => false
+    gunbc.build_target.TestStandingNotExportable { producer: p } => p == gunbc.target_binding.HeadsReadingDifferentialProducer {}
   }
   direct_holds && aggregate_refuses && export_refuses
 }
 
-// THE RENDERING SPEAKS THE PRODUCER'S VOCABULARY AND BORROWS NONE OF THE AGGREGATE'S.
 test fn the_rendering_reports_the_populations_the_differential_measured() -> Bool {
-  heads_reading_differential_standing_rendered(
-    s: HeadsReadingDifferentialCompleted { observation: divergent_observation() }
+  gunbc.instrument_targets.heads_reading_differential_standing_rendered(
+    s: gunbc.target_binding.HeadsReadingDifferentialCompleted { observation: divergent_observation() }
   ) == "heads-reading-differential: compared=3 divergent=1 narrowed=0 regressed=0 both_refused=0"
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE ROWS ARE REAL, AND THE LABEL IS ABSENT FROM //:required
-// ---------------------------------------------------------------------------------------------
-
 test fn the_instrument_target_and_its_binding_are_the_same_identity() -> Bool {
-  let t = heads_reading_differential_target()
-  let b = heads_reading_differential_binding()
-  label_eq(a: t.label, b: b.target)
-    && (match label_canonicality(label: t.label) {
-         LabelCanonical => true
-         LabelNonCanonical { cause: _ } => false
+  let t = gunbc.instrument_targets.heads_reading_differential_target()
+  let b = gunbc.instrument_targets.heads_reading_differential_binding()
+  extdeps.bazel.label.label_eq(a: t.label, b: b.target)
+    && (match extdeps.bazel.label.label_canonicality(label: t.label) {
+         extdeps.bazel.label.LabelCanonical => true
+         extdeps.bazel.label.LabelNonCanonical { cause: _ } => false
        })
-    && (render_label(l: t.label) == differential_operand())
+    && (extdeps.bazel.label.render_label(l: t.label) == differential_operand())
     && registry_and_bindings_are_one_population()
 }
 
-// THE REGISTRY AND ITS BINDINGS ARE ONE POPULATION, JOINED AT IDENTITY GRAIN. Completeness is an
-// identity join and never a count (gunbc.design_argument::fail_closed): a literal count of the live registry is a
-// measurement copied from the tree it measures, and it went false the first time a row was added.
-// Both directions are asserted, so a target with no binding AND a binding for no registered
-// target each fail -- a count equality passes a registry that swapped one row for another.
 fn registry_and_bindings_are_one_population() -> Bool {
-  let bound = instrument_bindings() |> map(b => b.target)
-  fold(instrument_targets(), init: true, f: fn(acc, t) { acc && label_in(labels: bound, wanted: t) })
-    && fold(bound, init: true, f: fn(acc, l) { acc && label_in(labels: instrument_targets(), wanted: l) })
+  let bound = gunbc.instrument_targets.instrument_bindings() |> map(b => b.target)
+  fold(gunbc.instrument_targets.instrument_targets(), init: true, f: fn(acc, t) { acc && label_in(labels: bound, wanted: t) })
+    && fold(bound, init: true, f: fn(acc, l) { acc && label_in(labels: gunbc.instrument_targets.instrument_targets(), wanted: l) })
 }
 
-// THE ABSENCE PROOF, MEASURED OVER THE DERIVED POPULATION RATHER THAN ASSERTED IN PROSE.
-//
-// `//:required`'s dependencies are DERIVED by `gunbc.discovery_census` from the floor's discovered
-// witness sites. The fixture authors two sites -- one the floor plans, one it declines -- and the
-// assertion is a membership test at identity grain against the aggregate that derivation produces.
-//
-// THE DISCRIMINATING CONTROL IS THE SECOND CONJUNCT AND IT IS WHAT MAKES THIS A CHECK. The planned
-// site's OWN label must be present in the same population; without it, an aggregate that lost
-// every row -- or a membership predicate stuck at false -- would satisfy the absence claim
-// perfectly. Absence is only evidence when presence is demonstrated by the same instrument.
-//
-// THE PLANNED SITE'S MODULE PATH MUST SIT INSIDE THE STATIC GATE. Since the 2026-08-29 bankruptcy
-// ruling, `v2.workflow.required_floor` `required_gate_prefixes` is a static roster and a site
-// outside it dispositions `DeclinedOutsideRequiredGate`, so the presence conjunct below goes
-// silently red while the fixture itself sits off-gate. This fixture has been bitten twice: the
-// original `test.claim.some_witness` path, and then `v2.test.some_witness`, whose `v2.test.` prefix
-// the revert of gunbc#12582 (gunbc#12852) removed from the roster. The path now rides the
-// `test.claim.infer_` family row, which has been in the roster throughout; a future roster change
-// that drops it reds the planned-site conjunct, which is the control working.
-fn census_fixture_sites() -> List<DiscoveredSite> {
+fn census_fixture_sites() -> List<gunbc.discovery_census.DiscoveredSite> {
   [
-    DiscoveredSite {
+    gunbc.discovery_census.DiscoveredSite {
       module_path: "test.claim.infer_some_witness",
       function: "a_planned_site",
-      reads_live_tree: SubstrateInputsOnly {}
+      reads_live_tree: std.live_tree.SubstrateInputsOnly {}
     },
-    DiscoveredSite {
+    gunbc.discovery_census.DiscoveredSite {
       module_path: "gunbc.instruments",
       function: "heads_reading_differential",
-      reads_live_tree: SubstrateInputsOnly {}
+      reads_live_tree: std.live_tree.SubstrateInputsOnly {}
     }
   ]
 }
 
-fn planned_site_label() -> Label {
-  Label {
-    package: PackagePath { segments: ["test", "claim", "infer_some_witness"] }
-    target: TargetName { name: "a_planned_site" }
+fn planned_site_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
+    package: extdeps.bazel.label.PackagePath { segments: ["test", "claim", "infer_some_witness"] }
+    target: extdeps.bazel.label.TargetName { name: "a_planned_site" }
   }
 }
 
 test fn the_instrument_label_is_absent_from_the_derived_required_aggregate() -> Bool {
-  match required_aggregate_from_census(census: discovery_census(sites: census_fixture_sites())) {
-    RequiredAggregateUnderivable { cause: _ } => false
-    RequiredAggregateDerived { aggregate: a } =>
-      !label_in(labels: a.dependencies, wanted: heads_reading_differential_label())
+  match gunbc.discovery_census.required_aggregate_from_census(census: gunbc.discovery_census.discovery_census(sites: census_fixture_sites())) {
+    gunbc.discovery_census.RequiredAggregateUnderivable { cause: _ } => false
+    gunbc.discovery_census.RequiredAggregateDerived { aggregate: a } =>
+      !label_in(labels: a.dependencies, wanted: gunbc.instrument_targets.heads_reading_differential_label())
         && label_in(labels: a.dependencies, wanted: planned_site_label())
   }
 }
 
-// THE TWO NAMING AXES CANNOT COLLIDE, AND THE FIXTURE ABOVE IS BUILT TO TRY.
-//
-// Its second site is the closest a discovered site can come to the instrument: the same package
-// path, and the function name that would be the instrument's if a `.dag` function could carry
-// hyphens. It cannot, so the derived label is `:heads_reading_differential` with underscores and
-// the instrument's is `:heads-reading-differential` with hyphens. This asserts the near miss
-// stays a miss -- which is why the absence above is a property of the naming axes rather than of
-// which sites this fixture happened to author.
 test fn the_nearest_discoverable_site_label_is_still_not_the_instrument_label() -> Bool {
-  match discovery_census(sites: census_fixture_sites()) {
-    CensusRefused { cause: _ } => false
-    CensusAccepted { rows: rows } =>
-      !label_in(labels: census_planned_labels(rows: rows), wanted: heads_reading_differential_label())
+  match gunbc.discovery_census.discovery_census(sites: census_fixture_sites()) {
+    gunbc.discovery_census.CensusRefused { cause: _ } => false
+    gunbc.discovery_census.CensusAccepted { rows: rows } =>
+      !label_in(labels: gunbc.discovery_census.census_planned_labels(rows: rows), wanted: gunbc.instrument_targets.heads_reading_differential_label())
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE ROUTE IS GENERIC: THE SAME FOLD ANSWERS FOR A POPULATION IT HAS NEVER SEEN
-// ---------------------------------------------------------------------------------------------
-
-// A TARGET REGISTERED WITH NO BINDING IS A REGISTRY GAP, NOT AN UNKNOWN TARGET, and the two are
-// separated because their remedies are: one is a label to fix, the other is a producer to bind.
-// This state is reachable only through the parameterized route -- the live population binds every
-// target it registers -- which is exactly why the route takes its population as an argument.
-fn unbound_label() -> Label {
-  Label {
-    package: PackagePath { segments: ["gunbc", "instruments"] }
-    target: TargetName { name: "unbound-instrument" }
+fn unbound_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
+    package: extdeps.bazel.label.PackagePath { segments: ["gunbc", "instruments"] }
+    target: extdeps.bazel.label.TargetName { name: "unbound-instrument" }
   }
 }
 
 test fn a_registered_target_with_no_producer_refuses_as_a_registry_gap() -> Bool {
-  match route_target_invocation(
+  match gunbc.target_invocation.route_target_invocation(
     operand: "//gunbc/instruments:unbound-instrument",
     targets: [unbound_label()],
     bindings: []
   ) {
-    TargetInvocationRouted { binding: _ } => false
-    TargetInvocationRouteRefused { cause: c } =>
+    gunbc.target_invocation.TargetInvocationRouted { binding: _ } => false
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: c } =>
       match c {
-        TargetHasNoProducer { target: t } => label_eq(a: t, b: unbound_label())
+        gunbc.target_invocation.TargetHasNoProducer { target: t } => extdeps.bazel.label.label_eq(a: t, b: unbound_label())
         _ => false
       }
   }
 }
 
-// THE FOLD KNOWS NO INSTRUMENT'S NAME. A population this module invents, bound to a producer the
-// differential does not use, routes through the same function with no edit anywhere -- which is
-// the property that makes the remaining three instruments rows rather than dispatch work.
 test fn an_invented_population_routes_through_the_same_fold() -> Bool {
-  match route_target_invocation(
+  match gunbc.target_invocation.route_target_invocation(
     operand: "//gunbc/instruments:unbound-instrument",
     targets: [unbound_label()],
-    bindings: [TargetBinding {
+    bindings: [(gunbc.target_binding.TargetBinding {
       target: unbound_label()
-      producer: SelfHostProducer {}
-    }]
+      producer: (gunbc.target_binding.SelfHostProducer {})
+    })]
   ) {
-    TargetInvocationRouteRefused { cause: _ } => false
-    TargetInvocationRouted { binding: b } => b.producer == SelfHostProducer {}
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } => b.producer == gunbc.target_binding.SelfHostProducer {}
   }
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// THE CANONICALITY CAUSE SURVIVES THIS LAYER
-// ---------------------------------------------------------------------------------------------
-
-// A NON-CANONICAL LABEL BUILT THE ONE WAY A HAND-AUTHORED VALUE ACTUALLY GOES WRONG: a package
-// authored as ONE segment containing a `/`, where `parse_label` builds TWO. It renders to the same
-// text as the canonical form, so `render_label` round-trips through the rendering while the
-// STRUCTURE differs -- which is exactly what `label_structural_eq` catches and `package_eq` does
-// not.
-// THE INDEX IS BUILT THROUGH ITS SOLE CONSTRUCTOR, which is the only way it CAN be built: gunbc#9323
-// sealed `TargetBindingIndex`, so a witness cannot forge one with hand-written maps to reach the
-// lookup directly. The refused arm answers `false` rather than being ignored -- a witness whose
-// setup silently failed would assert nothing while passing.
-fn differential_index_build() -> TargetBindingIndexBuild {
-  build_target_binding_index(targets: instrument_targets(), bindings: instrument_bindings())
+fn differential_index_build() -> gunbc.target_binding.TargetBindingIndexBuild {
+  gunbc.target_binding.build_target_binding_index(targets: gunbc.instrument_targets.instrument_targets(), bindings: gunbc.instrument_targets.instrument_bindings())
 }
 
-fn structurally_non_canonical_label() -> Label {
-  Label {
-    package: PackagePath { segments: ["gunbc/instruments"] }
-    target: TargetName { name: "heads-reading-differential" }
+fn structurally_non_canonical_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
+    package: extdeps.bazel.label.PackagePath { segments: ["gunbc/instruments"] }
+    target: extdeps.bazel.label.TargetName { name: "heads-reading-differential" }
   }
 }
 
-// THE CAUSE REACHES THE ROUTE'S REFUSAL RATHER THAN DYING AT THE REGISTRY BOUNDARY.
-//
-// gunbc#9323 made `TargetLookupLabelNotCanonical` carry a `LabelCanonicalityCause`. This asserts
-// the seam one layer up does not re-collapse it: the route's own refusal must name the STRUCTURE
-// MISMATCH arm specifically, not merely report that something was non-canonical. Written because
-// the collapse was live in this module until that fix arrived, and nothing downstream would have
-// noticed -- the value was typed, and simply never carried.
 test fn the_canonicality_cause_survives_into_the_routes_refusal() -> Bool {
   match differential_index_build() {
-    TargetBindingIndexRefused { cause: _ } => false
-    TargetBindingIndexReady { index: idx } =>
-    match route_target_invocation_in(
+    gunbc.target_binding.TargetBindingIndexRefused { cause: _ } => false
+    gunbc.target_binding.TargetBindingIndexReady { index: idx } =>
+    match gunbc.target_invocation.route_target_invocation_in(
       index: idx,
       target: structurally_non_canonical_label()
     ) {
-      TargetInvocationRouted { binding: _ } => false
-      TargetInvocationRouteRefused { cause: c } =>
+      gunbc.target_invocation.TargetInvocationRouted { binding: _ } => false
+      gunbc.target_invocation.TargetInvocationRouteRefused { cause: c } =>
       match c {
-        InvocationLabelNotCanonical { target: _, cause: lc } =>
+        gunbc.target_invocation.InvocationLabelNotCanonical { target: _, cause: lc } =>
           match lc {
-            RenderedLabelStructureMismatch { reparsed: r } =>
-              label_eq(a: r, b: heads_reading_differential_label())
-            RenderedLabelRefused { cause: _ } => false
+            extdeps.bazel.label.RenderedLabelStructureMismatch { reparsed: r } =>
+              extdeps.bazel.label.label_eq(a: r, b: gunbc.instrument_targets.heads_reading_differential_label())
+            extdeps.bazel.label.RenderedLabelRefused { cause: _ } => false
           }
         _ => false
       }
@@ -506,134 +281,98 @@ test fn the_canonicality_cause_survives_into_the_routes_refusal() -> Bool {
   }
 }
 
-// AND IT REACHES THE TEXT A HUMAN READS. A typed cause nothing renders is a cause that exists for
-// programs and not for the person running the verb, which is the half of this repair that would
-// have been easiest to leave undone.
 test fn the_canonicality_cause_reaches_the_rendered_refusal() -> Bool {
   match differential_index_build() {
-    TargetBindingIndexRefused { cause: _ } => false
-    TargetBindingIndexReady { index: idx } =>
-      match route_target_invocation_in(
+    gunbc.target_binding.TargetBindingIndexRefused { cause: _ } => false
+    gunbc.target_binding.TargetBindingIndexReady { index: idx } =>
+      match gunbc.target_invocation.route_target_invocation_in(
         index: idx,
         target: structurally_non_canonical_label()
       ) {
-        TargetInvocationRouted { binding: _ } => false
-        TargetInvocationRouteRefused { cause: c } =>
-          string_contains(s: invocation_refusal_rendered(cause: c), pattern: "different structure")
+        gunbc.target_invocation.TargetInvocationRouted { binding: _ } => false
+        gunbc.target_invocation.TargetInvocationRouteRefused { cause: c } =>
+          string_contains(s: gunbc.target_invocation.invocation_refusal_rendered(cause: c), pattern: "different structure")
       }
   }
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// THE VERB'S OPERAND ADMISSION: ONE EXACT LABEL, TWO SET FORMS, AND THE REFUSED SHAPES
-// ---------------------------------------------------------------------------------------------
-
-// THE NATIVE ROUTE'S UNIVERSE, SUPPLIED AT THIS BOUNDARY RATHER THAN DERIVED. `admit_test_operand`
-// takes it as a parameter precisely so a claim can author one, and the production caller supplies
-// the pattern the seed parses from the constant `gunbc.native_route_seed_boundary_emit` renders from
-// `gunbc.native_route_universe` `native_route_default_pattern`. Spelling it here means the arms
-// below discriminate the CONTAINMENT decision rather than one compiled-in constant.
 fn native_universe() -> extdeps.bazel.target_pattern.TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr] } }
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["v2" as std.types.NonEmptyStr] } }
 }
 
-// ADMISSION IS THE PATTERN AUTHORITY'S ANSWER, NOT A STRING TEST AT THE VERB. Each row below
-// plants an operand text and asserts the ADMISSION COPRODUCT's arm, so a route that string-matched
-// suffixes of its own — or admitted everything and let the failure surface later — reds here.
-
-// AN EXACT LABEL IS STILL THE EXACT ROUTE. The admission hands the single-target form to the label
-// the grammar spelled, and the composed assertion — admit, then route through the live registry —
-// proves the set-form admission changed nothing for the operand the verb was born serving. Without
-// the second half, an admission that answered ExactTarget for every text would pass.
 test fn an_exact_label_is_admitted_as_the_single_target_and_still_routes() -> Bool {
-  match admit_test_operand(operand: differential_operand(), native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandExactTarget { label: l } =>
-      label_eq(a: l, b: heads_reading_differential_label())
-        && (match invoke_target(operand: differential_operand()) {
-          TargetInvocationRouted { binding: b } =>
-            b.producer == HeadsReadingDifferentialProducer {}
-          TargetInvocationRouteRefused { cause: _ } => false
+  match gunbc.test_operands.admit_test_operand(operand: differential_operand(), native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandExactTarget { label: l } =>
+      extdeps.bazel.label.label_eq(a: l, b: gunbc.instrument_targets.heads_reading_differential_label())
+        && (match gunbc.instrument_targets.invoke_target(operand: differential_operand()) {
+          gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+            b.producer == gunbc.target_binding.HeadsReadingDifferentialProducer {}
+          gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
         })
-    TestOperandSetForm { pattern: _ } => false
-    TestOperandNativeRoute { pattern: _ } => false
-    TestOperandClaimRoute { pattern: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
+    gunbc.test_operands.TestOperandSetForm { pattern: _ } => false
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandClaimRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
   }
 }
 
-// A SUBTREE PATTERN IS ADMITTED AS A SET FORM, RENDERED BACK AS ITSELF. Asserting the render —
-// not merely the arm — is what discriminates against an admission that parsed `//pkg/...` as a
-// package-wide pattern: the two arms render differently.
 test fn a_subtree_pattern_is_admitted_as_a_set_form() -> Bool {
-  match admit_test_operand(operand: "//dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandSetForm { pattern: p } =>
-      render_target_pattern(pattern: p) == "//dag/test/claim/compute/..."
-    TestOperandExactTarget { label: _ } => false
-    TestOperandNativeRoute { pattern: _ } => false
-    TestOperandClaimRoute { pattern: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
+  match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandSetForm { pattern: p } =>
+      extdeps.bazel.target_pattern.render_target_pattern(pattern: p) == "//dag/test/claim/compute/..."
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => false
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandClaimRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
   }
 }
 
-// A PACKAGE-WIDE PATTERN IS THE SAME ROUTE, AND `:*` RENDERS CANONICALLY AS `:all` — the cited
-// authority treats them alike, so the admission must not invent a third arm for the second
-// spelling.
 test fn package_patterns_are_admitted_as_set_forms() -> Bool {
-  match admit_test_operand(operand: "//dag/test/claim/compute:all", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandSetForm { pattern: p } =>
-      render_target_pattern(pattern: p) == "//dag/test/claim/compute:all"
-    TestOperandExactTarget { label: _ } => false
-    TestOperandNativeRoute { pattern: _ } => false
-    TestOperandClaimRoute { pattern: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
-  } && match admit_test_operand(operand: "//dag/test/claim/compute:*", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandSetForm { pattern: p } =>
-      render_target_pattern(pattern: p) == "//dag/test/claim/compute:all"
-    TestOperandExactTarget { label: _ } => false
-    TestOperandNativeRoute { pattern: _ } => false
-    TestOperandClaimRoute { pattern: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
+  match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim/compute:all", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandSetForm { pattern: p } =>
+      extdeps.bazel.target_pattern.render_target_pattern(pattern: p) == "//dag/test/claim/compute:all"
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => false
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandClaimRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
+  } && match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim/compute:*", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandSetForm { pattern: p } =>
+      extdeps.bazel.target_pattern.render_target_pattern(pattern: p) == "//dag/test/claim/compute:all"
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => false
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandClaimRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
   }
 }
 
-// THE REFUSED SHAPES ARRIVE AS THE AUTHORITY'S OWN TYPED CAUSES. A relative text and the
-// `:all-targets` form have different remedies, so they are different arms; and a single target
-// the label grammar refuses carries that refusal INSIDE `PatternLabelRefused`, which is what
-// keeps "the pattern layer refuses" and "the label layer refuses" from collapsing into one bit.
 test fn refused_operand_forms_carry_the_pattern_authoritys_typed_causes() -> Bool {
-  (match admit_test_operand(operand: "dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandRefused { operand: _, cause: c } =>
-      match c { PatternNotAbsolute { text: t } => t == "dag/test/claim/compute/..."  _ => false }
+  (match gunbc.test_operands.admit_test_operand(operand: "dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: c } =>
+      match c { extdeps.bazel.target_pattern.PatternNotAbsolute { text: t } => t == "dag/test/claim/compute/..."  _ => false }
     _ => false
-  }) && (match admit_test_operand(operand: "//dag/test/claim:all-targets", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandRefused { operand: _, cause: c } =>
-      match c { PatternAllTargetsUnsupported { text: t } => t == "//dag/test/claim:all-targets"  _ => false }
+  }) && (match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim:all-targets", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: c } =>
+      match c { extdeps.bazel.target_pattern.PatternAllTargetsUnsupported { text: t } => t == "//dag/test/claim:all-targets"  _ => false }
     _ => false
-  }) && (match admit_test_operand(operand: "//dag/test/claim:bad/name", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandRefused { operand: _, cause: c } =>
-      match c { PatternLabelRefused { cause: _ } => true  _ => false }
+  }) && (match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim:bad/name", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: c } =>
+      match c { extdeps.bazel.target_pattern.PatternLabelRefused { cause: _ } => true  _ => false }
     _ => false
   })
 }
 
-// AND THE REFUSAL RENDERS FOR A HUMAN. A typed cause nothing renders is a cause that exists for
-// programs only; the text names the operand and the authority's own refusal text.
 test fn a_refused_operand_renders_the_operand_and_the_authoritys_cause() -> Bool {
-  match admit_test_operand(operand: "dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandRefused { operand: o, cause: c } =>
-      string_contains(s: test_operand_refusal_rendered(operand: o, cause: c), pattern: "dag/test/claim/compute/...")
-        && string_contains(s: test_operand_refusal_rendered(operand: o, cause: c), pattern: "not absolute")
+  match gunbc.test_operands.admit_test_operand(operand: "dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandRefused { operand: o, cause: c } =>
+      string_contains(s: gunbc.test_operands.test_operand_refusal_rendered(operand: o, cause: c), pattern: "dag/test/claim/compute/...")
+        && string_contains(s: gunbc.test_operands.test_operand_refusal_rendered(operand: o, cause: c), pattern: "not absolute")
     _ => false
   }
 }
 
-// A SET FORM OUTSIDE EVERY UNIVERSE IS ADMITTED AND THEN REFUSED BY THE ROUTE, NEVER WIDENED. The
-// rendering names the operand, says the form is a SET, names BOTH routes whose universes it lies
-// outside, and says it is not widened into another route -- a text that dropped the claim route
-// would send a reader looking for an executor that does exist, under the spelling it answers to.
 test fn a_set_form_refusal_names_both_routes_and_refuses_widening() -> Bool {
-  let text = test_operand_set_form_refusal_rendered(operand: "//dag/test/claim/compute/...")
+  let text = gunbc.test_operands.test_operand_set_form_refusal_rendered(operand: "//dag/test/claim/compute/...")
   string_contains(s: text, pattern: "//dag/test/claim/compute/...")
     && string_contains(s: text, pattern: "SET")
     && string_contains(s: text, pattern: "native test route")
@@ -641,28 +380,20 @@ test fn a_set_form_refusal_names_both_routes_and_refuses_widening() -> Bool {
     && string_contains(s: text, pattern: "never widened into another route")
 }
 
-// THE CLAIM ROUTE'S UNIVERSE, SUPPLIED HERE for the same reason `native_universe` is: the arms
-// below discriminate the containment decision, not one compiled-in constant. The production value
-// is `gunbc.discovery_census` `claim_route_universe`, and
-// `the_production_claim_universe_is_the_site_label_subtree` pins that it is the subtree the
-// census's own labels occupy.
 fn claim_universe() -> extdeps.bazel.target_pattern.TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["test" as std.types.NonEmptyStr, "claim" as std.types.NonEmptyStr] } }
 }
 
 fn admits_to_claim_route_as(operand: String, rendered: String) -> Bool {
-  match admit_test_operand(operand: operand, native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandClaimRoute { pattern: p } => render_target_pattern(pattern: p) == rendered
-    TestOperandNativeRoute { pattern: _ } => false
-    TestOperandExactTarget { label: _ } => false
-    TestOperandSetForm { pattern: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
+  match gunbc.test_operands.admit_test_operand(operand: operand, native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandClaimRoute { pattern: p } => extdeps.bazel.target_pattern.render_target_pattern(pattern: p) == rendered
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => false
+    gunbc.test_operands.TestOperandSetForm { pattern: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
   }
 }
 
-// AN EXACT CLAIM LABEL IS THE CLAIM ROUTE'S OPERAND, NOT A REGISTRY LOOKUP. Before the claim route
-// existed this operand reached the instrument registry and came back `no such target`. The render
-// assertion discriminates against an admission that admitted the arm but rewrote the pattern.
 test fn an_exact_claim_label_admits_to_the_claim_route() -> Bool {
   admits_to_claim_route_as(
     operand: "//test/claim/target_invocation_witness:the_universe_contains_itself_and_not_its_siblings",
@@ -670,8 +401,6 @@ test fn an_exact_claim_label_admits_to_the_claim_route() -> Bool {
   )
 }
 
-// A MODULE'S `:all` AND `:*` AND A `/...` SUBTREE ARE CLAIM-ROUTE SET FORMS -- the population the
-// set-form refusal used to say no executor enumerates. `:*` renders canonically as `:all`.
 test fn claim_set_forms_admit_to_the_claim_route() -> Bool {
   admits_to_claim_route_as(
     operand: "//test/claim/target_invocation_witness:all",
@@ -685,41 +414,29 @@ test fn claim_set_forms_admit_to_the_claim_route() -> Bool {
     && admits_to_claim_route_as(operand: "//test/claim/long/...", rendered: "//test/claim/long/...")
 }
 
-// OUTSIDE EVERY UNIVERSE STILL REFUSES, AND THE NATIVE UNIVERSE STILL WINS. `//test/...` CONTAINS
-// the claim universe rather than lying inside it, so it is a set form with no executor; an
-// instrument label is still the exact route; and a native operand never reaches the claim route.
-// Without these an admission that routed EVERYTHING to the claim executor would pass the arms above.
 test fn operands_outside_the_claim_universe_do_not_admit_to_it() -> Bool {
-  (match admit_test_operand(operand: "//test/...", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandSetForm { pattern: _ } => true
+  (match gunbc.test_operands.admit_test_operand(operand: "//test/...", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandSetForm { pattern: _ } => true
     _ => false
-  }) && (match admit_test_operand(operand: "//dag/test/claim/compute:all", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandSetForm { pattern: _ } => true
+  }) && (match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim/compute:all", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandSetForm { pattern: _ } => true
     _ => false
-  }) && (match admit_test_operand(operand: differential_operand(), native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandExactTarget { label: _ } => true
+  }) && (match gunbc.test_operands.admit_test_operand(operand: differential_operand(), native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => true
     _ => false
-  }) && (match admit_test_operand(operand: "//v2/test/claim/parse:all", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandNativeRoute { pattern: _ } => true
+  }) && (match gunbc.test_operands.admit_test_operand(operand: "//v2/test/claim/parse:all", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => true
     _ => false
   })
 }
 
-// A REHOMED CLAIM CHANGES EXECUTOR BY CHANGING ITS MODULE NAME, AND NOTHING ELSE. H6's first member,
-// `wc_byte_count_verification_witness`, moved from `test.claim.*` to `v2.test.claim.*`: its exact label
-// now lies inside the native universe (supplied values at this boundary), while a claim still
-// authored under `test.claim.*` keeps the claim route. The inhabitance half -- that the real native
-// route emits a NativeTestVerdict row for the moved identity -- is the srv1 `gunbc test` receipt in
-// the PR, not this fold (gunbc.design_argument::witness_one_interface, the pairing obligation). The OLD label of the moved claim
-// still lies inside the claim universe, so admission answers ClaimRoute for it; that it then selects
-// no discovered claim is the executor's answer, observed on the real route, not decidable here.
 test fn a_rehomed_claim_admits_native_and_an_unmigrated_one_keeps_the_claim_route() -> Bool {
-  (match admit_test_operand(
+  (match gunbc.test_operands.admit_test_operand(
     operand: "//v2/test/claim/wc_byte_count_verification_witness:witness_byte_count_verification_preserves_nonmatching_arms",
     native_universe: native_universe(),
     claim_universe: claim_universe()
   ) {
-    TestOperandNativeRoute { pattern: _ } => true
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => true
     _ => false
   }) && admits_to_claim_route_as(
     operand: "//test/claim/namespace_import_closure_witness:namespace_import_closure_receipt_holds",
@@ -727,202 +444,172 @@ test fn a_rehomed_claim_admits_native_and_an_unmigrated_one_keeps_the_claim_rout
   )
 }
 
-// THE PRODUCTION UNIVERSE IS THE SUBTREE THE CENSUS'S OWN LABELS OCCUPY. A claim site labelled by
-// `site_label_text` must lie inside `claim_route_universe`, or the route would refuse the very
-// labels the census mints; and the universe must not reach the native one.
 test fn the_production_claim_universe_is_the_site_label_subtree() -> Bool {
-  let site = DiscoveredSite {
+  let site = gunbc.discovery_census.DiscoveredSite {
     module_path: "test.claim.target_invocation_witness",
     function: "w",
-    reads_live_tree: SubstrateInputsOnly
+    reads_live_tree: std.live_tree.SubstrateInputsOnly
   }
-  render_target_pattern(pattern: claim_route_universe()) == "//test/claim/..."
-    && admits_to_claim_route_as(operand: site_label_text(site: site), rendered: "//test/claim/target_invocation_witness:w")
-    && !target_pattern_within(inner: claim_route_universe(), outer: native_universe())
+  extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.target_invocation.claim_route_universe()) == "//test/claim/..."
+    && admits_to_claim_route_as(operand: gunbc.discovery_census.site_label_text(site: site), rendered: "//test/claim/target_invocation_witness:w")
+    && !extdeps.bazel.target_pattern.target_pattern_within(inner: gunbc.target_invocation.claim_route_universe(), outer: native_universe())
 }
 
-// THE CLAIM ROUTE'S TERMINATION AND ITS EXIT STATUS. Each arm is pinned through
-// `invocation_exit_status`, so a fold that answered held for an empty selection, or let an
-// unobserved member mask a definite failure, or reported an unobserved one as a failure, reds here.
+test fn an_unobserved_claim_cannot_be_decoded_as_a_pass_or_a_failure() -> Bool {
+  gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimHeld {}) == 0
+    && gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimDidNotHold {}) == 1
+    && gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {}) == 2
+    && match gunbc.target_invocation.claim_route_verdict_of_exit(code: 2) {
+      std.optional.Present { value: gunbc.target_invocation.ClaimUnobserved {} } => true
+      _ => false
+    }
+    && match gunbc.target_invocation.claim_route_verdict_of_exit(code: 137) { std.optional.Absent => true  _ => false }
+}
+
 test fn the_claim_route_termination_maps_to_the_three_exit_statuses() -> Bool {
-  invocation_exit_status(t: claim_route_termination(verdicts: [ClaimHeld {}, ClaimHeld {}])) == 0
-    && invocation_exit_status(t: claim_route_termination(verdicts: [ClaimHeld {}, ClaimDidNotHold {}])) == 1
-    && invocation_exit_status(t: claim_route_termination(verdicts: [ClaimUnobserved {}, ClaimDidNotHold {}])) == 1
-    && invocation_exit_status(t: claim_route_termination(verdicts: [ClaimHeld {}, ClaimUnobserved {}])) == 2
-    && invocation_exit_status(t: claim_route_termination(verdicts: [])) == 2
+  gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_termination(verdicts: [gunbc.target_invocation.ClaimHeld {}, gunbc.target_invocation.ClaimHeld {}])) == 0
+    && gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_termination(verdicts: [gunbc.target_invocation.ClaimHeld {}, gunbc.target_invocation.ClaimDidNotHold {}])) == 1
+    && gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_termination(verdicts: [gunbc.target_invocation.ClaimUnobserved {}, gunbc.target_invocation.ClaimDidNotHold {}])) == 1
+    && gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_termination(verdicts: [gunbc.target_invocation.ClaimHeld {}, gunbc.target_invocation.ClaimUnobserved {}])) == 2
+    && gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_termination(verdicts: [])) == 2
 }
 
-// [HELD, MISSING] IS NOT A ONE-MEMBER SUCCESS. Two exact labels in one module; only the first names a claim the
-// corpus has, so the route discovers one member. The operand-side join must name the second, and the batch
-// must terminate unreached -- while the same member under the operand that selects it alone still holds, a
-// definite failure still dominates, and a set form over the member's package contains it rather than
-// counting as unmatched.
-fn zz_label(target: String) -> Label {
-  Label {
-    package: PackagePath { segments: ["test", "claim", "zz"] }
-    target: TargetName { name: target }
+fn zz_label(target: String) -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
+    package: extdeps.bazel.label.PackagePath { segments: ["test", "claim", "zz"] }
+    target: extdeps.bazel.label.TargetName { name: target }
   }
 }
 
 test fn an_operand_that_selected_no_member_is_located_and_blocks_success() -> Bool {
-  let held = SingleTarget { label: zz_label(target: "held") }
-  let missing = SingleTarget { label: zz_label(target: "missing") }
-  let package_zz = PackageTargets { package: PackagePath { segments: ["test", "claim", "zz"] } }
+  let held = extdeps.bazel.target_pattern.SingleTarget { label: zz_label(target: "held") }
+  let missing = extdeps.bazel.target_pattern.SingleTarget { label: zz_label(target: "missing") }
+  let package_zz = extdeps.bazel.target_pattern.PackageTargets { package: extdeps.bazel.label.PackagePath { segments: ["test", "claim", "zz"] } }
   let members = [zz_label(target: "held")]
-  let unmatched = claim_route_unmatched_operands(operands: [held, missing], members: members)
-  join(map(unmatched, p => render_target_pattern(pattern: p)), ",") == "//test/claim/zz:missing"
-    && invocation_exit_status(t: claim_route_batch_termination(members: [ClaimHeld {}], unmatched_operands: unmatched)) == 2
-    && invocation_exit_status(t: claim_route_batch_termination(members: [ClaimDidNotHold {}], unmatched_operands: unmatched)) == 1
-    && length(claim_route_unmatched_operands(operands: [held, package_zz], members: members)) == 0
-    && invocation_exit_status(t: claim_route_batch_termination(members: [ClaimHeld {}], unmatched_operands: [])) == 0
+  let unmatched = gunbc.target_invocation.claim_route_unmatched_operands(operands: [held, missing], members: members)
+  join(map(unmatched, p => extdeps.bazel.target_pattern.render_target_pattern(pattern: p)), ",") == "//test/claim/zz:missing"
+    && gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_batch_termination(members: [gunbc.target_invocation.ClaimHeld {}], unmatched_operands: unmatched)) == 2
+    && gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_batch_termination(members: [gunbc.target_invocation.ClaimDidNotHold {}], unmatched_operands: unmatched)) == 1
+    && length(gunbc.target_invocation.claim_route_unmatched_operands(operands: [held, package_zz], members: members)) == 0
+    && gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_batch_termination(members: [gunbc.target_invocation.ClaimHeld {}], unmatched_operands: [])) == 0
 }
 
-// A BROKEN CLAIM SOURCE IS LOCATED AND NAMES ITS CAUSE; THE TWO CAUSES RENDER DIFFERENTLY.
 test fn a_claim_source_refusal_names_the_file_and_its_cause() -> Bool {
-  claim_source_refusal_rendered(path: "dag/test/claim/x.dag", cause: ClaimSourceUnparseable { diagnostic: "d" })
+  gunbc.target_invocation.claim_source_refusal_rendered(path: "dag/test/claim/x.dag", cause: gunbc.target_invocation.ClaimSourceUnparseable { diagnostic: "d" })
     == "claim source refused: dag/test/claim/x.dag: the file does not parse: d"
-    && claim_source_refusal_rendered(path: "dag/test/claim/y.dag", cause: ClaimSourceModuleHeaderAbsent {})
+    && gunbc.target_invocation.claim_source_refusal_rendered(path: "dag/test/claim/y.dag", cause: gunbc.target_invocation.ClaimSourceModuleHeaderAbsent {})
       == "claim source refused: dag/test/claim/y.dag: a .dag under the claim root declares no module, so no claim label can name it (paths follow names)"
-    && claim_source_refusal_rendered(path: "p", cause: ClaimSourceUnreadable { reason: "r" }) == "claim source refused: p: unreadable: r"
-    && claim_source_refusal_rendered(path: "p", cause: ClaimSourceRootUnreadable { reason: "r" }) == "claim source refused: p: unreadable source root: r"
-    && claim_source_refusal_rendered(path: "p", cause: ClaimSourceDirectoryNamedDag) == "claim source refused: p: a directory named like a .dag source; a source path is a file"
-    && claim_source_refusal_rendered(path: "p", cause: ClaimSourceModuleCollision { other: "q" }) == "claim source refused: p: declares a module also declared by q; one module, one authority (gunbc.design_argument::single_authority), so de-fork or rename one side"
+    && gunbc.target_invocation.claim_source_refusal_rendered(path: "p", cause: gunbc.target_invocation.ClaimSourceUnreadable { reason: "r" }) == "claim source refused: p: unreadable: r"
+    && gunbc.target_invocation.claim_source_refusal_rendered(path: "p", cause: gunbc.target_invocation.ClaimSourceRootUnreadable { reason: "r" }) == "claim source refused: p: unreadable source root: r"
+    && gunbc.target_invocation.claim_source_refusal_rendered(path: "p", cause: gunbc.target_invocation.ClaimSourceDirectoryNamedDag) == "claim source refused: p: a directory named like a .dag source; a source path is a file"
+    && gunbc.target_invocation.claim_source_refusal_rendered(path: "p", cause: gunbc.target_invocation.ClaimSourceModuleCollision { other: "q" }) == "claim source refused: p: declares a module also declared by q; one module, one authority (gunbc.design_argument::single_authority), so de-fork or rename one side"
 }
 
-// THE CONTAINMENT DECIDES THE EXECUTOR, AND BOTH DIRECTIONS ARE PINNED.
-//
-// A set form INSIDE the native universe is no longer a refusal: it is the native route's operand,
-// carried through unchanged so the run adjudicates exactly what was asked for. A set form OUTSIDE
-// it still has no executor. One claim asserting only the first would pass for an admission that
-// routed EVERYTHING native; one asserting only the second would pass for the pre-change behaviour.
 test fn a_pattern_inside_the_native_universe_routes_to_the_native_route() -> Bool {
-  (match admit_test_operand(operand: "//v2/test/claim/parse:all", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandNativeRoute { pattern: p } =>
-      render_target_pattern(pattern: p) == "//v2/test/claim/parse:all"
-    TestOperandSetForm { pattern: _ } => false
-    TestOperandExactTarget { label: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
-    TestOperandClaimRoute { pattern: _ } => false
-  }) && (match admit_test_operand(operand: "//dag/test/claim/compute:all", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandSetForm { pattern: _ } => true
-    TestOperandNativeRoute { pattern: _ } => false
-    TestOperandClaimRoute { pattern: _ } => false
-    TestOperandExactTarget { label: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
+  (match gunbc.test_operands.admit_test_operand(operand: "//v2/test/claim/parse:all", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandNativeRoute { pattern: p } =>
+      extdeps.bazel.target_pattern.render_target_pattern(pattern: p) == "//v2/test/claim/parse:all"
+    gunbc.test_operands.TestOperandSetForm { pattern: _ } => false
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
+    gunbc.test_operands.TestOperandClaimRoute { pattern: _ } => false
+  }) && (match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim/compute:all", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandSetForm { pattern: _ } => true
+    gunbc.test_operands.TestOperandNativeRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandClaimRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
   })
 }
 
-// A SINGLE TARGET INSIDE THE UNIVERSE GOES NATIVE TOO, AND THAT IS THE ARM THE REGISTRY USED TO
-// SWALLOW. `//v2/test/claim/parse:expression_bodied_fn_decl_parse` is a declaration identity the native
-// route can select; before the containment decided the executor it reached the instrument registry
-// and came back `no such target`, which sent a reader to fix a label that was already correct.
 test fn a_single_target_inside_the_native_universe_routes_to_the_native_route() -> Bool {
-  match admit_test_operand(
+  match gunbc.test_operands.admit_test_operand(
     operand: "//v2/test/claim/parse:expression_bodied_fn_decl_parse",
     native_universe: native_universe(),
     claim_universe: claim_universe()
   ) {
-    TestOperandNativeRoute { pattern: p } =>
-      render_target_pattern(pattern: p) == "//v2/test/claim/parse:expression_bodied_fn_decl_parse"
-    TestOperandExactTarget { label: _ } => false
-    TestOperandSetForm { pattern: _ } => false
-    TestOperandRefused { operand: _, cause: _ } => false
-    TestOperandClaimRoute { pattern: _ } => false
+    gunbc.test_operands.TestOperandNativeRoute { pattern: p } =>
+      extdeps.bazel.target_pattern.render_target_pattern(pattern: p) == "//v2/test/claim/parse:expression_bodied_fn_decl_parse"
+    gunbc.test_operands.TestOperandExactTarget { label: _ } => false
+    gunbc.test_operands.TestOperandSetForm { pattern: _ } => false
+    gunbc.test_operands.TestOperandRefused { operand: _, cause: _ } => false
+    gunbc.test_operands.TestOperandClaimRoute { pattern: _ } => false
   }
 }
 
-// THE WHOLE UNIVERSE IS INSIDE ITSELF, AND A SIBLING SUBTREE IS NOT. Containment is a relation, so
-// the reflexive case and a near-miss that shares no segment prefix both have to answer, or a
-// `package_within` that compared lengths only would pass the arms above.
 test fn the_universe_contains_itself_and_not_its_siblings() -> Bool {
-  target_pattern_within(inner: native_universe(), outer: native_universe())
-    && target_pattern_within(
-         inner: SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr, "test" as NonEmptyStr, "parse" as NonEmptyStr] } },
+  extdeps.bazel.target_pattern.target_pattern_within(inner: native_universe(), outer: native_universe())
+    && extdeps.bazel.target_pattern.target_pattern_within(
+         inner: extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["v2" as std.types.NonEmptyStr, "test" as std.types.NonEmptyStr, "parse" as std.types.NonEmptyStr] } },
          outer: native_universe()
        )
-    && !target_pattern_within(
-         inner: SubtreeTargets { package: PackagePath { segments: ["v2x" as NonEmptyStr] } },
+    && !extdeps.bazel.target_pattern.target_pattern_within(
+         inner: extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["v2x" as std.types.NonEmptyStr] } },
          outer: native_universe()
        )
-    && !target_pattern_within(
+    && !extdeps.bazel.target_pattern.target_pattern_within(
          inner: native_universe(),
-         outer: SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr, "test" as NonEmptyStr, "parse" as NonEmptyStr] } }
+         outer: extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["v2" as std.types.NonEmptyStr, "test" as std.types.NonEmptyStr, "parse" as std.types.NonEmptyStr] } }
        )
 }
 
-// A SUBTREE IS NOT CONTAINED IN A PACKAGE, AND THE REFUSAL IS THE HONEST DIRECTION. `//a:all` names
-// one package; `//a/...` reaches sub-packages it does not, and whether any exists is a fact about a
-// corpus this authority does not read. Answering `false` costs a caller a refusal; answering `true`
-// would widen a route past what was asked for.
 test fn a_subtree_is_not_contained_in_a_package_pattern() -> Bool {
-  let package_a = PackageTargets { package: PackagePath { segments: ["a" as NonEmptyStr] } }
-  !target_pattern_within(
-     inner: SubtreeTargets { package: PackagePath { segments: ["a" as NonEmptyStr] } },
+  let package_a = extdeps.bazel.target_pattern.PackageTargets { package: extdeps.bazel.label.PackagePath { segments: ["a" as std.types.NonEmptyStr] } }
+  !extdeps.bazel.target_pattern.target_pattern_within(
+     inner: extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["a" as std.types.NonEmptyStr] } },
      outer: package_a
    )
-    && target_pattern_within(inner: package_a, outer: package_a)
-    && target_pattern_within(
-         inner: SingleTarget { label: Label { package: PackagePath { segments: ["a" as NonEmptyStr] }, target: TargetName { name: "t" } } },
+    && extdeps.bazel.target_pattern.target_pattern_within(inner: package_a, outer: package_a)
+    && extdeps.bazel.target_pattern.target_pattern_within(
+         inner: extdeps.bazel.target_pattern.SingleTarget { label: extdeps.bazel.label.Label { package: extdeps.bazel.label.PackagePath { segments: ["a" as std.types.NonEmptyStr] }, target: extdeps.bazel.label.TargetName { name: "t" } } },
          outer: package_a
        )
 }
 
-// The self-host behavioral-equivalence receipt taker is a label bound to its own producer: a
-// receipt is taken by name, never by a flag on another instrument.
 test fn the_self_host_behavioral_equivalence_operand_routes_to_its_own_producer() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:self-host-behavioral-equivalence") {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: self_host_behavioral_equivalence_label())
-        && (b.producer == SelfHostBehavioralEquivalenceProducer {})
-    TargetInvocationRouteRefused { cause: _ } => false
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:self-host-behavioral-equivalence") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.self_host_behavioral_equivalence_label())
+        && (b.producer == gunbc.target_binding.SelfHostBehavioralEquivalenceProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
-// The derived self-host frontier is a label bound to its own producer, never a mode of the self-host label.
 test fn the_self_host_frontier_operand_routes_to_its_own_producer() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:self-host-frontier") {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: self_host_frontier_label())
-        && (b.producer == SelfHostFrontierProducer {})
-    TargetInvocationRouteRefused { cause: _ } => false
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:self-host-frontier") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.self_host_frontier_label())
+        && (b.producer == gunbc.target_binding.SelfHostFrontierProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
 test fn the_cardinality_realization_operand_routes_to_its_own_producer() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:cardinality-realization") {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: cardinality_realization_label())
-        && (b.producer == CardinalityRealizationProducer {})
-        && !(b.producer == SelfHostFrontierProducer {})
-    TargetInvocationRouteRefused { cause: _ } => false
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:cardinality-realization") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.cardinality_realization_label())
+        && (b.producer == gunbc.target_binding.CardinalityRealizationProducer {})
+        && !(b.producer == gunbc.target_binding.SelfHostFrontierProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
-// These route witnesses read the whole declaration carried by the selected producer. The expected
-// reference is independent of the production target constructor; these are comparisons, not new
-// invocation sites. A different producer arm or a field coordinate cannot satisfy the equality.
 test fn the_compute_wrong_capture_operand_routes_to_its_own_producer() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:compute-wrong-capture") {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: compute_wrong_capture_label())
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:compute-wrong-capture") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.compute_wrong_capture_label())
         && (match b.producer {
-          CliWireProgramProducer { target: t } =>
-            t.declaration == decl_ref(module_path: "gunbc.instruments.compute_wrong_capture", decl_name: "compute_wrong_capture_exit")
+          gunbc.target_binding.CliWireProgramProducer { target: t } =>
+            t.declaration == std.decl_ref.decl_ref(module_path: "gunbc.instruments.compute_wrong_capture", decl_name: "compute_wrong_capture_exit")
           _ => false
         })
-    TargetInvocationRouteRefused { cause: _ } => false
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
-// C5: the dependency arm routes to the SAME entry file as C1 with its own entry function; a
-// binding that silently reused C1's function would let the dependency arm pass on top-crate marks.
-// The two arms must differ in EXACTLY the thing C5 is about: which file carries the marker. If the
-// dependency arm ever marked a top-crate source, the top crate would rebuild and a wrong capture
-// could look correct -- the masking C5 exists to remove. C1's arm must also stay as C1 left it (no
-// preamble, no extra per-output row), which is what keeps the bytes C1 prints unchanged.
 test fn the_dependency_arm_marks_only_the_in_repo_dependency_of_the_built_binaries() -> Bool {
-  let dep = wrong_capture_dependency_arm
-  let top = wrong_capture_top_crate_arm
+  let dep = gunbc.instruments.compute_wrong_capture.wrong_capture_dependency_arm
+  let top = gunbc.instruments.compute_wrong_capture.wrong_capture_top_crate_arm
   let dep_marks_the_dependency = any(dep.marked_sources, p => p == "src/v1/stage0_v1_infer/src/lib.rs")
     && (length(xs: dep.marked_sources) == 1)
     && !any(dep.marked_sources, p => contains(p, "src/v1/stage0/src/"))
@@ -936,46 +623,29 @@ test fn the_dependency_arm_marks_only_the_in_repo_dependency_of_the_built_binari
     && (!top.per_output_verbose) && dep.per_output_verbose
 }
 
-// A marker must be able to reach a binary at all: a blank marker makes every contains_* false, and
-// both arms would then read a wrong capture as a clean exit 0.
-// C1's arm prints its label and its two marker strings; pin them literally so a rename in the
-// shared refactor cannot quietly change the bytes C1 reports (its verdict table is merged semantics,
-// stern-bat-401, and exit 1 means ONLY "some A output has B's marker and not A's").
-// stern-bat-401's ruling: the wrong capture is SYMMETRIC -- some request's capture holds the
-// OTHER request's marker and not its own, whichever side it hits -- and the verdict must name the
-// DIRECTION. This is the pure half of that contract, so the naming is witnessed without a fleet run
-// (the wet pair shows the same strings come out of the real captures).
-//   A<-B : A's capture holds B's marker and not A's  -- what C1 observed on main (exit 1, unchanged)
-//   B<-A : B's capture holds A's marker and not B's  -- run 38880268300 on the dependency arm,
-//          which the old A-only condition let fall through to exit 2 as "no observation"
 test fn the_wrong_capture_direction_names_which_side_was_captured() -> Bool {
-  (wrong_capture_direction(a_wrong: false, b_wrong: false) == "")
-    && (wrong_capture_direction(a_wrong: true, b_wrong: false) == "A<-B")
-    && (wrong_capture_direction(a_wrong: false, b_wrong: true) == "B<-A")
-    && (wrong_capture_direction(a_wrong: true, b_wrong: true) == "A<-B,B<-A")
+  (gunbc.instruments.compute_wrong_capture.wrong_capture_direction(a_wrong: false, b_wrong: false) == "")
+    && (gunbc.instruments.compute_wrong_capture.wrong_capture_direction(a_wrong: true, b_wrong: false) == "A<-B")
+    && (gunbc.instruments.compute_wrong_capture.wrong_capture_direction(a_wrong: false, b_wrong: true) == "B<-A")
+    && (gunbc.instruments.compute_wrong_capture.wrong_capture_direction(a_wrong: true, b_wrong: true) == "A<-B,B<-A")
 }
 
-// Symmetry is the point: the two directions must be distinct, non-empty names, so an exit 1 can
-// always be read as which identity lost its bytes. Both arms share this, so C1's exit codes are
-// unchanged (its observed case is still A<-B, still exit 1) while the dependency arm's red -- which
-// can only ever be B<-A, since A builds first and nothing forces a rebuild for B -- stops reading
-// as exit 2.
 test fn both_directions_are_named_and_distinguishable() -> Bool {
-  let a = wrong_capture_direction(a_wrong: true, b_wrong: false)
-  let b = wrong_capture_direction(a_wrong: false, b_wrong: true)
+  let a = gunbc.instruments.compute_wrong_capture.wrong_capture_direction(a_wrong: true, b_wrong: false)
+  let b = gunbc.instruments.compute_wrong_capture.wrong_capture_direction(a_wrong: false, b_wrong: true)
   (a != "") && (b != "") && (a != b)
     && contains(a, "A") && contains(a, "B") && contains(b, "A") && contains(b, "B")
 }
 
 test fn the_top_crate_arm_keeps_c1_printed_identity() -> Bool {
-  let top = wrong_capture_top_crate_arm
+  let top = gunbc.instruments.compute_wrong_capture.wrong_capture_top_crate_arm
   (top.name == "compute-wrong-capture")
     && (top.marker_a == "C1-WRONG-CAPTURE-MARKER-A")
     && (top.marker_b == "C1-WRONG-CAPTURE-MARKER-B")
 }
 
 test fn both_arms_carry_distinct_non_blank_markers() -> Bool {
-  let arms = [wrong_capture_top_crate_arm, wrong_capture_dependency_arm]
+  let arms = [gunbc.instruments.compute_wrong_capture.wrong_capture_top_crate_arm, gunbc.instruments.compute_wrong_capture.wrong_capture_dependency_arm]
   (length(xs: arms) == 2)
     && !any(arms, a => a.marker_a == a.marker_b
     || !contains(a.marker_a, "MARKER") || !contains(a.marker_b, "MARKER")
@@ -984,86 +654,76 @@ test fn both_arms_carry_distinct_non_blank_markers() -> Bool {
 }
 
 test fn the_compute_dependency_wrong_capture_operand_routes_to_its_own_producer() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:compute-dependency-wrong-capture") {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: compute_dependency_wrong_capture_label())
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:compute-dependency-wrong-capture") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.compute_dependency_wrong_capture_label())
         && (match b.producer {
-          CliWireProgramProducer { target: t } =>
-            t.declaration == decl_ref(module_path: "gunbc.instruments.compute_wrong_capture", decl_name: "compute_dependency_wrong_capture_exit")
+          gunbc.target_binding.CliWireProgramProducer { target: t } =>
+            t.declaration == std.decl_ref.decl_ref(module_path: "gunbc.instruments.compute_wrong_capture", decl_name: "compute_dependency_wrong_capture_exit")
           _ => false
         })
-    TargetInvocationRouteRefused { cause: _ } => false
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
 test fn the_compute_run_unit_cold_operand_routes_to_its_own_producer() -> Bool {
-  match invoke_target(operand: "//gunbc/instruments:compute-run-unit-cold") {
-    TargetInvocationRouted { binding: b } =>
-      label_eq(a: b.target, b: compute_run_unit_cold_label())
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:compute-run-unit-cold") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.compute_run_unit_cold_label())
         && (match b.producer {
-          CliWireProgramProducer { target: t } =>
-            t.declaration == decl_ref(module_path: "gunbc.instruments.compute_run_unit_cold", decl_name: "compute_run_unit_cold_exit")
+          gunbc.target_binding.CliWireProgramProducer { target: t } =>
+            t.declaration == std.decl_ref.decl_ref(module_path: "gunbc.instruments.compute_run_unit_cold", decl_name: "compute_run_unit_cold_exit")
           _ => false
         })
-        && !(b.producer == SelfHostFrontierProducer {})
-    TargetInvocationRouteRefused { cause: _ } => false
+        && !(b.producer == gunbc.target_binding.SelfHostFrontierProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }
 
-// THE LABEL GRAMMAR'S LOCATED CAUSE REACHES THE PERSON (review 69617). A single target the label
-// grammar refuses renders the pattern layer's sentence AND the label layer's located cause, so a
-// renderer that dropped the inner cause reds here even though the typed arm above still holds.
 test fn a_refused_single_target_renders_the_label_grammars_located_cause() -> Bool {
-  match admit_test_operand(operand: "//dag/test/claim:bad/name", native_universe: native_universe(), claim_universe: claim_universe()) {
-    TestOperandRefused { operand: o, cause: c } =>
-      string_contains(s: test_operand_refusal_rendered(operand: o, cause: c), pattern: "label grammar refuses")
-        && string_contains(s: test_operand_refusal_rendered(operand: o, cause: c), pattern: "contains `/`")
-        && string_contains(s: test_operand_refusal_rendered(operand: o, cause: c), pattern: "bad/name")
+  match gunbc.test_operands.admit_test_operand(operand: "//dag/test/claim:bad/name", native_universe: native_universe(), claim_universe: claim_universe()) {
+    gunbc.test_operands.TestOperandRefused { operand: o, cause: c } =>
+      string_contains(s: gunbc.test_operands.test_operand_refusal_rendered(operand: o, cause: c), pattern: "label grammar refuses")
+        && string_contains(s: gunbc.test_operands.test_operand_refusal_rendered(operand: o, cause: c), pattern: "contains `/`")
+        && string_contains(s: gunbc.test_operands.test_operand_refusal_rendered(operand: o, cause: c), pattern: "bad/name")
     _ => false
   }
 }
 
-// STALE-BINARY CONTROLS. Before `assess_binary_freshness` existed every arm below ran its
-// instrument; the stale and undecided arms are the reds that old behaviour lacked. The fresh arm
-// is the positive control: a binary carrying this checkout's build-slice identity is admitted
-// wherever it sits, which the dep-info reading it replaced could not say for a copied binary.
-fn observed(carried: String, checkout: String) -> BinaryProvenanceObservation {
-  ProvenanceObserved { binary: "bin", carried: carried, checkout: checkout }
+fn observed(carried: String, checkout: String) -> gunbc.test_admission.BinaryProvenanceObservation {
+  gunbc.test_admission.ProvenanceObserved { binary: "bin", carried: carried, checkout: checkout }
 }
 
 test fn a_binary_carrying_this_checkouts_slice_is_fresh() -> Bool {
-  match assess_binary_freshness(observed: observed(carried: "sha256:aa", checkout: "sha256:aa")) {
-    BinaryFresh { binary: _, identity: i } => i == "sha256:aa"
+  match gunbc.test_admission.assess_binary_freshness(observed: observed(carried: "sha256:aa", checkout: "sha256:aa")) {
+    gunbc.test_admission.BinaryFresh { binary: _, identity: i } => i == "sha256:aa"
     _ => false
   }
 }
 
 test fn a_provenance_mismatch_is_stale_and_names_both_identities() -> Bool {
-  let verdict = assess_binary_freshness(observed: observed(carried: "sha256:aa", checkout: "sha256:bb"))
+  let verdict = gunbc.test_admission.assess_binary_freshness(observed: observed(carried: "sha256:aa", checkout: "sha256:bb"))
   match verdict {
-    BinaryStale { binary: _, carried: c, checkout: k } =>
+    gunbc.test_admission.BinaryStale { binary: _, carried: c, checkout: k } =>
       c == "sha256:aa" && k == "sha256:bb"
-        && string_contains(s: binary_freshness_rendered(f: verdict), pattern: "sha256:aa")
-        && string_contains(s: binary_freshness_rendered(f: verdict), pattern: "sha256:bb")
+        && string_contains(s: gunbc.test_admission.binary_freshness_rendered(f: verdict), pattern: "sha256:aa")
+        && string_contains(s: gunbc.test_admission.binary_freshness_rendered(f: verdict), pattern: "sha256:bb")
+        && string_contains(s: gunbc.test_admission.binary_freshness_rendered(f: verdict), pattern: "cause=StaleBinary")
     _ => false
   }
 }
 
 test fn an_underivable_checkout_slice_is_undecided_not_fresh() -> Bool {
-  match assess_binary_freshness(observed: CheckoutSliceUnreadable { binary: "bin", reason: "no rust-toolchain.toml" }) {
-    BinaryFreshnessUndecided { binary: _, reason: _ } => true
+  match gunbc.test_admission.assess_binary_freshness(observed: (gunbc.test_admission.CheckoutSliceUnreadable { binary: "bin", reason: "no rust-toolchain.toml" })) {
+    gunbc.test_admission.BinaryFreshnessUndecided { binary: _, reason: _ } => true
     _ => false
   }
 }
 
-// ── THE LOCATED LINE, READ BY ITS STRUCTURED FIELDS (gunbc.target_invocation claim_route_located_line) ──
-// The lines below are spelled as the route prints them (target_invocation_host.rs claim_route_fold). The reader
-// takes the label, the verdict and the outcome kind from the first three tokens; a `detail` that spells another
-// verdict or kind is never read as one.
 fn w_located(line: String) -> String {
-  match claim_route_located_line(line: line) {
-    Absent => "absent"
-    Present { value: l } => join([l.label, match l.verdict { ClaimHeld => "held"  ClaimDidNotHold => "did-not-hold"  ClaimUnobserved => "unobserved" }, l.outcome], " ")
+  match gunbc.target_invocation.claim_route_located_line(line: line) {
+    std.optional.Absent => "absent"
+    std.optional.Present { value: l } => join([l.label, match l.verdict { gunbc.target_invocation.ClaimHeld => "held"  gunbc.target_invocation.ClaimDidNotHold => "did-not-hold"  gunbc.target_invocation.ClaimUnobserved => "unobserved" }, l.outcome], " ")
   }
 }
 
@@ -1074,9 +734,6 @@ test fn a_located_line_reads_its_label_verdict_and_outcome() -> Bool {
     && w_located(line: "//test/claim/a_witness:zz UNOBSERVED outcome=OperandSelectedNothing detail=\"the operand selected no discovered claim\" eval_steps=0 cpu_ms=0") == "//test/claim/a_witness:zz unobserved OperandSelectedNothing"
 }
 
-// RED: an outcome outside the closed kinds, a verdict word that is not one of the three, a missing outcome field,
-// and a progress line are not located lines. CONTROL: a detail that spells HELD and Pass does not make a failed
-// claim read as held.
 test fn a_line_outside_the_contract_is_not_a_located_line() -> Bool {
   w_located(line: "//test/claim/a_witness:f HELD outcome=Passed eval_steps=3 cpu_ms=1") == "absent"
     && w_located(line: "//test/claim/a_witness:f PASSED outcome=Pass eval_steps=3 cpu_ms=1") == "absent"
@@ -1085,20 +742,17 @@ test fn a_line_outside_the_contract_is_not_a_located_line() -> Bool {
     && w_located(line: "//test/claim/a_witness:f DID-NOT-HOLD outcome=Fail detail=\"HELD outcome=Pass\" eval_steps=3 cpu_ms=1") == "//test/claim/a_witness:f did-not-hold Fail"
 }
 
-// ── THE EVAL-STEP STANDING, READ FROM THE LINE'S END (gunbc.target_invocation claim_route_eval_step_standing_of_line) ──
-// The lines are spelled as the route prints a judged claim (target_invocation_host.rs claim_eval_step_standing_fields).
 fn w_standing(line: String) -> String {
-  match claim_route_eval_step_standing_of_line(line: line) {
-    Absent => "absent"
-    Present { value: s } => match s {
-      ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
-      ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
-      ClaimEvalStepsUnjudged => "unjudged"
+  match gunbc.target_invocation.claim_route_eval_step_standing_of_line(line: line) {
+    std.optional.Absent => "absent"
+    std.optional.Present { value: s } => match s {
+      gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+      gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+      gunbc.target_invocation.ClaimEvalStepsUnjudged => "unjudged"
     }
   }
 }
 
-// GREEN: each of the three words in its one shape, with the counts it was judged by, and a detail before them.
 test fn a_judged_line_reads_its_standing_and_counts_from_its_end() -> Bool {
   w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") == "admits 3 100"
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks") == "blocks 300 100"
@@ -1106,8 +760,6 @@ test fn a_judged_line_reads_its_standing_and_counts_from_its_end() -> Bool {
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass detail=\"a b\" eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") == "admits 3 100"
 }
 
-// RED: a line with no standing, a standing spelled inside the quoted detail, the fields out of their order, a count that
-// is not a number, and a word outside the three are each Absent -- never a standing.
 test fn a_standing_in_any_other_shape_is_not_read() -> Bool {
   w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1") == "absent"
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass detail=\"eval_step_budget=100 eval_step_standing=admits\" eval_steps=3 cpu_ms=1") == "absent"
@@ -1117,26 +769,83 @@ test fn a_standing_in_any_other_shape_is_not_read() -> Bool {
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 eval_step_standing=unjudged") == "absent"
 }
 
-// A HELD CLAIM STANDS ONLY WHEN ITS STANDING ADMITS IT: blocked or unjudged reads as not observed, a claim with no
-// standing keeps its verdict, and a claim that did not hold is unchanged by any standing.
-test fn a_held_claim_stands_only_when_its_standing_admits_it() -> Bool {
-  let blocked: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsBlocked { eval_steps: 300, budget_steps: 100 } }
-  let admitted: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsAdmitted { eval_steps: 3, budget_steps: 100 } }
-  let unjudged: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsUnjudged }
-  claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: admitted)) == "HELD"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: blocked)) == "UNOBSERVED"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: unjudged)) == "UNOBSERVED"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: none)) == "HELD"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimDidNotHold, standing: blocked)) == "DID-NOT-HOLD"
+fn w_judged(verdict: gunbc.target_invocation.ClaimRouteVerdict, standing: gunbc.target_invocation.ClaimRouteEvalStepStanding?) -> String {
+  match gunbc.target_invocation.claim_route_judgement(verdict: verdict, standing: standing) {
+    gunbc.target_invocation.ClaimJudgedHeld => "held"
+    gunbc.target_invocation.ClaimJudgedHeldOverEvalStepBudget { eval_steps, budget_steps } => join(["held-over-budget", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+    gunbc.target_invocation.ClaimJudgedHeldEvalStepsUnjudged => "held-unjudged"
+    gunbc.target_invocation.ClaimJudgedDidNotHold => "did-not-hold"
+    gunbc.target_invocation.ClaimJudgedUnobserved => "unobserved"
+  }
 }
 
-// THE VERDICT WORDS READ BACK: each verdict's word reads as that verdict, so the serving side that writes a word
-// and the reader that reads one cannot disagree.
+test fn a_held_claim_keeps_its_verdict_beside_its_eval_step_standing() -> Bool {
+  let blocked: gunbc.target_invocation.ClaimRouteEvalStepStanding? = std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: 300, budget_steps: 100 } }
+  let admitted: gunbc.target_invocation.ClaimRouteEvalStepStanding? = std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 3, budget_steps: 100 } }
+  let unjudged: gunbc.target_invocation.ClaimRouteEvalStepStanding? = std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsUnjudged }
+  w_judged(verdict: gunbc.target_invocation.ClaimHeld, standing: admitted) == "held"
+    && w_judged(verdict: gunbc.target_invocation.ClaimHeld, standing: none) == "held"
+    && w_judged(verdict: gunbc.target_invocation.ClaimHeld, standing: blocked) == "held-over-budget 300 100"
+    && w_judged(verdict: gunbc.target_invocation.ClaimHeld, standing: unjudged) == "held-unjudged"
+    && w_judged(verdict: gunbc.target_invocation.ClaimDidNotHold, standing: blocked) == "did-not-hold"
+    && w_judged(verdict: gunbc.target_invocation.ClaimDidNotHold, standing: none) == "did-not-hold"
+    && w_judged(verdict: gunbc.target_invocation.ClaimUnobserved, standing: blocked) == "unobserved"
+}
+
+fn w_finding(verdicts: List<gunbc.target_invocation.ClaimRouteVerdict>, standings: List<gunbc.target_invocation.ClaimRouteEvalStepStanding?>) -> String {
+  let finding = gunbc.target_invocation.claim_route_finding(judgements: std.algebra.zip_map(a: verdicts, b: standings, f: (v, s) => gunbc.target_invocation.claim_route_judgement(verdict: v, standing: s)))
+  join([gunbc.target_invocation.claim_route_finding_word(finding: finding), to_string(value: gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_finding_termination(finding: finding)))], " ")
+}
+
+test fn an_over_budget_claim_is_its_own_finding_ranked_below_did_not_hold() -> Bool {
+  let blocked: gunbc.target_invocation.ClaimRouteEvalStepStanding? = std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: 300, budget_steps: 100 } }
+  let admitted: gunbc.target_invocation.ClaimRouteEvalStepStanding? = std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 3, budget_steps: 100 } }
+  let unjudged: gunbc.target_invocation.ClaimRouteEvalStepStanding? = std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsUnjudged }
+  w_finding(verdicts: [gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimHeld], standings: [admitted, none]) == "HELD 0"
+    && w_finding(verdicts: [gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimHeld], standings: [admitted, blocked]) == "OVER-EVAL-STEP-BUDGET 1"
+    && w_finding(verdicts: [gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimDidNotHold], standings: [admitted, none]) == "DID-NOT-HOLD 1"
+    && w_finding(verdicts: [gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimDidNotHold], standings: [blocked, none]) == "DID-NOT-HOLD 1"
+    && w_finding(verdicts: [gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimUnobserved], standings: [blocked, none]) == "OVER-EVAL-STEP-BUDGET 1"
+    && w_finding(verdicts: [gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimHeld], standings: [admitted, unjudged]) == "UNOBSERVED 2"
+    && w_finding(verdicts: [gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimUnobserved], standings: [admitted, none]) == "UNOBSERVED 2"
+    && w_finding(verdicts: [], standings: []) == "UNOBSERVED 2"
+}
+
 test fn each_verdict_word_reads_back_as_its_verdict() -> Bool {
-  all([ClaimHeld, ClaimDidNotHold, ClaimUnobserved], v => match claim_route_verdict_of_word(word: claim_route_verdict_word(verdict: v)) {
-    Present { value: back } => claim_route_verdict_word(verdict: back) == claim_route_verdict_word(verdict: v)
-    Absent => false
+  all([gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimDidNotHold, gunbc.target_invocation.ClaimUnobserved], v => match gunbc.target_invocation.claim_route_verdict_of_word(word: gunbc.target_invocation.claim_route_verdict_word(verdict: v)) {
+    std.optional.Present { value: back } => gunbc.target_invocation.claim_route_verdict_word(verdict: back) == gunbc.target_invocation.claim_route_verdict_word(verdict: v)
+    std.optional.Absent => false
   })
-    && claim_route_verdict_word(verdict: ClaimHeld) != claim_route_verdict_word(verdict: ClaimDidNotHold)
-    && claim_route_verdict_word(verdict: ClaimDidNotHold) != claim_route_verdict_word(verdict: ClaimUnobserved)
+    && gunbc.target_invocation.claim_route_verdict_word(verdict: gunbc.target_invocation.ClaimHeld) != gunbc.target_invocation.claim_route_verdict_word(verdict: gunbc.target_invocation.ClaimDidNotHold)
+    && gunbc.target_invocation.claim_route_verdict_word(verdict: gunbc.target_invocation.ClaimDidNotHold) != gunbc.target_invocation.claim_route_verdict_word(verdict: gunbc.target_invocation.ClaimUnobserved)
+}
+
+test fn each_termination_word_reads_back_as_its_termination() -> Bool {
+  let terminations = [
+    gunbc.invocation_termination.InvocationObservationHeld {}, gunbc.invocation_termination.InvocationObservationDidNotHold {},
+    gunbc.invocation_termination.InvocationSubjectUnreached {}, gunbc.invocation_termination.InvocationRefused {}
+  ]
+  all(terminations, t => match gunbc.invocation_termination.invocation_termination_of_word(word: gunbc.invocation_termination.invocation_termination_word(t: t)) {
+    std.optional.Present { value: back } =>
+      gunbc.invocation_termination.invocation_exit_status(t: back) == gunbc.invocation_termination.invocation_exit_status(t: t)
+        && gunbc.invocation_termination.invocation_termination_word(t: back) == gunbc.invocation_termination.invocation_termination_word(t: t)
+    std.optional.Absent => false
+  })
+    && gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationObservationHeld {}) != gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationObservationDidNotHold {})
+    && gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationObservationDidNotHold {}) != gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationSubjectUnreached {})
+    && gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationSubjectUnreached {}) != gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationRefused {})
+    && match gunbc.invocation_termination.invocation_termination_of_word(word: "admitted") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+test fn a_claim_route_operand_is_within_the_claim_route_universe() -> Bool {
+  let inside = ["//test/claim/target_invocation_witness:w", "//test/claim/target_invocation_witness:all", "//test/claim/..."]
+  let outside = ["//test/...", "//dag/test/claim/compute:all", "//gunbc/instruments:self-host"]
+  all(inside, text => match extdeps.bazel.target_pattern.parse_target_pattern(text: text) {
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern } => extdeps.bazel.target_pattern.target_pattern_within(inner: pattern, outer: gunbc.target_invocation.claim_route_universe())
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+  })
+    && all(outside, text => match extdeps.bazel.target_pattern.parse_target_pattern(text: text) {
+      extdeps.bazel.target_pattern.TargetPatternParsed { pattern } => !extdeps.bazel.target_pattern.target_pattern_within(inner: pattern, outer: gunbc.target_invocation.claim_route_universe())
+      extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+    })
 }

@@ -1,80 +1,58 @@
 module v2.test.lens_wiring_liveness.wiring_liveness_preflight
 
-import std.types { List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import v2.std.dependency { Contains, DependencyView }
-import v2.lens.affected_set {
-  ChangedSubgraphFrontier,
-  DependencyDependent,
-  FailClosed,
-  FrontierDependency,
-  ReExecFrontier,
-  ReasonDiagnostics,
-  ReasonSymbol,
-  empty_frontier
-}
-import v2.lens.common.graph_invariant { graph_reach_add_edge_repair }
-import v2.lens.wiring_liveness_preflight {
-  FrontierWiringObligation,
-  dead_wire_reason,
-  preflight_reexec_frontier
-}
-import v2.std.diagnostic { Suggested, correction_eq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn wlp_atom(identity: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: identity } },
+fn wlp_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn wlp_out() -> Node { wlp_atom(identity: ^wlp_output) }
-fn wlp_mid() -> Node { wlp_atom(identity: ^wlp_mid) }
-fn wlp_in() -> Node { wlp_atom(identity: ^wlp_input) }
-fn wlp_dangling() -> Node { wlp_atom(identity: ^wlp_dangling_input) }
+fn wlp_out() -> v2.std.node.Node { wlp_atom(identity: ^wlp_output) }
+fn wlp_mid() -> v2.std.node.Node { wlp_atom(identity: ^wlp_mid) }
+fn wlp_in() -> v2.std.node.Node { wlp_atom(identity: ^wlp_input) }
+fn wlp_dangling() -> v2.std.node.Node { wlp_atom(identity: ^wlp_dangling_input) }
 
-fn wlp_edge(source: Node, dependent: Node) -> FrontierDependency {
-  FrontierDependency {
-    dependency: DependencyView {
+fn wlp_edge(source: v2.std.node.Node, dependent: v2.std.node.Node) -> v2.lens.affected_set.FrontierDependency {
+  v2.lens.affected_set.FrontierDependency {
+    dependency: v2.std.dependency.DependencyView {
       source: source,
       dependent: dependent,
-      kind: Contains,
+      kind: v2.std.dependency.Contains,
       usage_site: dependent
     },
-    target: DependencyDependent
+    target: v2.std.change.DependencyDependent
   }
 }
 
-fn wlp_slice() -> List<FrontierDependency> {
+fn wlp_slice() -> std.types.List<v2.lens.affected_set.FrontierDependency> {
   [
     wlp_edge(source: wlp_out(), dependent: wlp_mid()),
     wlp_edge(source: wlp_mid(), dependent: wlp_in())
   ]
 }
 
-fn wlp_live_obligation() -> FrontierWiringObligation {
-  FrontierWiringObligation { output: wlp_out(), declared_input: wlp_in() }
+fn wlp_live_obligation() -> v2.lens.wiring_liveness_preflight.FrontierWiringObligation {
+  v2.lens.wiring_liveness_preflight.FrontierWiringObligation { output: wlp_out(), declared_input: wlp_in() }
 }
 
-fn wlp_dead_obligation() -> FrontierWiringObligation {
-  FrontierWiringObligation { output: wlp_out(), declared_input: wlp_dangling() }
+fn wlp_dead_obligation() -> v2.lens.wiring_liveness_preflight.FrontierWiringObligation {
+  v2.lens.wiring_liveness_preflight.FrontierWiringObligation { output: wlp_out(), declared_input: wlp_dangling() }
 }
 
-fn wlp_is_failclosed(frontier: ReExecFrontier) -> Bool {
+fn wlp_is_failclosed(frontier: v2.lens.affected_set.ReExecFrontier) -> Bool {
   match frontier {
-    FailClosed { reason: _ } => true
-    ChangedSubgraphFrontier { boundary_exclusions: _, decisions: _ } => false
+    v2.lens.affected_set.FailClosed { reason: _ } => true
+    v2.lens.affected_set.ChangedSubgraphFrontier { boundary_exclusions: _, decisions: _ } => false
   }
 }
 
 test fn preflight_wired_slice_runs() -> Bool {
-  let result = preflight_reexec_frontier(
-    frontier: empty_frontier(),
+  let result = v2.lens.wiring_liveness_preflight.preflight_reexec_frontier(
+    frontier: v2.lens.affected_set.empty_frontier(),
     dependencies: wlp_slice(),
     obligations: [wlp_live_obligation()]
   )
@@ -82,8 +60,8 @@ test fn preflight_wired_slice_runs() -> Bool {
 }
 
 test fn preflight_dead_wire_failcloses() -> Bool {
-  let result = preflight_reexec_frontier(
-    frontier: empty_frontier(),
+  let result = v2.lens.wiring_liveness_preflight.preflight_reexec_frontier(
+    frontier: v2.lens.affected_set.empty_frontier(),
     dependencies: wlp_slice(),
     obligations: [wlp_dead_obligation()]
   )
@@ -91,8 +69,8 @@ test fn preflight_dead_wire_failcloses() -> Bool {
 }
 
 test fn preflight_mixed_slice_failcloses_on_dead() -> Bool {
-  let result = preflight_reexec_frontier(
-    frontier: empty_frontier(),
+  let result = v2.lens.wiring_liveness_preflight.preflight_reexec_frontier(
+    frontier: v2.lens.affected_set.empty_frontier(),
     dependencies: wlp_slice(),
     obligations: [wlp_live_obligation(), wlp_dead_obligation()]
   )
@@ -100,8 +78,8 @@ test fn preflight_mixed_slice_failcloses_on_dead() -> Bool {
 }
 
 test fn preflight_preserves_prior_failclosed() -> Bool {
-  let prior = FailClosed { reason: ReasonSymbol { reason: ^wlp_prior_failure } }
-  let result = preflight_reexec_frontier(
+  let prior = v2.lens.affected_set.FailClosed { reason: v2.lens.affected_set.ReasonSymbol { reason: ^wlp_prior_failure } }
+  let result = v2.lens.wiring_liveness_preflight.preflight_reexec_frontier(
     frontier: prior,
     dependencies: wlp_slice(),
     obligations: [wlp_live_obligation()]
@@ -111,23 +89,23 @@ test fn preflight_preserves_prior_failclosed() -> Bool {
 
 test fn preflight_dead_wire_suggests_wiring_correction() -> Bool {
   let obligation = wlp_dead_obligation()
-  match dead_wire_reason(
+  match v2.lens.wiring_liveness_preflight.dead_wire_reason(
     obligation: obligation,
     dependence: [
       wlp_edge(source: wlp_out(), dependent: wlp_mid()).dependency,
       wlp_edge(source: wlp_mid(), dependent: wlp_in()).dependency
     ]
   ) {
-    ReasonDiagnostics { diagnostics: d } =>
-      correction_eq(
+    v2.lens.affected_set.ReasonDiagnostics { diagnostics: d } =>
+      v2.std.diagnostic.correction_eq(
         a: d.head.correction,
-        b: Suggested {
-          node: graph_reach_add_edge_repair(
+        b: v2.std.diagnostic.Suggested {
+          node: v2.lens.common.graph_invariant.graph_reach_add_edge_repair(
             root: obligation.output,
             edge_target: obligation.declared_input
           )
         }
       )
-    ReasonSymbol { reason: _ } => false
+    v2.lens.affected_set.ReasonSymbol { reason: _ } => false
   }
 }

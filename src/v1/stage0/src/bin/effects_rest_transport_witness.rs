@@ -14,7 +14,7 @@ use v1_compiler::std_effects::{
     EffectShape, HttpMethod,
 };
 use v1_compiler::v1_compiler_parse::parse;
-use v1_compiler::v1_compiler_tokenize::tokenize;
+use v1_compiler::v1_compiler_tokenize::tokenize_module;
 use v1_compiler::v1_std_core::{build_newline_index, NewlineIndex, Node};
 
 const AUTHORITY_FILES: &[&str] = &[
@@ -93,7 +93,7 @@ fn parse_extdep_module(relative_path: &str) -> (Rc<Node>, Rc<HashMap<String, Rc<
         .and_then(|s| s.to_str())
         .unwrap_or("file.dag")
         .to_string();
-    let tokens = tokenize(
+    let tokens = tokenize_module(
         source.clone(),
         filename.clone(),
         v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),

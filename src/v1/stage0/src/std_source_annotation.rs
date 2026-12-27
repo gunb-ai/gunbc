@@ -4,14 +4,7 @@
 use self::AnnotationLineShape::*;
 use self::AnnotationPlacement::*;
 use self::AnnotationScope::*;
-pub use crate::std_algebra::{
-    collection_concat_shape, empty_map, int_total_order, length, list_at_optional, list_head,
-    list_push, list_snoc_item, list_sort_by_key, map_insert, map_lookup, map_support_keys,
-};
-pub use crate::std_coercion::unicode_scalar_unfold;
-pub use crate::std_occurrence_identity::OccurrenceId;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List, Map, SourceSpan};
+pub use crate::std_types::SourceSpan;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -31,7 +24,7 @@ pub enum AnnotationPlacement {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UnboundAnnotationCapture {
     pub lexeme: String,
-    pub origin: Rc<SourceSpan>,
+    pub origin: Rc<crate::std_types::SourceSpan>,
     pub placement: AnnotationPlacement,
     pub preceded_by_blank_line: bool,
     pub preceded_by_annotation_line: bool,
@@ -41,8 +34,12 @@ pub struct UnboundAnnotationCapture {
 #[serde(tag = "_variant")]
 pub enum AnnotationScope {
     FileScope,
-    OccurrenceScope { occurrence: OccurrenceId },
-    ErasedSourceRegion { extent: Rc<SourceSpan> },
+    OccurrenceScope {
+        occurrence: crate::std_occurrence_identity::OccurrenceId,
+    },
+    ErasedSourceRegion {
+        extent: Rc<crate::std_types::SourceSpan>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -55,7 +52,7 @@ pub struct AnnotationGap {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AnnotationRegion {
     pub scope: Rc<AnnotationScope>,
-    pub extent: Rc<SourceSpan>,
+    pub extent: Rc<crate::std_types::SourceSpan>,
     pub parent: Rc<AnnotationScope>,
 }
 
@@ -63,7 +60,7 @@ pub struct AnnotationRegion {
 pub struct SourceAnnotationDebt {
     pub gap: Rc<AnnotationGap>,
     pub text: String,
-    pub origin: Rc<SourceSpan>,
+    pub origin: Rc<crate::std_types::SourceSpan>,
     pub placement: AnnotationPlacement,
 }
 
@@ -88,9 +85,19 @@ pub fn source_annotation_graph_concat(
     left: Rc<SourceAnnotationGraph>,
     right: Rc<SourceAnnotationGraph>,
 ) -> Rc<SourceAnnotationGraph> {
-    Rc::new(SourceAnnotationGraph {
-        rows: v1_rt::concat(left.rows.clone(), right.rows.clone()),
-    })
+    {
+        let __rb_0_0 = v1_rt::concat(left.rows.clone(), right.rows.clone());
+        let mut __rb_h = right;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.rows = __rb_0_0;
+            }
+            None => {
+                __rb_h = Rc::new(SourceAnnotationGraph { rows: __rb_0_0 });
+            }
+        }
+        __rb_h
+    }
 }
 
 pub fn code_point_is_line_feed(cp: i64) -> bool {
@@ -168,16 +175,20 @@ pub fn advance_annotation_line_state(
                     acc.clone()
                 } else {
                     match acc.current.clone() {
-                        AnnotationLineShape::BlankLine => Rc::new(AnnotationLineState {
-                            previous: acc.previous.clone(),
-                            current: if is_annotation.clone() {
-                                AnnotationLineShape::AnnotationOnlyLine
-                            } else {
-                                AnnotationLineShape::CodeLine
-                            },
-                        }),
-                        AnnotationLineShape::AnnotationOnlyLine => acc.clone(),
-                        AnnotationLineShape::CodeLine => acc.clone(),
+                        crate::std_source_annotation::AnnotationLineShape::BlankLine => {
+                            Rc::new(AnnotationLineState {
+                                previous: acc.previous.clone(),
+                                current: if is_annotation.clone() {
+                                    AnnotationLineShape::AnnotationOnlyLine
+                                } else {
+                                    AnnotationLineShape::CodeLine
+                                },
+                            })
+                        }
+                        crate::std_source_annotation::AnnotationLineShape::AnnotationOnlyLine => {
+                            acc.clone()
+                        }
+                        crate::std_source_annotation::AnnotationLineShape::CodeLine => acc.clone(),
                     }
                 }
             }
@@ -187,7 +198,7 @@ pub fn advance_annotation_line_state(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NormalizedAnnotationCapture {
     pub text: String,
-    pub origin: Rc<SourceSpan>,
+    pub origin: Rc<crate::std_types::SourceSpan>,
     pub placement: AnnotationPlacement,
     pub preceded_by_blank_line: bool,
     pub preceded_by_annotation_line: bool,
@@ -210,7 +221,7 @@ pub fn annotation_region_index(
     regions: Rc<Vec<Rc<AnnotationRegion>>>,
 ) -> Rc<AnnotationRegionIndex> {
     {
-        let grouped_seed = v1_rt::rc_empty_map::<_, _>();
+        let grouped_seed = v1_rt::rc_empty_map();
         let grouped = regions.iter().cloned().fold(
             grouped_seed.clone(),
             |acc: Rc<HashMap<Rc<AnnotationScope>, Rc<Vec<Rc<AnnotationRegion>>>>>,
@@ -230,7 +241,7 @@ pub fn annotation_region_index(
                 }
             },
         );
-        let children_seed = v1_rt::rc_empty_map::<_, _>();
+        let children_seed = v1_rt::rc_empty_map();
         Rc::new(AnnotationRegionIndex {
             children: crate::std_algebra::map_support_keys(grouped.clone())
                 .iter()
@@ -438,46 +449,94 @@ pub fn annotation_attach_step(
         match acc.pending.clone() {
             Some(open) => {
                 if (continues.clone() && (open.gap.clone() == gap.clone())) {
-                    Rc::new(AnnotationAttachAcc {
-                        rows: acc.rows.clone(),
-                        pending: Some(Rc::new(SourceAnnotationDebt {
+                    {
+                        let __rb_0_0 = acc.rows.clone();
+                        let __rb_1_0 = Some(Rc::new(SourceAnnotationDebt {
                             gap: open.gap.clone(),
                             text: v1_rt::concat(
                                 open.text.clone(),
                                 v1_rt::concat("\n".to_string(), capture.text.clone()),
                             ),
-                            origin: Rc::new(SourceSpan {
+                            origin: Rc::new(crate::std_types::SourceSpan {
                                 file: open.origin.file.clone(),
                                 start: open.origin.start.clone(),
                                 end: capture.origin.end.clone(),
                             }),
                             placement: open.placement.clone(),
-                        })),
-                        pending_adjacent: true,
-                    })
+                        }));
+                        let __rb_2_0 = true;
+                        let mut __rb_h = acc;
+                        match Rc::get_mut(&mut __rb_h) {
+                            Some(__rb_r) => {
+                                __rb_r.rows = __rb_0_0;
+                                __rb_r.pending = __rb_1_0;
+                                __rb_r.pending_adjacent = __rb_2_0;
+                            }
+                            None => {
+                                __rb_h = Rc::new(AnnotationAttachAcc {
+                                    rows: __rb_0_0,
+                                    pending: __rb_1_0,
+                                    pending_adjacent: __rb_2_0,
+                                });
+                            }
+                        }
+                        __rb_h
+                    }
                 } else {
-                    Rc::new(AnnotationAttachAcc {
-                        rows: v1_rt::rc_list_push(acc.rows.clone(), open.clone()),
-                        pending: Some(Rc::new(SourceAnnotationDebt {
+                    {
+                        let __rb_0_0 = v1_rt::rc_list_push(acc.rows.clone(), open.clone());
+                        let __rb_1_0 = Some(Rc::new(SourceAnnotationDebt {
                             gap: gap.clone(),
                             text: capture.text.clone(),
                             origin: capture.origin.clone(),
                             placement: capture.placement.clone(),
-                        })),
-                        pending_adjacent: true,
-                    })
+                        }));
+                        let __rb_2_0 = true;
+                        let mut __rb_h = acc;
+                        match Rc::get_mut(&mut __rb_h) {
+                            Some(__rb_r) => {
+                                __rb_r.rows = __rb_0_0;
+                                __rb_r.pending = __rb_1_0;
+                                __rb_r.pending_adjacent = __rb_2_0;
+                            }
+                            None => {
+                                __rb_h = Rc::new(AnnotationAttachAcc {
+                                    rows: __rb_0_0,
+                                    pending: __rb_1_0,
+                                    pending_adjacent: __rb_2_0,
+                                });
+                            }
+                        }
+                        __rb_h
+                    }
                 }
             }
-            std::option::Option::None => Rc::new(AnnotationAttachAcc {
-                rows: acc.rows.clone(),
-                pending: Some(Rc::new(SourceAnnotationDebt {
+            std::option::Option::None => {
+                let __rb_0_0 = acc.rows.clone();
+                let __rb_1_0 = Some(Rc::new(SourceAnnotationDebt {
                     gap: gap.clone(),
                     text: capture.text.clone(),
                     origin: capture.origin.clone(),
                     placement: capture.placement.clone(),
-                })),
-                pending_adjacent: true,
-            }),
+                }));
+                let __rb_2_0 = true;
+                let mut __rb_h = acc;
+                match Rc::get_mut(&mut __rb_h) {
+                    Some(__rb_r) => {
+                        __rb_r.rows = __rb_0_0;
+                        __rb_r.pending = __rb_1_0;
+                        __rb_r.pending_adjacent = __rb_2_0;
+                    }
+                    None => {
+                        __rb_h = Rc::new(AnnotationAttachAcc {
+                            rows: __rb_0_0,
+                            pending: __rb_1_0,
+                            pending_adjacent: __rb_2_0,
+                        });
+                    }
+                }
+                __rb_h
+            }
         }
     }
 }

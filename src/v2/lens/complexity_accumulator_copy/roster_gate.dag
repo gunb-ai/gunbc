@@ -1,50 +1,15 @@
 module v2.lens.complexity_accumulator_copy.roster_gate
 
-import v2.lens.complexity_accumulator_copy { Finding }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_read_outcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { grammar_validate_and_analyze, parse_production }
-import v2.compiler.tokenize { tokenize }
-import v2.lens.complexity_accumulator_copy.analyze { accumulator_copy_findings }
-import v2.lens.common.source_analysis_standing {
-  LanguageGrammarRejected,
-  LanguageGrammarUnavailable,
-  SourceAnalysisNotEstablishedCause,
-  SourceNormalizationRejected,
-  SourceParseRejected,
-  SourceTokenizationRejected,
-  SourceUnreadable
-}
-import std.types { List }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.compilers.lexing { token_stream_remaining }
-import v2.std.diagnostic { invariant_port_locus }
-import std.algebra { fold_list }
-import v2.std.integer { Int }
-import v2.std.node { Node }
-import v2.lens.complexity_accumulator_copy { Finding }
-
-// Operator-ruled OFFLINE (NOT CI discovery-enrolled; witness_exclusion_substrings row
-// claim/complexity/accumulator_copy_roster_gate in gunbc.ci.ci_layer_roots — owned by #6452, not
-// duplicated on #6440). Serial wet claim_batch only — do not codify GUNBC_EVAL_MEMO=0 in CI;
-// diagnostic local runs may set it. Std tranche (PR #6440): gunbc test --wet
-// //test/claim/complexity_accumulator_copy_roster_gate_std:roster_std_change_dag_zero_suspects_within_ratchet. Large-file walks are
-// ordinary fns named by gunbc.offline_local_recipe RecipeFunctions. The cap is not raised.
 
 type FindingStanding
   = NoSuspect
   | SuspectObserved { suspects: Int }
-  | FindingNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | FindingNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type AnalysisStanding
   = Within { refusals: Int, ceiling: Int }
   | RefusalBudgetExceeded { refusals: Int, ceiling: Int }
-  | AnalysisNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | AnalysisNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type RosterStanding {
   finding: FindingStanding
@@ -52,43 +17,38 @@ type RosterStanding {
 }
 
 type SourceFindingsStanding
-  = SourceFindingsEstablished { findings: List<Finding> }
-  | SourceFindingsNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  = SourceFindingsEstablished { findings: std.types.List<v2.lens.complexity_accumulator_copy.Finding> }
+  | SourceFindingsNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
-// THE INGESTED TREE IS ITS OWN ANSWER, NOT A PRIVATE STEP OF THE FINDINGS FOLD. Two consumers want
-// this chain -- the copied-accumulator findings below, and any lens that wants a real module's node
-// tree instead of a hand-built fixture -- and forking the tokenize/validate/parse/normalize chain
-// per consumer is the second representation section 3 forbids. source_findings is now one line over
-// this, so the refusal causes cannot drift apart between them.
 type SourceTreeStanding
-  = SourceTreeEstablished { root: Node }
-  | SourceTreeNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  = SourceTreeEstablished { root: v2.std.node.Node }
+  | SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 fn source_tree(source_text: String) -> SourceTreeStanding {
-  let lm = dag_language_model()
-  let at = invariant_port_locus(port: ^accumulator_copy_roster_gate_port, invariant: ^accumulator_copy_source_analysis_invariant)
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  let at = v2.std.diagnostic.invariant_port_locus(port: ^accumulator_copy_roster_gate_port, invariant: ^accumulator_copy_source_analysis_invariant)
   match lm.grammar {
-    VoidGrammar => SourceTreeNotEstablished { cause: LanguageGrammarUnavailable }
+    VoidGrammar => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.LanguageGrammarUnavailable }
     ModeledGrammar { root: root } =>
-      match grammar_validate_and_analyze(root: root, at: at) {
-        Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: LanguageGrammarRejected }
+      match v2.compiler.parse.grammar_validate_and_analyze(root: root, at: at) {
+        Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.LanguageGrammarRejected }
         Accepted { value: modeled, diagnostics: _ } =>
-          match tokenize(
+          match v2.compiler.tokenize.tokenize(
             text: source_text,
             file: ^accumulator_copy_roster_subject,
             rules: lm.lex
           ) {
-            Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceTokenizationRejected }
+            Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceTokenizationRejected }
             Accepted { value: stream, diagnostics: _ } =>
-              match parse_production(
-                tokens: token_stream_remaining(stream: stream),
+              match v2.compiler.parse.parse_production(
+                tokens: v2.std.compilers.lexing.token_stream_remaining(stream: stream),
                 modeled: modeled,
                 production_name: modeled.validated.root.start
               ) {
-                Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceParseRejected }
+                Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceParseRejected }
                 Accepted { value: artifact, diagnostics: _ } =>
-                  match normalize(parse_tree: artifact.tree) {
-                    Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceNormalizationRejected }
+                  match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                    Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceNormalizationRejected }
                     Accepted { value: tree, diagnostics: _ } =>
                       SourceTreeEstablished { root: tree.root }
                   }
@@ -102,7 +62,7 @@ fn findings_of_tree(standing: SourceTreeStanding) -> SourceFindingsStanding {
   match standing {
     SourceTreeNotEstablished { cause: cause } => SourceFindingsNotEstablished { cause: cause }
     SourceTreeEstablished { root: root } =>
-      SourceFindingsEstablished { findings: accumulator_copy_findings(root: root) }
+      SourceFindingsEstablished { findings: v2.lens.complexity_accumulator_copy.analyze.accumulator_copy_findings(root: root) }
   }
 }
 
@@ -112,15 +72,12 @@ fn source_findings(source_text: String) -> SourceFindingsStanding {
   )
 }
 
-// THE TYPED READ IS WRITTEN ONCE, HERE, AND BOTH PATH-TAKING CONSUMERS GO THROUGH IT. Duplicating
-// it per consumer would let one of them keep the untyped spelling that made a missing file end the
-// process instead of refusing.
 fn ingest_tree(path: String) -> SourceTreeStanding {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: _ } =>
-      SourceTreeNotEstablished { cause: SourceUnreadable }
-    FilesystemReadSucceeded { content: text } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } =>
+      SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceUnreadable }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       v2.lens.complexity_accumulator_copy.roster_gate.source_tree(source_text: text)
   }
 }
@@ -131,8 +88,8 @@ fn ingest_findings(path: String) -> SourceFindingsStanding {
   )
 }
 
-fn count_matching(fs: List<Finding>, pred: fn(Finding) -> Bool) -> Int {
-  fold_list(xs: fs, empty: 0, cons: fn(acc, f) {
+fn count_matching(fs: std.types.List<v2.lens.complexity_accumulator_copy.Finding>, pred: fn(v2.lens.complexity_accumulator_copy.Finding) -> Bool) -> Int {
+  std.algebra.fold_list(xs: fs, empty: 0, cons: fn(acc, f) {
     if pred(f) { acc + 1 } else { acc }
   })
 }
@@ -152,7 +109,7 @@ fn standing_from_counts(suspects: Int, refusals: Int, refusal_ceiling: Int) -> R
   }
 }
 
-fn not_established_standing(cause: SourceAnalysisNotEstablishedCause) -> RosterStanding {
+fn not_established_standing(cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause) -> RosterStanding {
   RosterStanding {
     finding: FindingNotEstablished { cause: cause },
     analysis: AnalysisNotEstablished { cause: cause }
@@ -170,21 +127,11 @@ fn file_standing(path: String, refusal_ceiling: Int) -> RosterStanding {
   }
 }
 
-// WHAT THE GATE ANSWERED, NOT MERELY WHETHER IT HELD. The three arms below carry three different
-// remedies and the Bool that used to stand here carried none of them: a suspect is a defect IN THE
-// SUBJECT and the author edits the subject; an exceeded refusal budget is a coverage debt and the
-// author raises the ceiling or grounds the refusals; a not-established standing is a defect in the
-// INSTRUMENT'S REACH -- the lens could not read the file at all -- and the author fixes the lens or
-// the path, never the subject. Collapsing all three onto `false` was total over the standing and
-// blind one level down, with `cause: _` as the tell.
-//
-// The cause is not reconstructed here. file_standing already computes it and hands it over; what
-// changed is that this fold stops discarding it.
 type RosterGateDisposition
   = GateClean
   | GateSuspectObserved { suspects: Int }
   | GateRefusalBudgetExceeded { refusals: Int, ceiling: Int }
-  | GateNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | GateNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 fn roster_gate_disposition(standing: RosterStanding) -> RosterGateDisposition {
   match standing.finding {
@@ -200,11 +147,6 @@ fn roster_gate_disposition(standing: RosterStanding) -> RosterGateDisposition {
   }
 }
 
-// RETAINED AS PROJECTIONS, NOT AS THE ONLY SURFACE (operator ruling, 2026-08-25). A Bool projection
-// over a typed standing is a convenience and is legitimate exactly while the typed standing stays
-// reachable by callers; it is the defect only when it is the sole surface and a caller has no way to
-// tell cannot-analyze from analyzed-and-clean. RosterGateDisposition is that reachable surface, so
-// these two stay.
 fn finding_standing_holds(standing: FindingStanding) -> Bool {
   match standing {
     NoSuspect => true
@@ -225,10 +167,6 @@ fn file_gate_disposition(path: String, refusal_ceiling: Int) -> RosterGateDispos
   roster_gate_disposition(standing: file_standing(path: path, refusal_ceiling: refusal_ceiling))
 }
 
-// THE ONE PLACE THE COLLAPSE TO Bool IS ALLOWED TO HAPPEN, and it is written out so that a fourth
-// disposition fails to compile HERE rather than inheriting whichever arm it lands beside. A caller
-// that needs to tell an unreadable subject from a suspect one asks file_gate_disposition; this
-// answers only "did the gate come back clean", which is a narrower question than it used to look.
 fn file_gate(path: String, refusal_ceiling: Int) -> Bool {
   match file_gate_disposition(path: path, refusal_ceiling: refusal_ceiling) {
     GateClean => true
@@ -238,10 +176,6 @@ fn file_gate(path: String, refusal_ceiling: Int) -> Bool {
   }
 }
 
-// REPLACES source_has_suspect, WHICH ANSWERED false FOR A SOURCE IT COULD NOT READ. source_findings
-// returns the typed cause; the old predicate matched `SourceFindingsNotEstablished { cause: _ }` and
-// threw it away, so an unreadable source was reported as the CLEAN verdict -- not a sentinel that a
-// caller might check, but the affirmative answer "no suspect here".
 fn source_finding_standing(source_text: String) -> FindingStanding {
   match v2.lens.complexity_accumulator_copy.roster_gate.source_findings(source_text: source_text) {
     SourceFindingsNotEstablished { cause: cause } => FindingNotEstablished { cause: cause }

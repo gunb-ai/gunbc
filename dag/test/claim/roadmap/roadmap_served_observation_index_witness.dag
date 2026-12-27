@@ -1,0 +1,58 @@
+module test.claim.roadmap.roadmap_served_observation_index_witness
+
+
+
+test fn index_wire_round_trip_decodes_to_the_same_index() -> Bool {
+  let index = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_index()
+  match gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: gunbc.roadmap.roadmap_served_observation.served_observation_index_wire(index: index)) {
+    gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: decoded } =>
+      decoded.observed_at == index.observed_at
+        && count(decoded.entries) == 4
+        && gunbc.roadmap.roadmap_served_observation.served_observation_identity_hex(index: decoded) == gunbc.roadmap.roadmap_served_observation.served_observation_identity_hex(index: index)
+        && test.claim.roadmap.roadmap_served_observation_fixtures.fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.DailyPage).digest == gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_daily_body)
+    gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent => false
+    gunbc.roadmap.roadmap_served_observation.ServedObservationUnreadable { reason: _ } => false
+  }
+}
+
+
+test fn red_control_tampered_index_is_unreadable() -> Bool {
+  let identity = gunbc.roadmap.roadmap_served_observation.served_observation_identity_hex(index: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_index())
+  let tampered = join([
+    "{\"schema\":\"", gunbc.roadmap.roadmap_served_observation.served_observation_schema, "\",",
+    "\"observed_at\":\"2026-09-04T18:00:00Z\",",
+    test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source_wire_members(),
+    "\"surfaces\":[{\"kind\":\"daily_page\",\"status\":\"200\",\"digest\":\"forged\"}],",
+    "\"snapshot_identity\":\"", identity, "\"}",
+  ], "")
+  match gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: tampered) {
+    gunbc.roadmap.roadmap_served_observation.ServedObservationUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "identity does not match")
+    gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: _ } => false
+    gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent => false
+  }
+}
+
+
+test fn red_control_status_outside_the_closed_set_is_unreadable() -> Bool {
+  let widened = join([
+    "{\"schema\":\"", gunbc.roadmap.roadmap_served_observation.served_observation_schema, "\",",
+    "\"observed_at\":\"2026-09-04T18:00:00Z\",",
+    test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source_wire_members(),
+    "\"surfaces\":[{\"kind\":\"daily_page\",\"status\":\"418\",\"digest\":\"x\"}],",
+    "\"snapshot_identity\":\"unused\"}",
+  ], "")
+  match gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: widened) {
+    gunbc.roadmap.roadmap_served_observation.ServedObservationUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "outside the closed set")
+    gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: _ } => false
+    gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent => false
+  }
+}
+
+
+test fn red_control_unknown_schema_is_unreadable() -> Bool {
+  match gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: "{\"schema\":\"roadmap-served-observation/v1\",\"observed_at\":\"x\",\"surfaces\":[]}") {
+    gunbc.roadmap.roadmap_served_observation.ServedObservationUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "schema is unknown")
+    gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: _ } => false
+    gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent => false
+  }
+}

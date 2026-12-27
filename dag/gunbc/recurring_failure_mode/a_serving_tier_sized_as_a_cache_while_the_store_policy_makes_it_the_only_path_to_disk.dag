@@ -1,39 +1,15 @@
 module gunbc.recurring_failure_mode.a_serving_tier_sized_as_a_cache_while_the_store_policy_makes_it_the_only_path_to_disk
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundBelowTheLadder, FoundOnRung, RungRead }
-import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// ONE TIER, TWO JOBS, AND ONLY ONE OF THEM WAS SIZED FOR. A KV hierarchy with a RAM tier in front of a disk
-// tier is usually a cache: the front tier holds what is hot, the back tier holds everything, and the size of the
-// front tier is an efficiency question — too small costs hits, never correctness. That reading is right for half
-// the store policies that can be put on such a hierarchy and WRONG for the one srv1's replicas run. Under a
-// policy that writes a checkpoint to the disk tier only as it leaves the RAM tier, the front tier is not a cache
-// with an optional backing store; it is the STAGING BUFFER on the only path a checkpoint has to disk. Size it as
-// a cache and it fills; and filling is not a slowdown, it is the path on which a checkpoint is deleted before it
-// was ever written — the eviction that was supposed to persist it is the operation that destroys it, with no
-// retry, no watermark and no protected share able to recover bytes that never existed anywhere else.
-//
-// THE CLASS IS NOT "a cache too small". It is: a tier whose SIZE was derived from a hit-rate model is loaded
-// under a policy that gives it a durability obligation, and no row between the two states the obligation. The
-// sibling row gunbc.recurring_failure_mode::a_capacity_default_sized_for_one_workload_shape_inherited_by_another
-// is the same drift in the OTHER direction — a figure correct when written, inherited unchanged by a workload
-// that grew. This row is about a figure that was never about this quantity at all: the number answered
-// "how much do we want hot?", and the policy asked "can you hold every in-flight checkpoint at once?". The two
-// questions have no common unit, which is why the size could stay unchanged for sixteen days across four
-// restarts and three policy discussions without anything being able to say it was wrong.
+data a_serving_tier_sized_as_a_cache_while_the_store_policy_makes_it_the_only_path_to_disk: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_serving_tier_sized_as_a_cache_while_the_store_policy_makes_it_the_only_path_to_disk" as std.types.NonEmptyStr,
 
-data a_serving_tier_sized_as_a_cache_while_the_store_policy_makes_it_the_only_path_to_disk: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_serving_tier_sized_as_a_cache_while_the_store_policy_makes_it_the_only_path_to_disk" as NonEmptyStr,
-
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: MechanicallyPreventable },
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "the launcher and the engine-args render DERIVE the RAM tier from the two facts that bound it — the per-replica concurrent population resolved on the replica's profile row and the per-conversation cost row priced on that engine's own KV pool density — instead of reading a declared size field, and the store policy that decides whether the tier carries the durability obligation at all is read by the build that already digests the admitted runtime image (the file whose replacement digest gunbc.serving.srv1_serving_launch carries) rather than transcribed from an operator read; at that point a tier below the floor has no row to be written in and no policy claim to be misremembered, which is where this class stops being refused and becomes unconstructible"
     }
   },
@@ -75,23 +51,23 @@ data a_serving_tier_sized_as_a_cache_while_the_store_policy_makes_it_the_only_pa
   ],
 
   evidence: [
-    DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_lmcache_l2_configured", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_kv_filesystem_free", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_checkpoint_protected_share", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_disk_guard_contract", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l2_capacity_check", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l2_capacity_anchor", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l2_store_sharing", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_lmcache_l1_configured", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l1_staging_floor", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_kv_tier_verdict", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_admitted_launch_config", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_replica_profile", decl_name: "replica_concurrent_turns", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_vllm_disk_snapshot_cost", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_replica_container_memory_cap", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_vllm_engine_memory", field: WholeDeclaration },
-    DeclarationRef { module_path: "extdeps.vllm.lil_serve", decl_name: "lil_serve_launcher_flag_emergency_evict_for_prefetch", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_emergency_evict_decision_for", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_emergency_valve_check", field: WholeDeclaration }
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_lmcache_l2_configured", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_kv_filesystem_free", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_checkpoint_protected_share", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_disk_guard_contract", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l2_capacity_check", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l2_capacity_anchor", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l2_store_sharing", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_lmcache_l1_configured", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_l1_staging_floor", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_kv_tier_verdict", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_admitted_launch_config", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_replica_profile", decl_name: "replica_concurrent_turns", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_vllm_disk_snapshot_cost", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_replica_container_memory_cap", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_host_memory", decl_name: "srv1_vllm_engine_memory", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "extdeps.vllm.lil_serve", decl_name: "lil_serve_launcher_flag_emergency_evict_for_prefetch", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_emergency_evict_decision_for", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.srv1_serving_replica_layout", decl_name: "srv1_emergency_valve_check", field: std.decl_ref.WholeDeclaration }
   ]
 }

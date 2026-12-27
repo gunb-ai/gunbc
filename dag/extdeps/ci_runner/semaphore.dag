@@ -1,64 +1,45 @@
 module extdeps.ci_runner.semaphore
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { hardware_thread_count }
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
-import extdeps.toolchain.types { Aarch64 }
-import extdeps.ci_runner.types {
-  ArmSiliconCitedSku,
-  ArmSiliconStanding,
-  CatalogSnapshot,
-  EntitlementUnstated,
-  label_catalog_of_shapes,
-  QuotedWithoutBasis,
-  RunnerCatalogAvailability,
-  RunnerLabelCatalog,
-  RunnerShapeRow,
-  RunnerShapesCited,
-}
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.semaphore.io/reference/machine-types",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ci_runner.semaphore",
       decl_name: "semaphore_runner_catalog",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data semaphore_catalog_authority: ExternalAuthority = extdeps_external_authority_anchor
+data semaphore_catalog_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data semaphore_provider_identity: DeclarationRef = decl_ref(
+data semaphore_provider_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.semaphore",
   decl_name: "semaphore_catalog_authority",
 )
 
-fn semaphore_arm_shape(label: NonEmptyStr, vcpus: Nat, quoted_numeral: Nat) -> RunnerShapeRow {
-  RunnerShapeRow {
+fn semaphore_arm_shape(label: std.types.NonEmptyStr, vcpus: std.nat.Nat, quoted_numeral: std.nat.Nat) -> extdeps.ci_runner.types.RunnerShapeRow {
+  extdeps.ci_runner.types.RunnerShapeRow {
     provider: semaphore_provider_identity,
     label: label,
-    architecture: Aarch64,
-    entitlement: EntitlementUnstated,
-    vcpus: hardware_thread_count(vcpus),
-    memory: QuotedWithoutBasis { numeral: quoted_numeral, unit_label: "GB" },
+    architecture: extdeps.toolchain.types.Aarch64,
+    entitlement: extdeps.ci_runner.types.EntitlementUnstated,
+    vcpus: std.measure.hardware_thread_count(vcpus),
+    memory: extdeps.ci_runner.types.QuotedWithoutBasis { numeral: quoted_numeral, unit_label: "GB" },
   }
 }
 
-data semaphore_runner_catalog: RunnerCatalogAvailability = RunnerShapesCited {
+data semaphore_runner_catalog: extdeps.ci_runner.types.RunnerCatalogAvailability = extdeps.ci_runner.types.RunnerShapesCited {
   rows: [
     semaphore_arm_shape(label: "r1-standard-2", vcpus: 2, quoted_numeral: 4),
     semaphore_arm_shape(label: "r1-standard-4", vcpus: 4, quoted_numeral: 8),
@@ -66,31 +47,31 @@ data semaphore_runner_catalog: RunnerCatalogAvailability = RunnerShapesCited {
   ],
 }
 
-data semaphore_catalog_snapshot: CatalogSnapshot = CatalogSnapshot {
+data semaphore_catalog_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-09-13T00:00:00Z",
   declared_scope: "Semaphore Cloud R1 ARM machine types from docs.semaphore.io/reference/machine-types. The page states CPU: emulated ARM on Ampere Altra Q80-30. F1/E1/E2 x86 and Apple a2 types are not modelled here.",
 }
 
-data semaphore_machine_type_surface: DeclarationRef = decl_ref(
+data semaphore_machine_type_surface: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.semaphore",
   decl_name: "semaphore_machine_type_surface",
 )
 
-data semaphore_label_catalog: RunnerLabelCatalog = label_catalog_of_shapes(
-  catalog: decl_ref(module_path: "extdeps.ci_runner.semaphore", decl_name: "semaphore_label_catalog"),
+data semaphore_label_catalog: extdeps.ci_runner.types.RunnerLabelCatalog = extdeps.ci_runner.types.label_catalog_of_shapes(
+  catalog: std.decl_ref.decl_ref(module_path: "extdeps.ci_runner.semaphore", decl_name: "semaphore_label_catalog"),
   provider: semaphore_provider_identity,
   selection_surface: semaphore_machine_type_surface,
   snapshot: semaphore_catalog_snapshot,
   availability: semaphore_runner_catalog,
 )
 
-data semaphore_q8030_sku_ref: DeclarationRef = DeclarationRef {
+data semaphore_q8030_sku_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.cpu.ampere",
   decl_name: "altra_q8030_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data semaphore_arm_silicon: ArmSiliconStanding = ArmSiliconCitedSku {
+data semaphore_arm_silicon: extdeps.ci_runner.types.ArmSiliconStanding = extdeps.ci_runner.types.ArmSiliconCitedSku {
   cpu: semaphore_q8030_sku_ref,
   cited_surface: "docs.semaphore.io/reference/machine-types: CPU: emulated ARM on Ampere Altra Q80-30 (read 2026-09-13).",
 }

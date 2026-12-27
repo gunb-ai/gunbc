@@ -1,0 +1,58 @@
+module gunbc.compute.declared_operation
+
+
+type DeclaredOperationProgram = CargoProgram {}
+
+fn declared_operation_program(key: gunbc.compute.declared_operation_key.DeclaredOperationKey) -> DeclaredOperationProgram {
+  match key {
+    gunbc.compute.declared_operation_key.ClippyAllTargets {} => CargoProgram {}
+  }
+}
+
+fn declared_operation_argv(key: gunbc.compute.declared_operation_key.DeclaredOperationKey, realization: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  match key {
+    gunbc.compute.declared_operation_key.ClippyAllTargets {} => gunbc.repo.repo_self_build.repo_self_clippy_argv(realization: realization)
+  }
+}
+
+fn declared_operation_arguments(key: gunbc.compute.declared_operation_key.DeclaredOperationKey, realization: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.skip(xs: extdeps.exec.command.argv_words(command: declared_operation_argv(key: key, realization: realization)), n: 1)
+}
+
+fn declared_operation_outputs(key: gunbc.compute.declared_operation_key.DeclaredOperationKey) -> std.types.List<gunbc.compute.work_output.DeclaredOutput> {
+  match key {
+    gunbc.compute.declared_operation_key.ClippyAllTargets {} => []
+  }
+}
+
+type DeclaredOperationInputs = WholeCommitTree {}
+
+fn declared_operation_inputs(key: gunbc.compute.declared_operation_key.DeclaredOperationKey) -> DeclaredOperationInputs {
+  match key {
+    gunbc.compute.declared_operation_key.ClippyAllTargets {} => WholeCommitTree {}
+  }
+}
+
+type DeclaredOperationReading = CargoExitReading {}
+
+fn declared_operation_reading(key: gunbc.compute.declared_operation_key.DeclaredOperationKey) -> DeclaredOperationReading {
+  match key {
+    gunbc.compute.declared_operation_key.ClippyAllTargets {} => CargoExitReading {}
+  }
+}
+
+type DeclaredOperationVerdict
+  = DeclaredOperationHeld
+  | DeclaredOperationRed { exit_status: Int }
+  | DeclaredOperationEndedWithoutVerdict { exit_status: Int }
+
+fn declared_operation_verdict(reading: DeclaredOperationReading, exit_status: Int) -> DeclaredOperationVerdict {
+  match reading {
+    CargoExitReading {} =>
+      match extdeps.rust.cargo_build.cargo_exit_status_of(status: exit_status) {
+        extdeps.rust.cargo_build.CargoSucceeded => DeclaredOperationHeld
+        extdeps.rust.cargo_build.CargoFailedToComplete => DeclaredOperationRed { exit_status: exit_status }
+        extdeps.rust.cargo_build.CargoStatusUndocumented { status } => DeclaredOperationEndedWithoutVerdict { exit_status: status }
+      }
+  }
+}

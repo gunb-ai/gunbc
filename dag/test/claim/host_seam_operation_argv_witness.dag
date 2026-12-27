@@ -1,0 +1,49 @@
+module test.claim.host_seam_operation_argv_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data seam_module_path: String = "std.operation_argv"
+data seam_decl_name: String = "shell_materialize_operation_argv"
+
+fn seam_declaration() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: seam_module_path, decl_name: seam_decl_name)
+}
+
+test fn the_roster_row_selects_the_seam_by_declaration_identity() -> std.types.Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
+    declaration: seam_declaration(),
+    projection_rows: std.primitive_projection.primitive_projection_roster()
+  ) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: primitive } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: seam_declaration())
+        && std.primitive_projection.primitive_identity_runtime_name(identity: primitive) == seam_decl_name
+    _ => false
+  }
+}
+
+test fn a_same_spelling_foreign_declaration_is_not_the_seam() -> std.types.Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
+    declaration: std.decl_ref.decl_ref(module_path: "test.fixture.spelling.impostor", decl_name: seam_decl_name),
+    projection_rows: std.primitive_projection.primitive_projection_roster()
+  ) {
+    extdeps.languages.rust.emit.NotAHostSeam { declaration: passed } =>
+      !std.decl_ref.declaration_ref_eq(a: passed, b: seam_declaration())
+    _ => false
+  }
+}
+
+test fn the_interpret_route_materializes_the_declared_token_list() -> std.types.Bool {
+  match std.operation_argv.shell_materialize_operation_argv(
+    path: "dag/extdeps/systemd/systemctl.dag",
+    service: "systemd.Systemctl",
+    operation: "ShowProperty",
+    binds: [
+      std.operation_argv.operation_argv_bind_text(name: "unit", text: "gunbc.service"),
+      std.operation_argv.operation_argv_bind_text(name: "property", text: "ActiveState")
+    ]
+  ) {
+    std.operation_argv.ArgvMaterialized { argv: words } =>
+      words == ["systemctl", "show", "gunbc.service", "--property=ActiveState", "--value"]
+    _ => false
+  }
+}

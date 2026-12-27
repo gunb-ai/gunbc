@@ -1,0 +1,121 @@
+module gunbc.roadmap.roadmap_deployment_stage
+
+
+type DeploymentStage
+  = Prod
+  | Stage
+  | Test
+  | Dev
+
+fn deployment_stage_label(stage: DeploymentStage) -> String {
+  match stage {
+    Prod => "prod"
+    Stage => "stage"
+    Test => "test"
+    Dev => "dev"
+  }
+}
+
+type DeploymentStageDefaults {
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode
+  dispatch_admitted: Bool
+  dispatch_start_requires_operator_session: Bool
+  materialization_store_root: std.materialization_store_grant.MaterializationStoreRoot?
+  worker_account_default: WorkerIdentity
+  acceptance_source_default: DashboardAdmittedRevisionSource
+}
+
+data prod_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
+  dispatch_admitted: true,
+  dispatch_start_requires_operator_session: true,
+  materialization_store_root: std.optional.Present { value: std.materialization_store_grant.DurableHostVolume },
+  worker_account_default: WorkerIsServiceUser,
+  acceptance_source_default: fleet_admitted_revision_source,
+}
+
+data stage_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
+  dispatch_admitted: false,
+  dispatch_start_requires_operator_session: true,
+  materialization_store_root: std.optional.Present { value: std.materialization_store_grant.DurableHostVolume },
+  worker_account_default: WorkerIsServiceUser,
+  acceptance_source_default: fleet_admitted_revision_source,
+}
+
+data test_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady,
+  dispatch_admitted: true,
+  dispatch_start_requires_operator_session: false,
+  materialization_store_root: std.optional.Present { value: std.materialization_store_grant.DurableHostVolume },
+  worker_account_default: WorkerIsServiceUser,
+  acceptance_source_default: fleet_admitted_revision_source,
+}
+
+data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
+  dispatch_admitted: false,
+  dispatch_start_requires_operator_session: true,
+  materialization_store_root: none,
+  worker_account_default: WorkerIsServiceUser,
+  acceptance_source_default: fleet_admitted_revision_source,
+}
+
+type DashboardStoreSelection
+  = InheritStageStore
+  | DeclaredStore { root: std.materialization_store_grant.MaterializationStoreRoot? }
+
+type WorkerIdentity
+  = WorkerIsServiceUser
+  | WorkerDedicatedAccount
+
+type DashboardWorkerAccountSelection
+  = InheritStageWorker
+  | DeclaredWorkerAccount { identity: WorkerIdentity }
+
+type DashboardAdmittedRevisionSource {
+  remote: String
+  ref_name: std.types.GitRef
+}
+
+type DashboardAcceptanceSourceSelection
+  = InheritStageAcceptanceSource
+  | DeclaredAcceptanceSource { source: DashboardAdmittedRevisionSource }
+
+data fleet_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
+  remote: "origin",
+  ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef,
+}
+
+fn deployment_stage_defaults(stage: DeploymentStage) -> DeploymentStageDefaults {
+  match stage {
+    Prod => prod_stage_defaults
+    Stage => stage_stage_defaults
+    Test => test_stage_defaults
+    Dev => dev_stage_defaults
+  }
+}
+
+fn deployment_stage_spawn_mode(stage: DeploymentStage) -> gunbc.roadmap.roadmap_spawn_mode.SpawnMode {
+  deployment_stage_defaults(stage).spawn_mode
+}
+
+fn deployment_stage_dispatch_admitted(stage: DeploymentStage) -> Bool {
+  deployment_stage_defaults(stage).dispatch_admitted
+}
+
+fn deployment_stage_dispatch_start_requires_operator_session(stage: DeploymentStage) -> Bool {
+  deployment_stage_defaults(stage).dispatch_start_requires_operator_session
+}
+
+fn deployment_stage_materialization_store_root(stage: DeploymentStage) -> std.materialization_store_grant.MaterializationStoreRoot? {
+  deployment_stage_defaults(stage).materialization_store_root
+}
+
+fn deployment_stage_worker_account(stage: DeploymentStage) -> WorkerIdentity {
+  deployment_stage_defaults(stage).worker_account_default
+}
+
+fn deployment_stage_acceptance_source(stage: DeploymentStage) -> DashboardAdmittedRevisionSource {
+  deployment_stage_defaults(stage).acceptance_source_default
+}

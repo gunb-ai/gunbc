@@ -1,45 +1,18 @@
 module gunbc.live_deploy.tailnet_door_cutover
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.decl_ref { decl_ref }
-import gunbc.readiness { Ready, Pending, Refused }
-import gunbc.live_deploy.readiness { ServiceReadiness, ServiceReadyEvidence, service_readiness_reason }
-import extdeps.tailscale.serve { tailscale_serve_backend_of_proxy_target }
 
-// THE ROUTE RE-POINT IS A JOURNALED TRANSACTION, NOT A DEPLOYMENT MEMBER'S APPLY STEP. A deployment
-// whose serve route targets its tailnet door redirects every tailnet request to another process
-// when the mapping is written, so the write may happen only once that process is proven, must be
-// undone if the redirected path does not work, and must stay undoable when the run that wrote it
-// does not live to undo it. The order is fixed here:
-//
-//   read the journal  ->  door ready (the permit)  ->  observe the route, capture a RESTORABLE
-//   backend  ->  journal Prepared  ->  re-point  ->  journal Repointed  ->  read the route back
-//   ->  exercise the proxied path  ->  journal Committed
-//
-// and on a failure after the re-point: journal RollingBack, restore the CAPTURED backend, prove
-// the restoration by reading the route back, journal RolledBack. The capture is written to the
-// journal before the route is touched, so a later run that finds Prepared, Repointed or
-// RollingBack resumes with the capture the interrupted run made -- it never needs to guess what
-// the route used to be. This module decides and sequences; what it cannot do itself arrives as
-// ServeCutoverEffects, so the same fold runs over the host (gunbc.live_deploy.apply) and over
-// supplied observations.
-
-// What the node's serve configuration shows at the deployment's route key.
 type ServeRouteObservation
-  = ServeRouteTargets { targets: List<String> }
+  = ServeRouteTargets { targets: std.types.List<String> }
   | ServeRouteUnreadable { detail: String }
 
-// The backend the route had before this transaction touched it: the rollback authority. A
-// captured target carries the serve backend word that reproduces it, established AT CAPTURE, so
-// nothing is captured that could not be put back.
 type CapturedServeBackend
-  = CapturedRestorableBackend { target: String, backend: NonEmptyStr }
+  = CapturedRestorableBackend { target: String, backend: std.types.NonEmptyStr }
   | CapturedNoRoute
 
 type ServeRouteCapture
   = ServeRouteCaptured { prior: CapturedServeBackend }
   | ServeRouteCaptureUnreadable { detail: String }
-  | ServeRouteCaptureAmbiguous { targets: List<String> }
+  | ServeRouteCaptureAmbiguous { targets: std.types.List<String> }
   | ServeRouteCaptureNotRestorable { target: String }
 
 fn serve_route_capture(observation: ServeRouteObservation) -> ServeRouteCapture {
@@ -52,7 +25,7 @@ fn serve_route_capture(observation: ServeRouteObservation) -> ServeRouteCapture 
         match first(targets) {
           Absent => ServeRouteCaptured { prior: CapturedNoRoute }
           Present { value: t } =>
-            match tailscale_serve_backend_of_proxy_target(target: t) {
+            match extdeps.tailscale.serve.tailscale_serve_backend_of_proxy_target(target: t) {
               Absent => ServeRouteCaptureNotRestorable { target: t }
               Present { value: b } => ServeRouteCaptured { prior: CapturedRestorableBackend { target: t, backend: b } }
             }
@@ -61,10 +34,6 @@ fn serve_route_capture(observation: ServeRouteObservation) -> ServeRouteCapture 
   }
 }
 
-// ── The journal ────────────────────────────────────────────────────────────────────────────────
-
-// Prepared, Repointed and RollingBack are IN FLIGHT: a run that reads one of them resumes it.
-// Committed and RolledBack are settled: a run that reads one of them starts afresh.
 type CutoverPhase
   = CutoverPrepared
   | CutoverRepointed
@@ -72,8 +41,6 @@ type CutoverPhase
   | CutoverSettledCommitted
   | CutoverSettledRolledBack
 
-// What one record binds: the route it is about, the door it was pointed at, the release whose
-// reviewed plan wrote it, the capture, and how far the transaction got.
 type CutoverJournalRecord {
   route: String
   door_target: String
@@ -82,8 +49,6 @@ type CutoverJournalRecord {
   phase: CutoverPhase
 }
 
-// The journal is one generation-fenced slot: a write names the generation it read, and a write
-// that names a stale one is refused by the store. Generation zero is the absent slot.
 type CutoverJournalRead
   = CutoverJournalAbsent
   | CutoverJournalPresent { record: CutoverJournalRecord, generation: Int }
@@ -94,54 +59,45 @@ type CutoverJournalWrite
   | CutoverJournalFenced
   | CutoverJournalWriteRefused { detail: String }
 
-// What this run is cutting over: the same three identities a record binds.
 type CutoverBinding {
   route: String
   door_target: String
   release_revision: String
 }
 
-// ── The permit ─────────────────────────────────────────────────────────────────────────────────
-
-// It exists only as the result of tailnet_door_cutover_permit over a Ready observation of the
-// door, and a re-point is reachable only through a value of it.
 type TailnetDoorReadyForCutover sole_constructor {
   door_target: String
-  evidence: ServiceReadyEvidence
+  evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence
 }
 
 type ServeCutoverPermit
   = ServeCutoverPermitted { permit: TailnetDoorReadyForCutover }
   | ServeCutoverNotPermitted { detail: String }
 
-fn tailnet_door_ready_for_cutover(door_target: String, evidence: ServiceReadyEvidence) -> TailnetDoorReadyForCutover
+fn tailnet_door_ready_for_cutover(door_target: String, evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence) -> TailnetDoorReadyForCutover
   admit_callers: [
-    decl_ref(module_path: "gunbc.live_deploy.tailnet_door_cutover", decl_name: "tailnet_door_cutover_permit"),
+    std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.tailnet_door_cutover", decl_name: "tailnet_door_cutover_permit"),
   ]
   = TailnetDoorReadyForCutover { door_target: door_target, evidence: evidence }
 
-fn tailnet_door_cutover_permit(door: ServiceReadiness, door_target: String) -> ServeCutoverPermit {
+fn tailnet_door_cutover_permit(door: gunbc.live_deploy.readiness.ServiceReadiness, door_target: String) -> ServeCutoverPermit {
   match door {
-    Ready { evidence: e } => ServeCutoverPermitted { permit: tailnet_door_ready_for_cutover(door_target: door_target, evidence: e) }
-    Pending { cause: _ } => ServeCutoverNotPermitted { detail: service_readiness_reason(r: door) }
-    Refused { cause: _ } => ServeCutoverNotPermitted { detail: service_readiness_reason(r: door) }
+    gunbc.readiness.Ready { evidence: e } => ServeCutoverPermitted { permit: tailnet_door_ready_for_cutover(door_target: door_target, evidence: e) }
+    gunbc.readiness.Pending { cause: _ } => ServeCutoverNotPermitted { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: door) }
+    gunbc.readiness.Refused { cause: _ } => ServeCutoverNotPermitted { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: door) }
   }
 }
 
-// ── Outcomes ───────────────────────────────────────────────────────────────────────────────────
-
-// Why this run performed no route effect.
 type ServeCutoverRefusal
   = CutoverJournalNotReadable { detail: String }
   | CutoverJournalForeign { route: String, door_target: String, release_revision: String }
   | CutoverJournalNotRecorded { detail: String }
   | CutoverDoorNotReady { detail: String }
   | CutoverPriorRouteUnreadable { detail: String }
-  | CutoverPriorRouteAmbiguous { targets: List<String> }
+  | CutoverPriorRouteAmbiguous { targets: std.types.List<String> }
   | CutoverPriorRouteNotRestorable { target: String }
   | CutoverAlreadyRoutedButProxiedPathFailed { detail: String }
 
-// Why a route at the door was not committed.
 type ServeCutoverFailure
   = CutoverRouteNotAtDoorAfterRepoint { observed: ServeRouteObservation, repoint_detail: String }
   | CutoverProxiedPathFailed { detail: String }
@@ -149,13 +105,10 @@ type ServeCutoverFailure
   | CutoverRollbackResumed
   | CutoverCommitNotRecorded { detail: String }
 
-// What became of the route after a failure. A restore is applied only while the route is still
-// exactly the door, or cannot be read: a route showing anything else was written by someone else
-// after us, and overwriting it with a stale capture would be a second defect.
 type ServeRestoration
   = RestoredAndProven { prior: CapturedServeBackend }
   | PriorStillInPlace { prior: CapturedServeBackend }
-  | RestoreSkippedNewerMapping { observed: List<String> }
+  | RestoreSkippedNewerMapping { observed: std.types.List<String> }
   | RestoreUnproven { detail: String }
   | RouteLeftAtDoor
 
@@ -164,7 +117,6 @@ type ServeCutoverOutcome
   | CutoverRefused { cause: ServeCutoverRefusal }
   | CutoverRolledBack { failure: ServeCutoverFailure, restoration: ServeRestoration }
 
-// The effects performed, in order: the record a control reads to say what did and did not happen.
 type ServeCutoverStep
   = CutoverObserved { observation: ServeRouteObservation }
   | CutoverJournaled { phase: CutoverPhase }
@@ -174,24 +126,20 @@ type ServeCutoverStep
 
 type ServeCutoverRun {
   outcome: ServeCutoverOutcome
-  steps: List<ServeCutoverStep>
+  steps: std.types.List<ServeCutoverStep>
 }
 
-// THE EFFECTS. observe is handed how many observations precede it, so a supplied implementation
-// can answer the sequence a scenario describes. repoint and restore answer the empty string when
-// their effect converged and its refusal otherwise.
 type ServeCutoverEffects {
   journal_read: fn() -> CutoverJournalRead
   journal_write: fn(Int, CutoverJournalRecord) -> CutoverJournalWrite
   observe: fn(Int) -> ServeRouteObservation
   repoint: fn(TailnetDoorReadyForCutover) -> String
-  proxied: fn() -> ServiceReadiness
+  proxied: fn() -> gunbc.live_deploy.readiness.ServiceReadiness
   restore: fn(CapturedServeBackend) -> String
 }
 
-// What a run threads: the steps so far and the journal generation it last read or wrote.
 type CutoverProgress {
-  steps: List<ServeCutoverStep>
+  steps: std.types.List<ServeCutoverStep>
   generation: Int
 }
 
@@ -236,9 +184,6 @@ fn cutover_stepped(progress: CutoverProgress, step: ServeCutoverStep) -> Cutover
   CutoverProgress { steps: concat(progress.steps, [step]), generation: progress.generation }
 }
 
-// One journal write, fenced on the generation this run holds. A write that lands advances the
-// generation and is recorded as a step; one that does not leaves the progress as it was and says
-// why.
 type CutoverJournalStep
   = CutoverJournalAdvanced { progress: CutoverProgress }
   | CutoverJournalHeld { detail: String }
@@ -256,8 +201,6 @@ fn cutover_journal(
   }
 }
 
-// A journal write whose failure does not change what the run does next: the earlier in-flight
-// record still carries the capture, and the next run resumes from it.
 fn cutover_journal_best_effort(
   effects: ServeCutoverEffects, binding: CutoverBinding, prior: CapturedServeBackend,
   phase: CutoverPhase, progress: CutoverProgress,
@@ -278,13 +221,7 @@ fn cutover_phase_in_flight(phase: CutoverPhase) -> Bool {
   }
 }
 
-// WHOSE RECORD IT IS. A record about another route or door is never this run's. An IN-FLIGHT
-// record is resumed only by the release that wrote it: its capture and phase belong to that
-// release's reviewed plan, and a different release acting on them would be a mutation nobody
-// reviewed. A settled record of any release is history, and a fresh attempt may follow it.
-// ── The run ────────────────────────────────────────────────────────────────────────────────────
-
-fn tailnet_door_cutover_run(door: ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects) -> ServeCutoverRun {
+fn tailnet_door_cutover_run(door: gunbc.live_deploy.readiness.ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects) -> ServeCutoverRun {
   let read = effects.journal_read
   match read() {
     CutoverJournalUnreadable { detail: why } =>
@@ -310,11 +247,7 @@ fn tailnet_door_cutover_run(door: ServiceReadiness, binding: CutoverBinding, eff
   }
 }
 
-// NO IN-FLIGHT RECORD. Without the permit nothing is performed. With it: a route already at the
-// door is a settled retry, decided by the proxied path alone and never rolled back, because this
-// run holds no capture for it. Otherwise the route is captured as a restorable backend -- or the
-// run refuses before touching it -- and the capture is journaled BEFORE the re-point.
-fn tailnet_door_cutover_fresh(door: ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects, progress: CutoverProgress) -> ServeCutoverRun {
+fn tailnet_door_cutover_fresh(door: gunbc.live_deploy.readiness.ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects, progress: CutoverProgress) -> ServeCutoverRun {
   match tailnet_door_cutover_permit(door: door, door_target: binding.door_target) {
     ServeCutoverNotPermitted { detail: why } => cutover_finished(outcome: CutoverRefused { cause: CutoverDoorNotReady { detail: why } }, progress: progress)
     ServeCutoverPermitted { permit } => {
@@ -344,19 +277,14 @@ fn tailnet_door_cutover_already_routed(effects: ServeCutoverEffects, progress: C
   let proxied = probe()
   let probed = cutover_stepped(progress: progress, step: CutoverProxiedProbed)
   match proxied {
-    Ready { evidence: _ } => cutover_finished(outcome: CutoverCommitted { repointed: false }, progress: probed)
-    Pending { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: service_readiness_reason(r: proxied) } }, progress: probed)
-    Refused { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: service_readiness_reason(r: proxied) } }, progress: probed)
+    gunbc.readiness.Ready { evidence: _ } => cutover_finished(outcome: CutoverCommitted { repointed: false }, progress: probed)
+    gunbc.readiness.Pending { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied) } }, progress: probed)
+    gunbc.readiness.Refused { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied) } }, progress: probed)
   }
 }
 
-// AN IN-FLIGHT RECORD. The capture is the journal's, made by the run that was interrupted. Where
-// the route stands decides how far that run got: still the capture, it never re-pointed, and this
-// run may (with the permit) or settles the record as rolled back (without it); at the door, the
-// re-point landed and what remains is the exercise and the commit, or the rollback; anything
-// else is handled by the rollback's own rule.
 fn tailnet_door_cutover_resume(
-  door: ServiceReadiness, binding: CutoverBinding, prior: CapturedServeBackend,
+  door: gunbc.live_deploy.readiness.ServiceReadiness, binding: CutoverBinding, prior: CapturedServeBackend,
   effects: ServeCutoverEffects, progress: CutoverProgress,
 ) -> ServeCutoverRun {
   let current = cutover_observe(effects: effects, progress: progress)
@@ -397,9 +325,6 @@ fn tailnet_door_cutover_repoint(
   }
 }
 
-// The route shows the door. The proxied path decides, and a commit is a commit only once the
-// journal says so: an unrecorded one leaves the record in flight and the route where it works,
-// for the next run to commit.
 fn tailnet_door_cutover_exercise(
   repointed: Bool, binding: CutoverBinding, prior: CapturedServeBackend,
   effects: ServeCutoverEffects, progress: CutoverProgress,
@@ -408,17 +333,16 @@ fn tailnet_door_cutover_exercise(
   let proxied = probe()
   let probed = cutover_stepped(progress: progress, step: CutoverProxiedProbed)
   match proxied {
-    Ready { evidence: _ } =>
+    gunbc.readiness.Ready { evidence: _ } =>
       match cutover_journal(effects: effects, binding: binding, prior: prior, phase: CutoverSettledCommitted, progress: probed) {
         CutoverJournalAdvanced { progress: committed } => cutover_finished(outcome: CutoverCommitted { repointed: repointed }, progress: committed)
         CutoverJournalHeld { detail: why } => cutover_finished(outcome: CutoverRolledBack { failure: CutoverCommitNotRecorded { detail: why }, restoration: RouteLeftAtDoor }, progress: probed)
       }
-    Pending { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
-    Refused { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
+    gunbc.readiness.Pending { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
+    gunbc.readiness.Refused { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
   }
 }
 
-// The proxied probe took time, so the route is read again before anything is restored.
 fn tailnet_door_cutover_restore_after_probe(
   detail: String, binding: CutoverBinding, prior: CapturedServeBackend,
   effects: ServeCutoverEffects, progress: CutoverProgress,
@@ -427,12 +351,6 @@ fn tailnet_door_cutover_restore_after_probe(
   tailnet_door_cutover_roll_back(failure: CutoverProxiedPathFailed { detail: detail }, current: current, binding: binding, prior: prior, effects: effects, progress: cutover_observed(progress: progress, observation: current))
 }
 
-// THE COMPENSATION, decided over the route as it is NOW. Already the captured backend: nothing to
-// do. Still the door: journal RollingBack, restore the capture, prove it by readback. Unreadable:
-// the same, but ONLY if the RollingBack write lands -- a blind restore is made solely by the run
-// that holds the journal's generation, so a run fenced out by a newer one cannot overwrite what
-// it cannot see. Anything else is a newer mapping and is left alone. Each settled arm journals
-// RolledBack; an unproven restore leaves the record RollingBack so the next run resumes it.
 fn tailnet_door_cutover_roll_back(
   failure: ServeCutoverFailure, current: ServeRouteObservation, binding: CutoverBinding, prior: CapturedServeBackend,
   effects: ServeCutoverEffects, progress: CutoverProgress,
@@ -485,8 +403,6 @@ fn tailnet_door_cutover_apply_restore(
     )
   }
 }
-
-// ── What the outcome says ───────────────────────────────────────────────────────────────────────
 
 fn serve_route_observation_text(observation: ServeRouteObservation) -> String {
   match observation {

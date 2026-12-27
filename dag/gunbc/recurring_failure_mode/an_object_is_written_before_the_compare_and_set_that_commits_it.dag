@@ -1,15 +1,10 @@
 module gunbc.recurring_failure_mode.an_object_is_written_before_the_compare_and_set_that_commits_it
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
-import gunbc.rung_climb { ClimbableButUnbuilt }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data an_object_is_written_before_the_compare_and_set_that_commits_it: RecurringFailureMode = RecurringFailureMode {
-  identity: "an_object_is_written_before_the_compare_and_set_that_commits_it" as NonEmptyStr,
+data an_object_is_written_before_the_compare_and_set_that_commits_it: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "an_object_is_written_before_the_compare_and_set_that_commits_it" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyImpossible, blocker: ClimbableButUnbuilt, trigger_capability: "a fabric store commit that publishes the successor object and the head generation that names it in ONE atomic step, so an object exists in the store only as the content of a committed generation -- sufficient for every append through std.fabric_storage's file realization, in process and through the served door" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, ceiling: gunbc.guarantee_rung.StructurallyImpossible, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "a fabric store commit that publishes the successor object and the head generation that names it in ONE atomic step, so an object exists in the store only as the content of a committed generation -- sufficient for every append through std.fabric_storage's file realization, in process and through the served door" } },
 
   receipts: [
     "An object is written before the compare-and-set that commits it. INVALID STATE: an immutable object in a fabric store that no head reaches and no later write can make reachable. The fabric event log appended in two store operations -- put the event's object, then advance the partition head to its ref -- because the store's advance refused a ref it did not hold, so every writer had to write before it could ask. The object a writer builds links to the head it read, so the object of an attempt that loses the head can never be committed by a later attempt: the retry builds a new object over the new head. Every lost compare-and-set therefore left exactly one object behind, for the seat transactions of the compute capacity ledger, the pool and redemption logs, the checkpoint registry and the fabric-backed durable compare-and-set alike.",
@@ -28,11 +23,11 @@ data an_object_is_written_before_the_compare_and_set_that_commits_it: RecurringF
   ],
 
   evidence: [
-    DeclarationRef { module_path: "gunbc.fabric.fabric_storage_file_store", decl_name: "fabric_storage_file_append", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.fabric.fabric_storage_client", decl_name: "fabric_storage_append", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.fabric.fabric_event_log", decl_name: "event_log_append_with", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", decl_name: "a_stale_append_stores_no_object_and_the_winning_append_stores_its_own", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", decl_name: "the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "contended_seat_acquires_leave_no_object_off_the_partition_chain_by_real_execution", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.fabric.fabric_storage_file_store", decl_name: "fabric_storage_file_append", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.fabric.fabric_storage_client", decl_name: "fabric_storage_append", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.fabric.fabric_event_log", decl_name: "event_log_append_with", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", decl_name: "a_stale_append_stores_no_object_and_the_winning_append_stores_its_own", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", decl_name: "the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "contended_seat_acquires_leave_no_object_off_the_partition_chain_by_real_execution", field: std.decl_ref.WholeDeclaration },
   ],
 }

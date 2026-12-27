@@ -1,30 +1,15 @@
 module gunbc.recurring_failure_mode.a_type_parameter_name_borrowed_as_a_type
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// Consumer: directory-derived recurring_failure_mode.roster, projected by
-// gunbc.design_ledgers.expected_design_failure_modes_md through docs_projection_gate.
+data a_type_parameter_name_borrowed_as_a_type: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_type_parameter_name_borrowed_as_a_type" as std.types.NonEmptyStr,
 
-// RUNG STATED BY THIS ROW: found below the floor (silent: nothing refused, the emitted module carried
-// a name where a type belonged and the panic only appeared when a store witness EXECUTED the emitted
-// code). Observed CLOSED on main 8bbf41599c4 for the original site with no change from this row's
-// author: the emitted line is `distinct_by_key(keys, |k| k.clone())` and no emitted file contains
-// "unsupported cast from". The mechanism that closed it is UNATTRIBUTED, and the record-literal
-// construction that minted the name (the uninstantiated-owner-parameter arm of
-// infer_record_lit_structural in src/v1/04_infer.dag) was not shown to be gone, so the class stays
-// below the ladder until an executing control exists.
-data a_type_parameter_name_borrowed_as_a_type: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_type_parameter_name_borrowed_as_a_type" as NonEmptyStr,
-
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundBelowTheLadder,
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "first, an executing route for the control (a `gunbc test` row that emits cas_slot_keys and asserts the emitted key closure shape (`|k| k.clone()`, i.e. the established NonEmptyStr element type) rather than panic-absence, plus a generic-wrapper positive control (`fn push_one<U>(xs: List<U>, item: U)`)); then a v2 callback-frame rule (v2.compiler.infer infer_callback_formal_frame) that reads a lambda's expected fn type from an instantiated signature and carries binder identity on the variable node, so a callee's own formal can never be credited as a call's argument in any carrier",
     },
   },

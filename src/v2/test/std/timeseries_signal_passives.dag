@@ -1,63 +1,44 @@
 module v2.test.std.timeseries_signal_passives
 
-import v2.std.timeseries_signal {
-  BranchCurrent,
-  Current,
-  GroundReference,
-  PotentialDifference,
-  Voltage,
-  absolute_potential_from_named_preserves_reference,
-  branch_current_of_magnitude,
-  current,
-  current_count,
-  named_affine_voltage,
-  potential_difference_of_magnitude,
-  potential_reference_eq,
-  potential_reference_of_named,
-  timeseries_witness_approx_zero,
-  voltage,
-  voltage_count,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_voltage_zero: Voltage = voltage(0)
+data witness_voltage_zero: v2.std.timeseries_signal.Voltage = v2.std.timeseries_signal.voltage(0)
 
-data witness_current_zero: Current = current(0)
+data witness_current_zero: v2.std.timeseries_signal.Current = v2.std.timeseries_signal.current(0)
 
 test fn named_affine_voltage_preserves_ground_reference_holds() -> Bool {
-  let named = named_affine_voltage(
-    reference: GroundReference,
-    approx: timeseries_witness_approx_zero
+  let named = v2.std.timeseries_signal.named_affine_voltage(
+    reference: v2.std.timeseries_signal.GroundReference,
+    approx: v2.std.timeseries_signal.timeseries_witness_approx_zero
   )
-  potential_reference_eq(
-    left: potential_reference_of_named(named: named),
-    right: GroundReference
+  v2.std.timeseries_signal.potential_reference_eq(
+    left: v2.std.timeseries_signal.potential_reference_of_named(named: named),
+    right: v2.std.timeseries_signal.GroundReference
   )
 }
 
 test fn absolute_potential_from_named_preserves_reference_holds() -> Bool {
-  let named = named_affine_voltage(
-    reference: GroundReference,
-    approx: timeseries_witness_approx_zero
+  let named = v2.std.timeseries_signal.named_affine_voltage(
+    reference: v2.std.timeseries_signal.GroundReference,
+    approx: v2.std.timeseries_signal.timeseries_witness_approx_zero
   )
-  absolute_potential_from_named_preserves_reference(
+  v2.std.timeseries_signal.absolute_potential_from_named_preserves_reference(
     named: named,
     magnitude: witness_voltage_zero
   )
 }
 
 test fn potential_difference_of_magnitude_is_structural_identity_holds() -> Bool {
-  match potential_difference_of_magnitude(magnitude: witness_voltage_zero) {
-    PotentialDifference { magnitude: m } =>
-      voltage_count(v: m) == voltage_count(v: witness_voltage_zero)
+  match v2.std.timeseries_signal.potential_difference_of_magnitude(magnitude: witness_voltage_zero) {
+    v2.std.timeseries_signal.PotentialDifference { magnitude: m } =>
+      v2.std.timeseries_signal.voltage_count(v: m) == v2.std.timeseries_signal.voltage_count(v: witness_voltage_zero)
   }
 }
 
 test fn branch_current_of_magnitude_is_structural_identity_holds() -> Bool {
-  match branch_current_of_magnitude(magnitude: witness_current_zero) {
-    BranchCurrent { magnitude: m } =>
-      current_count(c: m) == current_count(c: witness_current_zero)
+  match v2.std.timeseries_signal.branch_current_of_magnitude(magnitude: witness_current_zero) {
+    v2.std.timeseries_signal.BranchCurrent { magnitude: m } =>
+      v2.std.timeseries_signal.current_count(c: m) == v2.std.timeseries_signal.current_count(c: witness_current_zero)
   }
 }

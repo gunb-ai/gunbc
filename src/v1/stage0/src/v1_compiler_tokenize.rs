@@ -4,30 +4,13 @@
 use self::EscapeProcessResult::*;
 use self::ScanStep::*;
 use self::StringScanResult::*;
-use crate::std_source_annotation::AnnotationPlacement::{
-    LeadingAfterLineIndent, TrailingAfterSemanticToken,
-};
-pub use crate::std_source_annotation::{
-    advance_line_prefix_indent_only_text, placement_from_line_prefix, AnnotationPlacement,
-    UnboundAnnotationCapture,
-};
+pub use crate::std_source_annotation::UnboundAnnotationCapture;
 pub use crate::std_syntax::ParseEnvironment;
 pub use crate::std_types::SourceSpan;
-pub use crate::std_unicode_types::unicode_scalar;
-pub use crate::v1_compiler_languages::{canonical_emoji_char_escape, EmojiCharEscape};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::TokenShape::{
-    ShAnd, ShArrow, ShBang, ShCaret, ShColon, ShComma, ShDot, ShDotDot, ShEof, ShEq, ShEqEq,
-    ShFatArrow, ShGe, ShGt, ShIdent, ShKeyword, ShLBrace, ShLBracket, ShLParen, ShLe, ShLitFloat,
-    ShLitInt, ShLitStr, ShLt, ShMinus, ShNe, ShNewline, ShNullCoalesce, ShOr, ShPercent, ShPipe,
-    ShPipeArrow, ShPlus, ShQuestion, ShRBrace, ShRBracket, ShRParen, ShSlash, ShStar, ShStrBegin,
-    ShStrEnd, ShStrMid, ShUnknown,
-};
-pub use crate::v1_std_core::{
-    file_has_no_lexemes, make_file_span, render_span_location, render_span_location_of,
-    NewlineIndex, Token, TokenShape,
-};
+use crate::v1_std_core::TokenShape::*;
+pub use crate::v1_std_core::{ModuleTokens, NewlineIndex, Token, TokenShape};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -65,8 +48,8 @@ pub fn single_punct() -> Rc<HashMap<String, TokenShape>> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TokenizerState {
     pub pos: i64,
-    pub tokens: Rc<Vec<Rc<Token>>>,
-    pub annotations: Rc<Vec<Rc<UnboundAnnotationCapture>>>,
+    pub tokens: Rc<Vec<Rc<crate::v1_std_core::Token>>>,
+    pub annotations: Rc<Vec<Rc<crate::std_source_annotation::UnboundAnnotationCapture>>>,
     pub interp_depth: Rc<Vec<i64>>,
 }
 
@@ -78,15 +61,16 @@ pub enum ScanStep {
     },
     ScannedAnnotation {
         pos: i64,
-        capture: Rc<UnboundAnnotationCapture>,
+        capture: Rc<crate::std_source_annotation::UnboundAnnotationCapture>,
         interp_depth: Rc<Vec<i64>>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct V1LexArtifact {
-    pub tokens: Rc<Vec<Rc<Token>>>,
-    pub annotations: Rc<Vec<Rc<UnboundAnnotationCapture>>>,
+    pub tokens: Rc<Vec<Rc<crate::v1_std_core::Token>>>,
+    pub annotations: Rc<Vec<Rc<crate::std_source_annotation::UnboundAnnotationCapture>>>,
+    pub source_chars: Rc<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -98,7 +82,7 @@ pub struct TokPos {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScanResult {
     pub pos: i64,
-    pub token: Rc<Token>,
+    pub token: Rc<crate::v1_std_core::Token>,
     pub interp_depth: Rc<Vec<i64>>,
 }
 
@@ -110,7 +94,7 @@ pub struct SourceRef {
 }
 
 pub fn make_token(text: String, span: Rc<SourceSpan>, shape: TokenShape) -> Rc<Token> {
-    Rc::new(Token {
+    Rc::new(crate::v1_std_core::Token {
         text: text.clone(),
         span: span.clone(),
         shape: shape.clone(),
@@ -254,8 +238,8 @@ pub fn source_scan_to_eol(mut __tco_loop_source: Rc<SourceRef>, mut __tco_loop_s
 
 pub fn is_trivia_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShNewline => true,
-        TokenShape::ShEof => true,
+        crate::v1_std_core::TokenShape::ShNewline => true,
+        crate::v1_std_core::TokenShape::ShEof => true,
         _ => false,
     }
 }
@@ -311,6 +295,7 @@ pub fn tokenize_artifact(
     env: Rc<ParseEnvironment>,
 ) -> Rc<V1LexArtifact> {
     {
+        let _ = v1_rt::record_host_text_chars_conversion();
         let c = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let src = Rc::new(SourceRef {
             file: file.clone(),
@@ -342,21 +327,31 @@ pub fn tokenize_artifact(
                 make_token("".to_string(), eof_span, TokenShape::ShEof),
             ),
             annotations: final_state.annotations.clone(),
+            source_chars: src.source_chars.clone(),
         })
     }
 }
 
-pub fn tokenize(source: String, file: String, env: Rc<ParseEnvironment>) -> Rc<Vec<Rc<Token>>> {
-    tokenize_artifact(source, file, env).tokens.clone()
+pub fn module_tokens(artifact: Rc<V1LexArtifact>) -> Rc<ModuleTokens> {
+    Rc::new(crate::v1_std_core::ModuleTokens {
+        tokens: artifact.tokens.clone(),
+        first_comment_at: match artifact.annotations.clone().first().cloned() {
+            Some(capture) => Some(capture.origin.clone()),
+            std::option::Option::None => std::option::Option::None,
+        },
+    })
 }
 
-pub fn v1_line_prefix_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "The seed reads the PHYSICAL LINE PREFIX directly instead of threading a `have I seen a semantic token` flag. It can, because it holds the whole source and an index: source_line_start walks back to just after the previous line feed, and the shared std.source_annotation fold then judges the slice between there and the annotation.\n\nThis is the same rule the modeled lexer applies, not a second one — that lexer walks lexemes and so must thread the state forward, while this one can look back. Only the way each obtains the code points differs. Removing the flag also removes the failure it invited: the flag was set by token CATEGORY, which is wrong for any grammar whose tokens may themselves contain line feeds.\n\nThe backward walk stops at the previous line feed, so it costs one line, not one file.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+pub fn tokenize_module(
+    source: String,
+    file: String,
+    env: Rc<ParseEnvironment>,
+) -> Rc<ModuleTokens> {
+    module_tokens(tokenize_artifact(source, file, env))
+}
+
+pub fn tokenize(source: String, file: String, env: Rc<ParseEnvironment>) -> Rc<Vec<Rc<Token>>> {
+    tokenize_artifact(source, file, env).tokens.clone()
 }
 
 pub fn source_line_start(mut __tco_loop_source: Rc<SourceRef>, mut __tco_loop_pos: i64) -> i64 {
@@ -386,15 +381,6 @@ pub fn source_line_start(mut __tco_loop_source: Rc<SourceRef>, mut __tco_loop_po
             }
         }
     }
-}
-
-pub fn v1_blank_line_lookback_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Whether a blank line precedes the annotation, observed here because it cannot be observed later — the whitespace between two captures is consumed before the parser sees anything, so by attachment time two adjacent comment lines and two blocks separated by a blank line are indistinguishable.\n\nThe previous line is the text between the line start before this one and this line's start. It is blank exactly when that text is indentation only, which is the SAME predicate placement uses, so a blank line and an indent-only prefix are one concept read at two positions rather than two spellings of whitespace. An annotation on the first line of a file has no previous line and is not preceded by one. The walk is bounded by one line.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
 }
 
 pub fn preceded_by_blank_line(source: Rc<SourceRef>, pos: i64) -> bool {
@@ -518,7 +504,7 @@ pub fn scan_next_token(
                 let eol = source_scan_to_eol(source.clone(), pos.pos.clone());
                 return Rc::new(ScanStep::ScannedAnnotation {
                     pos: eol.clone(),
-                    capture: Rc::new(UnboundAnnotationCapture {
+                    capture: Rc::new(crate::std_source_annotation::UnboundAnnotationCapture {
                         lexeme: source_substring(source.clone(), pos.pos.clone(), eol.clone()),
                         origin: crate::v1_std_core::make_file_span(
                             source.file.clone(),
@@ -619,7 +605,7 @@ pub fn tokenize_loop(
                     match (*scan_next_token(source.clone(), s.clone(), ch.clone(), env.clone()))
                         .clone()
                     {
-                        ScanStep::ScannedAnnotation {
+                        crate::v1_compiler_tokenize::ScanStep::ScannedAnnotation {
                             pos: next_pos,
                             capture,
                             interp_depth: depth,
@@ -642,7 +628,10 @@ pub fn tokenize_loop(
                             __tco_loop_env = __tco_5;
                             continue;
                         }
-                        ScanStep::ScannedToken { result: result, .. } => {
+                        crate::v1_compiler_tokenize::ScanStep::ScannedToken {
+                            result: result,
+                            ..
+                        } => {
                             let __tco_0 = source;
                             let __tco_1 = v1_rt::rc_list_push(tokens, result.token.clone());
                             let __tco_2 = annotations;
@@ -1069,10 +1058,11 @@ pub fn make_processed_string_token(
     accepted_shape: TokenShape,
 ) -> Rc<Token> {
     match (*process_escapes(content.clone())).clone() {
-        EscapeProcessResult::EscapesProcessed {
-            text: processed, ..
+        crate::v1_compiler_tokenize::EscapeProcessResult::EscapesProcessed {
+            text: processed,
+            ..
         } => make_token(processed.clone(), span.clone(), accepted_shape),
-        EscapeProcessResult::EscapeProcessingRefused => make_token(
+        crate::v1_compiler_tokenize::EscapeProcessResult::EscapeProcessingRefused => make_token(
             v1_rt::chars_to_string(&content, 0, (content.clone().len() as i64)),
             span.clone(),
             TokenShape::ShUnknown,
@@ -1086,8 +1076,10 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
         let body_start = v1_rt::int_add(pos.pos.clone(), 1);
         let result = scan_string_body(source.clone(), body_start, Rc::new(vec![]));
         match (*result.clone()).clone() {
-            StringScanResult::ClosedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::ClosedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1104,8 +1096,10 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
                     interp_depth: pos.interp_depth.clone(),
                 })
             }
-            StringScanResult::InterpolationStart {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::InterpolationStart {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1122,8 +1116,10 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
                     interp_depth: Rc::new(v1_rt::append(pos.interp_depth.clone(), 0)),
                 })
             }
-            StringScanResult::UnterminatedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::UnterminatedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1148,8 +1144,10 @@ pub fn scan_str_cont(source: Rc<SourceRef>, pos: Rc<TokPos>, span_start: i64) ->
     {
         let result = scan_string_body(source.clone(), pos.pos.clone(), Rc::new(vec![]));
         match (*result.clone()).clone() {
-            StringScanResult::ClosedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::ClosedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1166,8 +1164,10 @@ pub fn scan_str_cont(source: Rc<SourceRef>, pos: Rc<TokPos>, span_start: i64) ->
                     interp_depth: pos.interp_depth.clone(),
                 })
             }
-            StringScanResult::InterpolationStart {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::InterpolationStart {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1184,8 +1184,10 @@ pub fn scan_str_cont(source: Rc<SourceRef>, pos: Rc<TokPos>, span_start: i64) ->
                     interp_depth: Rc::new(v1_rt::append(pos.interp_depth.clone(), 0)),
                 })
             }
-            StringScanResult::UnterminatedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::UnterminatedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1342,15 +1344,6 @@ pub fn escape_receipt_seed_growth_mark() -> String {
     thread_local! {
         static CACHED: String = {
             "🟡 Seed-growth mark (v1-test class): src/v1/stage0/tests/tokenize_escape_receipt.rs is hand-written Rust added to the v1 seed tree, counted here rather than left silent. The discovery-enrolled .dag wall in test.claim.string_brace_escape_witness constructs malformed source at runtime and executes the production v1 compile path, so malformed and unknown escape refusal is enforced in CI. The Rust receipt retains finer token identity, spelling, file and full-span assertions plus the decode table. Its wall-clock cost separation stays #[ignore]d because contention can fail correct code and the available work counter does not instrument char_at/string_length. This file does not enter the hand-maintained stage0 module ratchet because tests/ is not a crate module. DISSOLVES ON the v1 terminal deletion path, when the coverage moves under the v1-test-migration bar and this hand-written receipt deletes with src/v1. The benchmark half can dissolve earlier when a structural lens rejects per-character raw-String index walks.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
-pub fn hex_escape_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "\\xNN decodes to the byte NN names. Before this arm every \\x fell through to the unknown-escape branch below, which preserves the backslash literally — so every ANSI code authored in .dag (extdeps.render.ansi.csi_esc, extdeps.render.terminal's reset, gunbc.ci.ci_render's red/reset) emitted the six characters backslash-x-1-b instead of ESC, and no colour this repo authored had ever rendered. The witness that was supposed to catch it compared one undecoded literal against another, so it agreed with itself and could not fail (gunbc.design_argument::fail_closed — a check satisfied by editing the declaration while the realization lies).".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())

@@ -1,111 +1,56 @@
 module gunbc.fabric.fabric_writer_roster
 
-import gunbc.fabric.fabric_storage_binding { fabric_storage_binding_for }
-import std.types { String, NonEmptyStr, List, Bool }
-import extdeps.tailscale.identity { TailnetIdentity, TailnetUser, TailnetIdentityAbsent, tailnet_identity_of }
-import product.host_identity { HostIdentity }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { FabricStorageOperations, FabricStoreReady, FabricStoreUnready, fabric_store_open, fabric_storage_slots }
-import gunbc.fabric.fabric_storage_binding { fabric_storage_placement }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_store_root, fabric_storage_door_local_writers, fabric_storage_door_proxy_peer, FabricDoorLocalWriter }
-import std.fabric_storage { FabricStoreUnreachable }
-import gunbc.fabric.fabric_storage_wire { FabricIdentityPresented, FabricIdentityUnproxied, FabricIdentityReadRefused, FabricDoorPrincipal, DoorProxied, DoorLocalPeer, DoorUnattested }
-import gunbc.fabric.fabric_writer_identity_observe {
-  FabricWriterIdentityReceipt, fabric_writer_identity_ground, WriterUserPrincipalObserved, WriterPrincipalUnavailable, WriterLocalPeerObserved, NotAReadingOfTheDoor,
-}
 
-// THE ROW'S BINDING IS OBTAINED, NOT SPELLED. The srv1 receipt used to name the store's directory
-// (the deleted fabric_storage_file_root over fabric_storage_store_root) -- a caller-chosen directory is exactly the
-// route this lane deletes -- so the row now goes through the ONE mint, over the declared member chain and
-// the placed instance. That makes reading the roster an OBSERVATION: if the declared store is not standing
-// the roster is unread, and the refusal is carried out with its area and its cause. It is not projected
-// into an empty roster, which would turn "we cannot see the door's store" into "the door has no writers".
-// THE SERVED DOOR'S WRITER ROSTER: the tailnet USER principals admitted to append through
-// gunbc.fabric.fabric_storage_serve. IT IS AN AUTHORED ROSTER OF RECORDED READINGS, and says so: each row is
-// the receipt gunbc.fabric.fabric_writer_identity_observe printed on one fleet host, transcribed by hand
-// with the run that printed it, and the roster is the fold of those receipts' grounds -- a login
-// enters exactly when a recorded reading presented it, and a host that presented none contributes
-// nothing. WHAT IS NOT MECHANIZED, stated at its rung (gunbc.design_argument::guarantee_ladder (rung honesty)): nothing checks that a row
-// matches the run it names, so that correspondence is review diligence -- rung 1, mitigatable --
-// and adding a writer is a dispatch of the observe mode plus a hand-appended row. Its next-rung
-// trigger is a typed receipt store the observe mode writes and this fold reads, so a row can no
-// longer be authored without the run.
-//
-// THE GRAIN IS A USER, NOT A NODE (the drop row's chosen trust boundary): every device a rostered
-// user owns may write. An absent login is never admitted -- it is the shape a tagged device, a
-// stripped header or a direct connection produces (extdeps.tailscale.identity), and none is a
-// principal.
-//
-// THE HEADER IS BELIEVED ONLY FROM THE PROXY: the door is a unix socket whose peer the kernel
-// attests, so a login is read only when the peer is the tailscale proxy, and a local process that
-// sends the header is judged as itself (fabric_door_principal_of).
 type FabricWriterIdentityObservation {
-  run: NonEmptyStr
-  receipt: FabricWriterIdentityReceipt
+  run: std.types.NonEmptyStr
+  receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt
 }
 
-// THE srv1 ROW IS A RECORDED RECEIPT: that run observed srv1, so it names srv1's instance, not the
-// role's holder (a receipt is history, not a placement).
-// THE READINGS, 2026-09-27 (fleet-converge mode fabric_writer_identity_observe, one run per host).
-// NONE IS A LOGIN: srv1 is the placed host and, before the door cutover, read unproxied; srv3 and
-// srv4 could not resolve the placed host's tailnet name (curl exit 6). So the roster is EMPTY and
-// the door refuses every proxied append -- costing no writer that works today, since none
-// reached the door. The binding each row carries is DERIVED from the current placement
-// (fabric_storage_binding_for), not a copy of the URL the run printed.
-fn recorded_binding(host: String) -> FabricStorageBinding {
-  fabric_storage_binding_for(placement: fabric_storage_placement(), executor: host as HostIdentity)
+fn recorded_binding(host: product.host_identity.HostIdentity) -> gunbc.fabric.fabric_storage_client.FabricStorageBinding {
+  gunbc.fabric.fabric_storage_binding.fabric_storage_binding_for(placement: gunbc.fabric.fabric_storage_binding.fabric_storage_placement(), executor: host)
 }
 
-fn door_unresolved() -> NonEmptyStr {
-  "could not resolve the placed host's tailnet name (curl exit 6)" as NonEmptyStr
+fn door_unresolved() -> std.types.NonEmptyStr {
+  "could not resolve the placed host's tailnet name (curl exit 6)" as std.types.NonEmptyStr
 }
 
 type FabricWriterRosterReading
-  = WriterRosterRead { rows: List<FabricWriterIdentityObservation> }
+  = WriterRosterRead { rows: std.types.List<FabricWriterIdentityObservation> }
   | WriterRosterUnread { area: String, detail: String }
 
 fn fabric_writer_identity_observations() -> FabricWriterRosterReading {
-  match fabric_store_open(members: fabric_storage_slots, instance: srv1_live_dashboard_instance(), entry_mode: none) {
-    FabricStoreUnready { area: a, detail: d } => WriterRosterUnread { area: a, detail: d }
-    FabricStoreReady { store: ops } => WriterRosterRead { rows: [
-    FabricWriterIdentityObservation { run: "36347411725" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: "srv1" as HostIdentity, binding: FabricStorageLocalFiles { operations: ops },
-      read: FabricIdentityUnproxied, observed_at: "2026-09-27T20:29Z" as NonEmptyStr } },
-    FabricWriterIdentityObservation { run: "36347414620" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: "srv3" as HostIdentity, binding: recorded_binding(host: "srv3"),
-      read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:29Z" as NonEmptyStr } },
-    FabricWriterIdentityObservation { run: "36347416176" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: "srv4" as HostIdentity, binding: recorded_binding(host: "srv4"),
-      read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:30Z" as NonEmptyStr } },
+  match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), entry_mode: none) {
+    gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } => WriterRosterUnread { area: a, detail: d }
+    gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: ops } => WriterRosterRead { rows: [
+    FabricWriterIdentityObservation { run: "36347411725" as std.types.NonEmptyStr, receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt {
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, binding: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops },
+      read: gunbc.fabric.fabric_storage_wire.FabricIdentityUnproxied, observed_at: "2026-09-27T20:29Z" as std.types.NonEmptyStr } },
+    FabricWriterIdentityObservation { run: "36347414620" as std.types.NonEmptyStr, receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt {
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, binding: recorded_binding(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+      read: gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:29Z" as std.types.NonEmptyStr } },
+    FabricWriterIdentityObservation { run: "36347416176" as std.types.NonEmptyStr, receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt {
+      host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, binding: recorded_binding(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+      read: gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:30Z" as std.types.NonEmptyStr } },
     ] }
   }
 }
 
-fn observed_login(o: FabricWriterIdentityObservation) -> List<NonEmptyStr> {
-  match fabric_writer_identity_ground(read: o.receipt.read) {
-    WriterUserPrincipalObserved { login: l } => [l]
-    WriterPrincipalUnavailable { reason: _ } => []
-    WriterLocalPeerObserved { user: _ } => []
-    NotAReadingOfTheDoor { reason: _ } => []
+fn observed_login(o: FabricWriterIdentityObservation) -> std.types.List<std.types.NonEmptyStr> {
+  match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_ground(read: o.receipt.read) {
+    gunbc.fabric.fabric_writer_identity_observe.WriterUserPrincipalObserved { login: l } => [l]
+    gunbc.fabric.fabric_writer_identity_observe.WriterPrincipalUnavailable { reason: _ } => []
+    gunbc.fabric.fabric_writer_identity_observe.WriterLocalPeerObserved { user: _ } => []
+    gunbc.fabric.fabric_writer_identity_observe.NotAReadingOfTheDoor { reason: _ } => []
   }
 }
 
-// THE PROJECTION, OVER AN ALREADY-READ ROSTER. The decision "which logins may write" is a function of
-// the readings; it takes them, never a store. The one place that reads the store is
-// fabric_served_writer_roster below, and it projects through this same function -- so a witness of the
-// decision supplies readings, and one wet claim on the store proves those readings are what the real
-// roster holds.
-fn fabric_served_writer_roster_of(observations: List<FabricWriterIdentityObservation>) -> List<NonEmptyStr> {
+fn fabric_served_writer_roster_of(observations: std.types.List<FabricWriterIdentityObservation>) -> std.types.List<std.types.NonEmptyStr> {
   fold(flat_map(observations, o => observed_login(o: o)), init: [], f: (acc, l) =>
     if any(acc, a => (a as String) == (l as String)) { acc } else { concat(acc, [l]) })
 }
 
-// THE ROSTER IS A READING, and it stays one: when the declared store the receipts are read over is not
-// standing, the roster is Unread with that cause -- never an empty list, which would answer "no writer is
-// admitted" for a fact we do not have.
 type FabricServedWriterRoster
-  = ServedWriterRosterListed { logins: List<NonEmptyStr> }
+  = ServedWriterRosterListed { logins: std.types.List<std.types.NonEmptyStr> }
   | ServedWriterRosterUnread { detail: String }
 
 fn fabric_served_writer_roster() -> FabricServedWriterRoster {
@@ -116,13 +61,13 @@ fn fabric_served_writer_roster() -> FabricServedWriterRoster {
 }
 
 
-fn fabric_door_principal_of(tailscale_identity: String, peer_user: String) -> FabricDoorPrincipal {
-  if peer_user == "" { DoorUnattested }
-  else if peer_user == (fabric_storage_door_proxy_peer as String) { DoorProxied { identity: tailnet_identity_of(header_value: tailscale_identity) } }
-  else { DoorLocalPeer { user: peer_user as NonEmptyStr } }
+fn fabric_door_principal_of(tailscale_identity: String, peer_user: String) -> gunbc.fabric.fabric_storage_wire.FabricDoorPrincipal {
+  if peer_user == "" { gunbc.fabric.fabric_storage_wire.DoorUnattested }
+  else if peer_user == (gunbc.fabric.fabric_storage_placement.fabric_storage_door_proxy_peer as String) { gunbc.fabric.fabric_storage_wire.DoorProxied { identity: extdeps.tailscale.identity.tailnet_identity_of(header_value: tailscale_identity) } }
+  else { gunbc.fabric.fabric_storage_wire.DoorLocalPeer { user: peer_user as std.types.NonEmptyStr } }
 }
 
 
-fn fabric_door_local_roster() -> List<FabricDoorLocalWriter> {
-  fabric_storage_door_local_writers()
+fn fabric_door_local_roster() -> std.types.List<gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter> {
+  gunbc.fabric.fabric_storage_placement.fabric_storage_door_local_writers()
 }

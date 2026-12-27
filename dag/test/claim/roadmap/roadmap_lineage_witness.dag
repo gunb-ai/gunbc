@@ -1,0 +1,54 @@
+module test.claim.roadmap.roadmap_lineage_witness
+
+
+fn walks_to_root(id: String, index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>, fuel: Int) -> Bool {
+  match gunbc.roadmap.roadmap_lineage.lineage_walk_in(node_id: id, index: index, fuel: fuel) {
+    gunbc.roadmap.roadmap_lineage.LineageRooted { ids } => match ids.last() { Present { value: top } => top == "gunbc-project-root"  Absent => false }
+    gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at: _ } => false
+    gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id: _ } => false
+    gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => false
+  }
+}
+
+fn walk_is_cyclic(id: String, index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>, fuel: Int) -> Bool {
+  match gunbc.roadmap.roadmap_lineage.lineage_walk_in(node_id: id, index: index, fuel: fuel) {
+    gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => true
+    gunbc.roadmap.roadmap_lineage.LineageRooted { ids: _ } => false
+    gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at: _ } => false
+    gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id: _ } => false
+  }
+}
+
+fn walk_is_undeclared(id: String, nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> Bool {
+  match gunbc.roadmap.roadmap_lineage.lineage_walk(node_id: id, nodes: nodes) {
+    gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id: _ } => true
+    gunbc.roadmap.roadmap_lineage.LineageRooted { ids: _ } => false
+    gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at: _ } => false
+    gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => false
+  }
+}
+
+fn planted(id: String, parent: gunbc.roadmap.roadmap_model.NodeParent?) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: concat("rnfx_", id), id: id, owner: "fixture", carriers: [], line: gunbc.roadmap.roadmap_authority.ticket(t: gunbc.roadmap.roadmap_authority.fields(headline: id)), parent: parent)
+}
+
+fn closes(target: String) -> gunbc.roadmap.roadmap_model.NodeParent? {
+  Present { value: gunbc.roadmap.roadmap_model.Closes { target: target } }
+}
+
+test fn planted_lineage_controls_discriminate() -> Bool {
+  let root = planted(id: "gunbc-project-root", parent: gunbc.roadmap.roadmap_authority.admitted_root())
+  let mid = planted(id: "p-mid", parent: closes(target: "gunbc-project-root"))
+  let leaf = planted(id: "p-leaf", parent: closes(target: "p-mid"))
+  let cyc_a = planted(id: "p-cyc-a", parent: closes(target: "p-cyc-b"))
+  let cyc_b = planted(id: "p-cyc-b", parent: closes(target: "p-cyc-a"))
+  let dangling = planted(id: "p-dangling", parent: closes(target: "p-nowhere"))
+  let nodes = [root, mid, leaf, cyc_a, cyc_b, dangling]
+  let index = gunbc.roadmap.roadmap_lineage.lineage_index(nodes: nodes)
+  let fuel = count(nodes) + 1
+  walks_to_root(id: "p-leaf", index: index, fuel: fuel)
+    && walk_is_cyclic(id: "p-cyc-a", index: index, fuel: fuel)
+    && walk_is_undeclared(id: "p-dangling", nodes: nodes)
+    && !walks_to_root(id: "p-cyc-a", index: index, fuel: fuel)
+    && !walks_to_root(id: "p-dangling", index: index, fuel: fuel)
+}

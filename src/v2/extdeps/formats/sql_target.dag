@@ -1,212 +1,168 @@
 module v2.extdeps.formats.sql_target
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.languages.dag { dag_named_edge }
-import std.algebra { Empty, list_snoc_item, fold_list, empty_map, map_insert }
-import v2.std.grammar { derive_grammar_relation_row_for_lhs,
-  FormalGrammarSymbol,
-  FormalProduction,
-  grammar_formal_production,
-  grammar_formal_terminal,
-  grammar_formal_terminal_bound,
-  grammar_relation_tokens_node
-}
-import v2.std.compilers.lexing {
-  LexRule,
-  LexRuleSet,
-  LexRules,
-  ModeledLexRules,
-  TokenRule,
-  LiteralPattern
-}
-import v2.std.compilers.target_model {
-  BoundToken,
-  EmitSpellingIdentity,
-  TokenClassEmitTransform,
-  ConcreteSyntaxToken,
-  FixedToken,
-  TargetModel,
-  target_model_make_with_emit_transforms,
-  concrete_syntax_token_to_node
-}
 
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  NotADeclaration
-}
-import v2.std.witness { Holds, Violates, Witness }
-import std.host_text { chars }
 
-fn sql_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn sql_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sql_conj_emitted_from_tokens(tokens: List<ConcreteSyntaxToken>) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: fold_list(
+fn sql_conj_emitted_from_tokens(tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: std.algebra.fold_list(
       xs: tokens,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, token) {
         match token {
-          BoundToken { binding: binding, token_class: _ } =>
-            list_snoc_item(
+          v2.std.compilers.target_model.BoundToken { binding: binding, token_class: _ } =>
+            std.algebra.list_snoc_item(
               xs: acc,
-              item: Edge { label: Positional, target: sql_atom(id: binding), declaration: NotADeclaration }
+              item: v2.std.node.Edge { label: v2.std.node.Positional, target: sql_atom(id: binding), declaration: v2.std.node.NotADeclaration }
             )
-          FixedToken { token_class: _ } => acc
+          v2.std.compilers.target_model.FixedToken { token_class: _ } => acc
         }
       }
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sql_formal_symbol_from_token(token: ConcreteSyntaxToken) -> FormalGrammarSymbol {
+fn sql_formal_symbol_from_token(token: v2.std.compilers.target_model.ConcreteSyntaxToken) -> v2.std.grammar.FormalGrammarSymbol {
   match token {
-    FixedToken { token_class: c } => grammar_formal_terminal(identity: c)
-    BoundToken { token_class: c, binding: b } =>
-      grammar_formal_terminal_bound(identity: c, binding: b)
+    v2.std.compilers.target_model.FixedToken { token_class: c } => v2.std.grammar.grammar_formal_terminal(identity: c)
+    v2.std.compilers.target_model.BoundToken { token_class: c, binding: b } =>
+      v2.std.grammar.grammar_formal_terminal_bound(identity: c, binding: b)
   }
 }
 
-fn sql_formal_rhs_from_tokens(tokens: List<ConcreteSyntaxToken>) -> List<FormalGrammarSymbol> {
-  fold_list(
+fn sql_formal_rhs_from_tokens(tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> std.types.List<v2.std.grammar.FormalGrammarSymbol> {
+  std.algebra.fold_list(
     xs: tokens,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, token) {
-      list_snoc_item(xs: acc, item: sql_formal_symbol_from_token(token: token))
+      std.algebra.list_snoc_item(xs: acc, item: sql_formal_symbol_from_token(token: token))
     }
   )
 }
 
 fn sql_formal_production_from_fixture(
-  lhs: Symbol,
-  tokens: List<ConcreteSyntaxToken>
-) -> FormalProduction {
-  grammar_formal_production(
+  lhs: v2.std.node.Symbol,
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>
+) -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(
     lhs: lhs,
     rhs: sql_formal_rhs_from_tokens(tokens: tokens)
   )
 }
 
-fn sql_empty_translation_rules_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn sql_empty_translation_rules_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn sql_lhs_exact_relation_row_witness(
-  lhs: Symbol,
-  tokens: List<ConcreteSyntaxToken>,
-  emitted: Node
-) -> Witness<Node> {
+  lhs: v2.std.node.Symbol,
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>,
+  emitted: v2.std.node.Node
+) -> v2.std.witness.Witness<v2.std.node.Node> {
   let production = sql_formal_production_from_fixture(lhs: lhs, tokens: tokens)
   let productions = [production]
-  derive_grammar_relation_row_for_lhs(productions: productions, lhs: lhs, emitted: emitted)
+  v2.std.grammar.derive_grammar_relation_row_for_lhs(productions: productions, lhs: lhs, emitted: emitted)
 }
 
 fn sql_relation_translation_rules_witness(
-  rule_name: Symbol,
-  lhs: Symbol,
-  tokens: List<ConcreteSyntaxToken>,
-  emitted: Node
-) -> Witness<Node> {
+  rule_name: v2.std.node.Symbol,
+  lhs: v2.std.node.Symbol,
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>,
+  emitted: v2.std.node.Node
+) -> v2.std.witness.Witness<v2.std.node.Node> {
   match sql_lhs_exact_relation_row_witness(
     lhs: lhs,
     tokens: tokens,
     emitted: emitted
   ) {
-    Holds { value: row } =>
-      Holds {
-        value: Node {
-          kind: TypeNode { connective: Conj },
+    v2.std.witness.Holds { value: row } =>
+      v2.std.witness.Holds {
+        value: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            dag_named_edge(name: rule_name, target: row)
+            v2.extdeps.languages.dag.dag_named_edge(name: rule_name, target: row)
           ],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
 fn sql_relation_translation_rules_node(
-  rule_name: Symbol,
-  lhs: Symbol,
-  tokens: List<ConcreteSyntaxToken>,
-  emitted: Node
-) -> Node {
+  rule_name: v2.std.node.Symbol,
+  lhs: v2.std.node.Symbol,
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>,
+  emitted: v2.std.node.Node
+) -> v2.std.node.Node {
   match sql_relation_translation_rules_witness(
     rule_name: rule_name,
     lhs: lhs,
     tokens: tokens,
     emitted: emitted
   ) {
-    Holds { value: rules } => rules
-    Violates { diagnostic: _ } => sql_empty_translation_rules_node()
+    v2.std.witness.Holds { value: rules } => rules
+    v2.std.witness.Violates { diagnostic: _ } => sql_empty_translation_rules_node()
   }
 }
 
-fn sql_token_class_emit_transforms() -> Map<Symbol, TokenClassEmitTransform> {
-  map_insert(empty_map(), ^sql_token_ident, EmitSpellingIdentity)
+fn sql_token_class_emit_transforms() -> std.types.Map<v2.std.node.Symbol, v2.std.compilers.target_model.TokenClassEmitTransform> {
+  std.algebra.map_insert(std.algebra.empty_map(), ^sql_token_ident, v2.std.compilers.target_model.EmitSpellingIdentity)
 }
 
-fn sql_target_model_bundle(rules: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn sql_target_model_bundle(rules: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_named_edge(
+      v2.extdeps.languages.dag.dag_named_edge(
         name: ^target_model_edge_translation_rules,
         target: rules
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn sql_make_bound_tokens_target_model(
-  rules: Node,
-  source_literal: Symbol,
-  production_name: Symbol,
-  tokens: List<ConcreteSyntaxToken>,
+  rules: v2.std.node.Node,
+  source_literal: v2.std.node.Symbol,
+  production_name: v2.std.node.Symbol,
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>,
   source_text: String,
-  lex: LexRules,
-  binding_spellings: Map<Symbol, String>
-) -> TargetModel {
-  target_model_make_with_emit_transforms(
+  lex: v2.std.compilers.lexing.LexRules,
+  binding_spellings: std.types.Map<v2.std.node.Symbol, String>
+) -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.target_model_make_with_emit_transforms(
     bundle: sql_target_model_bundle(
       rules: rules),
     lex: lex,
     binding_spellings: binding_spellings,
     token_class_emit_transforms: sql_token_class_emit_transforms(),
     authority_source_text: source_text,
-    runtime_row: target_emit_host_runtime_row_unconfigured
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
   )
 }
 
-fn sql_lex_rule(token_class: Symbol, text: String) -> LexRule {
-  TokenRule {
+fn sql_lex_rule(token_class: v2.std.node.Symbol, text: String) -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule {
     token_class: token_class,
-    pattern: LiteralPattern { text: chars(text: text) }
+    pattern: v2.std.compilers.lexing.LiteralPattern { text: std.host_text.chars(text: text) }
   }
 }
 
-fn sql_lex_rules_for_tokens(rules: List<LexRule>) -> LexRules {
-  ModeledLexRules { root: LexRuleSet { rules: rules, modes: [] } }
+fn sql_lex_rules_for_tokens(rules: std.types.List<v2.std.compilers.lexing.LexRule>) -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules { root: v2.std.compilers.lexing.LexRuleSet { rules: rules, modes: [] } }
 }

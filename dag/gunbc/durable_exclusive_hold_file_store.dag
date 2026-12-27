@@ -1,70 +1,6 @@
 module gunbc.durable_exclusive_hold_file_store
 
-// THE HOLD PROTOCOL REALIZED OVER THE FILE-BACKED COMPARE-AND-SET.
-//
-// std.durable_exclusive_hold owns the transitions; gunbc.durable_cas_file_store
-// owns the conditional write. This module is the join: it renders a hold state
-// into the file store's NonEmptyStr payload, reads one back, and turns an
-// eligible assessment into exactly one admitted CAS attempt. It is the ONE
-// place the held|/free| spelling exists. Two consumers that each carried their
-// own rendering would be two authorities for one wire, free to disagree, and a
-// slot written by one and read by the other would decode as garbage -- or,
-// worse, as free.
-//
-// THE TAGS ARE A MATERIALIZATION OF THE HOLD PROTOCOL INTO THIS STORE'S
-// PAYLOAD, NOT FACTS ABOUT CAS. durable_cas_file_store is not edited by this
-// module and knows nothing of holders; it is consumed through its public mint
-// and write, the same way any other CAS consumer reaches it.
-//
-// THE BYTES ARE THE ONES gunbc.fabric.fabric_control_plane WROTE BEFORE THIS MODULE
-// EXISTED -- "held|" followed by the owner, "free|" followed by the release
-// reference -- because slots already on disk under /var/lib/gunbc/fabric were
-// written in that spelling and must decode unchanged. A compatibility witness
-// pins the specimens byte-for-byte.
 
-import std.types { NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.durable_compare_and_set {
-  CasExpectation, ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasStoreFailure, CasSlotObservationRefused,
-  CasSlotObservation, CasObservedReadable, CasObservedUnreadable,
-  CasReadableAbsent, CasReadablePresent, CasGeneration,
-  ExpectSlotAbsent, CasGenerationSuccessor, CasSuccessorGeneration, cas_generation_successor, cas_generation_first,
-}
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef,
-  DurableHoldState, DurableHoldHeld, DurableHoldFree,
-  DurableHoldObservation, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld,
-  HoldSlotUndecodable, HoldObservationUnavailable,
-  DurableHoldAcquireRefusal, HoldAcquireEligible, HoldAcquireRefused,
-  HoldAcquireOccupied, HoldAcquireSlotUndecodable, HoldAcquireObservationUnavailable,
-  HoldReleaseEligible, HoldReleaseRefused, DurableHoldReleaseAssessment, DurableHoldReleaseRefusal,
-  durable_hold_acquire_assess, durable_hold_release_assess,
-  DurableHoldHolderReport, DurableHoldRecoveryRefusal, DurableHoldRecoveryAssessment, HoldRecoveryEligible, HoldRecoveryRefused,
-  DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-  HoldRecoveryNothingHeld, HoldRecoveryHolderLive, HoldRecoveryHolderUnobservable,
-  HoldRecoverySlotUndecodable, HoldRecoveryObservationUnavailable,
-  durable_hold_recovery_assess,
-  DurableHoldNonHolderRelease, DurableHoldNonHolderReleaseRefusal, DurableHoldNonHolderReleaseBasis,
-  NonHolderReleaseEligible, NonHolderReleaseRefused, durable_hold_nonholder_release_assess, DurableHoldRef,
-}
-import gunbc.durable_cas_file_store { KeepAllGenerations, KeepGenerationWindow, CasSlotRetention,
-  CasGenerationWindow, DefaultAccessCreateOnly, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
-  admit_cas_attempt_for_derived_payload, file_compare_and_set, file_compare_and_set_retained,
-  observe_cas_slot_state, observe_cas_slot_state_retained,
-  cas_verify_named_window_head, CasNamedWindowVerify, NamedWindowHeadCurrent, NamedWindowHeadMoved,
-}
-
-// THE TAGS ARE NAMED ONCE AND THE BODY IS DERIVED FROM THE TAG THAT MATCHED.
-//
-// An earlier cut of this codec (in the fabric module) spelled each tag twice
-// and sliced the body at the length of the HELD tag for both arms, which
-// worked only because the two tags happen to be the same length. A third tag
-// of any other length would have decoded to a body cut at the wrong offset,
-// silently, with the round trip still green for the two that existed. So the
-// body is always sliced at the length of the tag that matched.
 data hold_held_tag: String = "held|"
 
 data hold_free_tag: String = "free|"
@@ -73,26 +9,18 @@ fn hold_slot_body(text: String, tag: String) -> String {
   substring(s: text, start: string_length(s: tag), end: string_length(s: text))
 }
 
-fn hold_slot_payload(state: DurableHoldState) -> NonEmptyStr {
+fn hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldState) -> std.types.NonEmptyStr {
   match state {
-    DurableHoldHeld { owner: o } => concat(hold_held_tag, o as String) as NonEmptyStr
-    DurableHoldFree { released_by: b } => concat(hold_free_tag, b as String) as NonEmptyStr
+    std.durable_exclusive_hold.DurableHoldHeld { owner: o } => concat(hold_held_tag, o as String) as std.types.NonEmptyStr
+    std.durable_exclusive_hold.DurableHoldFree { released_by: b } => concat(hold_free_tag, b as String) as std.types.NonEmptyStr
   }
 }
 
-// A DECODE THAT REFUSES RATHER THAN GUESSES. An unrecognised payload is not a
-// free slot and not a held one: it is a slot this module cannot interpret, and
-// it gets its own arm so a caller stops rather than proceeds on a guess.
-//
-// The parse is the render read backwards over the same two tags, not a second
-// grammar. It splits once on the tag so an owner containing the separator
-// survives the round trip -- a fabric reservation reference is itself a demand
-// and an offer joined by that character.
 type HoldPayloadDecode
-  = HoldPayloadDecoded { state: DurableHoldState }
-  | HoldPayloadUndecodable { detail: NonEmptyStr }
+  = HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldState }
+  | HoldPayloadUndecodable { detail: std.types.NonEmptyStr }
 
-fn decode_hold_slot_payload(payload: NonEmptyStr) -> HoldPayloadDecode {
+fn decode_hold_slot_payload(payload: std.types.NonEmptyStr) -> HoldPayloadDecode {
   let text = payload as String
   if starts_with(s: text, prefix: hold_held_tag) {
     hold_decode_held_body(text: text, body: hold_slot_body(text: text, tag: hold_held_tag))
@@ -101,457 +29,375 @@ fn decode_hold_slot_payload(payload: NonEmptyStr) -> HoldPayloadDecode {
       hold_decode_free_body(text: text, body: hold_slot_body(text: text, tag: hold_free_tag))
     } else {
       HoldPayloadUndecodable {
-        detail: concat("slot payload carries no recognised state tag: ", text) as NonEmptyStr,
+        detail: concat("slot payload carries no recognised state tag: ", text) as std.types.NonEmptyStr,
       }
     }
   }
 }
 
-// A TAG WITH NOTHING AFTER IT IS UNDECODABLE, NOT A HOLDER OR A RELEASE WITH AN
-// EMPTY NAME. The branded values are NonEmptyStr and the cast from a String does
-// not enforce that at this position (the refinement is deferred), so the body is
-// checked for emptiness BEFORE either branded value is constructed. The free arm
-// is the dangerous one: a bare "free|" read as a free slot would be
-// acquisition-eligible, and a corrupted or truncated slot would be taken over.
 fn hold_decode_held_body(text: String, body: String) -> HoldPayloadDecode {
   if body == "" {
-    HoldPayloadUndecodable { detail: concat("slot payload carries the held tag with no owner: ", text) as NonEmptyStr }
+    HoldPayloadUndecodable { detail: concat("slot payload carries the held tag with no owner: ", text) as std.types.NonEmptyStr }
   } else {
-    HoldPayloadDecoded { state: DurableHoldHeld { owner: body as DurableHoldOwnerRef } }
+    HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldHeld { owner: body as std.durable_exclusive_hold.DurableHoldOwnerRef } }
   }
 }
 
 fn hold_decode_free_body(text: String, body: String) -> HoldPayloadDecode {
   if body == "" {
-    HoldPayloadUndecodable { detail: concat("slot payload carries the free tag with no release reference: ", text) as NonEmptyStr }
+    HoldPayloadUndecodable { detail: concat("slot payload carries the free tag with no release reference: ", text) as std.types.NonEmptyStr }
   } else {
-    HoldPayloadDecoded { state: DurableHoldFree { released_by: body as DurableHoldReleaseRef } }
+    HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldFree { released_by: body as std.durable_exclusive_hold.DurableHoldReleaseRef } }
   }
 }
 
-// From what the CAS store observed to what the hold protocol decides over. Pure,
-// so a witness can supply the store's observation and exercise every arm of the
-// protocol without a filesystem; the live form below is this over a real read.
-fn hold_observation_of_cas(observed: CasSlotObservation<NonEmptyStr>) -> DurableHoldObservation {
+fn hold_observation_of_cas(observed: std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr>) -> std.durable_exclusive_hold.DurableHoldObservation {
   match observed {
-    CasObservedUnreadable { cause: c } => HoldObservationUnavailable { cause: c }
-    CasObservedReadable { readable: CasReadableAbsent } => HoldSlotAbsent
-    CasObservedReadable { readable: CasReadablePresent { version: v } } =>
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } => std.durable_exclusive_hold.HoldObservationUnavailable { cause: c }
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => std.durable_exclusive_hold.HoldSlotAbsent
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: v } } =>
       match decode_hold_slot_payload(payload: v.value) {
-        HoldPayloadUndecodable { detail: d } => HoldSlotUndecodable { generation: v.generation, detail: d }
-        HoldPayloadDecoded { state: DurableHoldHeld { owner: o } } => HoldSlotHeld { generation: v.generation, owner: o }
-        HoldPayloadDecoded { state: DurableHoldFree { released_by: b } } => HoldSlotFree { generation: v.generation, released_by: b }
+        HoldPayloadUndecodable { detail: d } => std.durable_exclusive_hold.HoldSlotUndecodable { generation: v.generation, detail: d }
+        HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldHeld { owner: o } } => std.durable_exclusive_hold.HoldSlotHeld { generation: v.generation, owner: o }
+        HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldFree { released_by: b } } => std.durable_exclusive_hold.HoldSlotFree { generation: v.generation, released_by: b }
       }
   }
 }
 
-// RETENTION IS THE SLOT'S DECLARATION, passed by its consumer (gunbc.durable_cas_file_store
-// CasSlotRetention): a hold whose history is an audit trail keeps every generation; a hold taken and
-// released on every commit of a bounded store keeps a window, or its own bookkeeping would grow
-// without bound. Read, plan and commit carry the same declaration.
-fn observe_file_hold_retained(root: NonEmptyStr, key: NonEmptyStr, retention: CasSlotRetention) -> DurableHoldObservation
+fn observe_file_hold_retained(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, retention: gunbc.durable_cas_file_store.CasSlotRetention) -> std.durable_exclusive_hold.DurableHoldObservation
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "observe_file_hold"),
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_prepare_retained"),
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_release_assess_retained"),
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess_retained"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "observe_file_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_prepare_retained"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_release_assess_retained"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess_retained"),
   ]
 {
-  hold_observation_of_cas(observed: observe_cas_slot_state_retained(root: root, key: key, retention: retention))
+  hold_observation_of_cas(observed: gunbc.durable_cas_file_store.observe_cas_slot_state_retained(root: root, key: key, retention: retention))
 }
 
-fn observe_file_hold(root: NonEmptyStr, key: NonEmptyStr) -> DurableHoldObservation {
-  observe_file_hold_retained(root: root, key: key, retention: KeepAllGenerations)
+fn observe_file_hold(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldObservation {
+  observe_file_hold_retained(root: root, key: key, retention: gunbc.durable_cas_file_store.KeepAllGenerations)
 }
 
-// Named-window head movement is a file/window realization outcome, not a
-// protocol refusal. Keep-all consumers of DurableHoldReleaseAssessment never
-// see it; only windowed named verify mints these arms.
 type WindowedHoldReleaseFromVerify
-  = WindowedHoldReleaseProtocol { assessment: DurableHoldReleaseAssessment }
-  | WindowedHoldReleaseNamedHeadMoved { named: CasGeneration }
+  = WindowedHoldReleaseProtocol { assessment: std.durable_exclusive_hold.DurableHoldReleaseAssessment }
+  | WindowedHoldReleaseNamedHeadMoved { named: std.durable_compare_and_set.CasGeneration }
 
 type WindowedHoldRecoveryFromVerify
-  = WindowedHoldRecoveryProtocol { assessment: DurableHoldRecoveryAssessment }
-  | WindowedHoldRecoveryNamedHeadMoved { named: CasGeneration }
+  = WindowedHoldRecoveryProtocol { assessment: std.durable_exclusive_hold.DurableHoldRecoveryAssessment }
+  | WindowedHoldRecoveryNamedHeadMoved { named: std.durable_compare_and_set.CasGeneration }
 
 fn windowed_hold_release_from_verify(
-  verify: CasNamedWindowVerify,
-  owner: DurableHoldOwnerRef,
-  acquired_generation: CasGeneration,
+  verify: gunbc.durable_cas_file_store.CasNamedWindowVerify,
+  hold: std.durable_exclusive_hold.DurableHoldRef,
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  presented: std.durable_fence.Fence,
 ) -> WindowedHoldReleaseFromVerify
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_release_assess_windowed_at"),
-    decl_ref(module_path: "test.claim.durable_exclusive_hold_witness", decl_name: "named_window_head_moved_release_does_not_claim_an_observed_current_generation"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_release_assess_windowed_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.durable_exclusive_hold_witness", decl_name: "named_window_head_moved_release_does_not_claim_an_observed_current_generation"),
   ]
 {
   match verify {
-    NamedWindowHeadMoved { named_generation: n } =>
+    gunbc.durable_cas_file_store.NamedWindowHeadMoved { named_generation: n } =>
       WindowedHoldReleaseNamedHeadMoved { named: n }
-    NamedWindowHeadCurrent { observation: o } =>
+    gunbc.durable_cas_file_store.NamedWindowHeadCurrent { observation: o } =>
       WindowedHoldReleaseProtocol {
-        assessment: durable_hold_release_assess(observed: hold_observation_of_cas(observed: o), owner: owner, acquired_generation: acquired_generation),
+        assessment: std.durable_exclusive_hold.durable_hold_release_assess(observed: hold_observation_of_cas(observed: o), hold: hold, owner: owner, presented: presented),
       }
   }
 }
 
 fn windowed_hold_recovery_from_verify(
-  verify: CasNamedWindowVerify,
-  report: DurableHoldHolderReport,
+  verify: gunbc.durable_cas_file_store.CasNamedWindowVerify,
+  hold: std.durable_exclusive_hold.DurableHoldRef,
+  report: std.durable_exclusive_hold.DurableHoldHolderReport,
 ) -> WindowedHoldRecoveryFromVerify
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess_windowed"),
-    decl_ref(module_path: "test.claim.durable_exclusive_hold_witness", decl_name: "named_window_head_moved_recovery_does_not_claim_an_observed_current_generation"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess_windowed"),
+    std.decl_ref.decl_ref(module_path: "test.claim.durable_exclusive_hold_witness", decl_name: "named_window_head_moved_recovery_does_not_claim_an_observed_current_generation"),
   ]
 {
   match verify {
-    NamedWindowHeadMoved { named_generation: n } =>
+    gunbc.durable_cas_file_store.NamedWindowHeadMoved { named_generation: n } =>
       WindowedHoldRecoveryNamedHeadMoved { named: n }
-    NamedWindowHeadCurrent { observation: o } =>
+    gunbc.durable_cas_file_store.NamedWindowHeadCurrent { observation: o } =>
       WindowedHoldRecoveryProtocol {
-        assessment: durable_hold_recovery_assess(observed: hold_observation_of_cas(observed: o), report: report),
+        assessment: std.durable_exclusive_hold.durable_hold_recovery_assess(observed: hold_observation_of_cas(observed: o), hold: hold, report: report),
       }
   }
 }
 
-// EVERY EFFECTFUL HOLD WRITE IS LIVE READ -> SEALED PLAN -> CAS COMMIT, AND NO
-// WRITER ACCEPTS AN OBSERVATION FROM ITS CALLER.
-//
-// An earlier cut of this module exposed the write half over a caller-supplied
-// CasSlotObservation, so that a witness could hand two contenders one
-// observation. That reopened the exact path the first amendment closed, one
-// layer down: a caller holding a synthetic "free at N" for a slot that is really
-// HELD at N would have derived ExpectSlotGeneration(N) and overwritten the live
-// hold (side-chat review on gunbc#11661). So the plan is minted ONLY by a
-// function that performs the read itself, the plan is sole_constructor and
-// carries the root and key it was read from, and the commit takes nothing but
-// the plan. On the source-to-.dag acceptance path there is therefore no route by
-// which a caller-authored observation reaches a write: the forgeries have no
-// constructor here, rather than being refused. The emitted-Rust path is not
-// claimed, for the reason durable_cas_file_store states on VerifiedCasAttempt.
-//
-// The split is still a split -- prepare, then commit -- because a consumer may
-// have work between the two (the fabric settles money), and because a race is
-// exercised honestly as ONE live read minting ONE plan that two contenders then
-// commit: the store admits exactly one.
 type FileHoldAcquirePlan sole_constructor {
-  root: NonEmptyStr
-  slot_key: NonEmptyStr
-  owner: DurableHoldOwnerRef
-  expected: CasExpectation
-  held_payload: NonEmptyStr
-  retention: CasSlotRetention
+  root: std.types.NonEmptyStr
+  slot_key: std.types.NonEmptyStr
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef
+  expected: std.durable_compare_and_set.CasExpectation
+  held_payload: std.types.NonEmptyStr
+  retention: gunbc.durable_cas_file_store.CasSlotRetention
 }
 
 type FileHoldAcquirePreparation
   = FileHoldAcquirePlanned { plan: FileHoldAcquirePlan }
-  | FileHoldAcquireNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldAcquireRefusal }
+  | FileHoldAcquireNotEligible { slot_key: std.types.NonEmptyStr, refusal: std.durable_exclusive_hold.DurableHoldAcquireRefusal }
 
-// The live read and the protocol's judgement of it. Only an absent or a free
-// slot yields a plan; the expectation on the plan is derived from what was read.
 fn file_hold_acquire_prepare_retained(
-  root: NonEmptyStr,
-  slot_key: NonEmptyStr,
-  requested_owner: DurableHoldOwnerRef,
-  retention: CasSlotRetention,
+  root: std.types.NonEmptyStr,
+  slot_key: std.types.NonEmptyStr,
+  requested_owner: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  retention: gunbc.durable_cas_file_store.CasSlotRetention,
 ) -> FileHoldAcquirePreparation
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_prepare"),
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_retained"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_prepare"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_retained"),
   ]
 {
-  match durable_hold_acquire_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention)) {
-    HoldAcquireRefused { refusal: r } => FileHoldAcquireNotEligible { slot_key: slot_key, refusal: r }
-    HoldAcquireEligible { expected: e } =>
+  match std.durable_exclusive_hold.durable_hold_acquire_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention)) {
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: r } => FileHoldAcquireNotEligible { slot_key: slot_key, refusal: r }
+    std.durable_exclusive_hold.HoldAcquireEligible { expected: e } =>
       FileHoldAcquirePlanned {
         plan: FileHoldAcquirePlan {
           root: root,
           slot_key: slot_key,
           owner: requested_owner,
           expected: e,
-          held_payload: hold_slot_payload(state: DurableHoldHeld { owner: requested_owner }),
+          held_payload: hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldHeld { owner: requested_owner }),
           retention: retention,
         },
       }
   }
 }
 
-fn file_hold_acquire_prepare(root: NonEmptyStr, slot_key: NonEmptyStr, requested_owner: DurableHoldOwnerRef) -> FileHoldAcquirePreparation {
-  file_hold_acquire_prepare_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: KeepAllGenerations)
+fn file_hold_acquire_prepare(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr, requested_owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> FileHoldAcquirePreparation {
+  file_hold_acquire_prepare_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: gunbc.durable_cas_file_store.KeepAllGenerations)
 }
 
-// THE GENERATION THIS PLAN'S COMMIT LANDS ON, read off the expectation the live read derived.
-// A commit either lands exactly here or does not land (the store refuses any other generation), so
-// a consumer that must write a fact keyed by the landing generation INTO the same payload can name
-// it before the write rather than after it. That is what makes the write one transition instead of
-// a hold followed by a second record a crash could separate from it.
-fn file_hold_acquire_plan_landing(plan: FileHoldAcquirePlan) -> CasGenerationSuccessor {
+fn file_hold_acquire_plan_landing(plan: FileHoldAcquirePlan) -> std.durable_compare_and_set.CasGenerationSuccessor {
   match plan.expected {
-    ExpectSlotAbsent => CasSuccessorGeneration { generation: cas_generation_first() }
-    ExpectSlotGeneration { generation: g } => cas_generation_successor(g: g)
+    std.durable_compare_and_set.ExpectSlotAbsent => std.durable_compare_and_set.CasSuccessorGeneration { generation: std.durable_compare_and_set.cas_generation_first() }
+    std.durable_compare_and_set.ExpectSlotGeneration { generation: g } => std.durable_compare_and_set.cas_generation_successor(g: g)
   }
 }
 
-// THE SAME PLAN UNDER ANOTHER OWNER. The expectation is kept -- it is still the one the live read
-// derived, so occupancy is judged exactly as before and no caller-supplied generation enters -- and
-// the payload is re-derived from the new owner by this module's own codec. Confined to the one
-// consumer whose owner depends on the landing generation.
-fn file_hold_acquire_plan_for_owner(plan: FileHoldAcquirePlan, owner: DurableHoldOwnerRef) -> FileHoldAcquirePlan
-  admit_callers: [decl_ref(module_path: "gunbc.fabric.fabric_cell_grant", decl_name: "grant_selected_cell_under_exclusion")]
+fn file_hold_acquire_plan_for_owner(plan: FileHoldAcquirePlan, owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> FileHoldAcquirePlan
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_cell_grant", decl_name: "grant_selected_cell_under_exclusion")]
 {
   FileHoldAcquirePlan {
     root: plan.root,
     slot_key: plan.slot_key,
     owner: owner,
     expected: plan.expected,
-    held_payload: hold_slot_payload(state: DurableHoldHeld { owner: owner }),
+    held_payload: hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldHeld { owner: owner }),
     retention: plan.retention,
   }
 }
 
-// EVERY WAY AN ACQUIRE ENDS, TYPED AND SEPARATE, because the remedies differ.
-// Occupied is the protocol's answer and retrying will not change it until the
-// holder releases; Lost is a race after this caller's own read and the remedy
-// is to re-observe; StoreUnavailable says nothing about the slot; an
-// undecodable slot needs an operator; an unaddressable key is the caller's
-// defect. Collapsing store refusal into a lost race is the class rostered as
-// store_refusal_reported_as_contention, and it is kept apart here by
-// construction of the outcome, not by a comment.
 type FileHoldAcquireOutcome
-  = FileHoldAcquired { slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, generation: CasGeneration }
-  | FileHoldOccupied { slot_key: NonEmptyStr, holder: DurableHoldOwnerRef, generation: CasGeneration }
-  | FileHoldAcquireLost { slot_key: NonEmptyStr }
-  | FileHoldAcquireStoreUnavailable { slot_key: NonEmptyStr, cause: CasStoreFailure }
-  | FileHoldSlotUndecodable { slot_key: NonEmptyStr, generation: CasGeneration, detail: NonEmptyStr }
-  | FileHoldKeyNotSlotAddressable { slot_key: NonEmptyStr }
+  = FileHoldAcquired { slot_key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef, generation: std.durable_compare_and_set.CasGeneration, acquisition_fence: std.durable_fence.Fence }
+  | FileHoldOccupied { slot_key: std.types.NonEmptyStr, holder: std.durable_exclusive_hold.DurableHoldOwnerRef, generation: std.durable_compare_and_set.CasGeneration }
+  | FileHoldAcquireLost { slot_key: std.types.NonEmptyStr }
+  | FileHoldAcquireStoreUnavailable { slot_key: std.types.NonEmptyStr, cause: std.durable_compare_and_set.CasStoreFailure }
+  | FileHoldSlotUndecodable { slot_key: std.types.NonEmptyStr, generation: std.durable_compare_and_set.CasGeneration, detail: std.types.NonEmptyStr }
+  | FileHoldKeyNotSlotAddressable { slot_key: std.types.NonEmptyStr }
 
-// admit_cas_attempt_for_derived_payload rather than admit_cas_attempt: the
-// payload on the plan was derived from the state by this module, so there is no
-// caller digest that could legitimately disagree, and the only refusal that
-// remains reachable is a key that does not address a slot.
 fn file_hold_acquire_commit(plan: FileHoldAcquirePlan) -> FileHoldAcquireOutcome {
-  match admit_cas_attempt_for_derived_payload(key: plan.slot_key, expected: plan.expected, proposed: plan.held_payload) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => FileHoldKeyNotSlotAddressable { slot_key: plan.slot_key }
-    DerivedPayloadAdmitted { verified: v } =>
-      match file_compare_and_set_retained(root: plan.root, publication: DefaultAccessCreateOnly, retention: plan.retention, verified: v).outcome {
-        CasCommitted { committed: c } =>
-          FileHoldAcquired { slot_key: plan.slot_key, owner: plan.owner, generation: c.generation }
-        CasPreconditionFailed { expected: _, observed: _ } => FileHoldAcquireLost { slot_key: plan.slot_key }
-        CasStoreRefused { cause: c } => FileHoldAcquireStoreUnavailable { slot_key: plan.slot_key, cause: c }
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: plan.slot_key, expected: plan.expected, proposed: plan.held_payload) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => FileHoldKeyNotSlotAddressable { slot_key: plan.slot_key }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.file_compare_and_set_retained(root: plan.root, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, retention: plan.retention, verified: v).outcome {
+        std.durable_compare_and_set.CasCommitted { committed: c } =>
+          FileHoldAcquired {
+            slot_key: plan.slot_key,
+            owner: plan.owner,
+            generation: c.generation,
+            acquisition_fence: std.durable_exclusive_hold.hold_fence_of(hold: file_hold_ref(root: plan.root, slot_key: plan.slot_key), generation: c.generation),
+          }
+        std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => FileHoldAcquireLost { slot_key: plan.slot_key }
+        std.durable_compare_and_set.CasStoreRefused { cause: c } => FileHoldAcquireStoreUnavailable { slot_key: plan.slot_key, cause: c }
       }
   }
 }
 
-// THE PRODUCTION ACQUIRE: prepare, then commit, in one call. It takes no
-// CasExpectation and no observation: it reads the slot, admits only absent or
-// free, derives the expectation from that read, and writes. A caller cannot
-// present a generation, so it cannot overwrite a hold whose generation it
-// happens to know.
 fn file_hold_acquire_retained(
-  root: NonEmptyStr,
-  slot_key: NonEmptyStr,
-  requested_owner: DurableHoldOwnerRef,
-  retention: CasSlotRetention,
+  root: std.types.NonEmptyStr,
+  slot_key: std.types.NonEmptyStr,
+  requested_owner: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  retention: gunbc.durable_cas_file_store.CasSlotRetention,
 ) -> FileHoldAcquireOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire"),
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_windowed"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_acquire_windowed"),
   ]
 {
   match file_hold_acquire_prepare_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: retention) {
     FileHoldAcquirePlanned { plan: p } => file_hold_acquire_commit(plan: p)
     FileHoldAcquireNotEligible { slot_key: _, refusal: r } =>
       match r {
-        HoldAcquireOccupied { generation: g, holder: h } =>
+        std.durable_exclusive_hold.HoldAcquireOccupied { generation: g, holder: h } =>
           FileHoldOccupied { slot_key: slot_key, holder: h, generation: g }
-        HoldAcquireSlotUndecodable { generation: g, detail: d } =>
+        std.durable_exclusive_hold.HoldAcquireSlotUndecodable { generation: g, detail: d } =>
           FileHoldSlotUndecodable { slot_key: slot_key, generation: g, detail: d }
-        HoldAcquireObservationUnavailable { cause: c } =>
-          FileHoldAcquireStoreUnavailable { slot_key: slot_key, cause: CasSlotObservationRefused { cause: c } }
+        std.durable_exclusive_hold.HoldAcquireObservationUnavailable { cause: c } =>
+          FileHoldAcquireStoreUnavailable { slot_key: slot_key, cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: c } }
       }
   }
 }
 
-fn file_hold_acquire(root: NonEmptyStr, slot_key: NonEmptyStr, requested_owner: DurableHoldOwnerRef) -> FileHoldAcquireOutcome {
-  file_hold_acquire_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: KeepAllGenerations)
+fn file_hold_acquire(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr, requested_owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> FileHoldAcquireOutcome {
+  file_hold_acquire_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: gunbc.durable_cas_file_store.KeepAllGenerations)
 }
 
-fn file_hold_acquire_windowed(root: NonEmptyStr, slot_key: NonEmptyStr, requested_owner: DurableHoldOwnerRef, window: CasGenerationWindow) -> FileHoldAcquireOutcome
+fn file_hold_acquire_windowed(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr, requested_owner: std.durable_exclusive_hold.DurableHoldOwnerRef, window: gunbc.durable_cas_file_store.CasGenerationWindow) -> FileHoldAcquireOutcome
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_settled"),
-    decl_ref(module_path: "test.claim.materialization_store_local_wet_witness", decl_name: "a_hold_left_by_a_dead_writer_is_recovered_by_observation_by_real_execution"),
-    decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_hold_try"),
-    decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_apply_hold_try"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_settled"),
+    std.decl_ref.decl_ref(module_path: "test.claim.materialization_store_local_wet_witness", decl_name: "a_hold_left_by_a_dead_writer_is_recovered_by_observation_by_real_execution"),
+    std.decl_ref.decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_hold_try"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_apply_hold_try"),
   ]
 {
-  file_hold_acquire_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: KeepGenerationWindow { window: window })
+  file_hold_acquire_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: gunbc.durable_cas_file_store.KeepGenerationWindow { window: window })
 }
 
-// RELEASE IS ASSESS-THEN-COMMIT, NOT ONE INDIVISIBLE FREE, because a consumer
-// has settlement to do between the two: the fabric releases or settles money
-// and frees the cell only if the ledger advanced. So the assessment produces a
-// PLAN and the commit consumes it. The plan is minted here and nowhere else --
-// sole_constructor -- so a caller cannot author "release generation 7 for
-// owner A" from its own bookkeeping; every field is copied from the live read
-// the assessment itself performs.
 type FileHoldReleasePlan sole_constructor {
-  root: NonEmptyStr
-  slot_key: NonEmptyStr
-  owner: DurableHoldOwnerRef
-  generation: CasGeneration
-  free_payload: NonEmptyStr
-  retention: CasSlotRetention
+  root: std.types.NonEmptyStr
+  slot_key: std.types.NonEmptyStr
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef
+  generation: std.durable_compare_and_set.CasGeneration
+  free_payload: std.types.NonEmptyStr
+  retention: gunbc.durable_cas_file_store.CasSlotRetention
 }
 
 type FileHoldReleaseAssessment
   = FileHoldReleasePlanned { plan: FileHoldReleasePlan }
-  | FileHoldReleaseNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldReleaseRefusal }
+  | FileHoldReleaseNotEligible { slot_key: std.types.NonEmptyStr, refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal }
 
 type FileHoldWindowedReleaseAssessment
   = FileHoldWindowedReleasePlanned { plan: FileHoldReleasePlan }
-  | FileHoldWindowedReleaseNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldReleaseRefusal }
-  | FileHoldWindowedReleaseNamedHeadMoved { slot_key: NonEmptyStr, named: CasGeneration }
+  | FileHoldWindowedReleaseNotEligible { slot_key: std.types.NonEmptyStr, refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal }
+  | FileHoldWindowedReleaseNamedHeadMoved { slot_key: std.types.NonEmptyStr, named: std.durable_compare_and_set.CasGeneration }
 
-// THE ONLY MINT OF A RELEASE PLAN READS THE SLOT ITSELF. There is deliberately
-// no variant over a supplied observation: a synthetic "held by A at N" handed to
-// such a mint would produce a plan that frees a real hold of B's at N, and the
-// plan being sole_constructor would then protect nothing. Every field on the
-// plan is copied from this live read.
 fn file_hold_release_assess_retained(
-  root: NonEmptyStr,
-  slot_key: NonEmptyStr,
-  owner: DurableHoldOwnerRef,
-  acquired_generation: CasGeneration,
-  released_by: DurableHoldReleaseRef,
-  retention: CasSlotRetention,
+  root: std.types.NonEmptyStr,
+  slot_key: std.types.NonEmptyStr,
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  presented: std.durable_fence.Fence,
+  released_by: std.durable_exclusive_hold.DurableHoldReleaseRef,
+  retention: gunbc.durable_cas_file_store.CasSlotRetention,
 ) -> FileHoldReleaseAssessment
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_release_assess"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_release_assess"),
   ]
 {
-  match durable_hold_release_assess(
+  match std.durable_exclusive_hold.durable_hold_release_assess(
     observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention),
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     owner: owner,
-    acquired_generation: acquired_generation,
+    presented: presented,
   ) {
-    HoldReleaseRefused { refusal: r } => FileHoldReleaseNotEligible { slot_key: slot_key, refusal: r }
-    HoldReleaseEligible { generation: g } =>
+    std.durable_exclusive_hold.HoldReleaseRefused { refusal: r } => FileHoldReleaseNotEligible { slot_key: slot_key, refusal: r }
+    std.durable_exclusive_hold.HoldReleaseEligible { generation: g } =>
       FileHoldReleasePlanned {
         plan: FileHoldReleasePlan {
           root: root,
           slot_key: slot_key,
           owner: owner,
           generation: g,
-          free_payload: hold_slot_payload(state: DurableHoldFree { released_by: released_by }),
+          free_payload: hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldFree { released_by: released_by }),
           retention: retention,
         },
       }
   }
 }
 
-fn file_hold_release_assess(root: NonEmptyStr, slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, acquired_generation: CasGeneration, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
-  file_hold_release_assess_retained(root: root, slot_key: slot_key, owner: owner, acquired_generation: acquired_generation, released_by: released_by, retention: KeepAllGenerations)
+fn file_hold_release_assess(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef, presented: std.durable_fence.Fence, released_by: std.durable_exclusive_hold.DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
+  file_hold_release_assess_retained(root: root, slot_key: slot_key, owner: owner, presented: presented, released_by: released_by, retention: gunbc.durable_cas_file_store.KeepAllGenerations)
 }
 
-fn file_hold_release_assess_windowed_at(root: NonEmptyStr, slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, acquired_generation: CasGeneration, released_by: DurableHoldReleaseRef, window: CasGenerationWindow) -> FileHoldWindowedReleaseAssessment
+fn file_hold_release_assess_windowed_at(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef, presented: std.durable_fence.Fence, released_by: std.durable_exclusive_hold.DurableHoldReleaseRef, window: gunbc.durable_cas_file_store.CasGenerationWindow) -> FileHoldWindowedReleaseAssessment
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_release_family_hold"),
-    decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_lock_release"),
-    decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_apply_hold_release"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_release_family_hold"),
+    std.decl_ref.decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_lock_release"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_apply_hold_release"),
   ]
 {
   match windowed_hold_release_from_verify(
-    verify: cas_verify_named_window_head(root: root, key: slot_key, generation: acquired_generation),
+    verify: gunbc.durable_cas_file_store.cas_verify_named_window_head(root: root, key: slot_key, generation: presented.generation),
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     owner: owner,
-    acquired_generation: acquired_generation,
+    presented: presented,
   ) {
     WindowedHoldReleaseNamedHeadMoved { named: n } =>
       FileHoldWindowedReleaseNamedHeadMoved { slot_key: slot_key, named: n }
     WindowedHoldReleaseProtocol { assessment: a } =>
       match a {
-        HoldReleaseRefused { refusal: r } => FileHoldWindowedReleaseNotEligible { slot_key: slot_key, refusal: r }
-        HoldReleaseEligible { generation: g } =>
+        std.durable_exclusive_hold.HoldReleaseRefused { refusal: r } => FileHoldWindowedReleaseNotEligible { slot_key: slot_key, refusal: r }
+        std.durable_exclusive_hold.HoldReleaseEligible { generation: g } =>
           FileHoldWindowedReleasePlanned {
             plan: FileHoldReleasePlan {
               root: root,
               slot_key: slot_key,
               owner: owner,
               generation: g,
-              free_payload: hold_slot_payload(state: DurableHoldFree { released_by: released_by }),
-              retention: KeepGenerationWindow { window: window },
+              free_payload: hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldFree { released_by: released_by }),
+              retention: gunbc.durable_cas_file_store.KeepGenerationWindow { window: window },
             },
           }
       }
   }
 }
 
-// The commit still tells a lost race from an unavailable store. A release
-// assessed at generation N and committed after the slot moved is
-// FileHoldReleaseLost -- the hold this plan described no longer exists -- and
-// a caller that has already settled against the plan needs to know that its
-// settlement and the slot have come apart, which a store fault would not tell it.
 type FileHoldReleaseOutcome
-  = FileHoldReleased { slot_key: NonEmptyStr, generation: CasGeneration }
-  | FileHoldReleaseLost { slot_key: NonEmptyStr }
-  | FileHoldReleaseStoreUnavailable { slot_key: NonEmptyStr, cause: CasStoreFailure }
-  | FileHoldReleaseKeyNotSlotAddressable { slot_key: NonEmptyStr }
+  = FileHoldReleased { slot_key: std.types.NonEmptyStr, generation: std.durable_compare_and_set.CasGeneration }
+  | FileHoldReleaseLost { slot_key: std.types.NonEmptyStr }
+  | FileHoldReleaseStoreUnavailable { slot_key: std.types.NonEmptyStr, cause: std.durable_compare_and_set.CasStoreFailure }
+  | FileHoldReleaseKeyNotSlotAddressable { slot_key: std.types.NonEmptyStr }
 
 fn file_hold_release_commit(plan: FileHoldReleasePlan) -> FileHoldReleaseOutcome {
-  match admit_cas_attempt_for_derived_payload(
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
     key: plan.slot_key,
-    expected: ExpectSlotGeneration { generation: plan.generation },
+    expected: (std.durable_compare_and_set.ExpectSlotGeneration { generation: plan.generation }),
     proposed: plan.free_payload,
   ) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => FileHoldReleaseKeyNotSlotAddressable { slot_key: plan.slot_key }
-    DerivedPayloadAdmitted { verified: v } =>
-      match file_compare_and_set_retained(root: plan.root, publication: DefaultAccessCreateOnly, retention: plan.retention, verified: v).outcome {
-        CasCommitted { committed: c } => FileHoldReleased { slot_key: plan.slot_key, generation: c.generation }
-        CasPreconditionFailed { expected: _, observed: _ } => FileHoldReleaseLost { slot_key: plan.slot_key }
-        CasStoreRefused { cause: c } => FileHoldReleaseStoreUnavailable { slot_key: plan.slot_key, cause: c }
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => FileHoldReleaseKeyNotSlotAddressable { slot_key: plan.slot_key }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.file_compare_and_set_retained(root: plan.root, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, retention: plan.retention, verified: v).outcome {
+        std.durable_compare_and_set.CasCommitted { committed: c } => FileHoldReleased { slot_key: plan.slot_key, generation: c.generation }
+        std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => FileHoldReleaseLost { slot_key: plan.slot_key }
+        std.durable_compare_and_set.CasStoreRefused { cause: c } => FileHoldReleaseStoreUnavailable { slot_key: plan.slot_key, cause: c }
       }
   }
 }
 
-// RECOVERING A DEAD HOLDER'S HOLD FREES IT THROUGH THE SAME PLAN AND COMMIT AS A RELEASE: the write
-// is identical -- held at N becomes free at N+1 -- and only the eligibility differs (the holder was
-// observed dead rather than presenting itself). So the plan is minted here from THIS live read, bound
-// to the report's holder and generation, and committed by file_hold_release_commit, which still tells
-// a slot that moved after this read (Lost) from a store fault. The released_by carries the dead holder
-// and the evidence, so the freed slot says why it was freed.
-//
-// The report is a verdict about the world that only the observing consumer can take, so this mint
-// admits its callers by name: a caller that could hand it an authored HolderObservedDead would be the
-// forged-release path the release plan's sole_constructor exists to close.
 type FileHoldRecoveryAssessment
-  = FileHoldRecoveryPlanned { plan: FileHoldReleasePlan, dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | FileHoldRecoveryNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldRecoveryRefusal }
+  = FileHoldRecoveryPlanned { plan: FileHoldReleasePlan, dead_holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | FileHoldRecoveryNotEligible { slot_key: std.types.NonEmptyStr, refusal: std.durable_exclusive_hold.DurableHoldRecoveryRefusal }
 
 type FileHoldWindowedRecoveryAssessment
-  = FileHoldWindowedRecoveryPlanned { plan: FileHoldReleasePlan, dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | FileHoldWindowedRecoveryNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldRecoveryRefusal }
-  | FileHoldWindowedRecoveryNamedHeadMoved { slot_key: NonEmptyStr, named: CasGeneration }
+  = FileHoldWindowedRecoveryPlanned { plan: FileHoldReleasePlan, dead_holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | FileHoldWindowedRecoveryNotEligible { slot_key: std.types.NonEmptyStr, refusal: std.durable_exclusive_hold.DurableHoldRecoveryRefusal }
+  | FileHoldWindowedRecoveryNamedHeadMoved { slot_key: std.types.NonEmptyStr, named: std.durable_compare_and_set.CasGeneration }
 
 fn file_hold_recovery_assess_retained(
-  root: NonEmptyStr,
-  slot_key: NonEmptyStr,
-  report: DurableHoldHolderReport,
-  released_by: DurableHoldReleaseRef,
-  retention: CasSlotRetention,
+  root: std.types.NonEmptyStr,
+  slot_key: std.types.NonEmptyStr,
+  report: std.durable_exclusive_hold.DurableHoldHolderReport,
+  released_by: std.durable_exclusive_hold.DurableHoldReleaseRef,
+  retention: gunbc.durable_cas_file_store.CasSlotRetention,
 ) -> FileHoldRecoveryAssessment
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess"),
   ]
 {
-  match durable_hold_recovery_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention), report: report) {
-    HoldRecoveryRefused { refusal: r } => FileHoldRecoveryNotEligible { slot_key: slot_key, refusal: r }
-    HoldRecoveryEligible { generation: g, dead_holder: h, evidence: e } =>
+  match std.durable_exclusive_hold.durable_hold_recovery_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention), hold: file_hold_ref(root: root, slot_key: slot_key), report: report) {
+    std.durable_exclusive_hold.HoldRecoveryRefused { refusal: r } => FileHoldRecoveryNotEligible { slot_key: slot_key, refusal: r }
+    std.durable_exclusive_hold.HoldRecoveryEligible { generation: g, dead_holder: h, evidence: e } =>
       FileHoldRecoveryPlanned {
         plan: FileHoldReleasePlan {
           root: root,
           slot_key: slot_key,
           owner: h,
           generation: g,
-          free_payload: hold_slot_payload(state: DurableHoldFree { released_by: released_by }),
+          free_payload: hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldFree { released_by: released_by }),
           retention: retention,
         },
         dead_holder: h,
@@ -560,76 +406,40 @@ fn file_hold_recovery_assess_retained(
   }
 }
 
-fn file_hold_recovery_assess(root: NonEmptyStr, slot_key: NonEmptyStr, report: DurableHoldHolderReport, released_by: DurableHoldReleaseRef) -> FileHoldRecoveryAssessment
+fn file_hold_recovery_assess(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr, report: std.durable_exclusive_hold.DurableHoldHolderReport, released_by: std.durable_exclusive_hold.DurableHoldReleaseRef) -> FileHoldRecoveryAssessment
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_recover_dead_holder"),
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recover_dead_holder"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_recover_dead_holder"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recover_dead_holder"),
   ]
 {
-  file_hold_recovery_assess_retained(root: root, slot_key: slot_key, report: report, released_by: released_by, retention: KeepAllGenerations)
+  file_hold_recovery_assess_retained(root: root, slot_key: slot_key, report: report, released_by: released_by, retention: gunbc.durable_cas_file_store.KeepAllGenerations)
 }
 
-// THE ONE DEAD-HOLDER RECOVERY, written once for every root. A consumer that found its slot
-// occupied owes three things and no more: observe WHO holds it, prove THAT holder dead, and take
-// the slot with a release naming who did the proving. Only the first differs between roots -- a
-// managed host unit names a systemd unit, the fleet printer controller names an authorization plus
-// a process -- so it arrives as a function and the other two steps stay HERE, where the report
-// mint, the eligibility check and the CAS commit each already have their own admission. This is
-// the arm the two earlier consumers each hand-carried and a third root skipped: a root that never
-// admitted the recovery ends in a slot nothing can release.
-//
-// Refusing typed is the point. A holder observed LIVE is refused as live and an unobservable one as
-// unobservable, because the thing that makes recovery sound -- a death someone actually saw -- is
-// exactly what neither of those two arms has. A caller cannot pass a dead-looking verdict in as
-// data: report lives in std.durable_exclusive_hold's closed set, and DurableHoldHolderReport has
-// no declaration outside the mint.
-// Each arm says why the slot is STILL held, in one of the store's own words, so a consumer maps its
-// typed refusal without re-telling the story: a live holder means wait, an unobservable one means go
-// look, a lost commit means the slot moved under us and a retry must re-observe from scratch.
 type FileHoldDeadHolderRecovery
-  = FileHoldDeadHolderRecovered { dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | FileHoldDeadHolderHolderLive { holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | FileHoldDeadHolderHolderUnobservable { holder: DurableHoldOwnerRef, cause: NonEmptyStr }
-  | FileHoldDeadHolderNotEligible { refusal: DurableHoldRecoveryRefusal }
+  = FileHoldDeadHolderRecovered { dead_holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | FileHoldDeadHolderHolderLive { holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | FileHoldDeadHolderHolderUnobservable { holder: std.durable_exclusive_hold.DurableHoldOwnerRef, cause: std.types.NonEmptyStr }
+  | FileHoldDeadHolderNotEligible { refusal: std.durable_exclusive_hold.DurableHoldRecoveryRefusal }
   | FileHoldDeadHolderReleaseLost
-  // THE CAUSE IS THE FAILURE THE STORE REPORTED, NOT A RENDERING OF IT. Declared NonEmptyStr while its only
-  // producer -- the FileHoldReleaseStoreUnavailable arm of
-  // #gunbc.durable_exclusive_hold_file_store::file_hold_recover_dead_holder, which forwards that
-  // variant's cause verbatim out of #gunbc.durable_exclusive_hold_file_store::FileHoldReleaseOutcome --
-  // hands it a #std.durable_compare_and_set::CasStoreFailure, and its only reader
-  // (#gunbc.host.managed_host_unit_hold::unit_hold_recover_dead_holder, on
-  // #gunbc.durable_exclusive_hold_file_store::FileHoldDeadHolderRecovery) discards the field -- so the
-  // scalar spelling was never a claim anyone honoured, only a declaration no value inhabited. The sibling
-  // propagations of the same failure already declare the carrier:
-  // #extdeps.realization.materialization_store_local::LocalStoreHoldStoreUnavailable and
-  // #extdeps.realization.materialization_store_local::LocalStoreHoldReleaseStoreUnavailable. Rendering
-  // it is a reader's business, and the one rendering is std.durable_compare_and_set cas_store_failure_detail.
-  | FileHoldDeadHolderReleaseStoreUnavailable { cause: CasStoreFailure }
+  | FileHoldDeadHolderReleaseStoreUnavailable { cause: std.durable_compare_and_set.CasStoreFailure }
   | FileHoldDeadHolderReleaseKeyNotAddressable
 
 fn file_hold_recover_dead_holder(
-  root: NonEmptyStr,
-  slot_key: NonEmptyStr,
-  holder: DurableHoldOwnerRef,
-  generation: CasGeneration,
-  released_by: DurableHoldReleaseRef,
-  live_owner: fn(DurableHoldOwnerRef) -> DurableHoldHolderLiveness,
+  root: std.types.NonEmptyStr,
+  slot_key: std.types.NonEmptyStr,
+  holder: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  generation: std.durable_compare_and_set.CasGeneration,
+  released_by: std.durable_exclusive_hold.DurableHoldReleaseRef,
+  live_owner: fn(std.durable_exclusive_hold.DurableHoldOwnerRef) -> std.durable_exclusive_hold.DurableHoldHolderLiveness,
 ) -> FileHoldDeadHolderRecovery
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_recover_dead_holder"),
-    // THE ARRIVAL ROOT ADMITS ITSELF HERE, AND THAT IS THE WHOLE OF THE ADMISSION: an arrival that finds
-    // its slot occupied reaches the ONE dead-holder recovery through the model, so a run that died holding
-    // it is recovered by the next arrival rather than stranded forever -- with the release naming who did
-    // the proving, on the durable ledger. See
-    // gunbc.machine_intake.arrival_interlock::arrival_archive_slot_recover_dead_holder for what it
-    // observes (a holder that names a workflow run, whose status arrived through the declared GET, in a
-    // file this root did not write) and for what each refusal says.
-    decl_ref(module_path: "gunbc.machine_intake.arrival_interlock", decl_name: "arrival_archive_slot_recover_dead_holder"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_recover_dead_holder"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_interlock", decl_name: "arrival_archive_slot_recover_dead_holder"),
   ]
 {
   match live_owner(holder) {
-    HolderObservedDead { evidence: e } =>
-      match file_hold_recovery_assess(root: root, slot_key: slot_key, report: DurableHoldHolderReport { holder: holder, generation: generation, liveness: HolderObservedDead { evidence: e } }, released_by: released_by) {
+    std.durable_exclusive_hold.HolderObservedDead { evidence: e } =>
+      match file_hold_recovery_assess(root: root, slot_key: slot_key, report: (std.durable_exclusive_hold.DurableHoldHolderReport { hold: file_hold_ref(root: root, slot_key: slot_key), holder: holder, generation: generation, liveness: (std.durable_exclusive_hold.HolderObservedDead { evidence: e }) }), released_by: released_by) {
         FileHoldRecoveryPlanned { plan: p, dead_holder: d, evidence: ev } =>
           match file_hold_release_commit(plan: p) {
             FileHoldReleased { slot_key: _, generation: _ } => FileHoldDeadHolderRecovered { dead_holder: d, evidence: ev }
@@ -639,35 +449,36 @@ fn file_hold_recover_dead_holder(
           }
         FileHoldRecoveryNotEligible { slot_key: _, refusal: r } => FileHoldDeadHolderNotEligible { refusal: r }
       }
-    HolderObservedLive { evidence: e } => FileHoldDeadHolderHolderLive { holder: holder, evidence: e }
-    HolderLivenessUnobservable { cause: c } => FileHoldDeadHolderHolderUnobservable { holder: holder, cause: c }
+    std.durable_exclusive_hold.HolderObservedLive { evidence: e } => FileHoldDeadHolderHolderLive { holder: holder, evidence: e }
+    std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c } => FileHoldDeadHolderHolderUnobservable { holder: holder, cause: c }
   }
 }
 
-fn file_hold_recovery_assess_windowed(root: NonEmptyStr, slot_key: NonEmptyStr, report: DurableHoldHolderReport, released_by: DurableHoldReleaseRef, window: CasGenerationWindow) -> FileHoldWindowedRecoveryAssessment
+fn file_hold_recovery_assess_windowed(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr, report: std.durable_exclusive_hold.DurableHoldHolderReport, released_by: std.durable_exclusive_hold.DurableHoldReleaseRef, window: gunbc.durable_cas_file_store.CasGenerationWindow) -> FileHoldWindowedRecoveryAssessment
   admit_callers: [
-    decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recover_dead_holder_windowed"),
-    decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_control_moved_report"),
+    std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recover_dead_holder_windowed"),
+    std.decl_ref.decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_control_moved_report"),
   ]
 {
   match windowed_hold_recovery_from_verify(
-    verify: cas_verify_named_window_head(root: root, key: slot_key, generation: report.generation),
+    verify: gunbc.durable_cas_file_store.cas_verify_named_window_head(root: root, key: slot_key, generation: report.generation),
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     report: report,
   ) {
     WindowedHoldRecoveryNamedHeadMoved { named: n } =>
       FileHoldWindowedRecoveryNamedHeadMoved { slot_key: slot_key, named: n }
     WindowedHoldRecoveryProtocol { assessment: a } =>
       match a {
-        HoldRecoveryRefused { refusal: r } => FileHoldWindowedRecoveryNotEligible { slot_key: slot_key, refusal: r }
-        HoldRecoveryEligible { generation: g, dead_holder: h, evidence: e } =>
+        std.durable_exclusive_hold.HoldRecoveryRefused { refusal: r } => FileHoldWindowedRecoveryNotEligible { slot_key: slot_key, refusal: r }
+        std.durable_exclusive_hold.HoldRecoveryEligible { generation: g, dead_holder: h, evidence: e } =>
           FileHoldWindowedRecoveryPlanned {
             plan: FileHoldReleasePlan {
               root: root,
               slot_key: slot_key,
               owner: h,
               generation: g,
-              free_payload: hold_slot_payload(state: DurableHoldFree { released_by: released_by }),
-              retention: KeepGenerationWindow { window: window },
+              free_payload: hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldFree { released_by: released_by }),
+              retention: gunbc.durable_cas_file_store.KeepGenerationWindow { window: window },
             },
             dead_holder: h,
             evidence: e,
@@ -676,44 +487,35 @@ fn file_hold_recovery_assess_windowed(root: NonEmptyStr, slot_key: NonEmptyStr, 
   }
 }
 
-// THE ONE WINDOWED DEAD-HOLDER RECOVERY: file_hold_recover_dead_holder's sequence over a head-only slot. It landed with
-// the third windowed hold consumer (gunbc.fleet.flex_aws_pass, the AWS loop's apply hold), the trigger the two earlier
-// consumers named when each carried this flow as its own leaf (v2.workflow.roster_import_sweep roster_hold_occupied,
-// extdeps.realization.materialization_store_local local_store_hold_occupied), and both now call it. The same three
-// steps as the keep-all form -- observe WHO holds it through the consumer's own liveness function, prove THAT holder
-// dead, free the slot at the generation the refused acquire saw with a release naming who did the proving -- plus the
-// one refusal only a window has: the named head moved between the acquire and the recovery. The release reference is
-// a function of the dead holder and the evidence, because a consumer may record both in the freed slot. The retry
-// acquire is the consumer's: each bounds it, and each maps these outcomes into its own refusals.
 type FileHoldWindowedDeadHolderRecovery
-  = FileHoldWindowedDeadHolderRecovered { dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | FileHoldWindowedDeadHolderHolderLive { holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | FileHoldWindowedDeadHolderHolderUnobservable { holder: DurableHoldOwnerRef, cause: NonEmptyStr }
-  | FileHoldWindowedDeadHolderNotEligible { refusal: DurableHoldRecoveryRefusal }
-  | FileHoldWindowedDeadHolderNamedHeadMoved { named: CasGeneration }
+  = FileHoldWindowedDeadHolderRecovered { dead_holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | FileHoldWindowedDeadHolderHolderLive { holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | FileHoldWindowedDeadHolderHolderUnobservable { holder: std.durable_exclusive_hold.DurableHoldOwnerRef, cause: std.types.NonEmptyStr }
+  | FileHoldWindowedDeadHolderNotEligible { refusal: std.durable_exclusive_hold.DurableHoldRecoveryRefusal }
+  | FileHoldWindowedDeadHolderNamedHeadMoved { named: std.durable_compare_and_set.CasGeneration }
   | FileHoldWindowedDeadHolderReleaseLost
-  | FileHoldWindowedDeadHolderReleaseStoreUnavailable { cause: CasStoreFailure }
+  | FileHoldWindowedDeadHolderReleaseStoreUnavailable { cause: std.durable_compare_and_set.CasStoreFailure }
   | FileHoldWindowedDeadHolderReleaseKeyNotAddressable
 
 fn file_hold_recover_dead_holder_windowed(
-  root: NonEmptyStr,
-  slot_key: NonEmptyStr,
-  holder: DurableHoldOwnerRef,
-  generation: CasGeneration,
-  released_by: fn(DurableHoldOwnerRef, NonEmptyStr) -> DurableHoldReleaseRef,
-  live_owner: fn(DurableHoldOwnerRef) -> DurableHoldHolderLiveness,
-  window: CasGenerationWindow,
+  root: std.types.NonEmptyStr,
+  slot_key: std.types.NonEmptyStr,
+  holder: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  generation: std.durable_compare_and_set.CasGeneration,
+  released_by: fn(std.durable_exclusive_hold.DurableHoldOwnerRef, std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldReleaseRef,
+  live_owner: fn(std.durable_exclusive_hold.DurableHoldOwnerRef) -> std.durable_exclusive_hold.DurableHoldHolderLiveness,
+  window: gunbc.durable_cas_file_store.CasGenerationWindow,
 ) -> FileHoldWindowedDeadHolderRecovery
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_hold_occupied"),
-    decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_hold_occupied"),
-    decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_apply_hold_occupied"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_hold_occupied"),
+    std.decl_ref.decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_hold_occupied"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_apply_hold_occupied"),
   ]
 {
   let liveness = live_owner(holder)
   match liveness {
-    HolderObservedDead { evidence: e } =>
-      match file_hold_recovery_assess_windowed(root: root, slot_key: slot_key, report: DurableHoldHolderReport { holder: holder, generation: generation, liveness: liveness }, released_by: released_by(holder, e), window: window) {
+    std.durable_exclusive_hold.HolderObservedDead { evidence: e } =>
+      match file_hold_recovery_assess_windowed(root: root, slot_key: slot_key, report: (std.durable_exclusive_hold.DurableHoldHolderReport { hold: file_hold_ref(root: root, slot_key: slot_key), holder: holder, generation: generation, liveness: liveness }), released_by: released_by(holder, e), window: window) {
         FileHoldWindowedRecoveryNotEligible { slot_key: _, refusal: r } => FileHoldWindowedDeadHolderNotEligible { refusal: r }
         FileHoldWindowedRecoveryNamedHeadMoved { slot_key: _, named: n } => FileHoldWindowedDeadHolderNamedHeadMoved { named: n }
         FileHoldWindowedRecoveryPlanned { plan: pl, dead_holder: d, evidence: ev } =>
@@ -724,63 +526,40 @@ fn file_hold_recover_dead_holder_windowed(
             FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => FileHoldWindowedDeadHolderReleaseKeyNotAddressable
           }
       }
-    HolderObservedLive { evidence: e } => FileHoldWindowedDeadHolderHolderLive { holder: holder, evidence: e }
-    HolderLivenessUnobservable { cause: c } => FileHoldWindowedDeadHolderHolderUnobservable { holder: holder, cause: c }
+    std.durable_exclusive_hold.HolderObservedLive { evidence: e } => FileHoldWindowedDeadHolderHolderLive { holder: holder, evidence: e }
+    std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c } => FileHoldWindowedDeadHolderHolderUnobservable { holder: holder, cause: c }
   }
 }
 
-// A NON-HOLDER RELEASE FREES THROUGH THE SAME PLAN AND COMMIT AS A RELEASE AND A RECOVERY. The write is
-// identical -- held at N becomes free at N+1, compare-and-set on the generation THIS live read observed --
-// and only the eligibility differs: the protected section was observed complete, or an operator
-// authorized it. So the plan is minted here from this module's own read, bound to the subject the
-// evidence or the grant names, and committed by file_hold_release_commit, which still tells a slot that
-// moved after this read (Lost) from a store fault. The released_by is the consumer's, as on recovery.
-//
-// The evidence is a verdict about the world that only the observing consumer can take, so this mint
-// admits its callers by name, as recovery's does: a caller free to hand it an authored
-// SectionObservedComplete would be the forged-release path the plan's sole_constructor exists to close.
-// THE ROSTER IS FROZEN (ruling stern-ram-763, 2026-10-25): it landed with gunb-ai/gunbc#15061 although
-// the operator rejected caller rosters as architecture, and it is not deleted, because the function is
-// generic in Observation and its caller chooses that type, so no seal on any one consumer's observation
-// replaces it. No member is added. The class, its trigger and this roster's place on the
-// allowlist-cleanup list are gunbc.recurring_failure_mode
-// a_generic_release_assess_accepts_evidence_its_caller_authored. Keep-all only: no windowed consumer exists.
-// A FILE HOLD'S IDENTITY IS ITS STORE AND ITS SLOT, joined the way this store joins them on disk. The key
-// is slot-addressable only without a "/" (gunbc.durable_cas_file_store cas_key_is_slot_addressable), so
-// the join splits uniquely at its last separator and two distinct (root, key) pairs never mint one ref.
-// It is the only mint of a DurableHoldRef for a file hold, used both by a caller naming the hold it
-// wants released and by the assessment naming the slot it read, so the two agree exactly when they
-// name the same store and slot. Spelling the same store two ways (a trailing separator, a relative
-// root) mints two refs and refuses as another hold: fail-closed, never a cross-slot release.
-fn file_hold_ref(root: NonEmptyStr, slot_key: NonEmptyStr) -> DurableHoldRef {
-  concat(concat(root as String, "/"), slot_key as String) as DurableHoldRef
+fn file_hold_ref(root: std.types.NonEmptyStr, slot_key: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldRef {
+  concat(concat(root as String, "/"), slot_key as String) as std.durable_exclusive_hold.DurableHoldRef
 }
 
 type FileHoldNonHolderReleaseAssessment<Observation>
-  = FileHoldNonHolderReleasePlanned { plan: FileHoldReleasePlan, released_holder: DurableHoldOwnerRef, basis: DurableHoldNonHolderReleaseBasis<Observation> }
-  | FileHoldNonHolderReleaseNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldNonHolderReleaseRefusal<Observation> }
+  = FileHoldNonHolderReleasePlanned { plan: FileHoldReleasePlan, released_holder: std.durable_exclusive_hold.DurableHoldOwnerRef, basis: std.durable_exclusive_hold.DurableHoldNonHolderReleaseBasis<Observation> }
+  | FileHoldNonHolderReleaseNotEligible { slot_key: std.types.NonEmptyStr, refusal: std.durable_exclusive_hold.DurableHoldNonHolderReleaseRefusal<Observation> }
 
 fn file_hold_nonholder_release_assess<Observation>(
-  root: NonEmptyStr,
-  slot_key: NonEmptyStr,
-  request: DurableHoldNonHolderRelease<Observation>,
-  released_by: DurableHoldReleaseRef,
+  root: std.types.NonEmptyStr,
+  slot_key: std.types.NonEmptyStr,
+  request: std.durable_exclusive_hold.DurableHoldNonHolderRelease<Observation>,
+  released_by: std.durable_exclusive_hold.DurableHoldReleaseRef,
 ) -> FileHoldNonHolderReleaseAssessment<Observation>
   admit_callers: [
-    decl_ref(module_path: "test.claim.durable_exclusive_hold_nonholder_release_wet_witness", decl_name: "nr_assess_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.durable_exclusive_hold_nonholder_release_wet_witness", decl_name: "nr_assess_at"),
   ]
 {
-  match durable_hold_nonholder_release_assess(hold: file_hold_ref(root: root, slot_key: slot_key), observed: observe_file_hold(root: root, key: slot_key), request: request) {
-    NonHolderReleaseRefused { refusal: r } => FileHoldNonHolderReleaseNotEligible { slot_key: slot_key, refusal: r }
-    NonHolderReleaseEligible { generation: g, released_holder: h, basis: b } =>
+  match std.durable_exclusive_hold.durable_hold_nonholder_release_assess(hold: file_hold_ref(root: root, slot_key: slot_key), observed: observe_file_hold(root: root, key: slot_key), request: request) {
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: r } => FileHoldNonHolderReleaseNotEligible { slot_key: slot_key, refusal: r }
+    std.durable_exclusive_hold.NonHolderReleaseEligible { generation: g, released_holder: h, basis: b } =>
       FileHoldNonHolderReleasePlanned {
         plan: FileHoldReleasePlan {
           root: root,
           slot_key: slot_key,
           owner: h,
           generation: g,
-          free_payload: hold_slot_payload(state: DurableHoldFree { released_by: released_by }),
-          retention: KeepAllGenerations,
+          free_payload: hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldFree { released_by: released_by }),
+          retention: gunbc.durable_cas_file_store.KeepAllGenerations,
         },
         released_holder: h,
         basis: b,
@@ -788,17 +567,10 @@ fn file_hold_nonholder_release_assess<Observation>(
   }
 }
 
-// THE NON-HOLDER RELEASE'S PRODUCTION CONSUMER IS A DECLARED FRONTIER (gunbc.design_argument::consumption); the
-// roster fold that read it was retired. The consumer this row first named -- gunbc.deploy_transition's transition
-// lease, triggered by its exclusive-create outcome type LeaseCreateOutcome retiring -- did not materialize:
-// the lease moved onto this hold library for acquire and the holder's release, LeaseCreateOutcome is
-// deleted, and the lease refuses a non-holder release instead of consuming this one (ruling stern-ram-763,
-// 2026-10-25). So the row is re-pointed at the CAPABILITY whose absence keeps every consumer out, and it is
-// unbound because that capability has no declaration yet to name.
-data durable_hold_nonholder_release_consumer_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_nonholder_release_assess"),
+data durable_hold_nonholder_release_consumer_frontier_rows: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_nonholder_release_assess"),
     reason: "file_hold_nonholder_release_assess (and std.durable_exclusive_hold durable_hold_nonholder_release_assess beneath it) is consumed only by test.claim.durable_exclusive_hold_nonholder_release_witness and test.claim.durable_exclusive_hold_nonholder_release_wet_witness. It is generic in Observation and the caller chooses that type, so a production consumer is admissible only once an authored observation cannot reach it; until then its roster is frozen and gunbc.deploy_transition's transition lease, the consumer it was written for, refuses a non-holder release (gunbc.recurring_failure_mode a_generic_release_assess_accepts_evidence_its_caller_authored).",
-    dissolution: unbound_dissolution(description: "module-private functions, or a non-holder release assess that accepts only a sole_constructor observation minted by the real observation, so a caller-authored Observation cannot reach file_hold_nonholder_release_assess; then the transition lease consumes it and this row is deleted" as NonEmptyStr),
+    dissolution: std.dissolution.unbound_dissolution(description: "module-private functions, or a non-holder release assess that accepts only a sole_constructor observation minted by the real observation, so a caller-authored Observation cannot reach file_hold_nonholder_release_assess; then the transition lease consumes it and this row is deleted" as std.types.NonEmptyStr),
   ),
 ]

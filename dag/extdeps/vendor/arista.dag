@@ -1,31 +1,21 @@
 module extdeps.vendor.arista
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-// THE NETWORKING COMPANY THAT MAKES THE 7050 SERIES SWITCHES AND THE EOS OPERATING SYSTEM,
-// CITED FROM ITS OWN CORPORATE SITE. This module owns only the company entity. The product
-// rows attributed to it live in their own modules (extdeps.network.arista_7050s_52), each an
-// independently versioned subject with its own authority -- gunbc.design_argument::external_upstreams, external
-// upstream decomposition.
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "arista.com"
   }
 }
 
-data arista: Vendor<Hardware> = Vendor { legal_name: "Arista Networks, Inc." }
+data arista: extdeps.vendor.Vendor<extdeps.hardware.Hardware> = extdeps.vendor.Vendor { legal_name: "Arista Networks, Inc." }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vendor.arista",
       decl_name: "arista",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,

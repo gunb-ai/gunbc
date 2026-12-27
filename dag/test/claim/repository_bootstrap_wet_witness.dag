@@ -1,34 +1,8 @@
 module test.claim.repository_bootstrap_wet_witness
 
-import std.types { String, Bool, FilePath, GitRef }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.live_deploy.repository_convergence { repository_converge_wet }
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.git
-import gunbc.git_workdir_free_route { run_git_argv_workdir_free, git_workdir_free_succeeded }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { trim }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-// EXECUTION EVIDENCE FOR THE FRESH-HOST BOOTSTRAP, and it is the only kind that can close
-// gunbc.guarantee_stall.deployed_repository_empty_root_bootstrap_stall. That stall's next-rung
-// trigger asks for HEAD, index and tracked worktree read back as one revision; every step of the
-// transition can exit zero without that being true, so nothing but a real run answers it. Hermetic
-// execution must refuse this file, and mocking the git transport to let it run hermetically would
-// pass it against a fabricated exit status -- the precise fabricated-plausible-output failure the
-// witness exists to catch.
-//
-// THE FIXTURE AUTHORS NO ANSWER. It builds a source repository with ordinary git commands and
-// leaves the target as a directory that exists and holds nothing. Every fact the assertions read --
-// whether the pre-state faulted, whether the root was empty, what HEAD resolves to afterwards, what
-// the index and tracked worktree hold -- is produced by repository_converge_wet's own observation
-// chain, not by this witness.
-//
-// Local recipe: claim_batch --wet --source-root dag --source-root src/v2 --entry
-// dag/test/claim/repository_bootstrap_wet_witness.dag --functions <comma-joined>.
 type BootstrapScratch {
   root: String
   repo: String
@@ -36,32 +10,29 @@ type BootstrapScratch {
   candidate: String
 }
 
-// `populated` decides the discriminating half: an empty target directory is the bootstrap subject,
-// and a target holding a stray file is NOT -- it is the rsync-era partial state whose repair is not
-// `git init`, and it must still refuse with the pre-state cause it always refused with.
 fn bootstrap_scratch(populated: Bool) -> BootstrapScratch? {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let root = dir.path as String
   let source = concat(root, "/source")
   let repo = concat(root, "/repo")
-  let init = run_git_argv_workdir_free(
-    argv: shape_git_init_in_parent_args(parent: root, leaf: "source"),
+  let init = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_init_in_parent_args(parent: root, leaf: "source"),
   )
-  let email = git.Core.ConfigLocalSetInRepo(repo: source as FilePath, key: "user.email", value: "witness@example.invalid")
-  let name = git.Core.ConfigLocalSetInRepo(repo: source as FilePath, key: "user.name", value: "witness")
-  let wrote = Filesystem.Write(path: concat(source, "/tracked"), content: "candidate-bytes")
-  let added = git.Core.AddAllInRepo(repo: source as FilePath)
-  let committed = git.Core.CommitInRepo(repo: source as FilePath, message: "candidate")
-  let head = git.Core.RevParseInRepo(repo: source as FilePath, target: "HEAD" as GitRef)
-  let made = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", repo])
-  let stray = if populated { Filesystem.Write(path: concat(repo, "/stray-file"), content: "stray").success } else { true }
-  if dir.success && git_workdir_free_succeeded(run: init) && email.success && name.success && wrote.success && added.exit_code == 0 && committed.exit_code == 0 && head.exit_code == 0 && made.exit_code == 0 && stray {
-    Present { value: BootstrapScratch { root: root, repo: repo, source: source, candidate: trim(s: head.revision) } }
+  let email = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: source as std.types.FilePath, key: "user.email", value: "witness@example.invalid")
+  let name = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: source as std.types.FilePath, key: "user.name", value: "witness")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(source, "/tracked"), content: "candidate-bytes")
+  let added = extdeps.git.git.Core.AddAllInRepo(repo: source as std.types.FilePath)
+  let committed = extdeps.git.git.Core.CommitInRepo(repo: source as std.types.FilePath, message: "candidate")
+  let head = extdeps.git.git.Core.RevParseInRepo(repo: source as std.types.FilePath, target: "HEAD" as std.types.GitRef)
+  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", repo])
+  let stray = if populated { extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(repo, "/stray-file"), content: "stray").success } else { true }
+  if dir.success && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: init) && email.success && name.success && wrote.success && added.exit_code == 0 && committed.exit_code == 0 && head.exit_code == 0 && made.exit_code == 0 && stray {
+    Present { value: BootstrapScratch { root: root, repo: repo, source: source, candidate: std.algebra.trim(s: head.revision) } }
   } else { none }
 }
 
-fn run_bootstrap(s: BootstrapScratch) -> ProcessExit {
-  repository_converge_wet(
+fn run_bootstrap(s: BootstrapScratch) -> std.process.ProcessExit {
+  gunbc.live_deploy.repository_convergence.repository_converge_wet(
     repo: s.repo,
     remote: s.source,
     base_ref: "refs/remotes/origin/main",
@@ -70,44 +41,36 @@ fn run_bootstrap(s: BootstrapScratch) -> ProcessExit {
 }
 
 fn remove_scratch(s: BootstrapScratch) -> Bool {
-  shell.Remove.RecursiveForce(path: s.root as FilePath).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: s.root as std.types.FilePath).success
 }
 
-// THE READBACK IS THE CLAIM. Exit success alone would only say the transition believed itself; these
-// three facts are what the stall names, checked from outside the transition: HEAD at the candidate,
-// an index that reports no difference against it, and the tracked file holding the candidate's own
-// bytes rather than an empty checkout.
 test fn an_empty_root_is_bootstrapped_to_the_candidate_and_reads_back_as_that_revision() -> Bool {
   match bootstrap_scratch(populated: false) {
     Absent => false
     Present { value: s } => {
       let outcome = run_bootstrap(s: s)
-      let head = git.Core.RevParseInRepo(repo: s.repo as FilePath, target: "HEAD" as GitRef)
-      let diff = run_git_argv_workdir_free(
-        argv: shape_git_diff_quiet_head_in_repo_args(repo: s.repo),
+      let head = extdeps.git.git.Core.RevParseInRepo(repo: s.repo as std.types.FilePath, target: "HEAD" as std.types.GitRef)
+      let diff = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+        argv: extdeps.git.shape_git_diff_quiet_head_in_repo_args(repo: s.repo),
       )
-      let tracked = Filesystem.Read(path: concat(s.repo, "/tracked"))
-      let read_back = head.exit_code == 0 && trim(s: head.revision) == s.candidate && git_workdir_free_succeeded(run: diff) && tracked.success && tracked.content == "candidate-bytes"
+      let tracked = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(s.repo, "/tracked"))
+      let read_back = head.exit_code == 0 && std.algebra.trim(s: head.revision) == s.candidate && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: diff) && tracked.success && tracked.content == "candidate-bytes"
       let cleaned = remove_scratch(s: s)
-      match outcome { ExitSuccess => read_back && cleaned  ExitFailure { reason: _ } => false }
+      match outcome { std.process.ExitSuccess => read_back && cleaned  std.process.ExitFailure { reason: _ } => false }
     }
   }
 }
 
-// THE DISCRIMINATOR, and without it the arm above would pass just as well if the bootstrap had
-// simply replaced the pre-state refusal. A directory holding a stray file is not empty, so it is
-// not a bootstrap subject, and the transition must still refuse -- leaving the stray file untouched,
-// which is what proves nothing was initialized over somebody else's bytes.
 test fn a_root_holding_content_without_a_repository_still_refuses_and_is_not_initialized() -> Bool {
   match bootstrap_scratch(populated: true) {
     Absent => false
     Present { value: s } => {
       let outcome = run_bootstrap(s: s)
-      let stray = Filesystem.Read(path: concat(s.repo, "/stray-file"))
-      let no_git = shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", concat(s.repo, "/.git")])
+      let stray = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(s.repo, "/stray-file"))
+      let no_git = extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", concat(s.repo, "/.git")])
       let untouched = stray.success && stray.content == "stray" && no_git.exit_code == 0
       let cleaned = remove_scratch(s: s)
-      match outcome { ExitFailure { reason: _ } => untouched && cleaned  ExitSuccess => false }
+      match outcome { std.process.ExitFailure { reason: _ } => untouched && cleaned  std.process.ExitSuccess => false }
     }
   }
 }

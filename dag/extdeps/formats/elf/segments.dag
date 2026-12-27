@@ -1,26 +1,19 @@
 module extdeps.formats.elf.segments
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.formats.elf.primitives { ElfSegmentType }
-import extdeps.formats.elf.types { UnsupportedElfSegmentType, read_u32_le_in_bounds, read_u64_le_in_bounds }
-import extdeps.exec_format { LoadSegment, SegmentPermission }
-import std.types { Int, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "refspecs.linuxfoundation.org/elf/gabi4+/ch5.pheader.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.formats.elf.segments",
       decl_name: "Elf64Phdr",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,7 +21,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type Elf64Phdr {
-  segment_type: ElfSegmentType
+  segment_type: extdeps.formats.elf.primitives.ElfSegmentType
   flags: Int
   offset: Int
   vaddr: Int
@@ -38,21 +31,21 @@ type Elf64Phdr {
   align: Int
 }
 
-fn decode_elf_segment_type(raw: Int) -> ElfDecodeOutcome<ElfSegmentType> {
+fn decode_elf_segment_type(raw: Int) -> ElfDecodeOutcome<extdeps.formats.elf.primitives.ElfSegmentType> {
   if raw == pt_load { ElfDecoded { value: PtLoad } }
   else if raw == pt_null { ElfDecoded { value: PtNull } }
-  else { ElfRejected { reason: UnsupportedElfSegmentType { raw: raw } } }
+  else { ElfRejected { reason: extdeps.formats.elf.types.UnsupportedElfSegmentType { raw: raw } } }
 }
 
-fn decode_segment_permissions(flags: Int) -> SegmentPermission {
-  SegmentPermission {
+fn decode_segment_permissions(flags: Int) -> extdeps.exec_format.SegmentPermission {
+  extdeps.exec_format.SegmentPermission {
     readable: flags == pf_r || flags == (pf_r + pf_w) || flags == (pf_r + pf_x) || flags == (pf_r + pf_w + pf_x),
     writable: flags == pf_w || flags == (pf_r + pf_w) || flags == (pf_w + pf_x) || flags == (pf_r + pf_w + pf_x),
     executable: flags == pf_x || flags == (pf_r + pf_x) || flags == (pf_w + pf_x) || flags == (pf_r + pf_w + pf_x),
   }
 }
 
-fn decode_elf64_phdr(bytes: List<Int>, offset: Int) -> ElfDecodeOutcome<Elf64Phdr> {
+fn decode_elf64_phdr(bytes: std.types.List<Int>, offset: Int) -> ElfDecodeOutcome<Elf64Phdr> {
   if count(bytes) < offset + elf64_phdr_size {
     ElfRejected {
       reason: Truncated {
@@ -61,17 +54,17 @@ fn decode_elf64_phdr(bytes: List<Int>, offset: Int) -> ElfDecodeOutcome<Elf64Phd
       },
     }
   } else {
-    match decode_elf_segment_type(read_u32_le_in_bounds(bytes, offset)) {
+    match decode_elf_segment_type(extdeps.formats.elf.types.read_u32_le_in_bounds(bytes, offset)) {
       ElfDecoded { value: segment_type } => ElfDecoded {
         value: Elf64Phdr {
           segment_type: segment_type,
-          flags: read_u32_le_in_bounds(bytes, offset + 4),
-          offset: read_u64_le_in_bounds(bytes, offset + 8),
-          vaddr: read_u64_le_in_bounds(bytes, offset + 16),
-          paddr: read_u64_le_in_bounds(bytes, offset + 24),
-          filesz: read_u64_le_in_bounds(bytes, offset + 32),
-          memsz: read_u64_le_in_bounds(bytes, offset + 40),
-          align: read_u64_le_in_bounds(bytes, offset + 48),
+          flags: extdeps.formats.elf.types.read_u32_le_in_bounds(bytes, offset + 4),
+          offset: extdeps.formats.elf.types.read_u64_le_in_bounds(bytes, offset + 8),
+          vaddr: extdeps.formats.elf.types.read_u64_le_in_bounds(bytes, offset + 16),
+          paddr: extdeps.formats.elf.types.read_u64_le_in_bounds(bytes, offset + 24),
+          filesz: extdeps.formats.elf.types.read_u64_le_in_bounds(bytes, offset + 32),
+          memsz: extdeps.formats.elf.types.read_u64_le_in_bounds(bytes, offset + 40),
+          align: extdeps.formats.elf.types.read_u64_le_in_bounds(bytes, offset + 48),
         },
       }
       ElfRejected { reason: r } => ElfRejected { reason: r }
@@ -79,8 +72,8 @@ fn decode_elf64_phdr(bytes: List<Int>, offset: Int) -> ElfDecodeOutcome<Elf64Phd
   }
 }
 
-fn elf64_phdr_to_load_segment(phdr: Elf64Phdr) -> LoadSegment {
-  LoadSegment {
+fn elf64_phdr_to_load_segment(phdr: Elf64Phdr) -> extdeps.exec_format.LoadSegment {
+  extdeps.exec_format.LoadSegment {
     file_offset: phdr.offset,
     virtual_address: phdr.vaddr,
     file_size: phdr.filesz,

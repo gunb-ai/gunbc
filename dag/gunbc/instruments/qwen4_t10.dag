@@ -1,0 +1,123 @@
+module gunbc.instruments.qwen4_t10
+
+data unit: String = "qwen4-t10.service"
+data root: String = "/home/briansrls/qwen4"
+data config: String = concat(root, "/cfg-p2-c229376.json")
+data model: String = "qwen4-35b-a3b-compact"
+data base: String = "http://127.0.0.1:18083"
+data python: String = "/home/briansrls/strata-test/strata/.venv/bin/python"
+
+fn cmd(argv: std.types.List<String>) -> gunbc.instruments.muse_glimmer_t10.Step {
+  gunbc.instruments.muse_glimmer_t10.command(argv: argv)
+}
+
+fn run(steps: std.types.List<gunbc.instruments.muse_glimmer_t10.Step>) -> gunbc.instruments.muse_glimmer_t10.Outcome {
+  gunbc.instruments.muse_glimmer_t10.apply_steps(steps: steps)
+}
+
+fn report(result: gunbc.instruments.muse_glimmer_t10.Outcome) -> std.process.ProcessExit {
+  match result {
+    gunbc.instruments.muse_glimmer_t10.Failed { command: c, reason: why } => std.process.exit_failure(reason: join([c, why], "\n"))
+    gunbc.instruments.muse_glimmer_t10.Completed { output: body } => {
+      let file = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "target/qwen4-t10.txt", content: body)
+      if file.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: "receipt write failed") }
+    }
+  }
+}
+
+fn preflight() -> std.process.ProcessExit {
+  report(result: run(steps: [
+    cmd(argv: ["systemctl", "is-active", "t10-power-cap.service"]),
+    cmd(argv: ["sudo", "-n", "-u", "briansrls", "test", "-x", python]),
+    cmd(argv: ["sudo", "-n", "-u", "briansrls", "test", "-r", config]),
+    cmd(argv: ["sudo", "-n", "-u", "briansrls", "test", "-r", concat(root, "/api_key")]),
+    cmd(argv: ["sudo", "-n", "-u", "briansrls", "test", "-x", concat(root, "/strata/build-q4lite-sm75/strata-q4-lite")]),
+    gunbc.instruments.muse_glimmer_t10.Step {
+      argv: ["sudo", "-n", "-u", "briansrls", "sha256sum", "--check", "-"], completion: false,
+      payload: join([
+        "57bd0ebba1813cbbc0677803fe63ea35a09bb6131273da765a8a2dde979a4829  ", root, "/models/Qwen4-35B-A3B-Compact.strata\n",
+        "a88c15d27b271bb379ff03755c49bea761d5c17ec55ddb0b3ef36e1a3eebcbc2  ", root, "/models/Qwen4-35B-A3B-MTP.strata\n",
+        "2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60  ", root, "/models/Qwen4-35B-A3B-PLE-Q4.gguf\n",
+      ], ""),
+    },
+  ]))
+}
+
+fn request(route: String, extra: String) -> gunbc.instruments.muse_glimmer_t10.Step {
+  gunbc.instruments.muse_glimmer_t10.Step {
+    argv: ["sudo", "-n", "-u", "briansrls", "curl", "-q", "-fsS", "--max-time", "90",
+      "--retry", "20", "--retry-delay", "3", "--retry-connrefused",
+      "--variable", concat("key@", concat(root, "/api_key")), "--config", "-", concat(base, route)],
+    payload: concat("expand-header = \"Authorization: Bearer \{\{key:trim\}\}\"\n", extra),
+    completion: false,
+  }
+}
+
+fn status() -> std.process.ProcessExit {
+  match run(steps: [
+    cmd(argv: ["systemctl", "is-active", unit]),
+    request(route: "/v1/models", extra: ""),
+    request(route: "/health", extra: ""),
+    cmd(argv: ["nvidia-smi", "-i", gunbc.instruments.muse_glimmer_t10.gpu]),
+  ]) {
+    gunbc.instruments.muse_glimmer_t10.Completed { output: text } =>
+      if string_contains(s: text, pattern: model) && string_contains(s: text, pattern: "229376") {
+        report(result: gunbc.instruments.muse_glimmer_t10.Completed { output: text })
+      } else { std.process.exit_failure(reason: concat("unexpected model or context ", text)) }
+    failed => report(result: failed)
+  }
+}
+
+fn deploy() -> std.process.ProcessExit {
+  match run(steps: [
+    cmd(argv: ["sudo", "-n", "systemd-run", "--collect", "--service-type=exec", "--unit", unit,
+      "--uid=briansrls", "--gid=briansrls", "-p", "MemoryMax=48G", "-p", "Requires=t10-power-cap.service",
+      "-p", "After=t10-power-cap.service", "--working-directory", concat(root, "/strata/terminal"),
+      "-E", "HOME=/home/briansrls", "-E", "CUDA_DEVICE_ORDER=PCI_BUS_ID",
+      "-E", concat("CUDA_VISIBLE_DEVICES=", gunbc.instruments.muse_glimmer_t10.gpu),
+      "-E", "STRATA_Q4_SOLO=0", "-E", "STRATA_PARALLEL_SOLO=0",
+      python, "serve/server.py", "--engine", "strata", "--config", config, "--host", "127.0.0.1", "--port", "18083"]),
+    cmd(argv: ["sudo", "-n", "nvidia-smi", "-i", gunbc.instruments.muse_glimmer_t10.gpu, gunbc.instruments.muse_glimmer_t10.qwen_clock_range]),
+  ]) {
+    gunbc.instruments.muse_glimmer_t10.Completed { output: _ } => status()
+    failed => report(result: failed)
+  }
+}
+
+fn stop() -> std.process.ProcessExit {
+  report(result: run(steps: [cmd(argv: ["sudo", "-n", "systemctl", "stop", unit])]))
+}
+
+fn switch_from_muse() -> std.process.ProcessExit {
+  match preflight() {
+    std.process.ExitSuccess => match gunbc.instruments.muse_glimmer_t10.stop() {
+      std.process.ExitSuccess => deploy()
+      refused => refused
+    }
+    failed => failed
+  }
+}
+
+fn smoke() -> std.process.ProcessExit {
+  let body = "json = \"{\\\"model\\\": \\\"qwen4-35b-a3b-compact\\\", \\\"messages\\\": [{\\\"role\\\": \\\"user\\\", \\\"content\\\": \\\"What is 12 plus 7? Reply with only the number.\\\"}], \\\"temperature\\\": 0, \\\"max_tokens\\\": 128, \\\"chat_template_kwargs\\\": {\\\"enable_thinking\\\": false}}\"\n"
+  match run(steps: [request(route: "/v1/chat/completions", extra: body)]) {
+    gunbc.instruments.muse_glimmer_t10.Completed { output: raw } =>
+      match extdeps.languages.json.parse.parse_json_document(s: raw) {
+        extdeps.languages.json.parse.JsonDocumentParsed { value: obj } =>
+          if gunbc.instruments.muse_glimmer_t10.visible_answer(obj: obj) && string_contains(s: raw, pattern: model) {
+            if extdeps.filesystem.filesystem_io.Filesystem.Write(path: "target/qwen4-t10-smoke.txt", content: raw).success { std.process.ExitSuccess }
+            else { std.process.exit_failure(reason: "smoke receipt write failed") }
+          } else { std.process.exit_failure(reason: "missing visible Qwen4 response") }
+        _ => std.process.exit_failure(reason: "invalid chat response")
+      }
+    failed => report(result: failed)
+  }
+}
+
+fn serving_clock() -> std.process.ProcessExit {
+  report(result: run(steps: [
+    cmd(argv: ["systemctl", "is-active", unit]),
+    cmd(argv: ["systemctl", "is-active", "t10-power-cap.service"]),
+    cmd(argv: ["sudo", "-n", "nvidia-smi", "-i", gunbc.instruments.muse_glimmer_t10.gpu, gunbc.instruments.muse_glimmer_t10.qwen_clock_range]),
+  ]))
+}

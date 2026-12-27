@@ -1,0 +1,71 @@
+module test.claim.live_deploy.lab_release_pair_wet_witness
+
+
+fn lab_fixture_move(root: String) -> Bool {
+  let lab = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let instance = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.isolated_instance(root: root)
+  let row = gunbc.live_deploy.desired.DesiredDeployment {
+    instance: instance, target: lab.target, names: lab.names, selected_identity: lab.selected_identity,
+    admitted_branch: "main" as std.types.NonEmptyStr, pair_delivery: gunbc.live_deploy.spec.OperatorAdmittedPair { base_root: root as std.types.NonEmptyStr },
+  }
+  let first = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_text(script: "git -C \"$1/source\" rev-parse HEAD~1", arg: root)
+  let last = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_text(script: "git -C \"$1/source\" rev-parse HEAD", arg: root)
+  let a = join([root, "/releases/", first, "/gunbc"], "")
+  let b = join([root, "/releases/", last, "/gunbc"], "")
+  let placed = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.make_executable(path: a) && test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.make_executable(path: b)
+  let digest_a = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sha256_first(path: a)
+  let digest_b = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sha256_first(path: b)
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
+  let seed = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: receipt, content: test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.minted_body(revision: first, digest: digest_a))
+  placed && seed.success && match gunbc.live_deploy.lab_release_pair.lab_release_admit(
+    row: row, revision: last, previous: first, digest: digest_b, previous_digest: digest_a,
+  ) {
+    gunbc.live_deploy.lab_release_pair.LabMoveRefused { reason: _ } => false
+    gunbc.live_deploy.lab_release_pair.LabMoveAdmitted { move } => lab_fixture_replay(move: move)
+  }
+}
+
+fn lab_fixture_replay(move: gunbc.live_deploy.lab_release_pair.LabReleaseMove) -> Bool {
+  let marker = concat(move.after.locus, "/.gunbc-rollback")
+  let root = move.row.instance.instance_root as String
+  let seeded = gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: move.before) && gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: move.after)
+    && gunbc.live_deploy.lab_release_pair.lab_pair_bootstrap(move: move) == std.process.ExitSuccess && gunbc.live_deploy.lab_release_pair.lab_pair_bootstrap(move: move) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.before)
+    && !gunbc.live_deploy.lab_release_pair.lab_pair_checkpoint(move: move, create: false)
+  let blocked = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_ok(script: "ln -s /foreign \"$1/serving/current.next\"", arg: root)
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: false) != std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.before)
+    && test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_ok(script: "test \"$(readlink \"$1/serving/current.next\")\" = /foreign && unlink \"$1/serving/current.next\"", arg: root)
+  let switched = gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: false) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: false) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.after)
+  let backup = extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker)
+  let refused = backup.success && extdeps.filesystem.filesystem_io.Filesystem.Write(path: marker, content: "wrong predecessor").success
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: true) != std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.after)
+  let restored = extdeps.filesystem.filesystem_io.Filesystem.Write(path: marker, content: backup.content).success
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: true) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: true) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.before)
+  let dirty = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat(move.after.source_root, "/stray.dag"), content: "untracked").success
+    && !gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: move.after)
+  seeded && blocked && switched && refused && restored && dirty
+}
+
+test fn a_fixed_install_becomes_a_pair_and_rolls_back_only_to_its_recorded_predecessor() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-lab-release-pair.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let made = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_ok(script: join([
+      "set -eu", "cd \"$1\"", "mkdir -p bin serving source", "git init -q -b main source",
+      "git -C source config user.name lab", "git -C source config user.email lab@example.test",
+      "for f in before after", "do", "echo \"$f\" > source/example", "git -C source add example",
+      "git -C source -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm \"$f\"",
+      "id=$(git -C source rev-parse HEAD)", "mkdir -p \"releases/$id\"",
+      "git clone --quiet --no-local source \"releases/$id/source\"", "done",
+    ], "\n"), arg: root)
+    let passed = made && lab_fixture_move(root: root)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    passed && removed.success
+  }
+}

@@ -1,0 +1,33 @@
+module test.claim.fleet.fleet_probe_user_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn each_probe_tracks_the_account_and_standing_of_its_allocation() -> Bool {
+  let allocations = gunbc.fleet.fleet_posix_accounts.fleet_automation_allocations()
+  count(allocations) > 0 && all(allocations, row => match row {
+    gunbc.fleet.fleet_posix_accounts.AutomationAllocationApplied { host: h, user: u, source: _ } =>
+      match gunbc.fleet.fleet_reach_endpoint.fleet_probe_remote_user_for(host: h as String) {
+        gunbc.fleet.fleet_reach_endpoint.ProbeUserKnown { user: name } => name == (u.name as String)
+        _ => false
+      }
+    gunbc.fleet.fleet_posix_accounts.AutomationAllocationPending { host: h, cause: c } =>
+      match gunbc.fleet.fleet_reach_endpoint.fleet_probe_remote_user_for(host: h as String) {
+        gunbc.fleet.fleet_reach_endpoint.PrincipalAllocationPending { allocated: name, note: why } =>
+          name == (gunbc.fleet.fleet_posix_accounts.fleet_automation_user.name as String) && why == (c as String)
+        _ => false
+      }
+  })
+}
+
+test fn absent_and_ambiguous_allocations_never_claim_an_applied_user() -> Bool {
+  let row = gunbc.fleet.fleet_posix_accounts.AutomationAllocationApplied { host: "fixture-probe", user: gunbc.fleet.fleet_posix_accounts.fleet_automation_user, source: "fixture" }
+  let absent = match gunbc.fleet.fleet_reach_endpoint.fleet_probe_user_among(host: "fixture-other", allocations: [row]) {
+    gunbc.fleet.fleet_reach_endpoint.PrincipalAllocationPending { allocated: _, note: _ } => true
+    _ => false
+  }
+  absent && match gunbc.fleet.fleet_reach_endpoint.fleet_probe_user_among(host: "fixture-probe", allocations: [row, row]) {
+    gunbc.fleet.fleet_reach_endpoint.ProbeUserPending { note: _ } => true
+    _ => false
+  }
+}

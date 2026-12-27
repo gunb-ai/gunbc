@@ -1,58 +1,6 @@
 module product.p4261.e1_receipt_join
 
-import std.types { Char, List, NonEmptyStr, String }
-import v2.std.text { string_join }
-import std.algebra { Cons, Empty, is_empty, string_contains }
-import std.optional { Absent, Present }
-import std.content_hash { Sha256Digest, content_hash_eq_cryptographic }
-import std.list { list_member }
-import product.electrical.connectivity { ComponentInstanceIdentity }
-import product.electrical.photograph { BytesNotInStore, InStore, PhotographCitation, PixelRegion, pixel_region_eq, same_boxed_frame }
-import product.electrical.identification {
-  ComponentIdentification,
-  FootprintUnpopulated,
-  BodySeenMarkingUnread,
-  Annotation,
-  BodyFeature,
-  Glyphs,
-  IdentifiedByMarking,
-  LookedNothingReadable,
-  MarkingAnnotation,
-  MarkingContent,
-  MarkingSpan,
-  PrintedLogo,
-  ReadingCircumstance,
-  ReducedLine,
-  Reduced,
-  ReductionUnavailable,
-  reduced_marking,
-  Transcribed,
-  content_spans,
-  InstalledComponent,
-  MarkingCandidate,
-  MarkingReading,
-  MarkingSharedByMakers,
-  MarkingUnresolved,
-  RatingPrintedOnBody,
-  ResistanceCodeRead,
-  observation_relied_on
-}
-import product.electrical.reading_receipt { DirectionRuling, ReadingReceiptRelation, UnresolvedConflict, relate_with_rulings }
-import product.p4261.e1_receipt_markings { ReceiptClassified, ReceiptMarking, ReceiptUnclassified }
 
-// THE MODEL'S READINGS OF E1 MARKINGS, JOINED TO WHAT THE RECEIPTS SAY WAS READ AT THE SAME BOX.
-//
-// UNIT: one box-group of a reading's glyph spans (consecutive glyph spans that share one frame and box are
-// one group, because a receipt row states the whole text at that box). The join key is the span's own sighting -- frame digest and region, all four edges, the same exactness
-// as product.electrical.photograph same_boxed_frame -- against ReceiptMarking by that digest and that region.
-// Every receipt row at that box is related (a box can carry more than one row when two receipts, or one
-// location text, state it); a span with no row at its box is an Unjoinable, and it is KEPT, never dropped, so
-// a missing join can never read as Agrees.
-//
-// WHAT IS NOT JOINED. A span with no box in the store (no sighting, or a frame whose bytes are not stored) is
-// NoBoxedSighting. The relation is only as strong as the receipt's box: a receipt row is "this was read at
-// this box", so Agrees says two readers read the same glyphs at the same box and nothing about which of them
-// is right.
 type JoinGap
   = NoBoxedSighting
   | NoFrameReceipt
@@ -60,75 +8,69 @@ type JoinGap
   | BoxNotAmongPhotoItems
 
 type SpanJoin
-  = Related { receipt: ReceiptMarking, relation: ReadingReceiptRelation }
+  = Related { receipt: product.p4261.e1_receipt_markings.ReceiptMarking, relation: product.electrical.reading_receipt.ReadingReceiptRelation }
   | Unjoinable { gap: JoinGap }
 
 type JoinedSpan {
-  specimen: ComponentInstanceIdentity
-  span: NonEmptyStr
-  sighting: PhotographCitation?
-  joins: List<SpanJoin>
+  specimen: product.electrical.connectivity.ComponentInstanceIdentity
+  span: std.types.NonEmptyStr
+  sighting: product.electrical.photograph.PhotographCitation?
+  joins: std.types.List<SpanJoin>
 }
 
-fn identification_marking(i: ComponentIdentification) -> MarkingReading? {
+fn identification_marking(i: product.electrical.identification.ComponentIdentification) -> product.electrical.identification.MarkingReading? {
   match i {
-    IdentifiedByMarking { row: _, observation: o } => Present { value: observation_relied_on(o: o) }
-    MarkingSharedByMakers { rows: _, marking: m } => Present { value: m }
-    MarkingCandidate { row: _, marking: m, discriminator: _ } => Present { value: m }
-    RatingPrintedOnBody { rating: _, marking: m } => Present { value: m }
-    ResistanceCodeRead { milliohms: _, marking: m } => Present { value: m }
-    MarkingUnresolved { marking: m, discriminator: _ } => m
-    FootprintUnpopulated { evidence: _ } => Absent
-    BodySeenMarkingUnread { evidence: _ } => Absent
+    product.electrical.identification.IdentifiedByMarking { row: _, observation: o } => std.optional.Present { value: product.electrical.identification.observation_relied_on(o: o) }
+    product.electrical.identification.MarkingSharedByMakers { rows: _, marking: m } => std.optional.Present { value: m }
+    product.electrical.identification.MarkingCandidate { row: _, marking: m, discriminator: _ } => std.optional.Present { value: m }
+    product.electrical.identification.RatingPrintedOnBody { rating: _, marking: m } => std.optional.Present { value: m }
+    product.electrical.identification.ResistanceCodeRead { milliohms: _, marking: m } => std.optional.Present { value: m }
+    product.electrical.identification.MarkingUnresolved { marking: m, discriminator: _ } => m
+    product.electrical.identification.FootprintUnpopulated { evidence: _ } => std.optional.Absent
+    product.electrical.identification.BodySeenMarkingUnread { evidence: _ } => std.optional.Absent
   }
 }
 
-fn unjoinable(gap: JoinGap) -> List<SpanJoin> {
+fn unjoinable(gap: JoinGap) -> std.types.List<SpanJoin> {
   [Unjoinable { gap: gap }]
 }
 
-fn same_frame(row: ReceiptMarking, content: Sha256Digest) -> Bool {
-  content_hash_eq_cryptographic(left: row.frame, right: content)
+fn same_frame(row: product.p4261.e1_receipt_markings.ReceiptMarking, content: std.content_hash.Sha256Digest) -> Bool {
+  std.content_hash.content_hash_eq_cryptographic(left: row.frame, right: content)
 }
 
-fn at_box(row: ReceiptMarking, content: Sha256Digest, region: PixelRegion) -> Bool {
-  same_frame(row: row, content: content) && pixel_region_eq(a: row.region, b: region)
+fn at_box(row: product.p4261.e1_receipt_markings.ReceiptMarking, content: std.content_hash.Sha256Digest, region: product.electrical.photograph.PixelRegion) -> Bool {
+  same_frame(row: row, content: content) && product.electrical.photograph.pixel_region_eq(a: row.region, b: region)
 }
 
-fn digest_eq(a: Sha256Digest, b: Sha256Digest) -> Bool {
-  content_hash_eq_cryptographic(left: a, right: b)
+fn digest_eq(a: std.content_hash.Sha256Digest, b: std.content_hash.Sha256Digest) -> Bool {
+  std.content_hash.content_hash_eq_cryptographic(left: a, right: b)
 }
 
-// GLYPH CONTENT TO GLYPH CONTENT. Both sides are MarkingContent (the model's reading, and the receipt text
-// projected by the receipt-markings generator from the receipts' annotation syntax alone), and only their
-// glyph spans are compared: an annotation (a logo, a body feature, a note) is not glyph content and never
-// reaches the relation. The glyph text is the glyph spans joined in order; a separator is a line break
-// (" / ") when any separator since the previous glyph span, on an annotation or on the span itself, holds a
-// slash, and nothing otherwise (an annotation mid-line does not split the line).
 type GlyphGroup {
-  sighting: PhotographCitation?
+  sighting: product.electrical.photograph.PhotographCitation?
   text: String
 }
 
 fn has_slash(s: String) -> Bool {
-  string_contains(s: s, pattern: "/")
+  std.algebra.string_contains(s: s, pattern: "/")
 }
 
-fn annotation_pb(a: MarkingAnnotation) -> String {
+fn annotation_pb(a: product.electrical.identification.MarkingAnnotation) -> String {
   match a {
-    PrintedLogo { preceded_by: p, span: _, whose: _, sighting: _ } => p
-    BodyFeature { preceded_by: p, span: _, described: _, sighting: _ } => p
-    ReadingCircumstance { preceded_by: p, span: _, noted: _, sighting: _ } => p
+    product.electrical.identification.PrintedLogo { preceded_by: p, span: _, whose: _, sighting: _ } => p
+    product.electrical.identification.BodyFeature { preceded_by: p, span: _, described: _, sighting: _ } => p
+    product.electrical.identification.ReadingCircumstance { preceded_by: p, span: _, noted: _, sighting: _ } => p
   }
 }
 
-fn same_box(a: PhotographCitation?, b: PhotographCitation?) -> Bool {
+fn same_box(a: product.electrical.photograph.PhotographCitation?, b: product.electrical.photograph.PhotographCitation?) -> Bool {
   match a {
-    Absent => false
-    Present { value: ca } =>
+    std.optional.Absent => false
+    std.optional.Present { value: ca } =>
       match b {
-        Absent => false
-        Present { value: cb } => same_boxed_frame(a: ca, b: cb)
+        std.optional.Absent => false
+        std.optional.Present { value: cb } => product.electrical.photograph.same_boxed_frame(a: ca, b: cb)
       }
   }
 }
@@ -137,26 +79,24 @@ fn line_sep(started: Bool, slash: Bool) -> String {
   if started && slash { " / " } else { "" }
 }
 
-// Fold the spans: groups of consecutive glyph spans sharing one boxed sighting (a span with no boxed
-// sighting is its own group). `done` holds closed groups, `cur` the open one.
-fn group_fold(spans: List<MarkingSpan>, done: List<GlyphGroup>, cur: GlyphGroup?, slash: Bool, whole: Bool) -> List<GlyphGroup> {
+fn group_fold(spans: std.types.List<product.electrical.identification.MarkingSpan>, done: std.types.List<GlyphGroup>, cur: GlyphGroup?, slash: Bool, whole: Bool) -> std.types.List<GlyphGroup> {
   match spans {
-    Empty => match cur {
-      Absent => done
-      Present { value: g } => done + [g]
+    std.algebra.Empty => match cur {
+      std.optional.Absent => done
+      std.optional.Present { value: g } => done + [g]
     }
-    Cons { head: h, tail: t } =>
+    std.algebra.Cons { head: h, tail: t } =>
       match h {
-        Annotation { annotation: a } => group_fold(spans: t, done: done, cur: cur, slash: slash || has_slash(s: annotation_pb(a: a)), whole: whole)
-        Glyphs { glyphs: g } => {
+        product.electrical.identification.Annotation { annotation: a } => group_fold(spans: t, done: done, cur: cur, slash: slash || has_slash(s: annotation_pb(a: a)), whole: whole)
+        product.electrical.identification.Glyphs { glyphs: g } => {
           let slash2 = slash || has_slash(s: g.preceded_by)
           match cur {
-            Absent => group_fold(spans: t, done: done, cur: Present { value: GlyphGroup { sighting: g.sighting, text: g.span as String } }, slash: false, whole: whole)
-            Present { value: c } =>
+            std.optional.Absent => group_fold(spans: t, done: done, cur: std.optional.Present { value: GlyphGroup { sighting: g.sighting, text: g.span as String } }, slash: false, whole: whole)
+            std.optional.Present { value: c } =>
               if whole || same_box(a: c.sighting, b: g.sighting) {
-                group_fold(spans: t, done: done, cur: Present { value: GlyphGroup { sighting: c.sighting, text: string_join(fields: [c.text as String, line_sep(started: true, slash: slash2), g.span as String], separator: "") as String } }, slash: false, whole: whole)
+                group_fold(spans: t, done: done, cur: std.optional.Present { value: GlyphGroup { sighting: c.sighting, text: v2.std.text.string_join(fields: [c.text as String, line_sep(started: true, slash: slash2), g.span as String], separator: "") as String } }, slash: false, whole: whole)
               } else {
-                group_fold(spans: t, done: done + [c], cur: Present { value: GlyphGroup { sighting: g.sighting, text: g.span as String } }, slash: false, whole: whole)
+                group_fold(spans: t, done: done + [c], cur: std.optional.Present { value: GlyphGroup { sighting: g.sighting, text: g.span as String } }, slash: false, whole: whole)
               }
           }
         }
@@ -164,95 +104,86 @@ fn group_fold(spans: List<MarkingSpan>, done: List<GlyphGroup>, cur: GlyphGroup?
   }
 }
 
-fn glyph_groups(c: MarkingContent) -> List<GlyphGroup> {
-  group_fold(spans: content_spans(c: c), done: [], cur: Absent, slash: false, whole: false)
+fn glyph_groups(c: product.electrical.identification.MarkingContent) -> std.types.List<GlyphGroup> {
+  group_fold(spans: product.electrical.identification.content_spans(c: c), done: [], cur: std.optional.Absent, slash: false, whole: false)
 }
 
-// The glyph text of a whole content (every glyph span in one group), or Absent when it records none.
-fn receipt_glyph_text(c: MarkingContent) -> NonEmptyStr? {
+fn receipt_glyph_text(c: product.electrical.identification.MarkingContent) -> std.types.NonEmptyStr? {
   match c {
-    LookedNothingReadable { circumstances: _, followed_by: _ } => Absent
-    Transcribed { leading: _, first: _, rest: _, followed_by: _ } =>
+    product.electrical.identification.LookedNothingReadable { circumstances: _, followed_by: _ } => std.optional.Absent
+    product.electrical.identification.Transcribed { leading: _, first: _, rest: _, followed_by: _ } =>
       match glyph_groups_one(c: c) {
-        Absent => Absent
-        Present { value: t } => Present { value: t as NonEmptyStr }
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: t } => std.optional.Present { value: t as std.types.NonEmptyStr }
       }
   }
 }
 
-// One group for the whole content: the same fold with the box test forced true, so the line-break rule
-// is decided in group_fold alone.
-fn glyph_groups_one(c: MarkingContent) -> String? {
-  match group_fold(spans: content_spans(c: c), done: [], cur: Absent, slash: false, whole: true) {
-    Empty => Absent
-    Cons { head: g, tail: _ } => Present { value: g.text }
+fn glyph_groups_one(c: product.electrical.identification.MarkingContent) -> String? {
+  match group_fold(spans: product.electrical.identification.content_spans(c: c), done: [], cur: std.optional.Absent, slash: false, whole: true) {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: g, tail: _ } => std.optional.Present { value: g.text }
   }
 }
 
-fn cannot_align(model: NonEmptyStr, r: ReceiptMarking, why: NonEmptyStr) -> SpanJoin {
+fn cannot_align(model: std.types.NonEmptyStr, r: product.p4261.e1_receipt_markings.ReceiptMarking, why: std.types.NonEmptyStr) -> SpanJoin {
   Related {
     receipt: r,
-    relation: UnresolvedConflict { model: model, receipt: r.marking_text, why: string_join(fields: ["cannot align: ", why as String], separator: "") as NonEmptyStr }
+    relation: product.electrical.reading_receipt.UnresolvedConflict { model: model, receipt: r.marking_text, why: v2.std.text.string_join(fields: ["cannot align: ", why as String], separator: "") as std.types.NonEmptyStr }
   }
 }
 
-// THE RECEIPT'S LAYOUT. A receipt text with no line separator at all does not state where its lines break
-// (the receipts record a glyph run, not a layout), so a model reading that breaks lines cannot disagree with
-// it about layout: when the two glyph sequences are equal once separators are ignored, the pair cannot align
-// and says why, never a glyph conflict. A space is neither a line break nor "the same line", so it is
-// ignored on both sides alike; a receipt that DOES record a separator and puts it elsewhere stays a
-// definite disagreement, and so does any glyph difference.
-fn flat_glyphs(lines: List<ReducedLine>) -> List<Char> {
+fn flat_glyphs(lines: std.types.List<product.electrical.identification.ReducedLine>) -> std.types.List<std.types.Char> {
   match lines {
-    Empty => []
-    Cons { head: l, tail: t } => l.glyphs + flat_glyphs(lines: t)
+    std.algebra.Empty => []
+    std.algebra.Cons { head: l, tail: t } => l.glyphs + flat_glyphs(lines: t)
   }
 }
 
-fn glyphs_equal_ignoring_separators(model: NonEmptyStr, receipt: NonEmptyStr) -> Bool {
-  match reduced_marking(text: model) {
-    ReductionUnavailable { why: _ } => false
-    Reduced { lines: m } =>
-      match reduced_marking(text: receipt) {
-        ReductionUnavailable { why: _ } => false
-        Reduced { lines: r } => flat_glyphs(lines: m) == flat_glyphs(lines: r)
+fn glyphs_equal_ignoring_separators(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> Bool {
+  match product.electrical.identification.reduced_marking(text: model) {
+    product.electrical.identification.ReductionUnavailable { why: _ } => false
+    product.electrical.identification.Reduced { lines: m } =>
+      match product.electrical.identification.reduced_marking(text: receipt) {
+        product.electrical.identification.ReductionUnavailable { why: _ } => false
+        product.electrical.identification.Reduced { lines: r } => flat_glyphs(lines: m) == flat_glyphs(lines: r)
       }
   }
 }
 
-fn receipt_layout_unstated(model: NonEmptyStr, receipt: NonEmptyStr) -> Bool {
+fn receipt_layout_unstated(model: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> Bool {
   has_slash(s: model as String) && !has_slash(s: receipt as String) && glyphs_equal_ignoring_separators(model: model, receipt: receipt)
 }
 
-fn relate_receipt(model: NonEmptyStr, r: ReceiptMarking, rulings: List<DirectionRuling>) -> SpanJoin {
+fn relate_receipt(model: std.types.NonEmptyStr, r: product.p4261.e1_receipt_markings.ReceiptMarking, rulings: std.types.List<product.electrical.reading_receipt.DirectionRuling>) -> SpanJoin {
   match r.content {
-    ReceiptUnclassified { token: tok, why: w } => cannot_align(model: model, r: r, why: string_join(fields: ["the receipt text holds ", tok as String, ", which is ", w as String], separator: "") as NonEmptyStr)
-    ReceiptClassified { content: c } =>
+    product.p4261.e1_receipt_markings.ReceiptUnclassified { token: tok, why: w } => cannot_align(model: model, r: r, why: v2.std.text.string_join(fields: ["the receipt text holds ", tok as String, ", which is ", w as String], separator: "") as std.types.NonEmptyStr)
+    product.p4261.e1_receipt_markings.ReceiptClassified { content: c } =>
       match receipt_glyph_text(c: c) {
-        Absent => cannot_align(model: model, r: r, why: "the receipt records no glyphs at this box")
-        Present { value: t } =>
+        std.optional.Absent => cannot_align(model: model, r: r, why: "the receipt records no glyphs at this box")
+        std.optional.Present { value: t } =>
           if receipt_layout_unstated(model: model, receipt: t) {
             cannot_align(model: model, r: r, why: "the receipt records no line separator, so its layout is unstated; the glyphs are equal once separators are ignored")
           } else {
-            Related { receipt: r, relation: relate_with_rulings(model: model, receipt: t, rulings: rulings) }
+            Related { receipt: r, relation: product.electrical.reading_receipt.relate_with_rulings(model: model, receipt: t, rulings: rulings) }
           }
       }
   }
 }
 
 fn join_at_box(
-  span: NonEmptyStr,
-  content: Sha256Digest,
-  region: PixelRegion,
-  rows: List<ReceiptMarking>,
-  frames: List<Sha256Digest>,
-  rulings: List<DirectionRuling>
-) -> List<SpanJoin> {
+  span: std.types.NonEmptyStr,
+  content: std.content_hash.Sha256Digest,
+  region: product.electrical.photograph.PixelRegion,
+  rows: std.types.List<product.p4261.e1_receipt_markings.ReceiptMarking>,
+  frames: std.types.List<std.content_hash.Sha256Digest>,
+  rulings: std.types.List<product.electrical.reading_receipt.DirectionRuling>
+) -> std.types.List<SpanJoin> {
   let here = rows.filter(r => at_box(row: r, content: content, region: region))
-  if is_empty(xs: here) {
+  if std.algebra.is_empty(xs: here) {
     let same_photo = rows.filter(r => same_frame(row: r, content: content))
-    if is_empty(xs: same_photo) {
-      if list_member(xs: frames, x: content, eq: digest_eq) { unjoinable(gap: PhotoHasNoMarkedItem) } else { unjoinable(gap: NoFrameReceipt) }
+    if std.algebra.is_empty(xs: same_photo) {
+      if std.list.list_member(xs: frames, x: content, eq: digest_eq) { unjoinable(gap: PhotoHasNoMarkedItem) } else { unjoinable(gap: NoFrameReceipt) }
     } else {
       unjoinable(gap: BoxNotAmongPhotoItems)
     }
@@ -263,61 +194,60 @@ fn join_at_box(
 
 fn join_group(
   g: GlyphGroup,
-  rows: List<ReceiptMarking>,
-  frames: List<Sha256Digest>,
-  rulings: List<DirectionRuling>
-) -> List<SpanJoin> {
+  rows: std.types.List<product.p4261.e1_receipt_markings.ReceiptMarking>,
+  frames: std.types.List<std.content_hash.Sha256Digest>,
+  rulings: std.types.List<product.electrical.reading_receipt.DirectionRuling>
+) -> std.types.List<SpanJoin> {
   match g.sighting {
-    Absent => unjoinable(gap: NoBoxedSighting)
-    Present { value: c } =>
+    std.optional.Absent => unjoinable(gap: NoBoxedSighting)
+    std.optional.Present { value: c } =>
       match c {
-        BytesNotInStore { taken_on: _, locator: _, obligation: _ } => unjoinable(gap: NoBoxedSighting)
-        InStore { content: content, region: reg } =>
+        product.electrical.photograph.BytesNotInStore { taken_on: _, locator: _, obligation: _ } => unjoinable(gap: NoBoxedSighting)
+        product.electrical.photograph.InStore { content: content, region: reg } =>
           match reg {
-            Absent => unjoinable(gap: NoBoxedSighting)
-            Present { value: region } => join_at_box(span: g.text as NonEmptyStr, content: content, region: region, rows: rows, frames: frames, rulings: rulings)
+            std.optional.Absent => unjoinable(gap: NoBoxedSighting)
+            std.optional.Present { value: region } => join_at_box(span: g.text as std.types.NonEmptyStr, content: content, region: region, rows: rows, frames: frames, rulings: rulings)
           }
       }
   }
 }
 
 fn join_groups(
-  specimen: ComponentInstanceIdentity,
-  groups: List<GlyphGroup>,
-  rows: List<ReceiptMarking>,
-  frames: List<Sha256Digest>,
-  rulings: List<DirectionRuling>
-) -> List<JoinedSpan> {
+  specimen: product.electrical.connectivity.ComponentInstanceIdentity,
+  groups: std.types.List<GlyphGroup>,
+  rows: std.types.List<product.p4261.e1_receipt_markings.ReceiptMarking>,
+  frames: std.types.List<std.content_hash.Sha256Digest>,
+  rulings: std.types.List<product.electrical.reading_receipt.DirectionRuling>
+) -> std.types.List<JoinedSpan> {
   groups.map(g => JoinedSpan {
     specimen: specimen,
-    span: g.text as NonEmptyStr,
+    span: g.text as std.types.NonEmptyStr,
     sighting: g.sighting,
     joins: join_group(g: g, rows: rows, frames: frames, rulings: rulings)
   })
 }
 
 fn join_component(
-  c: InstalledComponent,
-  rows: List<ReceiptMarking>,
-  frames: List<Sha256Digest>,
-  rulings: List<DirectionRuling>
-) -> List<JoinedSpan> {
+  c: product.electrical.identification.InstalledComponent,
+  rows: std.types.List<product.p4261.e1_receipt_markings.ReceiptMarking>,
+  frames: std.types.List<std.content_hash.Sha256Digest>,
+  rulings: std.types.List<product.electrical.reading_receipt.DirectionRuling>
+) -> std.types.List<JoinedSpan> {
   match identification_marking(i: c.identification) {
-    Absent => []
-    Present { value: m } => join_groups(specimen: c.component, groups: glyph_groups(c: m.content), rows: rows, frames: frames, rulings: rulings)
+    std.optional.Absent => []
+    std.optional.Present { value: m } => join_groups(specimen: c.component, groups: glyph_groups(c: m.content), rows: rows, frames: frames, rulings: rulings)
   }
 }
 
-// THE FOLD: every glyph span of every installed component's marking reading, joined.
 fn join_components(
-  cs: List<InstalledComponent>,
-  rows: List<ReceiptMarking>,
-  frames: List<Sha256Digest>,
-  rulings: List<DirectionRuling>
-) -> List<JoinedSpan> {
+  cs: std.types.List<product.electrical.identification.InstalledComponent>,
+  rows: std.types.List<product.p4261.e1_receipt_markings.ReceiptMarking>,
+  frames: std.types.List<std.content_hash.Sha256Digest>,
+  rulings: std.types.List<product.electrical.reading_receipt.DirectionRuling>
+) -> std.types.List<JoinedSpan> {
   match cs {
-    Empty => []
-    Cons { head: h, tail: t } => {
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: t } => {
       let here = join_component(c: h, rows: rows, frames: frames, rulings: rulings)
       here + join_components(cs: t, rows: rows, frames: frames, rulings: rulings)
     }

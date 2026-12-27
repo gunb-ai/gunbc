@@ -1,74 +1,66 @@
 module test.claim.retry_law_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String, EpochSecs }
-import std.nat { Nat, Zero }
-import std.measure { second, second_count }
-import std.retry_law {
-  RetryLaw, RetryHistoryEvent, RetryObservedClass, RealWorkFailure, RealWorkSuccess, ProbeOutcome, Cancelled,
-  RetryAdmissible, RetryAdmissibleNow, RetryTerminalExhausted, RetryTerminalCancelled, RetryAlreadySucceeded,
-  RetryHintUnreadable, RetryHintUnanchored, retry_admissibility, retry_no_hint, retry_hint_from_delta, retry_hint_unresolved,
-}
 
-data witness_law: RetryLaw = RetryLaw {
-  initial_delay: second(count: 2),
-  delay_cap: second(count: 32),
+data witness_law: std.retry_law.RetryLaw = std.retry_law.RetryLaw {
+  initial_delay: std.measure.second(count: 2),
+  delay_cap: std.measure.second(count: 32),
   real_work_failure_bound: 3,
 }
 
-fn ev(class: RetryObservedClass, at: EpochSecs) -> RetryHistoryEvent {
-  RetryHistoryEvent { class: class, at: at }
+fn ev(class: std.retry_law.RetryObservedClass, at: std.types.EpochSecs) -> std.retry_law.RetryHistoryEvent {
+  std.retry_law.RetryHistoryEvent { class: class, at: at }
 }
 
 test fn a_probe_success_does_not_reset_a_failing_real_work_series() -> Bool {
   let history = [
-    ev(class: RealWorkFailure, at: 100),
-    ev(class: ProbeOutcome { succeeded: true }, at: 110),
-    ev(class: RealWorkFailure, at: 120),
+    ev(class: std.retry_law.RealWorkFailure, at: 100),
+    ev(class: std.retry_law.ProbeOutcome { succeeded: true }, at: 110),
+    ev(class: std.retry_law.RealWorkFailure, at: 120),
   ]
-  match retry_admissibility(law: witness_law, history: history, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryAdmissible { earliest: e, real_work_failures: n } => (n as Int) == 2 && e == 120 + 4
+  match std.retry_law.retry_admissibility(law: witness_law, history: history, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryAdmissible { earliest: e, real_work_failures: n } => (n as Int) == 2 && e == 120 + 4
     _ => false
   }
 }
 
 test fn a_resume_does_not_reset_the_whole_history_bound() -> Bool {
   let prior_session = [
-    ev(class: RealWorkFailure, at: 1),
-    ev(class: RealWorkFailure, at: 2),
+    ev(class: std.retry_law.RealWorkFailure, at: 1),
+    ev(class: std.retry_law.RealWorkFailure, at: 2),
   ]
-  let after_resume = concat(prior_session, [ev(class: RealWorkFailure, at: 80)])
-  (match retry_admissibility(law: witness_law, history: prior_session, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryAdmissible { earliest: _, real_work_failures: n } => (n as Int) == 2
+  let after_resume = concat(prior_session, [ev(class: std.retry_law.RealWorkFailure, at: 80)])
+  (match std.retry_law.retry_admissibility(law: witness_law, history: prior_session, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryAdmissible { earliest: _, real_work_failures: n } => (n as Int) == 2
     _ => false
-  }) && (match retry_admissibility(law: witness_law, history: after_resume, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryTerminalExhausted { real_work_failures: n } => (n as Int) == 3
+  }) && (match std.retry_law.retry_admissibility(law: witness_law, history: after_resume, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryTerminalExhausted { real_work_failures: n } => (n as Int) == 3
     _ => false
   })
 }
 
 test fn a_probe_success_is_not_counted_toward_the_failure_bound() -> Bool {
   let history = [
-    ev(class: RealWorkFailure, at: 1),
-    ev(class: ProbeOutcome { succeeded: true }, at: 2),
-    ev(class: ProbeOutcome { succeeded: true }, at: 3),
+    ev(class: std.retry_law.RealWorkFailure, at: 1),
+    ev(class: std.retry_law.ProbeOutcome { succeeded: true }, at: 2),
+    ev(class: std.retry_law.ProbeOutcome { succeeded: true }, at: 3),
   ]
-  match retry_admissibility(law: witness_law, history: history, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryAdmissible { earliest: _, real_work_failures: n } => (n as Int) == 1
+  match std.retry_law.retry_admissibility(law: witness_law, history: history, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryAdmissible { earliest: _, real_work_failures: n } => (n as Int) == 1
     _ => false
   }
 }
 
 test fn an_upstream_retry_after_is_a_lower_bound_never_a_shortening() -> Bool {
-  let history = [ev(class: RealWorkFailure, at: 50)]
-  let with_hint = retry_admissibility(law: witness_law, history: history, hint: retry_hint_from_delta(delay: second(count: 10)), jitter: second(count: Zero))
-  let without = retry_admissibility(law: witness_law, history: history, hint: retry_no_hint(), jitter: second(count: Zero))
-  let below_backoff = retry_admissibility(law: witness_law, history: history, hint: retry_hint_from_delta(delay: second(count: 1)), jitter: second(count: Zero))
+  let history = [ev(class: std.retry_law.RealWorkFailure, at: 50)]
+  let with_hint = std.retry_law.retry_admissibility(law: witness_law, history: history, hint: std.retry_law.retry_hint_from_delta(delay: std.measure.second(count: 10)), jitter: std.measure.second(count: std.nat.Zero))
+  let without = std.retry_law.retry_admissibility(law: witness_law, history: history, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero))
+  let below_backoff = std.retry_law.retry_admissibility(law: witness_law, history: history, hint: std.retry_law.retry_hint_from_delta(delay: std.measure.second(count: 1)), jitter: std.measure.second(count: std.nat.Zero))
   match with_hint {
-    RetryAdmissible { earliest: hinted, real_work_failures: _ } =>
+    std.retry_law.RetryAdmissible { earliest: hinted, real_work_failures: _ } =>
       match without {
-        RetryAdmissible { earliest: plain, real_work_failures: _ } =>
+        std.retry_law.RetryAdmissible { earliest: plain, real_work_failures: _ } =>
           match below_backoff {
-            RetryAdmissible { earliest: not_lowered, real_work_failures: _ } =>
+            std.retry_law.RetryAdmissible { earliest: not_lowered, real_work_failures: _ } =>
               hinted == 50 + 10 && plain == 50 + 2 && hinted > plain && not_lowered == plain
             _ => false
           }
@@ -80,68 +72,68 @@ test fn an_upstream_retry_after_is_a_lower_bound_never_a_shortening() -> Bool {
 
 test fn a_real_work_success_ends_the_item_even_if_later_failures_are_appended() -> Bool {
   let history = [
-    ev(class: RealWorkSuccess, at: 4),
-    ev(class: RealWorkFailure, at: 5),
+    ev(class: std.retry_law.RealWorkSuccess, at: 4),
+    ev(class: std.retry_law.RealWorkFailure, at: 5),
   ]
-  match retry_admissibility(law: witness_law, history: history, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryAlreadySucceeded => true
+  match std.retry_law.retry_admissibility(law: witness_law, history: history, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryAlreadySucceeded => true
     _ => false
   }
 }
 
 test fn exhaustion_and_cancellation_are_persisted_terminals() -> Bool {
   let exhausted_hist = [
-    ev(class: RealWorkFailure, at: 1),
-    ev(class: RealWorkFailure, at: 2),
-    ev(class: RealWorkFailure, at: 3),
+    ev(class: std.retry_law.RealWorkFailure, at: 1),
+    ev(class: std.retry_law.RealWorkFailure, at: 2),
+    ev(class: std.retry_law.RealWorkFailure, at: 3),
   ]
-  let cancelled_hist = [ev(class: Cancelled { by: "operator" as NonEmptyStr }, at: 9)]
-  let succeeded = [ev(class: RealWorkSuccess, at: 4)]
-  (match retry_admissibility(law: witness_law, history: exhausted_hist, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryTerminalExhausted { real_work_failures: n } => (n as Int) == 3
+  let cancelled_hist = [ev(class: std.retry_law.Cancelled { by: "operator" as std.types.NonEmptyStr }, at: 9)]
+  let succeeded = [ev(class: std.retry_law.RealWorkSuccess, at: 4)]
+  (match std.retry_law.retry_admissibility(law: witness_law, history: exhausted_hist, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryTerminalExhausted { real_work_failures: n } => (n as Int) == 3
     _ => false
-  }) && (match retry_admissibility(law: witness_law, history: cancelled_hist, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryTerminalCancelled { by: who } => (who as String) == "operator"
+  }) && (match std.retry_law.retry_admissibility(law: witness_law, history: cancelled_hist, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryTerminalCancelled { by: who } => (who as String) == "operator"
     _ => false
-  }) && (match retry_admissibility(law: witness_law, history: succeeded, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryAlreadySucceeded => true
+  }) && (match std.retry_law.retry_admissibility(law: witness_law, history: succeeded, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryAlreadySucceeded => true
     _ => false
   })
 }
 
 test fn no_real_work_failure_is_admissible_now_not_epoch_zero() -> Bool {
-  let probes_only = [ev(class: ProbeOutcome { succeeded: true }, at: 50)]
-  (match retry_admissibility(law: witness_law, history: [], hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryAdmissibleNow { real_work_failures: n } => (n as Int) == 0
+  let probes_only = [ev(class: std.retry_law.ProbeOutcome { succeeded: true }, at: 50)]
+  (match std.retry_law.retry_admissibility(law: witness_law, history: [], hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryAdmissibleNow { real_work_failures: n } => (n as Int) == 0
     _ => false
-  }) && (match retry_admissibility(law: witness_law, history: probes_only, hint: retry_no_hint(), jitter: second(count: Zero)) {
-    RetryAdmissibleNow { real_work_failures: n } => (n as Int) == 0
+  }) && (match std.retry_law.retry_admissibility(law: witness_law, history: probes_only, hint: std.retry_law.retry_no_hint(), jitter: std.measure.second(count: std.nat.Zero)) {
+    std.retry_law.RetryAdmissibleNow { real_work_failures: n } => (n as Int) == 0
     _ => false
   })
 }
 
 test fn a_delay_hint_without_a_real_work_failure_is_unanchored() -> Bool {
-  let probes_only = [ev(class: ProbeOutcome { succeeded: true }, at: 50)]
-  match retry_admissibility(
+  let probes_only = [ev(class: std.retry_law.ProbeOutcome { succeeded: true }, at: 50)]
+  match std.retry_law.retry_admissibility(
     law: witness_law,
     history: probes_only,
-    hint: retry_hint_from_delta(delay: second(count: 10)),
-    jitter: second(count: Zero),
+    hint: std.retry_law.retry_hint_from_delta(delay: std.measure.second(count: 10)),
+    jitter: std.measure.second(count: std.nat.Zero),
   ) {
-    RetryHintUnanchored { delay: d } => second_count(s: d) == 10
+    std.retry_law.RetryHintUnanchored { delay: d } => std.measure.second_count(s: d) == 10
     _ => false
   }
 }
 
 test fn an_unreadable_hint_is_not_admissible() -> Bool {
-  let history = [ev(class: RealWorkFailure, at: 50)]
-  match retry_admissibility(
+  let history = [ev(class: std.retry_law.RealWorkFailure, at: 50)]
+  match std.retry_law.retry_admissibility(
     law: witness_law,
     history: history,
-    hint: retry_hint_unresolved(cause: "Retry-After was not delta-seconds" as NonEmptyStr),
-    jitter: second(count: Zero),
+    hint: std.retry_law.retry_hint_unresolved(cause: "Retry-After was not delta-seconds" as std.types.NonEmptyStr),
+    jitter: std.measure.second(count: std.nat.Zero),
   ) {
-    RetryHintUnreadable { cause: c } => (c as String) == "Retry-After was not delta-seconds"
+    std.retry_law.RetryHintUnreadable { cause: c } => (c as String) == "Retry-After was not delta-seconds"
     _ => false
   }
 }

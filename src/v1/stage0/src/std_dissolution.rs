@@ -4,10 +4,7 @@
 use self::DissolutionCondition::*;
 use self::DissolutionStatus::*;
 use self::DissolutionTrigger::*;
-pub use crate::std_decl_ref::{
-    declaration_ref_display_key, declaration_ref_in_list, DeclarationRef,
-};
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -20,15 +17,15 @@ use std::rc::Rc;
 pub enum DissolutionTrigger {
     DeclarationAppears {
         #[serde(rename = "ref")]
-        ref_: Rc<DeclarationRef>,
+        ref_: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     DeclarationRetires {
         #[serde(rename = "ref")]
-        ref_: Rc<DeclarationRef>,
+        ref_: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 impl DissolutionTrigger {
-    pub fn ref_(&self) -> Rc<DeclarationRef> {
+    pub fn ref_(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             DissolutionTrigger::DeclarationAppears { ref_: __val, .. } => __val.clone(),
             DissolutionTrigger::DeclarationRetires { ref_: __val, .. } => __val.clone(),
@@ -39,8 +36,12 @@ impl DissolutionTrigger {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum DissolutionCondition {
-    BoundDissolution { trigger: Rc<DissolutionTrigger> },
-    UnboundDissolution { description: NonEmptyStr },
+    BoundDissolution {
+        trigger: Rc<DissolutionTrigger>,
+    },
+    UnboundDissolution {
+        description: crate::std_types::NonEmptyStr,
+    },
 }
 
 #[derive(
@@ -55,8 +56,8 @@ pub enum DissolutionStatus {
 
 pub fn dissolution_trigger_ref(trigger: Rc<DissolutionTrigger>) -> Rc<DeclarationRef> {
     match (*trigger.clone()).clone() {
-        DissolutionTrigger::DeclarationAppears { ref_: r, .. } => r.clone(),
-        DissolutionTrigger::DeclarationRetires { ref_: r, .. } => r.clone(),
+        crate::std_dissolution::DissolutionTrigger::DeclarationAppears { ref_: r, .. } => r.clone(),
+        crate::std_dissolution::DissolutionTrigger::DeclarationRetires { ref_: r, .. } => r.clone(),
     }
 }
 
@@ -70,8 +71,12 @@ pub fn dissolution_trigger_fired(
             present_decls,
         );
         match (*trigger.clone()).clone() {
-            DissolutionTrigger::DeclarationAppears { ref_: _, .. } => present.clone(),
-            DissolutionTrigger::DeclarationRetires { ref_: _, .. } => !present.clone(),
+            crate::std_dissolution::DissolutionTrigger::DeclarationAppears { ref_: _, .. } => {
+                present.clone()
+            }
+            crate::std_dissolution::DissolutionTrigger::DeclarationRetires { ref_: _, .. } => {
+                !present.clone()
+            }
         }
     }
 }
@@ -81,16 +86,16 @@ pub fn dissolution_status(
     present_decls: Rc<Vec<Rc<DeclarationRef>>>,
 ) -> DissolutionStatus {
     match (*condition.clone()).clone() {
-        DissolutionCondition::BoundDissolution { trigger: t, .. } => {
+        crate::std_dissolution::DissolutionCondition::BoundDissolution { trigger: t, .. } => {
             if dissolution_trigger_fired(t.clone(), present_decls) {
                 DissolutionStatus::DissolutionFired
             } else {
                 DissolutionStatus::DissolutionPending
             }
         }
-        DissolutionCondition::UnboundDissolution { description: _, .. } => {
-            DissolutionStatus::DissolutionUnbound
-        }
+        crate::std_dissolution::DissolutionCondition::UnboundDissolution {
+            description: _, ..
+        } => DissolutionStatus::DissolutionUnbound,
     }
 }
 
@@ -114,18 +119,20 @@ pub fn unbound_dissolution(description: String) -> Rc<DissolutionCondition> {
 
 pub fn dissolution_is_bound(condition: Rc<DissolutionCondition>) -> bool {
     match dissolution_status(condition, Rc::new(vec![])) {
-        DissolutionStatus::DissolutionPending => true,
-        DissolutionStatus::DissolutionFired => true,
-        DissolutionStatus::DissolutionUnbound => false,
+        crate::std_dissolution::DissolutionStatus::DissolutionPending => true,
+        crate::std_dissolution::DissolutionStatus::DissolutionFired => true,
+        crate::std_dissolution::DissolutionStatus::DissolutionUnbound => false,
     }
 }
 
 pub fn dissolution_description(condition: Rc<DissolutionCondition>) -> String {
     match (*condition.clone()).clone() {
-        DissolutionCondition::BoundDissolution { trigger: t, .. } => {
+        crate::std_dissolution::DissolutionCondition::BoundDissolution { trigger: t, .. } => {
             crate::std_decl_ref::declaration_ref_display_key(dissolution_trigger_ref(t.clone()))
         }
-        DissolutionCondition::UnboundDissolution { description: d, .. } => d.clone(),
+        crate::std_dissolution::DissolutionCondition::UnboundDissolution {
+            description: d, ..
+        } => d.clone(),
     }
 }
 

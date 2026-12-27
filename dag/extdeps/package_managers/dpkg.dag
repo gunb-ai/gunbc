@@ -1,29 +1,18 @@
 module extdeps.package_managers.dpkg
-import extdeps.exec.command {ArgvCommand,argv_command}
-import extdeps.exec.program {ProgramIdentity, uncataloged_program}
 
-import std.types { NonEmptyStr, Bool, List, Int, Unit }
-import std.algebra { Cons, Empty, trim }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "manpages.debian.org/testing/dpkg/dpkg.1.en.html"
   }
 }
 
-// dpkg_status_argv was DELETED here rather than kept beside this row. It respelled this
-// operation's own `transport shell { argv: [...] }` as a second List<String> authority, and its
-// last consumer (gunbc.live_deploy.emit's package-ensure predicate) now derives argv from this
-// declaration through std.operation_argv. A witness comparing the two spellings for equality
-// was all that held the fork together; equality is not single authority.
 service dpkg.Package {
   operation Status {
     requires none
-    input { package: NonEmptyStr }
+    input { package: std.types.NonEmptyStr }
     output { installed: Bool from "exit_success" }
     readonly
     transport shell { argv: ["dpkg", "-s", "{package}"] }
@@ -35,44 +24,17 @@ service dpkg.Package {
   }
 }
 
-// THE INSTALLED STATE, NOT MERE KNOWLEDGE OF THE PACKAGE. `dpkg -s` above exits zero for any package
-// the database has a status record for -- including one REMOVED with its configuration files kept --
-// so its exit status cannot answer "is this package installed". The answer is the record's Status
-// field (dpkg-query(1), --status): "install ok installed" is installed; "deinstall ok config-files"
-// is removed with config remaining; "install ok unpacked", "half-configured" and the rest are not
-// installed. An unknown package makes dpkg-query exit 1.
-//
-// THE ARGV CARRIES NO FORMAT STRING, and that is measured rather than stylistic: the ${db:Status-Abbrev}
-// --showformat form was refused on the fleet SSH edge on every package (fleet-converge run
-// 36375956111, srv1: "remote words are not portable under the far-side shell re-parse"), because the
-// word carries shell metacharacters. The Status line of the plain record is the same fact.
-data dpkg_query_program: NonEmptyStr = "dpkg-query"
-fn dpkg_query_identity() -> ProgramIdentity = uncataloged_program(invocation: dpkg_query_program)
+data dpkg_query_program: std.types.NonEmptyStr = "dpkg-query"
+fn dpkg_query_identity() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: dpkg_query_program)
 
-fn dpkg_query_status_argv(package: NonEmptyStr) -> List<String> {
+fn dpkg_query_status_argv(package: std.types.NonEmptyStr) -> std.types.List<String> {
   [dpkg_query_program as String, "-s", package as String]
 }
 
-// EVERY INSTALLED PACKAGE AND ITS VERSION, one "name=version" line each, in dpkg's own order
-// (dpkg-query(1), --show with --showformat; the ${Package} and ${Version} fields). The arguments only,
-// with no program: a caller that runs it with no shell between (an exec, not an SSH word list) is the one
-// the measured refusal above does not reach, because no far side re-parses the format word.
-fn dpkg_query_show_all_versions_args() -> List<String> {
+fn dpkg_query_show_all_versions_args() -> std.types.List<String> {
   ["--show", join(["--showformat=", "$", "{", "Package", "}=", "$", "{", "Version", "}", "\n"], "")]
 }
 
-// THE QUERY'S WHOLE OUTCOME DECIDES, AND ONLY A UNIQUELY DECODED ANSWER MAY AUTHORIZE A MUTATION
-// (side-chat review 5334435195 of gunbc#12500). dpkg-query -s exits 0 with the package's record, or
-// exits 1 naming a package it has no information about. The record carries exactly one Status line of
-// three words -- desired action, error flag, status (dpkg-query(1), "Package status and state"). So:
-//   installed          exit 0, one Status line, want install|hold, flag ok, status installed
-//   not installed      exit 0, one decodable Status line in any other state (config-files, unpacked,
-//                      half-configured, ...), carried verbatim
-//   unknown to dpkg    exit 1 with dpkg-query's "no information is available" refusal
-//   undecidable        everything else: another exit, zero or several Status lines, an undecodable
-//                      Status line, a refusal in other words
-// Only the first three are answers. Undecidable is never read as absent, because absent authorizes an
-// install and nothing was established.
 data dpkg_query_unknown_package_marker: String = "no information is available"
 
 type DpkgInstalledState
@@ -81,40 +43,38 @@ type DpkgInstalledState
   | DpkgPackageUnknown
   | DpkgQueryUndecidable { reason: String }
 
-data dpkg_status_wants: List<String> = ["unknown", "install", "hold", "deinstall", "purge"]
-data dpkg_status_flags: List<String> = ["ok", "reinstreq"]
-data dpkg_status_states: List<String> = ["not-installed", "config-files", "half-installed", "unpacked", "half-configured", "triggers-awaited", "triggers-pending", "installed"]
+data dpkg_status_wants: std.types.List<String> = ["unknown", "install", "hold", "deinstall", "purge"]
+data dpkg_status_flags: std.types.List<String> = ["ok", "reinstreq"]
+data dpkg_status_states: std.types.List<String> = ["not-installed", "config-files", "half-installed", "unpacked", "half-configured", "triggers-awaited", "triggers-pending", "installed"]
 
-fn dpkg_member(xs: List<String>, x: String) -> Bool {
+fn dpkg_member(xs: std.types.List<String>, x: String) -> Bool {
   fold(xs, init: false, f: (acc, y) => acc || y == x)
 }
 
-fn dpkg_status_lines_of(record: String) -> List<String> {
+fn dpkg_status_lines_of(record: String) -> std.types.List<String> {
   fold(split(record, "\n"), init: [], f: (acc, line) =>
-    if starts_with(s: line, prefix: "Status:") { concat(acc, [trim(s: line)]) } else { acc })
+    if starts_with(s: line, prefix: "Status:") { concat(acc, [std.algebra.trim(s: line)]) } else { acc })
 }
 
-// A status/cache stanza must name each identity field exactly once. Missing and duplicate
-// fields remain unreadable; the caller checks the expected package, version and architecture.
 fn dpkg_record_field(record: String, field: String) -> String? {
   let prefix = concat(field, ":")
   let rows = filter(split(s: record, delimiter: "\n"), line => starts_with(s: line, prefix: prefix))
   if rows.count() != 1 { none } else { match rows.first() {
     Present { value: row } => {
-      let value = trim(s: substring(s: row, start: string_length(s: prefix), end: string_length(s: row)))
+      let value = std.algebra.trim(s: substring(s: row, start: string_length(s: prefix), end: string_length(s: row)))
       if value == "" { none } else { Present { value: value } }
     }
     Absent => none
   } }
 }
 
-fn dpkg_words_of(text: String) -> List<String> {
+fn dpkg_words_of(text: String) -> std.types.List<String> {
   fold(split(text, " "), init: [], f: (acc, w) => if w == "" { acc } else { concat(acc, [w]) })
 }
 
 fn dpkg_status_decoded(status_line: String) -> DpkgInstalledState {
   match dpkg_words_of(text: status_line) {
-    Cons { head: label, tail: Cons { head: want, tail: Cons { head: flag, tail: Cons { head: state, tail: Empty } } } } =>
+    std.algebra.Cons { head: label, tail: std.algebra.Cons { head: want, tail: std.algebra.Cons { head: flag, tail: std.algebra.Cons { head: state, tail: std.algebra.Empty } } } } =>
       if label != "Status:" || dpkg_member(xs: dpkg_status_wants, x: want) == false || dpkg_member(xs: dpkg_status_flags, x: flag) == false || dpkg_member(xs: dpkg_status_states, x: state) == false {
         DpkgQueryUndecidable { reason: concat("the Status line does not decode: ", status_line) }
       } else if state == "installed" && flag == "ok" && (want == "install" || want == "hold") {
@@ -129,32 +89,24 @@ fn dpkg_status_decoded(status_line: String) -> DpkgInstalledState {
 fn dpkg_query_status_verdict_of(exit_code: Int, stdout: String, stderr: String) -> DpkgInstalledState {
   if exit_code == 0 {
     match dpkg_status_lines_of(record: stdout) {
-      Cons { head: line, tail: Empty } => dpkg_status_decoded(status_line: line)
-      Empty => DpkgQueryUndecidable { reason: "dpkg-query exited 0 and printed no Status line" }
+      std.algebra.Cons { head: line, tail: std.algebra.Empty } => dpkg_status_decoded(status_line: line)
+      std.algebra.Empty => DpkgQueryUndecidable { reason: "dpkg-query exited 0 and printed no Status line" }
       _ => DpkgQueryUndecidable { reason: "dpkg-query printed more than one Status line" }
     }
   } else if exit_code == 1 && string_contains(s: stderr, pattern: dpkg_query_unknown_package_marker) {
     DpkgPackageUnknown
   } else {
-    DpkgQueryUndecidable { reason: join(["dpkg-query exited ", to_string(exit_code), ": ", trim(s: stderr)], "") }
+    DpkgQueryUndecidable { reason: join(["dpkg-query exited ", to_string(exit_code), ": ", std.algebra.trim(s: stderr)], "") }
   }
 }
 
-// The same status query through the typed local command seam, preserving all three
-// process outputs for dpkg_query_status_verdict_of.
-fn dpkg_query_status_command(package:NonEmptyStr) -> ArgvCommand {
- argv_command(program:uncataloged_program(invocation:dpkg_query_program),arguments:dpkg_query_status_argv(package:package).skip(n:1))
+fn dpkg_query_status_command(package:std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+ extdeps.exec.command.argv_command(program:extdeps.exec.program.uncataloged_program(invocation:dpkg_query_program),arguments:dpkg_query_status_argv(package:package).skip(n:1))
 }
 
 
-// THE HOST'S OWN DEBIAN ARCHITECTURE. `dpkg --print-architecture` prints the dpkg architecture id
-// (amd64, arm64, ...) that apt keys the package index by. It is a read-only query -- no package manager
-// state is changed -- and it is the sanctioned way to learn a host's arch rather than pinning one: the
-// fleet is mixed (aarch64 and x86_64 hosts exist), so a repository row's architecture is supplied by the
-// host, read off the host itself (gunbc.tailscale_join_converge tailscale_join_install_leg),
-// never a constant that would silently bind the row to the one host it was written on.
-data dpkg_program: NonEmptyStr = "dpkg"
+data dpkg_program: std.types.NonEmptyStr = "dpkg"
 
-fn dpkg_print_architecture_command() -> ArgvCommand {
-  argv_command(program: uncataloged_program(invocation: dpkg_program), arguments: ["--print-architecture"])
+fn dpkg_print_architecture_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.uncataloged_program(invocation: dpkg_program), arguments: ["--print-architecture"])
 }

@@ -148,6 +148,31 @@ impl ParsedSource {
         super::entry_resolve::located_module(&self.result, &self.lines)
     }
 
+    pub(super) fn with_items(
+        &self,
+        items: im::Vector<Rc<crate::v1_std_core::Node>>,
+    ) -> Result<Rc<Self>, String> {
+        let tree = Rc::new(crate::v1_std_core::Node {
+            children: Rc::new(items),
+            ..(*self.tree()?).clone()
+        });
+        Ok(Rc::new(Self {
+            source: self.source.clone(),
+            result: Rc::new(compile::ParseResult {
+                module: Some(tree.clone()),
+                error: self.result.error.clone(),
+            }),
+            module: self.module.as_ref().map(|input| {
+                Rc::new(compile::ModuleOccurrenceInput {
+                    module: tree,
+                    occurrence_transport: input.occurrence_transport.clone(),
+                })
+            }),
+            lines: self.lines.clone(),
+            references: Default::default(),
+        }))
+    }
+
     pub(super) fn references(
         &self,
         module: &str,
@@ -201,12 +226,77 @@ impl Default for BatchFrontend {
         Self {
             files: Default::default(),
             symbols: crate::v1_std_core::empty_intern_table(),
-            occurrences: compile::occurrence_id_allocator_initial(),
+            occurrences: crate::std_occurrence_identity::occurrence_id_allocator_initial(),
         }
     }
 }
 
 impl BatchFrontend {
+    /// Compare the admitted headers to the actual settled graph, including
+    /// omissions made after acquisition. Headers never supply a missing body.
+    pub(super) fn record_omissions(
+        &self,
+        entry: &mut super::demand_acquire::ResolvedEntry,
+        operation_owner: impl Fn(&str) -> Result<Option<String>, String>,
+    ) -> Result<(), String> {
+        use crate::v1_compiler_infer_demand_key as demand;
+        let si = &entry.source_indices;
+        // Only a witness frame can turn a missing OperationRef into a
+        // verdict. Establish negatives from authored paths at acquisition,
+        // while reads are still tracked. Never probe a computed path at run time.
+        let frames =
+            entry.graph.modules.iter().any(|module| {
+                module.func_env.name == crate::v1_interpreter::WITNESS_EVALUATION_MODULE
+            });
+        let mut absent = std::collections::BTreeSet::new();
+        let mut present = std::collections::HashSet::new();
+        for module in entry.graph.modules.iter() {
+            for item in module.items.iter() {
+                present.insert((item.span.file.as_str(), item.span.start));
+                if frames {
+                    for op in demand::operation_reads(item.clone(), si.clone()).iter() {
+                        if !si.contains_key(op.path.as_str())
+                            && !absent.contains(&op.path)
+                            && operation_owner(&op.path)?.is_none()
+                        {
+                            absent.insert(op.path.clone());
+                        }
+                    }
+                }
+            }
+        }
+        entry.omitted.absent_operation_files = Some(absent);
+        for source in &entry.sources {
+            let parsed = self
+                .files
+                .get(&source.path)
+                .ok_or_else(|| format!("no parsed headers for {}", source.path))?;
+            let tree = parsed.tree()?;
+            for item in tree.children.iter() {
+                if present.contains(&(item.span.file.as_str(), item.span.start)) {
+                    continue;
+                }
+                for key in
+                    demand::wire_candidate_keys(tree.name.clone(), item.clone(), si.clone()).iter()
+                {
+                    entry.omitted.wire.insert(
+                        (key.module_path.clone(), key.decl_name.clone()),
+                        item.span.clone(),
+                    );
+                }
+                for key in demand::service_operation_keys(item.clone(), si.clone()).iter() {
+                    entry
+                        .omitted
+                        .operations
+                        .entry(item.span.file.clone())
+                        .or_default()
+                        .insert(key.name.clone(), key.span.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn parse(&mut self, source: &Rc<SourceFile>) -> Rc<ParsedSource> {
         if let Some(row) = self.files.get(&source.path) {
             if Rc::ptr_eq(source, &row.source) || source.content == row.source.content {
@@ -227,20 +317,34 @@ impl BatchFrontend {
             lines: parsed.newline_indices[0].clone(),
             references: Default::default(),
         });
+        #[cfg(feature = "interp_test_witness")]
+        if let Some(tree) = row.result.module.as_ref() {
+            super::demand_acquire::observe_items("parsed", tree, &tree.children);
+        }
         self.files.insert(source.path.clone(), row.clone());
         row
     }
 
+    #[cfg(test)]
     pub(super) fn compile(
         &mut self,
         sources: &[Rc<SourceFile>],
         options: Rc<CompilePipelineOptions>,
     ) -> Rc<ResolvedPipelineResult> {
-        crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
         for source in sources {
             self.parse(source);
         }
-        let rows = sources.iter().map(|s| &self.files[&s.path]);
+        self.compile_acquired(sources, options, &self.files)
+    }
+
+    pub(super) fn compile_acquired(
+        &self,
+        sources: &[Rc<SourceFile>],
+        options: Rc<CompilePipelineOptions>,
+        syntax: &ParsedSources,
+    ) -> Rc<ResolvedPipelineResult> {
+        crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
+        let rows = sources.iter().map(|s| &syntax[&s.path]);
         let parsed = compile::FrontendAccum {
             parse_results: Rc::new(rows.clone().map(|r| r.result.clone()).collect()),
             module_inputs: Rc::new(rows.clone().filter_map(|r| r.module.clone()).collect()),
@@ -248,10 +352,23 @@ impl BatchFrontend {
             intern_table: self.symbols.clone(),
             occurrence_allocator: self.occurrences.clone(),
         };
-        compile::compile_frontend_with_options(
-            compile::front_end_from_parsed(Rc::new(parsed)),
-            options,
-        )
+        #[cfg(feature = "interp_test_witness")]
+        for input in parsed.module_inputs.iter() {
+            super::demand_acquire::observe_items("resolve", &input.module, &input.module.children);
+        }
+        let front = compile::front_end_from_parsed(Rc::new(parsed));
+        #[cfg(feature = "interp_test_witness")]
+        if let Some(graph) = front.graph.as_ref() {
+            for m in graph.modules.iter() {
+                super::demand_acquire::observe_items("resolved", &m.module, &m.module.children);
+            }
+        }
+        let result = compile::compile_frontend_with_options(front, options);
+        #[cfg(feature = "interp_test_witness")]
+        if let Some(graph) = result.graph.as_ref() {
+            super::demand_acquire::observe_graph("typed", graph);
+        }
+        result
     }
 }
 
@@ -272,6 +389,7 @@ pub(crate) fn compile_to_provider_fixed_point(
     compile_to_provider_fixed_point_with(
         sources,
         |sources| compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect())),
+        |_, _| Ok(None),
         pool,
         closure_of,
         // Emit-check and the hermetic fixture hold their whole pool, so their closure step never
@@ -301,6 +419,10 @@ pub(crate) type OutsideIndexRebuild<'a> =
 pub(crate) fn compile_to_provider_fixed_point_with(
     sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
     mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
+    mut extend_scoped: impl FnMut(
+        &ProviderDemands,
+        &compile::ResolvedGraph,
+    ) -> Result<Option<Vec<Rc<SourceFile>>>, ResolveFailure>,
     pool: &dyn Fn(&str) -> PoolAnswer,
     closure_of: &dyn Fn(
         &str,
@@ -330,6 +452,10 @@ pub(crate) fn compile_to_provider_fixed_point_with(
             Some(graph) => graph,
             None => return Ok((sources, resolved)),
         };
+        if let Some(extended) = extend_scoped(&resolved.provider_demands, &graph)? {
+            sources = extended;
+            continue;
+        }
         let refused = |diagnostics: Rc<im::Vector<Rc<ErrorNode>>>| {
             let mut all = (*resolved.diagnostics).clone();
             all.extend(diagnostics.iter().cloned());
@@ -746,7 +872,6 @@ pub(super) mod tests {
         let (graph, si, _) = super::super::entry_resolve::resolved_graph_from_sources_with_index(
             &index,
             sources.clone(),
-            entry,
             super::super::ResolvedGraphMemoShare::Ephemeral,
         )
         .expect("entry resolves");
@@ -834,7 +959,7 @@ pub(super) mod tests {
     /// crossing is the nonempty-transport half). Over the parsed `src/v1/04_infer.dag`:
     /// an `InferEmissions` record literal appears only inside its authority functions, and a
     /// `.diagnostics` / `.provider_demands` read off an emissions value appears only there and at
-    /// `typecheck_module`'s stage-boundary finalization. Construction is identified exactly, by the
+    /// `typecheck_module_demanded`'s stage-boundary finalization. Construction is identified exactly, by the
     /// literal's type name. Projection is identified SYNTACTICALLY -- a field read whose base is a
     /// `.emissions` field or a local whose name ends in `emissions` -- so a projection through a
     /// differently-named local escapes it; the next rung is the same reader over the typed graph,
@@ -850,17 +975,16 @@ pub(super) mod tests {
             "infer_emissions_filter_diagnostics",
             "infer_emissions_concat_all",
         ];
-        const FINALIZATION: &[&str] = &["typecheck_module"];
+        const FINALIZATION: &str = "typecheck_module_demanded";
         let path = "src/v1/04_infer.dag";
         let content = std::fs::read_to_string(super::super::process_workspace_root().join(path))
             .expect("04_infer.dag is readable");
-        let artifact = super::super::pool_acquire::artifact_for(path, &content);
-        let nl = super::super::pool_acquire::newline_index_for(path, &content);
+        let (artifact, nl) = super::super::pool_acquire::artifact_for(path, &content);
         let mut si = HashMap::new();
         si.insert(path.to_string(), nl);
         let si = Rc::new(si);
         let parsed = crate::v1_compiler_parse::parse_with_table(
-            artifact.tokens.clone(),
+            crate::v1_compiler_tokenize::module_tokens(artifact),
             si.clone(),
             crate::v1_std_core::empty_intern_table(),
         );
@@ -906,9 +1030,7 @@ pub(super) mod tests {
                         ExprData::ExprVar { .. } => base_name.ends_with("emissions"),
                         _ => false,
                     };
-                    if on_emissions
-                        && !AUTHORITY.contains(&owner.as_str())
-                        && !FINALIZATION.contains(&owner.as_str())
+                    if on_emissions && !AUTHORITY.contains(&owner.as_str()) && owner != FINALIZATION
                     {
                         projections.push(format!("{owner}: {base_name}.{field}"));
                     }

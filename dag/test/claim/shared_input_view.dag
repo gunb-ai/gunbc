@@ -1,0 +1,465 @@
+module test.claim.shared_input_view
+
+
+data siv_root: String = "fixtures/shared_input_view/dag"
+
+data siv_walk_only: String = "gunbc.siv.walk_only"
+
+data siv_home: String = "gunbc.siv.home"
+
+data siv_overlap: String = "gunbc.siv.overlap"
+
+data siv_absent: String = "gunbc.siv.never_named"
+
+fn siv_env() -> std.optional.Optional<v2.compiler.module_acquisition.AcquisitionEnv> {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [ (v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: siv_root }) ]) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => std.optional.Present { value: env }
+  }
+}
+
+fn siv_empty_view() -> std.optional.Optional<v2.cli.reference_check.SharedInputView> {
+  match siv_env() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: env } => std.optional.Present { value: v2.cli.reference_check.shared_input_view_empty(env: env) }
+  }
+}
+
+fn siv_names() -> std.types.List<String> {
+  [ siv_walk_only, siv_home, siv_overlap ]
+}
+
+fn siv_candidate_names() -> std.types.List<String> {
+  [ siv_walk_only, siv_overlap ]
+}
+
+fn siv_read_all(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> v2.cli.reference_check.SharedInputView {
+  match names {
+    std.algebra.Empty => view
+    std.algebra.Cons { head: n, tail: rest } => siv_read_all(view: v2.cli.reference_check.shared_input_read(view: view, name: n), names: rest)
+  }
+}
+
+fn siv_lex_all(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> v2.cli.reference_check.SharedInputView {
+  match names {
+    std.algebra.Empty => view
+    std.algebra.Cons { head: n, tail: rest } => siv_lex_all(view: v2.cli.reference_check.shared_input_lex(view: view, name: n), names: rest)
+  }
+}
+
+fn siv_witnesses(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(acc, n) {
+    match v2.cli.reference_check.shared_input_member_of(view: view, name: n) {
+      std.optional.Present { value: member } => std.algebra.map_insert(m: acc, key: n, value: v2.compiler.module_acquisition.acquisition_witness(module: member))
+      std.optional.Absent => acc
+    }
+  })
+}
+
+fn siv_ingest(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.fold_list(xs: names, empty: std.algebra.Empty, cons: fn(acc, n) {
+    match v2.cli.reference_check.shared_input_member_of(view: view, name: n) {
+      std.optional.Present { value: member } => std.algebra.Cons { head: v2.compiler.module_acquisition.acquisition_witness(module: member), tail: acc }
+      std.optional.Absent => acc
+    }
+  })
+}
+
+fn siv_load(view: v2.cli.reference_check.SharedInputView, demanded: std.types.List<String>) -> std.optional.Optional<v2.compiler.live_resolution_context.LiveContextLoad> {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.compiler.program_assembly.program_assembly_ingest_scope_outcome(ingest: siv_ingest(view: view, names: demanded)) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } =>
+          let seed = v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: v2.compiler.live_resolution_context.DiscardRawEntries)
+          let overlaid = v2.compiler.live_resolution_context.live_context_load_retained(load: seed, retained: v2.cli.reference_check.shared_input_retained_inputs(view: view))
+          std.optional.Present { value: v2.compiler.live_resolution_context.live_context_load_modules(load: overlaid, by_name: siv_witnesses(view: view, names: demanded), modules: demanded, lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+      }
+  }
+}
+
+fn siv_read_count(name: String) -> Int {
+  match siv_empty_view() {
+    std.optional.Absent => -1
+    std.optional.Present { value: v0 } =>
+      let read_once = v2.cli.reference_check.shared_input_read(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), name: name)
+      let read_twice = v2.cli.reference_check.shared_input_read(view: read_once, name: name)
+      v2.cli.reference_check.shared_input_phase_count(view: read_twice, load: siv_empty_load(), name: name, phase: "read")
+  }
+}
+
+fn siv_empty_load() -> v2.compiler.live_resolution_context.LiveContextLoad {
+  v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: v2.compiler.live_resolution_context.DiscardRawEntries)
+}
+
+fn siv_phase(module: String, name: String, phase: String) -> Int {
+  match siv_empty_view() {
+    std.optional.Absent => -1
+    std.optional.Present { value: v0 } => {
+      let read = siv_read_all(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      let lexed = siv_lex_all(view: read, names: siv_candidate_names())
+      match siv_load(view: lexed, demanded: [ siv_home, siv_overlap ]) {
+        std.optional.Absent => -1
+        std.optional.Present { value: load } => v2.cli.reference_check.shared_input_phase_count(view: lexed, load: load, name: name, phase: phase)
+      }
+    }
+  }
+}
+
+test fn the_shared_view_reads_each_demanded_module_once() -> Bool {
+  siv_read_count(name: siv_home) == 1
+    && siv_read_count(name: siv_walk_only) == 1
+    && siv_read_count(name: siv_overlap) == 1
+}
+
+test fn a_walk_only_candidate_reaches_tokenize_and_stops() -> Bool {
+  siv_phase(module: "candidate", name: siv_walk_only, phase: "tokenize") == 1
+    && siv_phase(module: "candidate", name: siv_walk_only, phase: "normalize") == 0
+    && siv_phase(module: "candidate", name: siv_walk_only, phase: "parse") == 0
+}
+
+test fn a_cited_home_reaches_normalize_exactly_once() -> Bool {
+  siv_phase(module: "home", name: siv_home, phase: "normalize") == 1
+    && siv_phase(module: "home", name: siv_home, phase: "tokenize") == 1
+}
+
+test fn a_module_both_candidate_and_cited_is_lexed_once() -> Bool {
+  siv_phase(module: "overlap", name: siv_overlap, phase: "tokenize") == 1
+    && siv_phase(module: "overlap", name: siv_overlap, phase: "normalize") == 1
+}
+
+fn siv_overdeepened_walk_only_normalize() -> Int {
+  match siv_empty_view() {
+    std.optional.Absent => -1
+    std.optional.Present { value: v0 } => {
+      let read = siv_read_all(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      let lexed = siv_lex_all(view: read, names: siv_candidate_names())
+      match siv_load(view: lexed, demanded: [ siv_home, siv_overlap, siv_walk_only ]) {
+        std.optional.Absent => -1
+        std.optional.Present { value: load } => v2.cli.reference_check.shared_input_phase_count(view: lexed, load: load, name: siv_walk_only, phase: "normalize")
+      }
+    }
+  }
+}
+
+test fn loading_a_walk_only_candidate_would_normalize_it_the_census_detects() -> Bool {
+  siv_overdeepened_walk_only_normalize() == 1
+}
+
+test fn the_view_refuses_a_fact_it_was_never_asked_to_produce() -> Bool {
+  match siv_empty_view() {
+    std.optional.Absent => false
+    std.optional.Present { value: v0 } =>
+      let declared = v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names())
+      let probed = v2.cli.reference_check.shared_input_read(view: declared, name: siv_absent)
+      match v2.cli.reference_check.shared_input_read_of(view: probed, name: siv_absent) {
+        v2.cli.reference_check.SharedInputUndemanded => v2.cli.reference_check.shared_input_phase_count(view: probed, load: siv_empty_load(), name: siv_absent, phase: "read") == 0
+        _ => false
+      }
+  }
+}
+
+test fn the_view_never_lexes_a_module_it_did_not_read() -> Bool {
+  match siv_empty_view() {
+    std.optional.Absent => false
+    std.optional.Present { value: v0 } =>
+      let read = siv_read_all(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      match v2.cli.reference_check.shared_input_lex_of(view: read, name: siv_absent) {
+        std.optional.Absent => true
+        _ => false
+      }
+  }
+}
+
+data siv_missing: String = "gunbc.siv.never_exists"
+
+data siv_ret_root: String = "fixtures/shared_input_view_retention/dag"
+
+data siv_ret_caller: String = "gunbc.siv_ret_caller"
+
+data siv_ret_home: String = "gunbc.siv_ret_home"
+
+data siv_ret_extra_a: String = "gunbc.siv_ret_extra_a"
+
+data siv_ret_extra_b: String = "gunbc.siv_ret_extra_b"
+
+data siv_ret_plain_a: String = "gunbc.siv_ret_plain_a"
+
+data siv_ret_plain_b: String = "gunbc.siv_ret_plain_b"
+
+data siv_route_root: String = "fixtures/shared_input_view_route/dag"
+
+data siv_unread_root: String = "fixtures/shared_input_view_unread/dag"
+
+data siv_route_caller: String = "gunbc.siv_route_caller"
+
+data siv_route_home: String = "gunbc.siv_route_home"
+
+data siv_route_overlap: String = "gunbc.siv_route_overlap"
+
+data siv_route_walk_only: String = "gunbc.siv_route_walk_only"
+
+fn siv_route_front_end() -> std.optional.Optional<v2.cli.reference_check.ReferenceFrontEnd> {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [ (v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: siv_route_root }) ]) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => v2.cli.reference_check.check_references_front_end(env: env)
+  }
+}
+
+fn siv_route_phase(name: String, phase: String) -> Int {
+  match siv_route_front_end() {
+    std.optional.Absent => -1
+    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_phase_count(view: fe.view, load: fe.load, name: name, phase: phase)
+  }
+}
+
+test fn the_real_route_lexes_the_overlap_module_once() -> Bool {
+  siv_route_phase(name: siv_route_overlap, phase: "tokenize") == 1
+    && siv_route_phase(name: siv_route_overlap, phase: "normalize") == 1
+}
+
+fn siv_route_walk_census(name: String) -> std.types.List<String> {
+  match siv_route_front_end() {
+    std.optional.Absent => []
+    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_view_tags(view: fe.view, name: name)
+  }
+}
+
+fn siv_route_load_census(name: String) -> std.types.List<String> {
+  match siv_route_front_end() {
+    std.optional.Absent => []
+    std.optional.Present { value: fe } => v2.compiler.live_resolution_context.live_context_load_phase_tags(load: fe.load, module: name)
+  }
+}
+
+fn siv_census_has(xs: std.types.List<String>, tag: String) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || x == tag })
+}
+
+fn siv_census_disjoint(left: std.types.List<String>, right: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(xs: left, empty: true, cons: fn(acc, l) { acc && !(siv_census_has(xs: right, tag: l)) })
+}
+
+test fn the_census_is_a_single_authority_written_by_two_disjoint_folds() -> Bool {
+  let walk_tags = siv_route_walk_census(name: siv_route_overlap)
+  let load_tags = siv_route_load_census(name: siv_route_overlap)
+  siv_census_has(xs: walk_tags, tag: "read")
+    && siv_census_has(xs: walk_tags, tag: "tokenize")
+    && siv_census_has(xs: load_tags, tag: "parse")
+    && siv_census_has(xs: load_tags, tag: "normalize")
+    && (siv_census_has(xs: load_tags, tag: "tokenize") == false)
+    && (siv_census_has(xs: load_tags, tag: "read") == false)
+    && (siv_census_has(xs: walk_tags, tag: "parse") == false)
+    && (siv_census_has(xs: walk_tags, tag: "normalize") == false)
+    && siv_census_disjoint(left: walk_tags, right: load_tags)
+}
+
+test fn the_real_route_reads_the_overlap_module_once() -> Bool {
+  siv_route_phase(name: siv_route_overlap, phase: "read") == 1
+    && siv_route_phase(name: siv_route_caller, phase: "read") == 1
+    && siv_route_phase(name: siv_route_walk_only, phase: "read") == 1
+    && siv_route_phase(name: siv_route_home, phase: "read") == 2
+}
+
+test fn the_real_route_normalizes_no_walk_only_candidate() -> Bool {
+  siv_route_phase(name: siv_route_walk_only, phase: "normalize") == 0
+    && siv_route_phase(name: siv_route_caller, phase: "normalize") == 0
+    && siv_route_phase(name: siv_route_home, phase: "normalize") == 1
+}
+
+
+
+
+
+
+
+fn siv_ret_front_end() -> std.optional.Optional<v2.cli.reference_check.ReferenceFrontEnd> {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [ (v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: siv_ret_root }) ]) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => v2.cli.reference_check.check_references_front_end(env: env)
+  }
+}
+
+fn siv_ret_member_present(name: String) -> Bool {
+  match siv_ret_front_end() {
+    std.optional.Absent => false
+    std.optional.Present { value: fe } => match v2.cli.reference_check.shared_input_member_of(view: fe.view, name: name) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn siv_ret_lex_present(name: String) -> Bool {
+  match siv_ret_front_end() {
+    std.optional.Absent => false
+    std.optional.Present { value: fe } => match v2.cli.reference_check.shared_input_lex_of(view: fe.view, name: name) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn siv_ret_retained_sources() -> Int {
+  match siv_ret_front_end() {
+    std.optional.Absent => -1
+    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_retained_sources(view: fe.view)
+  }
+}
+
+fn siv_ret_retained_lexes() -> Int {
+  match siv_ret_front_end() {
+    std.optional.Absent => -1
+    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_retained_lexes(view: fe.view)
+  }
+}
+
+fn siv_ret_census_tags() -> Int {
+  match siv_ret_front_end() {
+    std.optional.Absent => -1
+    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_census_tags(view: fe.view)
+  }
+}
+
+fn siv_ret_census_phase_tag_count() -> Int {
+  match siv_ret_front_end() {
+    std.optional.Absent => -1
+    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: fe.view, allowed: ["read", "tokenize", "parse", "normalize"])
+  }
+}
+
+fn siv_ret_report_has_member_count(n: Int) -> Bool {
+  match siv_ret_front_end() {
+    std.optional.Absent => false
+    std.optional.Present { value: fe } => std.algebra.string_contains(s: fe.report.text, pattern: concat(std.integer.int_to_decimal_string(value: n), " module(s)"))
+  }
+}
+
+fn siv_ret_walk() -> std.optional.Optional<v2.cli.reference_check.ReferenceWalk> {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [ (v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: siv_ret_root }) ]) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => v2.cli.reference_check.reference_walk_state(env: env)
+  }
+}
+
+fn siv_ret_peak_sources() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_retained_sources(view: w.view)
+  }
+}
+
+fn siv_ret_peak_lexes() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_retained_lexes(view: w.view)
+  }
+}
+
+fn siv_ret_peak_lex_present(name: String) -> Bool {
+  match siv_ret_walk() {
+    std.optional.Absent => false
+    std.optional.Present { value: w } => match v2.cli.reference_check.shared_input_lex_of(view: w.view, name: name) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn siv_ret_peak_member_present(name: String) -> Bool {
+  match siv_ret_walk() {
+    std.optional.Absent => false
+    std.optional.Present { value: w } => match v2.cli.reference_check.shared_input_member_of(view: w.view, name: name) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn siv_ret_peak_census_tags() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_tags(view: w.view)
+  }
+}
+
+fn siv_ret_peak_census_phase_tag_count() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: w.view, allowed: ["read", "tokenize", "parse", "normalize"])
+  }
+}
+
+fn siv_ret_peak_read_events() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: w.view, allowed: ["read"])
+  }
+}
+
+fn siv_ret_peak_tokenize_events() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: w.view, allowed: ["tokenize"])
+  }
+}
+
+fn siv_ret_members() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => w.members
+  }
+}
+
+test fn candidates_are_retained_at_peak_and_non_candidates_are_dropped_during_the_walk() -> Bool {
+  siv_ret_members() == 6
+    && siv_ret_peak_lexes() == 3
+    && siv_ret_peak_sources() == 3
+    && siv_ret_peak_read_events() == 6
+    && siv_ret_peak_tokenize_events() == 3
+    && siv_ret_peak_lex_present(name: siv_ret_caller)
+    && siv_ret_peak_lex_present(name: siv_ret_extra_a)
+    && siv_ret_peak_lex_present(name: siv_ret_extra_b)
+    && (siv_ret_peak_member_present(name: siv_ret_home) == false)
+    && (siv_ret_peak_member_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_peak_member_present(name: siv_ret_plain_b) == false)
+    && siv_ret_peak_census_phase_tag_count() == siv_ret_peak_census_tags()
+}
+
+test fn after_the_walk_the_working_set_is_bounded_to_lexed_and_load_demanded() -> Bool {
+  siv_ret_member_present(name: siv_ret_home)
+    && (siv_ret_member_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_member_present(name: siv_ret_plain_b) == false)
+    && (siv_ret_lex_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_retained_sources() >= 1)
+    && (siv_ret_census_phase_tag_count() == siv_ret_census_tags())
+}
+
+fn siv_unread_report_text() -> String {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [ (v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: siv_unread_root }) ]) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => ""
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } =>
+      match v2.cli.reference_check.check_references_front_end(env: env) {
+        std.optional.Absent => ""
+        std.optional.Present { value: fe } => fe.report.text
+      }
+  }
+}
+
+test fn an_unread_cited_module_carries_the_readers_cause_in_the_production_report() -> Bool {
+  let text = siv_unread_report_text()
+  std.algebra.string_contains(s: text, pattern: "cited module not read:")
+    && std.algebra.string_contains(s: text, pattern: "gunbc.siv_unread_missing")
+    && std.algebra.string_contains(s: text, pattern: "is absent")
+}
+
+data reg_root: String = "fixtures/shared_input_view_candidate_regression/dag"
+
+fn reg_report_text() -> String {
+  v2.cli.reference_check.check_references(bindings: std.algebra.Cons { head: v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: reg_root }, tail: std.algebra.Empty }).text
+}
+
+test fn a_misspelled_run_step_target_behind_an_unrelated_hash_string_is_reported() -> Bool {
+  std.algebra.string_contains(s: reg_report_text(), pattern: "gunbc.regression_never_declared_home")
+}

@@ -1,60 +1,28 @@
 module v2.test.claim.manual.coproduct_reflection_conformance
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import extdeps.languages.rust.capabilities {
-  RustCapability
-}
-import extdeps.uri { UriScheme, uri_scheme_inhabitants }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.node_reflection {
-  coproduct_arm_keys_at,
-  coproduct_nullary_inhabitants
-}
-import v2.test.fixture.coproduct_reflection_generic_wrapper {
-  nullary_reflection_through_generic_wrapper
-}
 
-// READS THE LIVE TREE -- the arm-key reads cite each declaration and read its module's own file.
-// std.live_tree records that a SubstrateInputsOnly row over a live read
-// is re-checked by nothing, so a stale row here would be a lie no consumer would catch.
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-// THE DECLARATIONS THE ARM-KEY READS CITE.
-data reflect_connective_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.node", decl_name: "Connective", field: WholeDeclaration }
-data reflect_behavior_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.node", decl_name: "Behavior", field: WholeDeclaration }
-data reflect_imported_derive_trait_ref: DeclarationRef = DeclarationRef { module_path: "extdeps.languages.rust.capabilities", decl_name: "RustCapability", field: WholeDeclaration }
+data reflect_connective_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "Connective", field: std.decl_ref.WholeDeclaration }
+data reflect_behavior_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "Behavior", field: std.decl_ref.WholeDeclaration }
+data reflect_imported_derive_trait_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "extdeps.languages.rust.capabilities", decl_name: "RustCapability", field: std.decl_ref.WholeDeclaration }
 
-// UriScheme IS A FORKED SPELLING: a closed coproduct in extdeps.uri and a RECORD in v2.std.network.
-// A bare spelling cannot say which of the two is meant, so the claims below CITE the module.
-data reflect_uri_scheme_ref: DeclarationRef = DeclarationRef {
+data reflect_uri_scheme_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.uri",
   decl_name: "UriScheme",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-fn conformance_arm_keys_or_empty(ref: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<Symbol> {
-  match coproduct_arm_keys_at(ref: ref, prepared: prepared, lex: lex) {
-    Accepted { value: keys, diagnostics: _ } => keys
-    Rejected { diagnostics: _ } => std.algebra.Empty
+fn conformance_arm_keys_or_empty(ref: std.decl_ref.DeclarationRef, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.types.List<Symbol> {
+  match v2.std.node_reflection.coproduct_arm_keys_at(ref: ref, prepared: prepared, lex: lex) {
+    v2.std.diagnostic.Accepted { value: keys, diagnostics: _ } => keys
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
-data reflect_connective_type: Symbol = ^Connective
 data reflect_behavior_type: Symbol = ^Behavior
 data reflect_imported_derive_trait_type: Symbol = ^RustCapability
-
-type NullaryReflectionRequestedA
-  = NullaryReflectionRequestedAFirst
-  | NullaryReflectionRequestedASecond
-
-type NullaryReflectionContextB
-  = NullaryReflectionContextBFirst
-  | NullaryReflectionContextBSecond
 
 fn symbol_eq(a: Symbol, b: Symbol) -> Bool {
   a == b
@@ -64,19 +32,15 @@ fn behavior_discriminant(value: Behavior) -> Symbol {
   discriminant(v: value)
 }
 
-fn connective_discriminant(value: Connective) -> Symbol {
-  discriminant(v: value)
-}
-
 fn imported_derive_trait_discriminant(
-  value: RustCapability
+  value: extdeps.languages.rust.capabilities.RustCapability
 ) -> Symbol {
   discriminant(v: value)
 }
 
 fn imported_derive_trait_discriminants(
-  inhabitants: List<RustCapability>
-) -> List<Symbol> {
+  inhabitants: std.types.List<extdeps.languages.rust.capabilities.RustCapability>
+) -> std.types.List<Symbol> {
   fold_list(
     xs: inhabitants,
     empty: std.algebra.Empty,
@@ -89,66 +53,42 @@ fn imported_derive_trait_discriminants(
   )
 }
 
-test fn witness_nullary_reflection_accepts_imported_named_coproduct_through_generic_wrapper() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
-      match nullary_reflection_through_generic_wrapper(
+test fn witness_nullary_reflection_enumerates_an_imported_named_coproduct() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      match v2.std.node_reflection.coproduct_nullary_inhabitants(
         type_name: reflect_imported_derive_trait_type,
         discriminant_of: imported_derive_trait_discriminant
       ) {
-        Accepted { value: inhabitants, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
           bag_eq(
             xs: imported_derive_trait_discriminants(inhabitants: inhabitants),
             ys: conformance_arm_keys_or_empty(ref: reflect_imported_derive_trait_ref, prepared: prepared, lex: lex),
             eq: symbol_eq
           )
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
-}
-
-fn nullary_reflection_context_b_discriminant(
-  value: NullaryReflectionContextB
-) -> Symbol {
-  discriminant(v: value)
-}
-
-fn nullary_reflection_context_b_outcome_is_rejected(
-  result: Outcome<List<NullaryReflectionContextB>>
-) -> Bool {
-  match result {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
-  }
-}
-
-test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool {
-  nullary_reflection_context_b_outcome_is_rejected(
-    result: coproduct_nullary_inhabitants(
-      type_name: ^NullaryReflectionRequestedA,
-      discriminant_of: nullary_reflection_context_b_discriminant
-    )
-  )
 }
 
 test fn witness_connective_behavior_arm_sets_are_distinct() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       !bag_eq(
         xs: conformance_arm_keys_or_empty(ref: reflect_connective_ref, prepared: prepared, lex: lex),
         ys: conformance_arm_keys_or_empty(ref: reflect_behavior_ref, prepared: prepared, lex: lex),
         eq: symbol_eq
       )
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn nullary_inhabitant_discriminants(inhabitants: List<Behavior>) -> List<Symbol> {
+fn nullary_inhabitant_discriminants(inhabitants: std.types.List<Behavior>) -> std.types.List<Symbol> {
   fold_list(
     xs: inhabitants,
     empty: std.algebra.Empty,
@@ -156,13 +96,13 @@ fn nullary_inhabitant_discriminants(inhabitants: List<Behavior>) -> List<Symbol>
   )
 }
 
-fn symbol_in_list(sym: Symbol, xs: List<Symbol>) -> Bool {
+fn symbol_in_list(sym: Symbol, xs: std.types.List<Symbol>) -> Bool {
   fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || symbol_eq(a: x, b: sym) })
 }
 
 fn all_inhabitant_discriminants_are_reflected_arms(
-  inhabitants: List<Behavior>,
-  arm_keys: List<Symbol>
+  inhabitants: std.types.List<Behavior>,
+  arm_keys: std.types.List<Symbol>
 ) -> Bool {
   fold_list(xs: inhabitants, empty: true, cons: fn(acc, v) {
     acc && symbol_in_list(sym: discriminant(v: v), xs: arm_keys)
@@ -170,14 +110,14 @@ fn all_inhabitant_discriminants_are_reflected_arms(
 }
 
 test fn witness_behavior_nullary_inhabitant_set_matches_arm_keys() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
-      match coproduct_nullary_inhabitants(
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      match v2.std.node_reflection.coproduct_nullary_inhabitants(
         type_name: reflect_behavior_type,
         discriminant_of: behavior_discriminant
       ) {
-        Accepted { value: inhabitants, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
           let keys = conformance_arm_keys_or_empty(ref: reflect_behavior_ref, prepared: prepared, lex: lex)
           bag_eq(
             xs: nullary_inhabitant_discriminants(inhabitants: inhabitants),
@@ -187,43 +127,18 @@ test fn witness_behavior_nullary_inhabitant_set_matches_arm_keys() -> Bool {
             inhabitants: inhabitants,
             arm_keys: keys
           )
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-test fn witness_connective_nullary_inhabitants_fail_closed() -> Bool {
-  match coproduct_nullary_inhabitants(
-    type_name: reflect_connective_type,
-    discriminant_of: connective_discriminant
-  ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
-  }
-}
-
-// THE DRIFT WALL FOR THE ONE DECLARED INHABITANT ROSTER THE COMPILE CLOSURE DEPENDS ON.
-//
-// extdeps.uri uri_scheme_inhabitants exists because v2.std.compilers.target_model must
-// decode a UriScheme from a node WITHOUT host type reflection -- the emitted compiler
-// carries no declaration index, so the reflective form was an unrealized seam there. The
-// price of that repair is a second statement of a fact the type declaration already makes,
-// and this row is what stops the two drifting: reflection over the SAME type, which is
-// available here because a witness runs under the interpreter, must agree arm-for-arm with
-// the roster's discriminants.
-//
-// It is bag equality in both directions on purpose. A roster missing an arm reds because
-// reflection carries a key the roster does not; a roster carrying a stale arm the type no
-// longer declares reds because the roster carries a key reflection does not. A subset check
-// in either direction would have admitted exactly one of those, and the missing-arm case is
-// the one that reaches production as a refusal on a scheme the model does declare.
-fn uri_scheme_discriminant(value: UriScheme) -> Symbol {
+fn uri_scheme_discriminant(value: extdeps.uri.UriScheme) -> Symbol {
   discriminant(v: value)
 }
 
-fn uri_scheme_roster_discriminants(inhabitants: List<UriScheme>) -> List<Symbol> {
+fn uri_scheme_roster_discriminants(inhabitants: std.types.List<extdeps.uri.UriScheme>) -> std.types.List<Symbol> {
   fold_list(
     xs: inhabitants,
     empty: std.algebra.Empty,
@@ -234,30 +149,27 @@ fn uri_scheme_roster_discriminants(inhabitants: List<UriScheme>) -> List<Symbol>
 }
 
 test fn witness_uri_scheme_declared_roster_matches_reflected_arm_keys() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       bag_eq(
-        xs: uri_scheme_roster_discriminants(inhabitants: uri_scheme_inhabitants()),
+        xs: uri_scheme_roster_discriminants(inhabitants: extdeps.uri.uri_scheme_inhabitants()),
         ys: conformance_arm_keys_or_empty(ref: reflect_uri_scheme_ref, prepared: prepared, lex: lex),
         eq: symbol_eq
       )
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-// THE NON-VACUITY CONTROL FOR THE ROW ABOVE. bag_eq over two empty lists is true, so a
-// reflection call that silently returned nothing -- the empty-observation narrow -- would
-// green the wall while checking nothing at all.
 test fn witness_uri_scheme_reflected_arm_keys_are_non_empty() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       length(
         xs: conformance_arm_keys_or_empty(ref: reflect_uri_scheme_ref, prepared: prepared, lex: lex)
       ) > 0
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

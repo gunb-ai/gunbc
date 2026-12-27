@@ -29,7 +29,7 @@
 
 use crate::helpers::workspace_root;
 use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::RenderTarget;
+use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
 
 /// The entry fixture (repo-root `fixtures/` tree) whose lowered rest call reaches the REST lowering.
 const PROBE_ENTRY: &str = "fixtures/rest_emitted_leak_probe/probe.dag";
@@ -44,7 +44,13 @@ fn emitted_rest_body_undecodable_cause_carries_declared_text_not_body_derived_er
         "src/v2".to_string(),
         "fixtures/rest_emitted_leak_probe".to_string(),
     ];
-    let run = compile_entry_emission(&roots, PROBE_ENTRY, true, RenderTarget::Rust);
+    let run = compile_entry_emission(
+        &roots,
+        PROBE_ENTRY,
+        true,
+        RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
+    );
 
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
@@ -138,9 +144,7 @@ fn emitted_rest_body_undecodable_cause_carries_declared_text_not_body_derived_er
         };
         let is_read = single_literal && inner == Some(READ_REFUSED_CAUSE);
         let is_decode = single_literal
-            && inner.map_or(false, |b| {
-                b.starts_with(DECODE_CAUSE_PREFIX) && b.ends_with(')')
-            });
+            && inner.is_some_and(|b| b.starts_with(DECODE_CAUSE_PREFIX) && b.ends_with(')'));
         if !(is_read || is_decode) {
             offenders.push(format!("emitted line {idx}: {line}"));
         }

@@ -1,432 +1,359 @@
 module v2.extdeps.formats.sql_create_table_fold
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.formats.sql {
-  SqlColumnConstraints,
-  SqlColumnDefault,
-  SqlColumnDefaultAbsent,
-  SqlColumnDefinition,
-  SqlDataType,
-  SqlDelimitedIdentifier,
-  SqlIdentifier,
-  SqlRegularIdentifier,
-  SqlSchemaOperation,
-  SqlTableDefinition,
-  SqlTypeCharacterLargeObject,
-  sql_serialize_schema_operation
-}
-import v2.extdeps.languages.dag { dag_named_edge }
-import v2.extdeps.formats.sql_target {
-  sql_atom,
-  sql_lex_rule,
-  sql_target_model_bundle,
-  sql_token_class_emit_transforms
-}
-import std.algebra { list_append, fold_list, empty_map, list_at_optional, map_insert }
 
-import std.optional {
-  Absent,
-  Optional,
-  Present
-}
-import v2.std.compilers.lexing { LexRule, LexRuleSet, LexRules, ModeledLexRules }
-import v2.std.compilers.target_model {
-  BoundToken,
-  EmitSpellingConstant,
-  TokenClassEmitTransform,
-  ConcreteSyntaxToken,
-  FixedToken,
-  TargetModel,
-  target_model_make_with_emit_transforms
-}
-import v2.std.diagnostic {
-  Accepted,
-  diagnostics_fatal,
-  Diagnostic,
-  ExternalContractUnknown,
-  Rejected,
-  Unavailable,
-  node_locus
-}
-import v2.std.node_query { find_named_child }
-import v2.std.grammar { derive_grammar_relation_row_for_lhs,
-  FormalGrammarSymbol,
-  FormalProduction,
-  formal_production_for_lhs_exact,
-  formal_productions_catalog_to_node,
-  grammar_formal_nonterminal_occurrence,
-  grammar_formal_production,
-  grammar_formal_terminal,
-  grammar_formal_terminal_bound,
-  grammar_formal_terminal_free
-}
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  NotADeclaration
-}
-import v2.std.witness { Holds, Violates, Witness, list_nth }
 
-fn sql_fold_stmt_tag(binding: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: binding } },
+fn sql_fold_stmt_tag(binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: binding } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sql_fold_stmt_kind_tag_terminal(binding: Symbol) -> FormalGrammarSymbol {
-  grammar_formal_terminal_bound(
+fn sql_fold_stmt_kind_tag_terminal(binding: v2.std.node.Symbol) -> v2.std.grammar.FormalGrammarSymbol {
+  v2.std.grammar.grammar_formal_terminal_bound(
     identity: ^sql_fold_stmt_kind_tag,
     binding: binding
   )
 }
 
-data sql_fold_diagnostic_anchor: Node = Node {
-  kind: TypeNode { connective: Conj },
+data sql_fold_diagnostic_anchor: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-fn sql_fold_unsupported_variant_diagnostic(variant: Symbol) -> Diagnostic {
-  Diagnostic {
+fn sql_fold_unsupported_variant_diagnostic(variant: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: variant,
-    at: node_locus(node: sql_fold_diagnostic_anchor),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: sql_fold_diagnostic_anchor),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn sql_fold_columns_absent_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn sql_fold_columns_absent_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^sql_fold_columns_empty,
-    at: node_locus(node: sql_fold_diagnostic_anchor),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: sql_fold_diagnostic_anchor),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn sql_fold_identifier_spelling(id: SqlIdentifier) -> Witness<String> {
+fn sql_fold_identifier_spelling(id: v2.extdeps.formats.sql.SqlIdentifier) -> v2.std.witness.Witness<String> {
   match id {
-    SqlRegularIdentifier { name: n } => Holds { value: n }
-    SqlDelimitedIdentifier { name: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_delimited_identifier) }
+    v2.extdeps.formats.sql.SqlRegularIdentifier { name: n } => v2.std.witness.Holds { value: n }
+    v2.extdeps.formats.sql.SqlDelimitedIdentifier { name: _ } =>
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_delimited_identifier) }
   }
 }
 
-fn sql_fold_column_def_emitted_witness(col: SqlColumnDefinition) -> Witness<Node> {
+fn sql_fold_column_def_emitted_witness(col: v2.extdeps.formats.sql.SqlColumnDefinition) -> v2.std.witness.Witness<v2.std.node.Node> {
   match sql_fold_identifier_spelling(id: col.name) {
-    Holds { value: name } =>
+    v2.std.witness.Holds { value: name } =>
       match col.data_type {
-        SqlTypeCharacterLargeObject =>
+        v2.extdeps.formats.sql.SqlTypeCharacterLargeObject =>
           if col.constraints.not_null {
-            Holds {
-              value: Node {
-                kind: TypeNode { connective: Conj },
+            v2.std.witness.Holds {
+              value: v2.std.node.Node {
+                kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
                 children: [
-                  Edge {
-                    label: Positional,
+                  v2.std.node.Edge {
+                    label: v2.std.node.Positional,
                     target: sql_fold_stmt_tag(binding: ^sql_production_fold_column_def),
-                    declaration: NotADeclaration
+                    declaration: v2.std.node.NotADeclaration
                   },
-                  Edge {
-                    label: Positional,
-                    target: Node {
-                      kind: TypeNode { connective: Atom { identity: name } },
+                  v2.std.node.Edge {
+                    label: v2.std.node.Positional,
+                    target: v2.std.node.Node {
+                      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
                       children: [],
-                      occurrence_id: OccurrenceSynthetic
+                      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
                     },
-                    declaration: NotADeclaration
+                    declaration: v2.std.node.NotADeclaration
                   }
                 ],
-                occurrence_id: OccurrenceSynthetic
+                occurrence_id: std.occurrence_identity.OccurrenceSynthetic
               }
             }
           } else {
-            Violates {
+            v2.std.witness.Violates {
               diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_nullable_column)
             }
           }
         SqlTypeBoolean =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeSmallInt =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeInteger =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeBigInt =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeReal =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeDoublePrecision =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeNumeric { precision: _, scale: _ } =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeCharacter { length: _ } =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeCharacterVarying { length: _ } =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeDate =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeTime =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeTimestamp =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
         SqlTypeTimestampWithTimeZone =>
-          Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
+          v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_type_unsupported) }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn sql_fold_conj_list_root(item: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn sql_fold_conj_list_root(item: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: item, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: item, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sql_fold_conj_list_append(left: Node, right: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn sql_fold_conj_list_append(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn sql_fold_list_production_emitted_fold_rest(
-  cols: List<SqlColumnDefinition>,
-  accumulated: Node,
+  cols: std.types.List<v2.extdeps.formats.sql.SqlColumnDefinition>,
+  accumulated: v2.std.node.Node,
   index: Int
-) -> Witness<Node> {
-  match list_at_optional(xs: cols, index: index) {
-    Present { value: col } =>
+) -> v2.std.witness.Witness<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: cols, index: index) {
+    std.optional.Present { value: col } =>
       match sql_fold_column_def_emitted_witness(col: col) {
-        Holds { value: col_node } =>
+        v2.std.witness.Holds { value: col_node } =>
           sql_fold_list_production_emitted_fold_rest(
             cols: cols,
             accumulated: sql_fold_conj_list_append(left: accumulated, right: col_node),
             index: index + 1
           )
-        Violates { diagnostic: d } => Violates { diagnostic: d }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
       }
-    Absent => Holds { value: accumulated }
+    std.optional.Absent => v2.std.witness.Holds { value: accumulated }
   }
 }
 
-fn sql_fold_column_list_emitted_witness(cols: List<SqlColumnDefinition>) -> Witness<Node> {
-  match list_nth(xs: cols, wanted: 0, absent: sql_fold_columns_absent_diagnostic()) {
-    Holds { value: col0 } =>
+fn sql_fold_column_list_emitted_witness(cols: std.types.List<v2.extdeps.formats.sql.SqlColumnDefinition>) -> v2.std.witness.Witness<v2.std.node.Node> {
+  match v2.std.witness.list_nth(xs: cols, wanted: 0, absent: sql_fold_columns_absent_diagnostic()) {
+    v2.std.witness.Holds { value: col0 } =>
       match sql_fold_column_def_emitted_witness(col: col0) {
-        Holds { value: col_node } =>
+        v2.std.witness.Holds { value: col_node } =>
           sql_fold_list_production_emitted_fold_rest(
             cols: cols,
             accumulated: sql_fold_conj_list_root(item: col_node),
             index: 1
           )
-        Violates { diagnostic: d } => Violates { diagnostic: d }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn sql_fold_primary_key_emitted_witness(pk: Optional<List<SqlIdentifier>>) -> Witness<Node> {
+fn sql_fold_primary_key_emitted_witness(pk: std.optional.Optional<std.types.List<v2.extdeps.formats.sql.SqlIdentifier>>) -> v2.std.witness.Witness<v2.std.node.Node> {
   match pk {
-    Absent =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_no_primary_key) }
-    Present { value: cols } =>
-      match list_nth(xs: cols, wanted: 0, absent: sql_fold_columns_absent_diagnostic()) {
-        Holds { value: id0 } =>
+    std.optional.Absent =>
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_no_primary_key) }
+    std.optional.Present { value: cols } =>
+      match v2.std.witness.list_nth(xs: cols, wanted: 0, absent: sql_fold_columns_absent_diagnostic()) {
+        v2.std.witness.Holds { value: id0 } =>
           match sql_fold_identifier_spelling(id: id0) {
-            Holds { value: name } =>
-              Holds {
-                value: Node {
-                  kind: TypeNode { connective: Conj },
+            v2.std.witness.Holds { value: name } =>
+              v2.std.witness.Holds {
+                value: v2.std.node.Node {
+                  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
                   children: [
-                    Edge {
-                      label: Positional,
+                    v2.std.node.Edge {
+                      label: v2.std.node.Positional,
                       target: sql_fold_stmt_tag(binding: ^sql_production_fold_primary_key),
-                      declaration: NotADeclaration
+                      declaration: v2.std.node.NotADeclaration
                     },
-                    Edge {
-                      label: Positional,
-                      target: Node {
-                        kind: TypeNode { connective: Atom { identity: name } },
+                    v2.std.node.Edge {
+                      label: v2.std.node.Positional,
+                      target: v2.std.node.Node {
+                        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
                         children: [],
-                        occurrence_id: OccurrenceSynthetic
+                        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
                       },
-                      declaration: NotADeclaration
+                      declaration: v2.std.node.NotADeclaration
                     }
                   ],
-                  occurrence_id: OccurrenceSynthetic
+                  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
                 }
               }
-            Violates { diagnostic: d } => Violates { diagnostic: d }
+            v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
           }
-        Violates { diagnostic: d } => Violates { diagnostic: d }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
       }
   }
 }
 
 fn sql_fold_create_table_body_emitted(
   table_name: String,
-  column_list: Node,
-  primary_key: Optional<Node>
-) -> Node {
+  column_list: v2.std.node.Node,
+  primary_key: std.optional.Optional<v2.std.node.Node>
+) -> v2.std.node.Node {
   match primary_key {
-    Absent =>
-      Node {
-        kind: TypeNode { connective: Conj },
+    std.optional.Absent =>
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: sql_fold_stmt_tag(binding: ^sql_production_fold_create_table),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Positional,
-            target: Node {
-              kind: TypeNode { connective: Atom { identity: table_name } },
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
+            target: v2.std.node.Node {
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: table_name } },
               children: [],
-              occurrence_id: OccurrenceSynthetic
+              occurrence_id: std.occurrence_identity.OccurrenceSynthetic
             },
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge { label: Positional, target: column_list, declaration: NotADeclaration }
+          v2.std.node.Edge { label: v2.std.node.Positional, target: column_list, declaration: v2.std.node.NotADeclaration }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
-    Present { value: pk_node } =>
-      Node {
-        kind: TypeNode { connective: Conj },
+    std.optional.Present { value: pk_node } =>
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Positional,
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
             target: sql_fold_stmt_tag(binding: ^sql_production_fold_create_table_pk),
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Positional,
-            target: Node {
-              kind: TypeNode { connective: Atom { identity: table_name } },
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
+            target: v2.std.node.Node {
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: table_name } },
               children: [],
-              occurrence_id: OccurrenceSynthetic
+              occurrence_id: std.occurrence_identity.OccurrenceSynthetic
             },
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge { label: Positional, target: column_list, declaration: NotADeclaration },
-          Edge { label: Positional, target: pk_node, declaration: NotADeclaration }
+          v2.std.node.Edge { label: v2.std.node.Positional, target: column_list, declaration: v2.std.node.NotADeclaration },
+          v2.std.node.Edge { label: v2.std.node.Positional, target: pk_node, declaration: v2.std.node.NotADeclaration }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
   }
 }
 
 type SqlFoldCreateTableBundle {
-  production_binding: Symbol,
-  relation_rule: Symbol,
-  emitted: Node,
+  production_binding: v2.std.node.Symbol,
+  relation_rule: v2.std.node.Symbol,
+  emitted: v2.std.node.Node,
 }
 
-fn sql_fold_create_table_bundle_witness(table: SqlTableDefinition) -> Witness<SqlFoldCreateTableBundle> {
+fn sql_fold_create_table_bundle_witness(table: v2.extdeps.formats.sql.SqlTableDefinition) -> v2.std.witness.Witness<SqlFoldCreateTableBundle> {
   match sql_fold_identifier_spelling(id: table.name) {
-    Holds { value: table_name } =>
+    v2.std.witness.Holds { value: table_name } =>
       match sql_fold_column_list_emitted_witness(cols: table.columns) {
-        Holds { value: column_list } =>
+        v2.std.witness.Holds { value: column_list } =>
           match table.primary_key {
-            Absent =>
-              Holds {
+            std.optional.Absent =>
+              v2.std.witness.Holds {
                 value: SqlFoldCreateTableBundle {
                   production_binding: ^sql_production_fold_create_table,
                   relation_rule: ^sql_relation_rule_fold_create_table,
                   emitted: sql_fold_create_table_body_emitted(
                     table_name: table_name,
                     column_list: column_list,
-                    primary_key: Absent
+                    primary_key: std.optional.Absent
                   )
                 }
               }
-            Present { value: _ } =>
+            std.optional.Present { value: _ } =>
               match sql_fold_primary_key_emitted_witness(pk: table.primary_key) {
-                Holds { value: pk_node } =>
-                  Holds {
+                v2.std.witness.Holds { value: pk_node } =>
+                  v2.std.witness.Holds {
                     value: SqlFoldCreateTableBundle {
                       production_binding: ^sql_production_fold_create_table_pk,
                       relation_rule: ^sql_relation_rule_fold_create_table_pk,
                       emitted: sql_fold_create_table_body_emitted(
                         table_name: table_name,
                         column_list: column_list,
-                        primary_key: Present { value: pk_node }
+                        primary_key: std.optional.Present { value: pk_node }
                       )
                     }
                   }
-                Violates { diagnostic: d } => Violates { diagnostic: d }
+                v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
               }
           }
-        Violates { diagnostic: d } => Violates { diagnostic: d }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn sql_fold_schema_operation_bundle_witness(op: SqlSchemaOperation) -> Witness<SqlFoldCreateTableBundle> {
+fn sql_fold_schema_operation_bundle_witness(op: v2.extdeps.formats.sql.SqlSchemaOperation) -> v2.std.witness.Witness<SqlFoldCreateTableBundle> {
   match op {
     SqlCreateTable { table: t } => sql_fold_create_table_bundle_witness(table: t)
     SqlDropTable { table_name: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
     SqlAddColumn { table_name: _, column: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
     SqlDropColumn { table_name: _, column_name: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
     SqlAlterTableConstraint { table_name: _, constraint: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
     SqlCreateIndex { index_name: _, table_name: _, columns: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
     SqlDropIndex { index_name: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
     SqlAlterTableRaw { table_name: _, alteration: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
     SqlRawStep { statement: _ } =>
-      Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
+      v2.std.witness.Violates { diagnostic: sql_fold_unsupported_variant_diagnostic(variant: ^sql_fold_op_unsupported) }
   }
 }
 
-fn sql_fold_column_def_production() -> FormalProduction {
-  grammar_formal_production(
+fn sql_fold_column_def_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(
     lhs: ^sql_production_fold_column_def,
     rhs: [
       sql_fold_stmt_kind_tag_terminal(binding: ^sql_production_fold_column_def),
-      grammar_formal_terminal_free(identity: ^sql_token_ident),
-      grammar_formal_terminal(identity: ^sql_token_type_text),
-      grammar_formal_terminal(identity: ^sql_token_not_null)
+      v2.std.grammar.grammar_formal_terminal_free(identity: ^sql_token_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_type_text),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_not_null)
     ]
   )
 }
 
-fn sql_fold_list_production_for_lhs(lhs: Symbol) -> List<FormalProduction> {
+fn sql_fold_list_production_for_lhs(lhs: v2.std.node.Symbol) -> std.types.List<v2.std.grammar.FormalProduction> {
   if lhs == ^sql_production_fold_column_list {
     [
-      grammar_formal_production(
+      v2.std.grammar.grammar_formal_production(
         lhs: ^sql_production_fold_column_list,
-        rhs: [grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_def)]
+        rhs: [v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_def)]
       ),
-      grammar_formal_production(
+      v2.std.grammar.grammar_formal_production(
         lhs: ^sql_production_fold_column_list,
         rhs: [
-          grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_list),
-          grammar_formal_terminal(identity: ^sql_token_comma),
-          grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_def)
+          v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_list),
+          v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_comma),
+          v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_def)
         ]
       )
     ]
@@ -435,51 +362,51 @@ fn sql_fold_list_production_for_lhs(lhs: Symbol) -> List<FormalProduction> {
   }
 }
 
-fn sql_fold_primary_key_production() -> FormalProduction {
-  grammar_formal_production(
+fn sql_fold_primary_key_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(
     lhs: ^sql_production_fold_primary_key,
     rhs: [
       sql_fold_stmt_kind_tag_terminal(binding: ^sql_production_fold_primary_key),
-      grammar_formal_terminal(identity: ^sql_token_primary_key),
-      grammar_formal_terminal_free(identity: ^sql_token_ident),
-      grammar_formal_terminal(identity: ^sql_token_pk_rparen)
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_primary_key),
+      v2.std.grammar.grammar_formal_terminal_free(identity: ^sql_token_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_pk_rparen)
     ]
   )
 }
 
-fn sql_fold_create_table_top_production() -> FormalProduction {
-  grammar_formal_production(
+fn sql_fold_create_table_top_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(
     lhs: ^sql_production_fold_create_table,
     rhs: [
       sql_fold_stmt_kind_tag_terminal(binding: ^sql_production_fold_create_table),
-      grammar_formal_terminal(identity: ^sql_token_create_table),
-      grammar_formal_terminal_free(identity: ^sql_token_ident),
-      grammar_formal_terminal(identity: ^sql_token_lparen),
-      grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_list),
-      grammar_formal_terminal(identity: ^sql_token_rparen),
-      grammar_formal_terminal(identity: ^sql_token_semi)
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_create_table),
+      v2.std.grammar.grammar_formal_terminal_free(identity: ^sql_token_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_lparen),
+      v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_list),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_rparen),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_semi)
     ]
   )
 }
 
-fn sql_fold_create_table_pk_top_production() -> FormalProduction {
-  grammar_formal_production(
+fn sql_fold_create_table_pk_top_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(
     lhs: ^sql_production_fold_create_table_pk,
     rhs: [
       sql_fold_stmt_kind_tag_terminal(binding: ^sql_production_fold_create_table_pk),
-      grammar_formal_terminal(identity: ^sql_token_create_table),
-      grammar_formal_terminal_free(identity: ^sql_token_ident),
-      grammar_formal_terminal(identity: ^sql_token_lparen),
-      grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_list),
-      grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_primary_key),
-      grammar_formal_terminal(identity: ^sql_token_rparen),
-      grammar_formal_terminal(identity: ^sql_token_semi)
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_create_table),
+      v2.std.grammar.grammar_formal_terminal_free(identity: ^sql_token_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_lparen),
+      v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_column_list),
+      v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^sql_production_fold_primary_key),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_rparen),
+      v2.std.grammar.grammar_formal_terminal(identity: ^sql_token_semi)
     ]
   )
 }
 
-fn sql_fold_formal_productions() -> List<FormalProduction> {
-  list_append(
+fn sql_fold_formal_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
+  std.algebra.list_append(
     sql_fold_list_production_for_lhs(lhs: ^sql_production_fold_column_list),
     [
       sql_fold_column_def_production(),
@@ -490,22 +417,22 @@ fn sql_fold_formal_productions() -> List<FormalProduction> {
   )
 }
 
-fn sql_fold_formal_rhs_length(symbols: List<FormalGrammarSymbol>) -> Int {
-  fold_list(
+fn sql_fold_formal_rhs_length(symbols: std.types.List<v2.std.grammar.FormalGrammarSymbol>) -> Int {
+  std.algebra.fold_list(
     xs: symbols,
     empty: 0,
     cons: fn(acc, _) { acc + 1 }
   )
 }
 
-fn sql_fold_column_list_production_is_recursive_list(production: FormalProduction) -> Bool {
+fn sql_fold_column_list_production_is_recursive_list(production: v2.std.grammar.FormalProduction) -> Bool {
   sql_fold_formal_rhs_length(symbols: production.rhs) == 3
 }
 
 fn sql_fold_column_list_matched_production_witness(
-  column_list: Node
-) -> Witness<FormalProduction> {
-  formal_production_for_lhs_exact(
+  column_list: v2.std.node.Node
+) -> v2.std.witness.Witness<v2.std.grammar.FormalProduction> {
+  v2.std.grammar.formal_production_for_lhs_exact(
     productions: sql_fold_formal_productions(),
     lhs: ^sql_production_fold_column_list,
     child: column_list
@@ -513,116 +440,116 @@ fn sql_fold_column_list_matched_production_witness(
 }
 
 fn sql_fold_column_list_uses_recursive_list_production_witness(
-  cols: List<SqlColumnDefinition>
-) -> Witness<Bool> {
+  cols: std.types.List<v2.extdeps.formats.sql.SqlColumnDefinition>
+) -> v2.std.witness.Witness<Bool> {
   match sql_fold_column_list_emitted_witness(cols: cols) {
-    Holds { value: column_list } =>
+    v2.std.witness.Holds { value: column_list } =>
       match sql_fold_column_list_matched_production_witness(column_list: column_list) {
-        Holds { value: production } =>
-          Holds {
+        v2.std.witness.Holds { value: production } =>
+          v2.std.witness.Holds {
             value: sql_fold_column_list_production_is_recursive_list(production: production)
           }
-        Violates { diagnostic: d } => Violates { diagnostic: d }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn sql_fold_relation_row_witness(emitted: Node, lhs: Symbol) -> Witness<Node> {
+fn sql_fold_relation_row_witness(emitted: v2.std.node.Node, lhs: v2.std.node.Symbol) -> v2.std.witness.Witness<v2.std.node.Node> {
   let productions = sql_fold_formal_productions()
-  derive_grammar_relation_row_for_lhs(productions: productions, lhs: lhs, emitted: emitted)
+  v2.std.grammar.derive_grammar_relation_row_for_lhs(productions: productions, lhs: lhs, emitted: emitted)
 }
 
 fn sql_fold_translation_rules_node_for_emitted(
-  emitted: Node,
-  lhs: Symbol,
-  rule_name: Symbol
-) -> Witness<Node> {
+  emitted: v2.std.node.Node,
+  lhs: v2.std.node.Symbol,
+  rule_name: v2.std.node.Symbol
+) -> v2.std.witness.Witness<v2.std.node.Node> {
   match sql_fold_relation_row_witness(emitted: emitted, lhs: lhs) {
-    Holds { value: row } =>
-      Holds {
-        value: Node {
-          kind: TypeNode { connective: Conj },
+    v2.std.witness.Holds { value: row } =>
+      v2.std.witness.Holds {
+        value: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            dag_named_edge(
+            v2.extdeps.languages.dag.dag_named_edge(
               name: ^grammar_relation_rules_formal_productions,
-              target: formal_productions_catalog_to_node(
+              target: v2.std.grammar.formal_productions_catalog_to_node(
                 productions: sql_fold_formal_productions()
               )
             ),
-            dag_named_edge(
+            v2.extdeps.languages.dag.dag_named_edge(
               name: rule_name,
               target: row
             )
           ],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn sql_fold_emit_transforms() -> Map<Symbol, TokenClassEmitTransform> {
-  let m0 = sql_token_class_emit_transforms()
-  map_insert(m0, ^sql_fold_stmt_kind_tag, EmitSpellingConstant { value: "" })
+fn sql_fold_emit_transforms() -> std.types.Map<v2.std.node.Symbol, v2.std.compilers.target_model.TokenClassEmitTransform> {
+  let m0 = v2.extdeps.formats.sql_target.sql_token_class_emit_transforms()
+  std.algebra.map_insert(m0, ^sql_fold_stmt_kind_tag, v2.std.compilers.target_model.EmitSpellingConstant { value: "" })
 }
 
 data sql_fold_stmt_kind_sentinel: String = "\u{0002}"
 
-fn sql_fold_lex_rules() -> LexRuleSet {
-  LexRuleSet {
+fn sql_fold_lex_rules() -> v2.std.compilers.lexing.LexRuleSet {
+  v2.std.compilers.lexing.LexRuleSet {
     rules: [
-      sql_lex_rule(token_class: ^sql_token_create_table, text: "CREATE TABLE "),
-      sql_lex_rule(token_class: ^sql_token_lparen, text: " ("),
-      sql_lex_rule(token_class: ^sql_token_rparen, text: ")"),
-      sql_lex_rule(token_class: ^sql_token_semi, text: ";"),
-      sql_lex_rule(token_class: ^sql_token_comma, text: ", "),
-      sql_lex_rule(token_class: ^sql_token_type_text, text: " TEXT"),
-      sql_lex_rule(token_class: ^sql_token_not_null, text: " NOT NULL"),
-      sql_lex_rule(token_class: ^sql_token_primary_key, text: ", PRIMARY KEY ("),
-      sql_lex_rule(token_class: ^sql_token_pk_rparen, text: ")"),
-      sql_lex_rule(token_class: ^sql_fold_stmt_kind_tag, text: sql_fold_stmt_kind_sentinel)
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_create_table, text: "CREATE TABLE "),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_lparen, text: " ("),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_rparen, text: ")"),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_semi, text: ";"),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_comma, text: ", "),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_type_text, text: " TEXT"),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_not_null, text: " NOT NULL"),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_primary_key, text: ", PRIMARY KEY ("),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_token_pk_rparen, text: ")"),
+      v2.extdeps.formats.sql_target.sql_lex_rule(token_class: ^sql_fold_stmt_kind_tag, text: sql_fold_stmt_kind_sentinel)
     ],
     modes: []
   }
 }
 
-fn sql_fold_lex() -> LexRules {
-  ModeledLexRules { root: sql_fold_lex_rules() }
+fn sql_fold_lex() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules { root: sql_fold_lex_rules() }
 }
 
 fn sql_fold_target_model_for_emitted_witness(
-  emitted: Node,
-  source_literal: Symbol,
+  emitted: v2.std.node.Node,
+  source_literal: v2.std.node.Symbol,
   source_text: String,
-  production_binding: Symbol,
-  rule_name: Symbol
-) -> Witness<TargetModel> {
+  production_binding: v2.std.node.Symbol,
+  rule_name: v2.std.node.Symbol
+) -> v2.std.witness.Witness<v2.std.compilers.target_model.TargetModel> {
   match sql_fold_translation_rules_node_for_emitted(
     emitted: emitted,
     lhs: production_binding,
     rule_name: rule_name
   ) {
-    Holds { value: rules } =>
-      Holds {
-        value: target_model_make_with_emit_transforms(
-          bundle: sql_target_model_bundle(
+    v2.std.witness.Holds { value: rules } =>
+      v2.std.witness.Holds {
+        value: v2.std.compilers.target_model.target_model_make_with_emit_transforms(
+          bundle: v2.extdeps.formats.sql_target.sql_target_model_bundle(
             rules: rules),
           lex: sql_fold_lex(),
-          binding_spellings: empty_map(),
+          binding_spellings: std.algebra.empty_map(),
           token_class_emit_transforms: sql_fold_emit_transforms(),
           authority_source_text: source_text,
-          runtime_row: target_emit_host_runtime_row_unconfigured
+          runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
         )
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
 fn sql_fold_target_model_from_bundle_witness(
   bundle: SqlFoldCreateTableBundle,
   source_text: String
-) -> Witness<TargetModel> {
+) -> v2.std.witness.Witness<v2.std.compilers.target_model.TargetModel> {
   sql_fold_target_model_for_emitted_witness(
     emitted: bundle.emitted,
     source_literal: ^sql_fold_dynamic_source_literal,
@@ -632,90 +559,90 @@ fn sql_fold_target_model_from_bundle_witness(
   )
 }
 
-fn sql_fold_target_model_for_operation_witness(op: SqlSchemaOperation) -> Witness<TargetModel> {
+fn sql_fold_target_model_for_operation_witness(op: v2.extdeps.formats.sql.SqlSchemaOperation) -> v2.std.witness.Witness<v2.std.compilers.target_model.TargetModel> {
   match sql_fold_schema_operation_bundle_witness(op: op) {
-    Holds { value: bundle } =>
-      match sql_serialize_schema_operation(op: op) {
-        Accepted { value: source_text, diagnostics: d } =>
+    v2.std.witness.Holds { value: bundle } =>
+      match v2.extdeps.formats.sql.sql_serialize_schema_operation(op: op) {
+        v2.std.diagnostic.Accepted { value: source_text, diagnostics: d } =>
           match d {
             None =>
               sql_fold_target_model_from_bundle_witness(
                 bundle: bundle,
                 source_text: source_text
               )
-            Some { diagnostics: nd } => Violates { diagnostic: nd.head }
+            Some { diagnostics: nd } => v2.std.witness.Violates { diagnostic: nd.head }
           }
-        Rejected { diagnostics: nd } => Violates { diagnostic: diagnostics_fatal(d: nd) }
+        v2.std.diagnostic.Rejected { diagnostics: nd } => v2.std.witness.Violates { diagnostic: v2.std.diagnostic.diagnostics_fatal(d: nd) }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn sql_fold_operation_emitted_witness(op: SqlSchemaOperation) -> Witness<Node> {
+fn sql_fold_operation_emitted_witness(op: v2.extdeps.formats.sql.SqlSchemaOperation) -> v2.std.witness.Witness<v2.std.node.Node> {
   match sql_fold_schema_operation_bundle_witness(op: op) {
-    Holds { value: bundle } => Holds { value: bundle.emitted }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Holds { value: bundle } => v2.std.witness.Holds { value: bundle.emitted }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-data sql_fold_tasks_single_col_table: SqlTableDefinition = SqlTableDefinition {
-    name: SqlRegularIdentifier { name: "tasks" },
+data sql_fold_tasks_single_col_table: v2.extdeps.formats.sql.SqlTableDefinition = v2.extdeps.formats.sql.SqlTableDefinition {
+    name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "tasks" },
     columns: [
-      SqlColumnDefinition {
-        name: SqlRegularIdentifier { name: "id" },
-        data_type: SqlTypeCharacterLargeObject,
-        constraints: SqlColumnConstraints { not_null: true },
-        column_default: SqlColumnDefaultAbsent
+      v2.extdeps.formats.sql.SqlColumnDefinition {
+        name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "id" },
+        data_type: v2.extdeps.formats.sql.SqlTypeCharacterLargeObject,
+        constraints: v2.extdeps.formats.sql.SqlColumnConstraints { not_null: true },
+        column_default: v2.extdeps.formats.sql.SqlColumnDefaultAbsent
       }
     ],
-    primary_key: Absent,
+    primary_key: std.optional.Absent,
     table_constraints: []
 }
 
-data sql_fold_tasks_two_col_table: SqlTableDefinition = SqlTableDefinition {
-    name: SqlRegularIdentifier { name: "tasks" },
+data sql_fold_tasks_two_col_table: v2.extdeps.formats.sql.SqlTableDefinition = v2.extdeps.formats.sql.SqlTableDefinition {
+    name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "tasks" },
     columns: [
-      SqlColumnDefinition {
-        name: SqlRegularIdentifier { name: "id" },
-        data_type: SqlTypeCharacterLargeObject,
-        constraints: SqlColumnConstraints { not_null: true },
-        column_default: SqlColumnDefaultAbsent
+      v2.extdeps.formats.sql.SqlColumnDefinition {
+        name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "id" },
+        data_type: v2.extdeps.formats.sql.SqlTypeCharacterLargeObject,
+        constraints: v2.extdeps.formats.sql.SqlColumnConstraints { not_null: true },
+        column_default: v2.extdeps.formats.sql.SqlColumnDefaultAbsent
       },
-      SqlColumnDefinition {
-        name: SqlRegularIdentifier { name: "title" },
-        data_type: SqlTypeCharacterLargeObject,
-        constraints: SqlColumnConstraints { not_null: true },
-        column_default: SqlColumnDefaultAbsent
+      v2.extdeps.formats.sql.SqlColumnDefinition {
+        name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "title" },
+        data_type: v2.extdeps.formats.sql.SqlTypeCharacterLargeObject,
+        constraints: v2.extdeps.formats.sql.SqlColumnConstraints { not_null: true },
+        column_default: v2.extdeps.formats.sql.SqlColumnDefaultAbsent
       }
     ],
-    primary_key: Absent,
+    primary_key: std.optional.Absent,
     table_constraints: []
 }
 
-data sql_fold_tasks_pk_table: SqlTableDefinition = SqlTableDefinition {
-    name: SqlRegularIdentifier { name: "tasks" },
+data sql_fold_tasks_pk_table: v2.extdeps.formats.sql.SqlTableDefinition = v2.extdeps.formats.sql.SqlTableDefinition {
+    name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "tasks" },
     columns: [
-      SqlColumnDefinition {
-        name: SqlRegularIdentifier { name: "id" },
-        data_type: SqlTypeCharacterLargeObject,
-        constraints: SqlColumnConstraints { not_null: true },
-        column_default: SqlColumnDefaultAbsent
+      v2.extdeps.formats.sql.SqlColumnDefinition {
+        name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "id" },
+        data_type: v2.extdeps.formats.sql.SqlTypeCharacterLargeObject,
+        constraints: v2.extdeps.formats.sql.SqlColumnConstraints { not_null: true },
+        column_default: v2.extdeps.formats.sql.SqlColumnDefaultAbsent
       },
-      SqlColumnDefinition {
-        name: SqlRegularIdentifier { name: "title" },
-        data_type: SqlTypeCharacterLargeObject,
-        constraints: SqlColumnConstraints { not_null: true },
-        column_default: SqlColumnDefaultAbsent
+      v2.extdeps.formats.sql.SqlColumnDefinition {
+        name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "title" },
+        data_type: v2.extdeps.formats.sql.SqlTypeCharacterLargeObject,
+        constraints: v2.extdeps.formats.sql.SqlColumnConstraints { not_null: true },
+        column_default: v2.extdeps.formats.sql.SqlColumnDefaultAbsent
       },
-      SqlColumnDefinition {
-        name: SqlRegularIdentifier { name: "status" },
-        data_type: SqlTypeCharacterLargeObject,
-        constraints: SqlColumnConstraints { not_null: true },
-        column_default: SqlColumnDefaultAbsent
+      v2.extdeps.formats.sql.SqlColumnDefinition {
+        name: v2.extdeps.formats.sql.SqlRegularIdentifier { name: "status" },
+        data_type: v2.extdeps.formats.sql.SqlTypeCharacterLargeObject,
+        constraints: v2.extdeps.formats.sql.SqlColumnConstraints { not_null: true },
+        column_default: v2.extdeps.formats.sql.SqlColumnDefaultAbsent
       }
     ],
-    primary_key: Present {
-      value: [SqlRegularIdentifier { name: "id" }]
+    primary_key: std.optional.Present {
+      value: [v2.extdeps.formats.sql.SqlRegularIdentifier { name: "id" }]
     },
     table_constraints: []
 }

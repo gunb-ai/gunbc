@@ -1,127 +1,86 @@
 module product.fabric.budget
 
-import std.types { NonEmptyStr, Int, Timestamp }
-import std.measure { MoneyAmountMicro, Currency, Micro }
-import extdeps.currency.currency { CurrencyCode }
-import product.fabric.demand { BudgetAccountId }
-import product.fabric.execution { ReservationRef }
-import extdeps.accounting.encumbrance {
-  EncumbranceLedger, EncumbranceOutcome, EncumbranceRefusal,
-  LedgerAdvanced, EncumbranceRefused,
-  reserve_encumbrance, settle_encumbrance, release_encumbrance, committed_total,
-}
-import std.algebra { Cons, Empty }
 
-// The fabric's money binding over the generic encumbrance kernel. Everything
-// about reserve-settle-release lives upstream; what is added here is the one
-// fact the generic kernel cannot carry, and the reason it cannot.
-//
-// MoneyAmountMicro is Measure<Currency, Micro, Nat>, and Currency there is a
-// QUANTITY - the dimension - not a currency CODE. So two amounts in different
-// currencies have the same type and add without complaint. A generic ledger
-// instantiated at that quantity would therefore sum dollars and euros into a
-// number with no meaning, and would do it silently, which is the worst
-// available failure: the ceiling check would still pass or fail, just against
-// a quantity that denominates nothing.
-//
-// The fix is not to teach the kernel about currency - a compute ledger has no
-// use for that - but to bind the code ONCE to the account and refuse anything
-// presented against it in another code. One account, one denomination, and a
-// cross-currency line has nowhere to land.
-
-// The account identifier is product.fabric.demand's BudgetAccountId, imported
-// rather than re-minted. A second identifier for one fact would be the
-// nicknaming fork, and here it would also be actively load-bearing in the
-// wrong direction: a demand's buy terms name the account they draw on, so
-// joining terms to ledger is the whole point of the identifier, and two types
-// for it make that join impossible to state. The one I had minted was also
-// weaker -- a plain alias against a branded id -- so the fork was losing
-// information as well as duplicating it.
-//
-// The import direction is worth noting as unfinished: the identity of an
-// account arguably belongs with the account rather than with the demand that
-// references it. Moving it would mean demand importing from this module, which
-// cannot happen while this module is stacked above it. Left as the smaller of
-// two wrongs, and cheap to correct once both land.
 type MoneyAccount {
-  account: BudgetAccountId
-  currency: CurrencyCode
-  ledger: EncumbranceLedger<Currency, Micro>
+  account: product.fabric.demand.BudgetAccountId
+  currency: extdeps.currency.currency.CurrencyCode
+  ledger: extdeps.accounting.encumbrance.EncumbranceLedger<std.measure.Currency, std.measure.Micro>
   leases: List<MoneyLease>
 }
 
-// A request names its own currency rather than inheriting the account's. That
-// is the entire mechanism: if the request could not state a currency, a
-// mismatch would be unrepresentable and therefore undetectable, and the check
-// below would be checking nothing. The caller says what it means, and the
-// account says whether that is what it holds.
-
-// The reference is product.fabric.execution's ReservationRef. An ExecutionGrant
-// already carries money_reservation at that type and SettlementReceipt already
-// names it, so these requests are the two operations that ACT on the thing the
-// grant is holding -- taking an unbranded string here would mean the one type
-// in the flow that cannot be confused with another key space is dropped
-// precisely at the boundary where the grant hands over.
-//
-// The generic kernel below still takes NonEmptyStr, and that is correct rather
-// than a leak: an encumbrance kernel that knew about fabric reservations would
-// not be quantity-generic. The branding lives at the fabric API boundary and
-// projects inward, which is the direction that keeps both true.
 type MoneyReservationRequest {
-  reference: ReservationRef
-  generation: Int
-  maximum_liability: MoneyAmountMicro
-  currency: CurrencyCode
+  reference: product.fabric.execution.ReservationRef
+  generation: std.durable_compare_and_set.CasGeneration
+  maximum_liability: std.measure.MoneyAmountMicro
+  currency: extdeps.currency.currency.CurrencyCode
 }
 
 type MoneySettlementRequest {
-  reference: ReservationRef
-  generation: Int
-  actual_spend: MoneyAmountMicro
-  currency: CurrencyCode
-  settled_at: Timestamp
+  reference: product.fabric.execution.ReservationRef
+  fence: std.durable_fence.Fence
+  actual_spend: std.measure.MoneyAmountMicro
+  currency: extdeps.currency.currency.CurrencyCode
+  settled_at: std.types.Timestamp
 }
-
-// The generation fence lives HERE, not in the accounting kernel. Temporal
-// fencing is this fabric's lease protocol rather than a fact about
-// encumbrance accounting, so an upstream carrier holding it would impose CI
-// lease generations on every future consumer of appropriation conservation.
-// The binding checks the fence and then calls the transition, which keeps the
-// upstream authority about money and this module about leases.
-//
-// The held generation is recorded per reservation reference, because that is
-// what a superseded holder's late settlement has to be compared against.
 
 type MoneyLease {
-  reference: ReservationRef
-  generation: Int
+  reference: product.fabric.execution.ReservationRef
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
-fn lease_generation_for(a: MoneyAccount, reference: ReservationRef) -> List<Int> {
+fn lease_generation_for(a: MoneyAccount, reference: product.fabric.execution.ReservationRef) -> std.types.List<std.durable_compare_and_set.CasGeneration> {
   a.leases |> filter(l => l.reference == reference) |> map(l => l.generation)
 }
 
-fn fence_admits(a: MoneyAccount, reference: ReservationRef, presented: Int) -> Bool {
+fn money_fence_scope() -> std.durable_fence.FenceScope { "product.fabric.budget" as std.durable_fence.FenceScope }
+
+fn money_fence_resource(account: product.fabric.demand.BudgetAccountId, reference: product.fabric.execution.ReservationRef) -> std.durable_fence.FenceResource {
+  join(
+    [std.judgment_contract.length_prefixed_encode(s: account as String), std.judgment_contract.length_prefixed_encode(s: reference as String)],
+    "",
+  ) as std.durable_fence.FenceResource
+}
+
+fn money_fence_of(account: product.fabric.demand.BudgetAccountId, reference: product.fabric.execution.ReservationRef, generation: std.durable_compare_and_set.CasGeneration) -> std.durable_fence.Fence {
+  std.durable_fence.Fence {
+    counter_scope: money_fence_scope(),
+    resource: money_fence_resource(account: account, reference: reference),
+    generation: generation,
+  }
+}
+
+fn held_money_generation(a: MoneyAccount, reference: product.fabric.execution.ReservationRef) -> std.durable_compare_and_set.CasGeneration? {
   match lease_generation_for(a: a, reference: reference) {
-    Empty {} => false
-    Cons { head: held, tail: _ } => held == presented
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: held, tail: _ } => Present { value: held }
+  }
+}
+
+fn money_epoch_current(a: MoneyAccount, account_id: product.fabric.demand.BudgetAccountId, reference: product.fabric.execution.ReservationRef, presented: std.durable_fence.Fence) -> Bool {
+  match held_money_generation(a: a, reference: reference) {
+    none => false
+    Present { value: held } =>
+      std.durable_fence.fence_admits_current(
+        current: money_fence_of(account: account_id, reference: reference, generation: held),
+        presented: presented,
+      )
   }
 }
 
 type MoneyRefusal =
   | CurrencyMismatch {
-      account: BudgetAccountId,
-      account_currency: CurrencyCode,
-      presented_currency: CurrencyCode,
+      account: product.fabric.demand.BudgetAccountId,
+      account_currency: extdeps.currency.currency.CurrencyCode,
+      presented_currency: extdeps.currency.currency.CurrencyCode,
     }
-  | LedgerRefused { account: BudgetAccountId, refusal: EncumbranceRefusal<Currency, Micro> }
-  | StaleLeaseGeneration { reference: ReservationRef, presented: Int }
+  | LedgerRefused { account: product.fabric.demand.BudgetAccountId, refusal: extdeps.accounting.encumbrance.EncumbranceRefusal<std.measure.Currency, std.measure.Micro> }
+  | StaleLeaseGeneration { reference: product.fabric.execution.ReservationRef, presented: std.durable_compare_and_set.CasGeneration }
 
 type MoneyOutcome =
   | AccountAdvanced { account: MoneyAccount }
   | MoneyRefused { refusal: MoneyRefusal }
 
-fn account_with_ledger(a: MoneyAccount, ledger: EncumbranceLedger<Currency, Micro>) -> MoneyAccount {
+fn account_with_ledger(a: MoneyAccount, ledger: extdeps.accounting.encumbrance.EncumbranceLedger<std.measure.Currency, std.measure.Micro>) -> MoneyAccount {
   MoneyAccount { account: a.account, currency: a.currency, ledger: ledger, leases: a.leases }
 }
 
@@ -134,19 +93,13 @@ fn account_with_lease(a: MoneyAccount, lease: MoneyLease) -> MoneyAccount {
   }
 }
 
-fn project_outcome(a: MoneyAccount, outcome: EncumbranceOutcome<Currency, Micro>) -> MoneyOutcome {
+fn project_outcome(a: MoneyAccount, outcome: extdeps.accounting.encumbrance.EncumbranceOutcome<std.measure.Currency, std.measure.Micro>) -> MoneyOutcome {
   match outcome {
-    LedgerAdvanced { ledger: l } => AccountAdvanced { account: account_with_ledger(a: a, ledger: l) }
-    EncumbranceRefused { refusal: r } =>
+    extdeps.accounting.encumbrance.LedgerAdvanced { ledger: l } => AccountAdvanced { account: account_with_ledger(a: a, ledger: l) }
+    extdeps.accounting.encumbrance.EncumbranceRefused { refusal: r } =>
       MoneyRefused { refusal: LedgerRefused { account: a.account, refusal: r } }
   }
 }
-
-// The currency wall is checked BEFORE the amount reaches the kernel, because
-// once it is inside the kernel the code is gone and the mismatch is no longer
-// observable. There is no arm that converts: a conversion needs a rate, a rate
-// needs a source and a time, and inventing one at an admission boundary would
-// fabricate the exact fact the refusal exists to demand.
 
 fn reserve_money(a: MoneyAccount, request: MoneyReservationRequest) -> MoneyOutcome {
   if a.currency != request.currency {
@@ -161,7 +114,7 @@ fn reserve_money(a: MoneyAccount, request: MoneyReservationRequest) -> MoneyOutc
     record_lease(
       o: project_outcome(
         a: a,
-        outcome: reserve_encumbrance(
+        outcome: extdeps.accounting.encumbrance.reserve_encumbrance(
           ledger: a.ledger,
           reference: request.reference,
           maximum_liability: request.maximum_liability,
@@ -174,11 +127,11 @@ fn reserve_money(a: MoneyAccount, request: MoneyReservationRequest) -> MoneyOutc
 }
 
 fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcome {
-  if !fence_admits(a: a, reference: request.reference, presented: request.generation) {
+  if !money_epoch_current(a: a, account_id: a.account, reference: request.reference, presented: request.fence) {
     MoneyRefused {
       refusal: StaleLeaseGeneration {
         reference: request.reference,
-        presented: request.generation,
+        presented: request.fence.generation,
       }
     }
   } else if a.currency != request.currency {
@@ -192,7 +145,7 @@ fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcom
   } else {
     project_outcome(
       a: a,
-      outcome: settle_encumbrance(
+      outcome: extdeps.accounting.encumbrance.settle_encumbrance(
         ledger: a.ledger,
         reference: request.reference,
         actual: request.actual_spend,
@@ -202,26 +155,21 @@ fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcom
   }
 }
 
-// Release takes no amount, so it takes no currency and needs no wall. The
-// released quantity is whatever was held, which the ledger already knows; a
-// caller-supplied release amount would be a second authority for a number the
-// entry carries, and could disagree with it.
-
 fn release_money(
   a: MoneyAccount,
-  reference: ReservationRef,
-  generation: Int,
-  reason: NonEmptyStr,
-  released_at: Timestamp,
+  reference: product.fabric.execution.ReservationRef,
+  fence: std.durable_fence.Fence,
+  reason: std.types.NonEmptyStr,
+  released_at: std.types.Timestamp,
 ) -> MoneyOutcome {
-  if !fence_admits(a: a, reference: reference, presented: generation) {
+  if !money_epoch_current(a: a, account_id: a.account, reference: reference, presented: fence) {
     MoneyRefused {
-      refusal: StaleLeaseGeneration { reference: reference, presented: generation }
+      refusal: StaleLeaseGeneration { reference: reference, presented: fence.generation }
     }
   } else {
     project_outcome(
       a: a,
-      outcome: release_encumbrance(
+      outcome: extdeps.accounting.encumbrance.release_encumbrance(
         ledger: a.ledger,
         reference: reference,
         reason: reason,
@@ -231,12 +179,7 @@ fn release_money(
   }
 }
 
-// A successful reservation records the generation it was taken under, so a
-// later settlement from a superseded holder has something exact to fail
-// against. Recording only on success matters: a refused reservation that still
-// wrote a lease would let the fence admit a hold that does not exist.
-
-fn record_lease(o: MoneyOutcome, reference: ReservationRef, generation: Int) -> MoneyOutcome {
+fn record_lease(o: MoneyOutcome, reference: product.fabric.execution.ReservationRef, generation: std.durable_compare_and_set.CasGeneration) -> MoneyOutcome {
   match o {
     AccountAdvanced { account: a } =>
       AccountAdvanced {
@@ -249,6 +192,14 @@ fn record_lease(o: MoneyOutcome, reference: ReservationRef, generation: Int) -> 
   }
 }
 
-fn account_committed(a: MoneyAccount) -> MoneyAmountMicro {
-  committed_total(ledger: a.ledger)
+fn account_committed(a: MoneyAccount) -> std.measure.MoneyAmountMicro {
+  extdeps.accounting.encumbrance.committed_total(ledger: a.ledger)
+}
+
+fn money_epoch_to_wire(g: std.durable_compare_and_set.CasGeneration) -> Int {
+  std.durable_compare_and_set.cas_generation_count(g: g) - 1
+}
+
+fn money_epoch_from_wire(n: Int) -> std.durable_compare_and_set.CasGeneration? {
+  if n < 0 { none } else { std.durable_compare_and_set.cas_generation(n: n + 1) }
 }

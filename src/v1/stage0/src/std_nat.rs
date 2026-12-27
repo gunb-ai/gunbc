@@ -5,12 +5,8 @@ use self::DecimalDigit::*;
 use self::DecimalDigitSuccessor::*;
 use self::NatDivision::*;
 use self::NatSubtraction::*;
-use crate::std_algebra::Ordering::{Equal, Greater, Less};
-pub use crate::std_algebra::{
-    collection_concat_shape, CommutativeMonoid, CommutativeSemiring, Ordering,
-};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List};
+pub use crate::std_algebra::Ordering;
+use crate::std_algebra::Ordering::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -21,7 +17,7 @@ use std::rc::Rc;
 pub type Nat = i64;
 
 pub fn nat_cata<A: Clone>(
-    mut __tco_loop_n: Nat,
+    mut __tco_loop_n: i64,
     mut __tco_loop_zero: A,
     mut __tco_loop_succ: impl Fn(A) -> A + Clone,
 ) -> A {
@@ -51,15 +47,15 @@ pub fn nat_cata<A: Clone>(
     }
 }
 
-pub fn nat_add(a: Nat, b: Nat) -> Nat {
+pub fn nat_add(a: i64, b: i64) -> i64 {
     v1_rt::int_add(a.clone(), b.clone())
 }
 
-pub fn nat_mul(a: Nat, b: Nat) -> Nat {
+pub fn nat_mul(a: i64, b: i64) -> i64 {
     v1_rt::int_mul(a.clone(), b.clone())
 }
 
-pub fn nat_compare(a: Nat, b: Nat) -> Ordering {
+pub fn nat_compare(a: i64, b: i64) -> Ordering {
     if (a.clone() < b.clone()) {
         Ordering::Less
     } else {
@@ -71,7 +67,7 @@ pub fn nat_compare(a: Nat, b: Nat) -> Ordering {
     }
 }
 
-pub fn nat_max(a: Nat, b: Nat) -> Nat {
+pub fn nat_max(a: i64, b: i64) -> i64 {
     if (a.clone() > b.clone()) {
         a.clone()
     } else {
@@ -79,7 +75,7 @@ pub fn nat_max(a: Nat, b: Nat) -> Nat {
     }
 }
 
-pub fn nat_min(a: Nat, b: Nat) -> Nat {
+pub fn nat_min(a: i64, b: i64) -> i64 {
     if (a.clone() < b.clone()) {
         a.clone()
     } else {
@@ -102,7 +98,7 @@ impl NatSubtraction {
     }
 }
 
-pub fn nat_sub(a: Nat, b: Nat) -> Rc<NatSubtraction> {
+pub fn nat_sub(a: i64, b: i64) -> Rc<NatSubtraction> {
     if (b.clone() > a.clone()) {
         Rc::new(NatSubtraction::NatSubtrahendExceedsMinuend)
     } else {
@@ -143,7 +139,7 @@ impl NatDivision {
     }
 }
 
-pub fn nat_div_rem(a: Nat, b: Nat) -> Rc<NatDivision> {
+pub fn nat_div_rem(a: i64, b: i64) -> Rc<NatDivision> {
     if (b.clone() == 0) {
         Rc::new(NatDivision::NatDivisionByZero)
     } else {
@@ -160,7 +156,7 @@ pub fn nat_div_rem(a: Nat, b: Nat) -> Rc<NatDivision> {
     }
 }
 
-pub fn nat_div_rem_by_succ(a: Nat, divisor_prev: Nat) -> Rc<NatQuotient> {
+pub fn nat_div_rem_by_succ(a: i64, divisor_prev: i64) -> Rc<NatQuotient> {
     {
         let divisor = v1_rt::int_add(divisor_prev.clone(), 1);
         Rc::new(NatQuotient {
@@ -170,7 +166,7 @@ pub fn nat_div_rem_by_succ(a: Nat, divisor_prev: Nat) -> Rc<NatQuotient> {
     }
 }
 
-pub fn nat_ceil_div(a: Nat, b: Nat) -> Option<Nat> {
+pub fn nat_ceil_div(a: i64, b: i64) -> Option<i64> {
     if (b.clone() == 0) {
         std::option::Option::None
     } else {
@@ -181,7 +177,7 @@ pub fn nat_ceil_div(a: Nat, b: Nat) -> Option<Nat> {
     }
 }
 
-pub fn nat_ceil_div_by_succ(a: Nat, divisor_prev: Nat) -> Nat {
+pub fn nat_ceil_div_by_succ(a: i64, divisor_prev: i64) -> i64 {
     {
         let divisor = v1_rt::int_add(divisor_prev.clone(), 1);
         let carry = if (v1_rt::int_rem(a.clone(), divisor.clone()) == 0) {
@@ -193,30 +189,30 @@ pub fn nat_ceil_div_by_succ(a: Nat, divisor_prev: Nat) -> Nat {
     }
 }
 
-pub fn nat_saturating_sub(a: Nat, b: Nat) -> Nat {
+pub fn nat_saturating_sub(a: i64, b: i64) -> i64 {
     match (*nat_sub(a, b)).clone() {
-        NatSubtraction::NatDifference { value: v, .. } => v.clone(),
-        NatSubtraction::NatSubtrahendExceedsMinuend => 0,
+        crate::std_nat::NatSubtraction::NatDifference { value: v, .. } => v.clone(),
+        crate::std_nat::NatSubtraction::NatSubtrahendExceedsMinuend => 0,
     }
 }
 
-pub fn nat_additive_commutative_monoid() -> Rc<CommutativeMonoid<i64>> {
+pub fn nat_additive_commutative_monoid() -> Rc<crate::std_algebra::CommutativeMonoid<i64>> {
     thread_local! {
-            static CACHED: Rc<CommutativeMonoid<i64>> = {
-                Rc::new(CommutativeMonoid {
+            static CACHED: Rc<crate::std_algebra::CommutativeMonoid<i64>> = {
+                Rc::new(crate::std_algebra::CommutativeMonoid {
         op: Rc::new(nat_add),
         identity: 0,
         _phantom: std::marker::PhantomData,
     })
             };
         }
-    CACHED.with(|c: &Rc<CommutativeMonoid<i64>>| c.clone())
+    CACHED.with(|c: &Rc<crate::std_algebra::CommutativeMonoid<i64>>| c.clone())
 }
 
-pub fn nat_semiring() -> Rc<CommutativeSemiring<i64>> {
+pub fn nat_semiring() -> Rc<crate::std_algebra::CommutativeSemiring<i64>> {
     thread_local! {
-            static CACHED: Rc<CommutativeSemiring<i64>> = {
-                Rc::new(CommutativeSemiring {
+            static CACHED: Rc<crate::std_algebra::CommutativeSemiring<i64>> = {
+                Rc::new(crate::std_algebra::CommutativeSemiring {
         add: Rc::new(nat_add),
         zero: 0,
         mul: Rc::new(nat_mul),
@@ -225,16 +221,16 @@ pub fn nat_semiring() -> Rc<CommutativeSemiring<i64>> {
     })
             };
         }
-    CACHED.with(|c: &Rc<CommutativeSemiring<i64>>| c.clone())
+    CACHED.with(|c: &Rc<crate::std_algebra::CommutativeSemiring<i64>>| c.clone())
 }
 
-pub fn nat_range_inclusive(lo: Nat, hi: Nat) -> Rc<Vec<i64>> {
+pub fn nat_range_inclusive(lo: i64, hi: i64) -> Rc<Vec<i64>> {
     nat_range_accumulate(lo, hi, Rc::new(vec![]))
 }
 
 pub fn nat_range_accumulate(
-    mut __tco_loop_lo: Nat,
-    mut __tco_loop_hi: Nat,
+    mut __tco_loop_lo: i64,
+    mut __tco_loop_hi: i64,
     mut __tco_loop_acc: Rc<Vec<i64>>,
 ) -> Rc<Vec<i64>> {
     {
@@ -281,46 +277,46 @@ pub enum DecimalDigit {
 
 pub fn decimal_digit_value(d: DecimalDigit) -> i64 {
     match d.clone() {
-        DecimalDigit::D0 => 0,
-        DecimalDigit::D1 => 1,
-        DecimalDigit::D2 => 2,
-        DecimalDigit::D3 => 3,
-        DecimalDigit::D4 => 4,
-        DecimalDigit::D5 => 5,
-        DecimalDigit::D6 => 6,
-        DecimalDigit::D7 => 7,
-        DecimalDigit::D8 => 8,
-        DecimalDigit::D9 => 9,
+        crate::std_nat::DecimalDigit::D0 => 0,
+        crate::std_nat::DecimalDigit::D1 => 1,
+        crate::std_nat::DecimalDigit::D2 => 2,
+        crate::std_nat::DecimalDigit::D3 => 3,
+        crate::std_nat::DecimalDigit::D4 => 4,
+        crate::std_nat::DecimalDigit::D5 => 5,
+        crate::std_nat::DecimalDigit::D6 => 6,
+        crate::std_nat::DecimalDigit::D7 => 7,
+        crate::std_nat::DecimalDigit::D8 => 8,
+        crate::std_nat::DecimalDigit::D9 => 9,
     }
 }
 
-pub fn decimal_digit_nat(d: DecimalDigit) -> Nat {
+pub fn decimal_digit_nat(d: DecimalDigit) -> i64 {
     match d.clone() {
-        DecimalDigit::D0 => 0,
-        DecimalDigit::D1 => 1,
-        DecimalDigit::D2 => 2,
-        DecimalDigit::D3 => 3,
-        DecimalDigit::D4 => 4,
-        DecimalDigit::D5 => 5,
-        DecimalDigit::D6 => 6,
-        DecimalDigit::D7 => 7,
-        DecimalDigit::D8 => 8,
-        DecimalDigit::D9 => 9,
+        crate::std_nat::DecimalDigit::D0 => 0,
+        crate::std_nat::DecimalDigit::D1 => 1,
+        crate::std_nat::DecimalDigit::D2 => 2,
+        crate::std_nat::DecimalDigit::D3 => 3,
+        crate::std_nat::DecimalDigit::D4 => 4,
+        crate::std_nat::DecimalDigit::D5 => 5,
+        crate::std_nat::DecimalDigit::D6 => 6,
+        crate::std_nat::DecimalDigit::D7 => 7,
+        crate::std_nat::DecimalDigit::D8 => 8,
+        crate::std_nat::DecimalDigit::D9 => 9,
     }
 }
 
 pub fn decimal_digit_glyph(d: DecimalDigit) -> String {
     match d.clone() {
-        DecimalDigit::D0 => "0".to_string(),
-        DecimalDigit::D1 => "1".to_string(),
-        DecimalDigit::D2 => "2".to_string(),
-        DecimalDigit::D3 => "3".to_string(),
-        DecimalDigit::D4 => "4".to_string(),
-        DecimalDigit::D5 => "5".to_string(),
-        DecimalDigit::D6 => "6".to_string(),
-        DecimalDigit::D7 => "7".to_string(),
-        DecimalDigit::D8 => "8".to_string(),
-        DecimalDigit::D9 => "9".to_string(),
+        crate::std_nat::DecimalDigit::D0 => "0".to_string(),
+        crate::std_nat::DecimalDigit::D1 => "1".to_string(),
+        crate::std_nat::DecimalDigit::D2 => "2".to_string(),
+        crate::std_nat::DecimalDigit::D3 => "3".to_string(),
+        crate::std_nat::DecimalDigit::D4 => "4".to_string(),
+        crate::std_nat::DecimalDigit::D5 => "5".to_string(),
+        crate::std_nat::DecimalDigit::D6 => "6".to_string(),
+        crate::std_nat::DecimalDigit::D7 => "7".to_string(),
+        crate::std_nat::DecimalDigit::D8 => "8".to_string(),
+        crate::std_nat::DecimalDigit::D9 => "9".to_string(),
     }
 }
 
@@ -341,34 +337,34 @@ impl DecimalDigitSuccessor {
 
 pub fn decimal_digit_successor(d: DecimalDigit) -> Rc<DecimalDigitSuccessor> {
     match d.clone() {
-        DecimalDigit::D0 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D0 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D1,
         }),
-        DecimalDigit::D1 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D1 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D2,
         }),
-        DecimalDigit::D2 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D2 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D3,
         }),
-        DecimalDigit::D3 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D3 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D4,
         }),
-        DecimalDigit::D4 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D4 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D5,
         }),
-        DecimalDigit::D5 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D5 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D6,
         }),
-        DecimalDigit::D6 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D6 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D7,
         }),
-        DecimalDigit::D7 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D7 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D8,
         }),
-        DecimalDigit::D8 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D8 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D9,
         }),
-        DecimalDigit::D9 => Rc::new(DecimalDigitSuccessor::DecimalDigitCarry),
+        crate::std_nat::DecimalDigit::D9 => Rc::new(DecimalDigitSuccessor::DecimalDigitCarry),
     }
 }
 
@@ -378,7 +374,7 @@ pub struct NatDecimalSplit {
     pub units: DecimalDigit,
 }
 
-pub fn nat_decimal_split(value: Nat) -> Rc<NatDecimalSplit> {
+pub fn nat_decimal_split(value: i64) -> Rc<NatDecimalSplit> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         if (value.clone() == 0) {
             Rc::new(NatDecimalSplit {
@@ -396,7 +392,7 @@ pub fn nat_decimal_split(value: Nat) -> Rc<NatDecimalSplit> {
 
 pub fn nat_decimal_split_advance(s: Rc<NatDecimalSplit>) -> Rc<NatDecimalSplit> {
     match (*decimal_digit_successor(s.units.clone())).clone() {
-        DecimalDigitSuccessor::DecimalDigitNext { digit: d, .. } => {
+        crate::std_nat::DecimalDigitSuccessor::DecimalDigitNext { digit: d, .. } => {
             let __rb_0_0 = s.quotient.clone();
             let __rb_1_0 = d.clone();
             let mut __rb_h = s;
@@ -414,7 +410,7 @@ pub fn nat_decimal_split_advance(s: Rc<NatDecimalSplit>) -> Rc<NatDecimalSplit> 
             }
             __rb_h
         }
-        DecimalDigitSuccessor::DecimalDigitCarry => {
+        crate::std_nat::DecimalDigitSuccessor::DecimalDigitCarry => {
             let __rb_0_0 = v1_rt::int_add(s.quotient.clone(), 1);
             let __rb_1_0 = DecimalDigit::D0;
             let mut __rb_h = s;
@@ -435,7 +431,7 @@ pub fn nat_decimal_split_advance(s: Rc<NatDecimalSplit>) -> Rc<NatDecimalSplit> 
     }
 }
 
-pub fn nat_to_decimal_string(value: Nat) -> String {
+pub fn nat_to_decimal_string(value: i64) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let q = nat_div_rem_by_succ(value, 9);
         let digit = decimal_digit_glyph(nat_decimal_split(q.remainder.clone()).units.clone());

@@ -1,0 +1,75 @@
+module gunbc.live_deploy.dashboard_release_programs
+
+
+type DashboardProgramPlacement
+  = FixedDashboardBinary
+  | SelectedPairBinary
+
+fn dashboard_lab_serve_unit() -> std.types.NonEmptyStr {
+  gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()).unit_name
+}
+
+fn dashboard_lab_busy_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.systemd.systemctl.systemctl_list_busy_service_units_command(patterns: [
+    "gunbc-attempt-*.service", join(["gunbc-", gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, "-*.service"], ""), "gunbc-lab-*.service",
+  ])
+}
+
+fn dashboard_lab_idle_refusal(placement: DashboardProgramPlacement, success: Bool, stdout: String) -> std.optional.Optional<std.types.NonEmptyStr> {
+  if !success {
+    std.optional.Present { value: "cannot observe lab activity, deferring the move" as std.types.NonEmptyStr }
+  } else {
+    let units = filter(map(split(s: stdout, delimiter: "\n"), line => match split(s: std.algebra.trim(line), delimiter: " ").first() {
+      std.optional.Present { value } => value
+      std.optional.Absent => ""
+    }), unit => unit != "")
+    let blockers = match placement {
+      FixedDashboardBinary => units
+      SelectedPairBinary => {
+        let delivery = gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()))
+        filter(units, unit => unit != (delivery as String))
+      }
+    }
+    if count(blockers) == 0 {
+      std.optional.Absent
+    } else {
+      std.optional.Present { value: concat("lab move deferred while these units are busy: ", join(blockers, ", ")) as std.types.NonEmptyStr }
+    }
+  }
+}
+
+fn dashboard_release_program_operands(placement: DashboardProgramPlacement) -> std.types.List<String> {
+  let serve = [gunbc.live_deploy.spec.roadmap_serve_entry_file as String, gunbc.live_deploy.spec.roadmap_ingress_function as String]
+  match placement {
+    FixedDashboardBinary => concat(serve, [gunbc.live_deploy.spec.roadmap_belt_entry_file, gunbc.live_deploy.spec.belt_standings_refresh_function])
+    SelectedPairBinary => serve
+  }
+}
+
+type DashboardReleaseCommands {
+  gate: extdeps.exec.command.ArgvCommand
+  prepare: extdeps.exec.command.ArgvCommand
+}
+
+fn dashboard_release_commands(
+  binary: std.types.NonEmptyStr,
+  source: String,
+  placement: DashboardProgramPlacement,
+) -> DashboardReleaseCommands {
+  let roots = gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.source_root_invocation_words(roots: gunbc.live_deploy.spec.deployment_serve_source_roots))
+  DashboardReleaseCommands {
+    gate: gunbc.gunbc_cli_command.gunbc_installed_workspace_command(
+      binary: binary,
+      source: source,
+      arguments: gunbc.live_deploy.spec.release_pair_served_invocation_segments(
+        entry: "dag/gunbc/live_deploy/dashboard_release_gate.dag" as std.types.NonEmptyStr,
+        binding_function: "dashboard_release_gate_cli" as std.types.NonEmptyStr,
+      ),
+    ),
+    prepare: gunbc.gunbc_cli_command.gunbc_installed_workspace_command(
+      binary: binary,
+      source: source,
+      arguments: concat(["stage0", "prepare-programs"], concat(roots, dashboard_release_program_operands(placement: placement))),
+    ),
+  }
+}

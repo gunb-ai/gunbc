@@ -1,0 +1,48 @@
+module test.claim.compute.remote_test_reading_control_witness
+
+
+data w_entry: String = "dag/test/claim/seal_witness.dag"
+
+data w_grant_cause: String = "the peak crossed its grant, so the module was killed before it answered"
+
+fn w_module(functions: std.types.List<String>) -> gunbc.compute.remote_build.RemoteClaimModule {
+  gunbc.compute.remote_build.RemoteClaimModule { entry: w_entry as std.types.FilePath, functions: map(functions, f => f as std.types.NonEmptyStr) }
+}
+
+fn w_served_claims(claims_json: String) -> String {
+  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"outcome\": {\"ending\": \"served\"}, \"claims\": ", claims_json, "}]}"], "")
+}
+
+fn w_served_refusal(refusal: String, cause: String) -> String {
+  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"outcome\": {\"refusal\": \"", refusal, "\", \"cause\": \"", cause, "\"}, \"claims\": []}]}"], "")
+}
+
+fn w_claim(label: String) -> String {
+  join(["{\"label\": \"", label, "\", \"verdict\": \"HELD\"}"], "")
+}
+
+fn w_claim_list(claims: std.types.List<String>) -> String {
+  concat(concat("[", join(claims, ", ")), "]")
+}
+
+test fn a_well_formed_document_reads_every_claim_once() -> Bool {
+  let served = w_served_claims(claims_json: w_claim_list([w_claim(label: "the_seal_holds"), w_claim(label: "the_twin_is_refused")]))
+  match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds", "the_twin_is_refused"])], text: served) {
+    gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+      std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleClaimsRead { claims } } => count(claims) == 2
+      _ => false
+    }
+    gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+  }
+}
+
+test fn the_memory_grant_word_still_reads_as_its_own_refusal() -> Bool {
+  let served = w_served_refusal(refusal: gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String, cause: w_grant_cause)
+  match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+    gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+      std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleOverMemory { entry: _, cause } } => cause == w_grant_cause
+      _ => false
+    }
+    gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+  }
+}

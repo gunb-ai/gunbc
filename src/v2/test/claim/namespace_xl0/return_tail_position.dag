@@ -1,65 +1,8 @@
 module v2.test.claim.namespace_xl0.return_tail_position
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reason }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, fold_list }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reason }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-// A `return` LOWERS ONLY AS THE TAIL OF A FUNCTION'S OWN BODY, AND REFUSES LOCATED EVERYWHERE ELSE.
-//
-// THE SUBJECT is v2.compiler.body_lowering_fold's return wall (body_lower_return_outside_tail_optional
-// at the fn declaration, the fn value block body and the data initializer) and its tail read
-// (body_lower_tail_statement_read), on the native lane's route (native_test_context_from_ingest, then
-// native_census_module_resolution) -- the same route
-// v2.test.claim.namespace_xl0.if_arm_and_statement_lowering_refusal drives.
-//
-// THE STRUCTURED TAIL (the RFM's next rung): a return in an arm of a tail if or match, and a guard
-// heading a tail spine with a following statement, are admitted and lower -- the arm to its value,
-// the guard to Branch(c, arm, rest) -- and their `_und` twins prove the arm and the rest are READ.
-// A guard that falls through, or that is the last statement, is now ADMITTED (lowered by gunbc#15876,
-// executed: inv c405be7d refused at its parent vs inv 5f508f20 resolved); the one that sits in a non-tail
-// spine refuses from the return-position guarantee (`body_lowering_reason_return_not_in_tail_position`), not
-// from an else-less-if refusal.
-//
-// THE RED ON MAIN is `bug`: `let x = if c { return j } else { k }` followed by `x`. No reader named
-// the `return` keyword, so a first-match search answered the statement with its operand: the module
-// was ACCEPTED as x = Branch(c, j, k), the function continuing where it should have exited
-// (gunbc.recurring_failure_mode return_lowered_as_its_operand_outside_the_function_tail). It refuses
-// now, located at the return. `arm` (a return in an if arm, the if in tail position) and
-// `lambda_nontail` were accepted the same way; `nontail` refused on main under the generic
-// statement_precedes_without_binding and now names its own cause. `guard` no longer refuses
-// else_less_if_unlowered: gunbc#15876 lowered the statement-form else-less `if` as a shape, so the
-// falls-through and last-statement forms ADMIT on the native-census lane (executed: inv c405be7d refused at
-// 97138503^ vs inv 5f508f20 resolved at 97138503, claim file held fixed); the non-tail-spine guard's refusal
-// now comes from the return-position guarantee. See `an_else_less_if_that_falls_through_is_admitted_at_lowering`,
-// `an_else_less_if_as_the_last_statement_is_admitted_at_lowering`, and
-// `a_guard_in_a_non_tail_spine_refuses_from_the_return_position_guarantee`.
-//
-// THE CONTROLS hold on both sides: a tail return in a fn body, after a let, and in a fn value's
-// block body are accepted. `tail_und` is the discriminator that the tail return's operand is READ,
-// not dropped: its undeclared operand refuses unbound at that atom.
 data rtp_bug_source: String = "module v2.test.rtp_bug\n\nfn rtp_probe(c: Bool, j: Int, k: Int) -> Int {\n  let x = if c { return j } else { k }\n  x\n}\n"
 
 data rtp_nontail_source: String = "module v2.test.rtp_nontail\n\nfn rtp_probe(i: Int) -> Int {\n  return i\n  i\n}\n"
@@ -94,50 +37,50 @@ data rtp_match_und_source: String = "module v2.test.rtp_match_und\n\ntype RtpS =
 
 data rtp_match_nested_ctl_source: String = "module v2.test.rtp_match_nested_ctl\n\ntype RtpS = RtpA | RtpB\n\nfn rtp_probe(s: RtpS, t: RtpS, i: Int) -> Int { match s {\n  RtpA => return i\n  RtpB =>\n    match t {\n      RtpA => return i\n      RtpB => return i\n    }\n} }\n"
 
-fn rtp_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn rtp_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data rtp_ingest: SourceRootIngest = Cons {
+data rtp_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: rtp_read(source: rtp_match_nested_ctl_source, id: ^rtp_match_nested_ctl_artifact, unit: ^rtp_match_nested_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_match_nested_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_bug_source, id: ^rtp_bug_artifact, unit: ^rtp_bug_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_bug.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_nontail_source, id: ^rtp_nontail_artifact, unit: ^rtp_nontail_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_nontail.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_lambda_nontail_source, id: ^rtp_lambda_nontail_artifact, unit: ^rtp_lambda_nontail_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_lambda_nontail.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_guard_fallthrough_source, id: ^rtp_guard_fallthrough_artifact, unit: ^rtp_guard_fallthrough_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_guard_fallthrough.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_guard_last_source, id: ^rtp_guard_last_artifact, unit: ^rtp_guard_last_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_guard_last.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_guard_nontail_source, id: ^rtp_guard_nontail_artifact, unit: ^rtp_guard_nontail_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_guard_nontail.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_tail_ctl_source, id: ^rtp_tail_ctl_artifact, unit: ^rtp_tail_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_tail_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_let_tail_ctl_source, id: ^rtp_let_tail_ctl_artifact, unit: ^rtp_let_tail_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_let_tail_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_lambda_tail_ctl_source, id: ^rtp_lambda_tail_ctl_artifact, unit: ^rtp_lambda_tail_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_lambda_tail_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_tail_und_source, id: ^rtp_tail_und_artifact, unit: ^rtp_tail_und_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_tail_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_arm_ctl_source, id: ^rtp_arm_ctl_artifact, unit: ^rtp_arm_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_arm_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_guard_ctl_source, id: ^rtp_guard_ctl_artifact, unit: ^rtp_guard_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_guard_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_guard_arm_und_source, id: ^rtp_guard_arm_und_artifact, unit: ^rtp_guard_arm_und_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_guard_arm_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_guard_rest_und_source, id: ^rtp_guard_rest_und_artifact, unit: ^rtp_guard_rest_und_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_guard_rest_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_match_ctl_source, id: ^rtp_match_ctl_artifact, unit: ^rtp_match_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_match_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: rtp_read(source: rtp_match_und_source, id: ^rtp_match_und_artifact, unit: ^rtp_match_und_cu, path: "src/v2/test/fixture/namespace_xl0/rtp_match_und.dag"),
-    tail: Empty
+    tail: std.algebra.Empty
   }
   }
   }
@@ -156,12 +99,10 @@ data rtp_ingest: SourceRootIngest = Cons {
   }
   }
 
-// ONE FRONT END FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share: the stored
-// value is a verdict per module with no resolution context, Node or closure in it.
 type RtpVerdict
   = RtpResolved
-  | RtpRefused { reason: Symbol, at_atom: Optional<Symbol> }
-  | RtpFileRefused { fatal_reason: Optional<Symbol> }
+  | RtpRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
+  | RtpFileRefused { fatal_reason: std.optional.Optional<v2.std.node.Symbol> }
   | RtpAbsent
 
 type RtpOutcomes
@@ -186,44 +127,44 @@ type RtpOutcomes
       match_nested_ctl: RtpVerdict
     }
 
-fn rtp_file_refusal_reason(context: NativeTestContext, unit: Symbol) -> Optional<Symbol> {
-  fold_list(
+fn rtp_file_refusal_reason(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Symbol> {
+  std.algebra.fold_list(
     xs: context.file_refusals,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, refusal) {
-      if refusal.path == unit { optional_present(value: native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
+      if refusal.path == unit { std.optional.optional_present(value: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
     }
   )
 }
 
-fn rtp_verdict_of(context: NativeTestContext, unit: Symbol, outcome: NativeCensusModuleOutcome) -> RtpVerdict {
+fn rtp_verdict_of(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol, outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> RtpVerdict {
   match outcome {
-    NativeCensusModuleResolved => RtpResolved
-    NativeCensusModuleFileRefused =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => RtpResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused =>
       RtpFileRefused { fatal_reason: rtp_file_refusal_reason(context: context, unit: unit) }
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       RtpRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn rtp_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol) -> RtpVerdict {
-  fold_list(
-    xs: native_census_modules(ingest: rtp_ingest),
+fn rtp_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module_name: String, unit: v2.std.node.Symbol) -> RtpVerdict {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: rtp_ingest),
     empty: RtpAbsent,
     cons: fn(acc, entry) {
       if entry.module == module_name {
         rtp_verdict_of(
           context: context,
           unit: unit,
-          outcome: native_census_module_resolution(
+          outcome: v2.compiler.source_root_eval.native_census_module_resolution(
             context: context,
-            refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+            refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
             entry: entry
           ).outcome
         )
@@ -235,9 +176,9 @@ fn rtp_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol)
 }
 
 fn rtp_outcomes() -> RtpOutcomes {
-  match native_test_context_from_ingest(ingest: rtp_ingest) {
-    Rejected { diagnostics: _ } => RtpContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: rtp_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => RtpContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       RtpOutcomesDecided {
         bug: rtp_verdict_in(context: context, module_name: "v2.test.rtp_bug", unit: ^rtp_bug_cu),
         nontail: rtp_verdict_in(context: context, module_name: "v2.test.rtp_nontail", unit: ^rtp_nontail_cu),
@@ -267,16 +208,16 @@ fn rtp_is_resolved(v: RtpVerdict) -> Bool {
   }
 }
 
-fn rtp_refuses_as(v: RtpVerdict, reason: Symbol) -> Bool {
+fn rtp_refuses_as(v: RtpVerdict, reason: v2.std.node.Symbol) -> Bool {
   match v {
-    RtpFileRefused { fatal_reason: Present { value: r } } => r == reason
+    RtpFileRefused { fatal_reason: std.optional.Present { value: r } } => r == reason
     _ => false
   }
 }
 
-fn rtp_unbound_at(v: RtpVerdict, atom: Symbol) -> Bool {
+fn rtp_unbound_at(v: RtpVerdict, atom: v2.std.node.Symbol) -> Bool {
   match v {
-    RtpRefused { reason: r, at_atom: Present { value: id } } => (r == ^resolve_reason_unbound_symbol) && (id == atom)
+    RtpRefused { reason: r, at_atom: std.optional.Present { value: id } } => (r == ^resolve_reason_unbound_symbol) && (id == atom)
     _ => false
   }
 }
@@ -302,10 +243,6 @@ test fn a_return_before_another_statement_in_a_fn_value_refuses() -> Bool {
   }
 }
 
-// CLIMB (executed): at the parent of gunbc#15876 (97138503^) this shape refused
-// `body_lowering_reason_else_less_if_unlowered` (inv c405be7d); #15876 lowered the else-less `if` whose arm
-// falls through with no return, so it now RESOLVES on the native-census lane (inv 5f508f20, claim file held
-// fixed, only the fold varied). Pin acceptance -- red if the fold ever refuses this well-formed shape again.
 test fn an_else_less_if_that_falls_through_is_admitted_at_lowering() -> Bool {
   match rtp_outcomes() {
     RtpOutcomesDecided { bug: _, nontail: _, lambda_nontail: _, guard_fallthrough: v, guard_last: _, guard_nontail: _, tail_ctl: _, let_tail_ctl: _, lambda_tail_ctl: _, tail_und: _, arm_ctl: _, guard_ctl: _, guard_arm_und: _, guard_rest_und: _, match_ctl: _, match_und: _, match_nested_ctl: _ } => v == RtpResolved
@@ -313,10 +250,6 @@ test fn an_else_less_if_that_falls_through_is_admitted_at_lowering() -> Bool {
   }
 }
 
-// CLIMB (executed): at the parent of gunbc#15876 (97138503^) this shape refused
-// `body_lowering_reason_else_less_if_unlowered` (inv c405be7d); #15876 lowered the else-less `if` that is the
-// last statement of the body, so it now RESOLVES on the native-census lane (inv 5f508f20, claim file held
-// fixed, only the fold varied). Pin acceptance -- red if the fold ever refuses this well-formed shape again.
 test fn an_else_less_if_as_the_last_statement_is_admitted_at_lowering() -> Bool {
   match rtp_outcomes() {
     RtpOutcomesDecided { bug: _, nontail: _, lambda_nontail: _, guard_fallthrough: _, guard_last: v, guard_nontail: _, tail_ctl: _, let_tail_ctl: _, lambda_tail_ctl: _, tail_und: _, arm_ctl: _, guard_ctl: _, guard_arm_und: _, guard_rest_und: _, match_ctl: _, match_und: _, match_nested_ctl: _ } => v == RtpResolved
@@ -324,13 +257,6 @@ test fn an_else_less_if_as_the_last_statement_is_admitted_at_lowering() -> Bool 
   }
 }
 
-// CLIMB (executed): at the parent of gunbc#15876 (97138503^) this shape refused
-// `body_lowering_reason_else_less_if_unlowered` (inv c405be7d); #15876 lowered the else-less `if` as a shape, so
-// the else-less `if` no longer refuses at this site -- the return inside its arm in a NON-tail spine is what
-// refuses now, with `body_lowering_reason_return_not_in_tail_position` (inv 5f508f20, claim file held fixed,
-// only the fold varied). This is an EARLIER, DIFFERENT refusal, owned by the return-position guarantee
-// gunbc.recurring_failure_mode::return_lowered_as_its_operand_outside_the_function_tail -- not an
-// `else_less_if_unlowered` refusal. Pin the reason that actually fires; red if it changes.
 test fn a_guard_in_a_non_tail_spine_refuses_from_the_return_position_guarantee() -> Bool {
   match rtp_outcomes() {
     RtpOutcomesDecided { bug: _, nontail: _, lambda_nontail: _, guard_fallthrough: _, guard_last: _, guard_nontail: v, tail_ctl: _, let_tail_ctl: _, lambda_tail_ctl: _, tail_und: _, arm_ctl: _, guard_ctl: _, guard_arm_und: _, guard_rest_und: _, match_ctl: _, match_und: _, match_nested_ctl: _ } => rtp_refuses_as(v: v, reason: ^body_lowering_reason_return_not_in_tail_position)

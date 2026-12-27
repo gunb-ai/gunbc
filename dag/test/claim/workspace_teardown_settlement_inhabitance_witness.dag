@@ -1,0 +1,60 @@
+module test.claim.workspace_teardown_settlement_inhabitance_witness
+
+
+fn settlement_fixture_reservation() -> gunbc.workspace_allocation.WorkspaceReservation? {
+  let request = test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "settlement-fixture" as std.types.NonEmptyStr)
+  let work = gunbc.workspace_allocation.workspace_work(request: request).id
+  match gunbc.workspace_allocation.workspace_memory_grant(request: request, work: work, attempt: (product.fabric.identity.FabricIdentity { principal: work.principal, key: "settlement-attempt" as product.fabric.identity.ExecutionAttemptKey })) {
+    gunbc.fabric.fabric_memory_grant_policy.MemoryGrantIssued { grant: committed } => Present { value: gunbc.workspace_allocation.WorkspaceReservation {
+      request: request, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 7 }, generation: 1,
+      grant: committed, work: work,
+      demand: product.fabric.identity.FabricIdentity { principal: work.principal, key: "settlement-demand" as product.fabric.identity.DemandKey },
+      offer: product.fabric.identity.FabricIdentity { principal: "fixture-provider", key: "settlement-offer" as product.fabric.identity.OfferKey },
+      money_generation: std.durable_compare_and_set.cas_generation_first(), money_account: product.fabric.budget.MoneyAccount {
+        account: "fixture-account", currency: extdeps.currency.currency.Usd,
+        ledger: extdeps.accounting.encumbrance.EncumbranceLedger { appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 100) }, entries: [] }, leases: [],
+      },
+    } }
+    other => Absent
+  }
+}
+
+fn settlement_for(reservation: gunbc.workspace_allocation.WorkspaceReservation) -> gunbc.runner.runner_microvm_lifecycle_realize.TeardownRun {
+  let cell = gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: reservation.slot) as product.fabric.sanitation.CellId
+  let readiness = product.fabric.sanitation.CellReady { cell: cell }
+  gunbc.runner.runner_microvm_lifecycle_realize.TeardownSettled {
+    cleanup: gunbc.runner.runner_microvm_lifecycle_realize.CleanupPerformed { unmounted: [], steps: [] },
+    settlement: gunbc.runner.runner_microvm_lifecycle.TeardownSettlement { trigger: gunbc.runner.runner_microvm_lifecycle.DeadlineReached, readiness: readiness, record: gunbc.runner.runner_microvm_cell_readiness.WriteUnattributedResidue { cell: cell, generation: reservation.generation } },
+    persisted: gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: reservation.generation, readiness: readiness } },
+    unit_released: true,
+  }
+}
+
+test fn the_fully_inhabited_settled_teardown_is_admitted_by_the_real_gate() -> Bool {
+  match settlement_fixture_reservation() {
+    Absent => false
+    Present { value: reservation } => match gunbc.workspace_allocation_lifecycle.workspace_admit_sanitized(reservation: reservation, teardown: settlement_for(reservation: reservation)) {
+      gunbc.workspace_allocation_lifecycle.WorkspaceSanitationAdmitted { sanitized: _ } => true
+      gunbc.workspace_allocation_lifecycle.WorkspaceSanitationRefused { reason: _ } => false
+    }
+  }
+}
+
+test fn a_settlement_at_another_generation_is_not_admitted() -> Bool {
+  match settlement_fixture_reservation() {
+    Absent => false
+    Present { value: reservation } => {
+      let drifted = settlement_for(reservation: reservation)
+      match drifted {
+        gunbc.runner.runner_microvm_lifecycle_realize.TeardownSettled { cleanup: c, settlement: s, persisted: gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: _, readiness: r } }, unit_released: u } => {
+          let stale = gunbc.runner.runner_microvm_lifecycle_realize.TeardownSettled { cleanup: c, settlement: s, persisted: gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: reservation.generation + 1, readiness: r } }, unit_released: u }
+          match gunbc.workspace_allocation_lifecycle.workspace_admit_sanitized(reservation: reservation, teardown: stale) {
+            gunbc.workspace_allocation_lifecycle.WorkspaceSanitationRefused { reason: _ } => true
+            gunbc.workspace_allocation_lifecycle.WorkspaceSanitationAdmitted { sanitized: _ } => false
+          }
+        }
+        other => false
+      }
+    }
+  }
+}

@@ -1,57 +1,40 @@
 module v2.test.lens_cost.loop_linear
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.cost { LinearCost, cost_lens }
-import v2.std.node { node_same_occurrence,
-  Atom,
-  ComputationNode,
-  Edge,
-  Loop,
-  Authored,
-  Node,
-  Positional,
-  Transform,
-  TypeNode,
-  LoopBoundEdge,
-  core_edge_label,
-  NotADeclaration
-}
-import v2.std.witness { Holds }
 
-data loop_linear_body_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^loop_linear_body_atom } },
+data loop_linear_body_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^loop_linear_body_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data loop_linear_measure_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^loop_linear_measure_atom } },
+data loop_linear_measure_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^loop_linear_measure_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data loop_linear_body: Node = Node {
-  kind: ComputationNode { behavior: Transform },
+data loop_linear_body: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
   children: [
-    Edge { label: Positional, target: loop_linear_body_leaf, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: loop_linear_body_leaf, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data loop_linear_input: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data loop_linear_input: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [
-    Edge { label: Positional, target: loop_linear_body, declaration: NotADeclaration },
-    Edge { label: core_edge_label(marker: LoopBoundEdge), target: loop_linear_measure_leaf, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: loop_linear_body, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: loop_linear_measure_leaf, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn loop_linear_claim_holds() -> Bool {
-  match cost_lens(n: loop_linear_input) {
-    Holds { value: actual } =>
+  match v2.lens.cost.cost_lens(n: loop_linear_input) {
+    v2.std.witness.Holds { value: actual } =>
       match actual {
-        LinearCost { variable: sv } => node_same_occurrence(a: sv.source.node, b: loop_linear_measure_leaf)
+        v2.lens.cost.LinearCost { variable: sv } => v2.std.node.node_same_occurrence(a: sv.source.node, b: loop_linear_measure_leaf)
         _ => false
       }
     _ => false
