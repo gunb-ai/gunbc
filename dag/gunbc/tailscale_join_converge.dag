@@ -456,7 +456,7 @@ fn tailscale_join_bind_device(
           } else {
             match reading.on_host {
               extdeps.tailscale.status_node.StatusNodesUnreadable { cause: cause } => JoinReadbackFailed { cause: concat("device leg on the machine: ", cause) }
-              extdeps.tailscale.status_node.StatusNodesRead { own: node, peers: _ } =>
+              extdeps.tailscale.status_node.StatusNodesRead { own: node, peers: _, unread_peers: _ } =>
                 match tailscale_join_node_refusal(node: node, expected: expected, required_tags: required_tags, on_router: reading.on_router) {
                   std.optional.Present { value: cause } => JoinReadbackFailed { cause: cause }
                   std.optional.Absent =>
@@ -494,12 +494,17 @@ fn tailscale_join_node_refusal(
   } else {
     match on_router {
       extdeps.tailscale.status_node.StatusNodesUnreadable { cause: cause } => std.optional.Present { value: concat("device leg on the router: ", cause) }
-      extdeps.tailscale.status_node.StatusNodesRead { own: own, peers: peers } => {
+      extdeps.tailscale.status_node.StatusNodesRead { own: own, peers: peers, unread_peers: unread } => {
         let named = filter(concat([own], peers), n => tailscale_join_node_has_name_key(node: n, name_key: name_key))
         if count(named) == 1 && all(named, n => (n.id as String) == (node.id as String)) {
           std.optional.Absent
         } else {
-          std.optional.Present { value: concat("the router does not reach this machine's device under ", expected as String) }
+          std.optional.Present {
+            value: concat(
+              concat("the router does not reach this machine's device under ", expected as String),
+              if unread > 0 { concat("; peer entries in its status that could not be read: ", to_string(unread)) } else { "" },
+            ),
+          }
         }
       }
     }

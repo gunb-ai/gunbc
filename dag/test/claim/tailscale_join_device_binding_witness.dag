@@ -14,6 +14,7 @@ fn on_host(name: String, tags: std.types.List<String>) -> extdeps.tailscale.stat
   extdeps.tailscale.status_node.StatusNodesRead {
     own: device(id: "nLIONEL", name: concat(name, "."), tags: tags, expiry: Present { value: "2027-05-17T03:36:59Z" }),
     peers: [],
+    unread_peers: 0,
   }
 }
 
@@ -23,6 +24,7 @@ fn on_router(id_under_the_name: String) -> extdeps.tailscale.status_node.Tailsca
     peers: [
       device(id: id_under_the_name, name: concat(named as String, "."), tags: ["tag:ci"], expiry: Absent),
     ],
+    unread_peers: 0,
   }
 }
 
@@ -145,6 +147,49 @@ test fn an_earlier_device_under_the_name_is_not_the_machine() -> Bool {
     ),
     why: "does not reach this machine's device",
   )
+}
+
+fn on_router_with_unread_peers(unread: std.nat.Nat) -> extdeps.tailscale.status_node.TailscaleStatusNodes {
+  extdeps.tailscale.status_node.StatusNodesRead {
+    own: device(id: "nROUTER", name: "srv1.tailnet.test.", tags: ["tag:ci"], expiry: Absent),
+    peers: [],
+    unread_peers: unread,
+  }
+}
+
+fn refusal_with_unread_peers(unread: std.nat.Nat) -> std.optional.Optional<String> {
+  gunbc.tailscale_join_converge.tailscale_join_node_refusal(
+    node: device(id: "nLIONEL", name: concat(named as String, "."), tags: both_tags, expiry: Absent),
+    expected: named,
+    required_tags: both_tags,
+    on_router: on_router_with_unread_peers(unread: unread),
+  )
+}
+
+test fn a_refusal_counts_the_router_entries_it_could_not_read() -> Bool {
+  match refusal_with_unread_peers(unread: 1) {
+    Present { value: cause } => std.algebra.string_contains(s: cause, pattern: "does not reach this machine's device") && ends_with(s: cause, suffix: "could not be read: 1")
+    Absent => false
+  } && match refusal_with_unread_peers(unread: 0) {
+    Present { value: cause } => ends_with(s: cause, suffix: "under lionel.tailnet.test")
+    Absent => false
+  }
+}
+
+data status_text_with_an_unreadable_peer: String = "{\"Self\":{\"ID\":\"nROUTER\",\"DNSName\":\"srv1.tailnet.test.\"},\"Peer\":{\"k\":{\"DNSName\":\"lionel.tailnet.test.\"}}}"
+
+test fn a_peer_entry_without_an_id_is_counted_as_unread() -> Bool {
+  match extdeps.tailscale.status_node.tailscale_status_nodes(status_json: status_text_with_an_unreadable_peer) {
+    extdeps.tailscale.status_node.StatusNodesRead { own: _, peers: peers, unread_peers: unread } => count(peers) == 0 && unread == 1
+    extdeps.tailscale.status_node.StatusNodesUnreadable { cause: _ } => false
+  }
+}
+
+test fn a_peer_list_of_another_shape_is_refused() -> Bool {
+  match extdeps.tailscale.status_node.tailscale_status_nodes(status_json: "{\"Self\":{\"ID\":\"n\",\"DNSName\":\"a.\"},\"Peer\":[]}") {
+    extdeps.tailscale.status_node.StatusNodesUnreadable { cause: cause } => std.algebra.string_contains(s: cause, pattern: "Peer")
+    extdeps.tailscale.status_node.StatusNodesRead { own: _, peers: _, unread_peers: _ } => false
+  }
 }
 
 test fn a_device_without_a_tag_of_its_roles_is_refused_by_the_tag() -> Bool {

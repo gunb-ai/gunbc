@@ -28,7 +28,7 @@ type TailscaleStatusNode {
 }
 
 type TailscaleStatusNodes
-  = StatusNodesRead { own: TailscaleStatusNode, peers: std.types.List<TailscaleStatusNode> }
+  = StatusNodesRead { own: TailscaleStatusNode, peers: std.types.List<TailscaleStatusNode>, unread_peers: std.nat.Nat }
   | StatusNodesUnreadable { cause: String }
 
 fn tailscale_status_nodes(status_json: String) -> TailscaleStatusNodes {
@@ -40,7 +40,7 @@ fn tailscale_status_nodes(status_json: String) -> TailscaleStatusNodes {
         extdeps.languages.json.parse.FieldRead { value: subject } =>
           match tailscale_status_node_of(subject: subject) {
             std.optional.Present { value: own } =>
-              StatusNodesRead { own: own, peers: tailscale_status_peer_nodes(document: document) }
+              tailscale_status_nodes_with_peers(own: own, document: document)
             std.optional.Absent =>
               StatusNodesUnreadable { cause: "the status document's Self carries no usable ID, DNSName, Tags or KeyExpiry" }
           }
@@ -51,14 +51,24 @@ fn tailscale_status_nodes(status_json: String) -> TailscaleStatusNodes {
   }
 }
 
-fn tailscale_status_peer_nodes(document: extdeps.languages.json.emit.JsonValue) -> std.types.List<TailscaleStatusNode> {
+fn tailscale_status_nodes_with_peers(own: TailscaleStatusNode, document: extdeps.languages.json.emit.JsonValue) -> TailscaleStatusNodes {
   match extdeps.languages.json.parse.json_field(obj: document, key: "Peer") {
-    extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonObject { members: members } } =>
-      flat_map(members, m => match tailscale_status_node_of(subject: m.value) {
-        std.optional.Present { value: node } => [node]
-        std.optional.Absent => []
-      })
-    _ => []
+    extdeps.languages.json.parse.FieldAbsent => StatusNodesRead { own: own, peers: [], unread_peers: 0 }
+    extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonObject { members: members } } => {
+      let entries = map(members, m => tailscale_status_node_of(subject: m.value))
+      StatusNodesRead {
+        own: own,
+        peers: flat_map(entries, e => match e {
+          std.optional.Present { value: node } => [node]
+          std.optional.Absent => []
+        }),
+        unread_peers: count(filter(entries, e => match e {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        })),
+      }
+    }
+    _ => StatusNodesUnreadable { cause: "the status document's Peer member is unusable" }
   }
 }
 
