@@ -1,0 +1,70 @@
+module test.claim.fleet.site_pxe_edge_seed_origin_probe_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data edge_handle: String = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host as String
+
+data edge_allocated_name: extdeps.dns.domain_name.DnsLabel? = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_name
+
+data edge_name_is_allocated: Bool = match edge_allocated_name {
+  std.optional.Absent => false
+  std.optional.Present { value: name } => name == gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) && (name as String) != edge_handle
+}
+
+data observed_lan_route_stdout: String = "default via 192.168.0.1 dev eno1 proto dhcp src 192.168.0.27 metric 100 \n"
+data observed_lan_addr_stdout: String = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n2: eno1    inet 192.168.0.27/24 metric 100 brd 192.168.0.255 scope global dynamic eno1\\       valid_lft 85211sec preferred_lft 85211sec\n5: tailscale0    inet 100.121.208.89/32 scope global tailscale0\\       valid_lft forever preferred_lft forever\n"
+
+data observed_lan: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLanBinding = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_binding_of(route_stdout: observed_lan_route_stdout, addr_stdout: observed_lan_addr_stdout)
+
+data link_resolver: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 1)
+
+fn probe_target() -> gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+  gunbc.fleet.fleet_known_hosts_anchor.SshTarget { address: extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 27)), port: 22), principal: "root" as std.types.NonEmptyStr }
+}
+
+fn probe_reading(seed_origin_name: extdeps.dns.domain_name.DnsLabel?) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSeedOriginReading {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => gunbc.fleet.site_pxe_edge_converge.SeedOriginUnread { reason: "the hermetic fleet ssh context did not admit this claim" }
+    std.optional.Present { value: ctx } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_probe(seed_origin_name: seed_origin_name, target: probe_target(), context: ctx, lan: observed_lan)
+  }
+}
+
+test fn the_seed_origin_name_is_the_allocated_hostname_and_not_the_opaque_handle() -> Bool {
+  edge_name_is_allocated
+}
+
+test fn the_dig_query_names_the_allocated_hostname_and_never_the_opaque_handle() -> Bool {
+  match edge_allocated_name {
+    std.optional.Absent => false
+    std.optional.Present { value: name } => {
+      let words = join(extdeps.isc.bind9_dig.dig_short_a_query_args(server: link_resolver, name: name as std.types.NonEmptyStr), " ")
+      string_contains(s: words, pattern: name as String) && !string_contains(s: words, pattern: edge_handle)
+    }
+  }
+}
+
+test fn an_allocated_name_probe_legs_answer_nothing_in_a_hermetic_run() -> Bool {
+  match probe_reading(seed_origin_name: edge_allocated_name) {
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginAnswered { server: _, addresses: as } => length(as) == 0
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginUnread { reason: r } => !string_contains(s: r, pattern: "no allocated hostname")
+  }
+}
+
+test fn an_unallocated_name_refuses_the_probe_and_names_the_missing_registry_row() -> Bool {
+  match probe_reading(seed_origin_name: std.optional.Absent) {
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginAnswered { server: _, addresses: _ } => false
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginUnread { reason: r } =>
+      string_contains(s: r, pattern: "no allocated hostname for ")
+        && string_contains(s: r, pattern: edge_handle)
+        && string_contains(s: r, pattern: "gunbc.hostname_allocation.fleet_machine_registry")
+  }
+}
+
+test fn an_unallocated_name_withholds_the_seed_origin_standing_and_names_the_row() -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_standing(lan: observed_lan, reading: probe_reading(seed_origin_name: std.optional.Absent)) {
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginResolvesToEdge { server: _, address: _ } => false
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginResolvesElsewhere { server: _, answered: _, edge: _ } => false
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginUnobserved { reason: r } => string_contains(s: r, pattern: "no allocated hostname") && string_contains(s: r, pattern: edge_handle)
+  }
+}
