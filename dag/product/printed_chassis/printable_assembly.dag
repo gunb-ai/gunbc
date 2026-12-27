@@ -36,10 +36,11 @@ fn group_root_kind_suffix(kind: GroupRootKind) -> String {
   match kind { GroupFitPlate => "fit-plate" GroupDuct => "duct" }
 }
 
-type PrintedAssemblyRoot = ResidentialCassette | CassetteRackReview | DuctCardRoot { card: std.types.NonEmptyStr, kind: DuctRootKind } | CardGroupRoot { plan: std.types.NonEmptyStr, kind: GroupRootKind }
+type PrintedAssemblyRoot = TrayRoot {profile:std.types.NonEmptyStr} | ResidentialCassette | CassetteRackReview | DuctCardRoot { card: std.types.NonEmptyStr, kind: DuctRootKind } | CardGroupRoot { plan: std.types.NonEmptyStr, kind: GroupRootKind }
 
 fn printed_assembly_root_wire(root: PrintedAssemblyRoot) -> String {
   match root {
+    TrayRoot {profile:p} => concat(p as String,"-tray")
     ResidentialCassette => "residential-cassette"
     CassetteRackReview => "cassette-rack-review"
     DuctCardRoot { card: card, kind: kind } => join([card as String, "-", duct_root_kind_suffix(kind: kind)], "")
