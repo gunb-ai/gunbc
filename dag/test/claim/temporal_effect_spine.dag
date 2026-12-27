@@ -429,7 +429,7 @@ test fn decision_for_held_lease_verdict_grounds_each_observation_arm() -> Bool {
 test fn stall_budget_within_limit_preserves_apply_plan() -> Bool {
   let budget = std.temporal_effect.EffectStallBudget {
     step_id: witness_step_serve,
-    limit_ms: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms),
+    limit_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms,
     elapsed_ms: std.measure.millisecond(count: 600000),
   }
   match std.temporal_effect.stall_budget_verdict(budget: budget) {
@@ -448,8 +448,8 @@ test fn stall_budget_within_limit_preserves_apply_plan() -> Bool {
 test fn stall_budget_exceeded_refuses_not_widen() -> Bool {
   let budget = std.temporal_effect.EffectStallBudget {
     step_id: witness_step_serve,
-    limit_ms: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms),
-    elapsed_ms: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms),
+    limit_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms,
+    elapsed_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms,
   }
   match std.temporal_effect.stall_budget_verdict(budget: budget) {
     std.temporal_effect.StallBudgetExceeded { step_id: sid, elapsed_ms: _, limit_ms: _ } => sid == witness_step_serve
@@ -480,14 +480,14 @@ test fn stall_cause_fold_router_absent_dominates_silent_installer() -> Bool {
 }
 
 test fn srv3_stall_budget_limits_match_runbook() -> Bool {
-  gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms == 900000
-    && gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms == 4500000
+  gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms == std.measure.millisecond(count: 900000)
+    && gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms == std.measure.millisecond(count: 4500000)
 }
 
 test fn srv3_transition_budget_past_limit_is_exceeded_not_within() -> Bool {
   let past = std.measure.millisecond(
     count: std.measure.millisecond_count(
-      m: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms),
+      m: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms,
     ) + 1,
   )
   let budget = gunbc.host.host_standup_assimilation_deduction.srv3_os_install_to_host_identity_budget(elapsed: past)
