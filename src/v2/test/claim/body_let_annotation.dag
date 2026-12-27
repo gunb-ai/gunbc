@@ -528,7 +528,7 @@ fn bla_frontier_at_symbol_literal(xs: std.types.List<v2.std.diagnostic.Diagnosti
   })
 }
 
-fn bla_inferred_tree(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
+fn bla_inferred_tree(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.ObligatedInferredTree> {
   match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
     v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
@@ -539,7 +539,7 @@ fn bla_inferred_tree(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTr
   }
 }
 
-fn bla_resolved_type_is(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node, ty: v2.std.node.Node) -> Bool {
+fn bla_resolved_type_is(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node, ty: v2.std.node.Node) -> Bool {
   match t.facts.lookup(n) {
     std.optional.Absent => false
     std.optional.Present { value: facts } =>
@@ -551,7 +551,7 @@ fn bla_resolved_type_is(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.nod
   }
 }
 
-fn bla_every_symbol_payload_typed(t: v2.compiler.inferred_tree.InferredTree, ty: v2.std.node.Node) -> Bool {
+fn bla_every_symbol_payload_typed(t: v2.compiler.inferred_tree.ObligatedInferredTree, ty: v2.std.node.Node) -> Bool {
   let r = fold(v2.std.node.node_subtree_nodes(root: t.root), init: BlaPayloadCheck { seen: false, all: true }, f: fn(acc, n) {
     match v2.extdeps.languages.dag.dag_symbol_literal_name_optional(node: n) {
       std.optional.Absent => acc
@@ -561,7 +561,7 @@ fn bla_every_symbol_payload_typed(t: v2.compiler.inferred_tree.InferredTree, ty:
   r.seen && r.all
 }
 
-fn bla_every_int_digit_typed(t: v2.compiler.inferred_tree.InferredTree, ty: v2.std.node.Node) -> Bool {
+fn bla_every_int_digit_typed(t: v2.compiler.inferred_tree.ObligatedInferredTree, ty: v2.std.node.Node) -> Bool {
   let r = fold(v2.std.node.node_subtree_nodes(root: t.root), init: BlaPayloadCheck { seen: false, all: true }, f: fn(acc, n) {
     match v2.extdeps.languages.dag.dag_int_literal_magnitude_node_optional(node: n) {
       std.optional.Absent => acc
@@ -699,7 +699,7 @@ fn bla_structural_string_host_value_inferred() -> v2.std.diagnostic.Outcome<Bool
   bla_infers(o: bla_structural_string_host_value())
 }
 
-fn bla_string_payload_typed_host_text(t: v2.compiler.inferred_tree.InferredTree, literal: v2.std.node.Node) -> Bool {
+fn bla_string_payload_typed_host_text(t: v2.compiler.inferred_tree.ObligatedInferredTree, literal: v2.std.node.Node) -> Bool {
   fold(literal.children, init: false, f: fn(acc, e) {
     acc || (bla_resolved_type_is(t: t, n: e.target, ty: v2.std.node.host_text_type_node())
       && !bla_resolved_type_is(t: t, n: e.target, ty: v2.std.integer.integer_decimal_digit_type_node()))
