@@ -1924,60 +1924,67 @@ fn map_children(node: Node, transform: fn(Node) -> Node) -> Node {
   }
 }
 
-fn call_is_a_self_call_of(texpr: Node, fn_name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
-  if expr_call_func_at(texpr: texpr, source_indices: source_indices) != fn_name {
-    false
-  } else {
-    match texpr.expr_data {
-      ExprCall { call_semantics: Present { value: FunctionValueCallSemantics }, descent_evidence: _ } => false
-      ExprCall { call_semantics: Present { value: PlainCallSemantics { target: LocallyBoundCall { name: _ } } }, descent_evidence: _ } => false
-      ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: LocallyBoundCall { name: _ }, application_plan: _ } }, descent_evidence: _ } => false
-      ExprCall { call_semantics: Present { value: LookupCallSemantics { target: LocallyBoundCall { name: _ } } }, descent_evidence: _ } => false
-      ExprCall { call_semantics: _, descent_evidence: _ } => true
-      _ => false
-    }
+fn call_is_a_self_call_of(texpr: Node, callee: DeclaredCallableIdentity, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let by_name = expr_call_func_at(texpr: texpr, source_indices: source_indices) == callee.decl_name
+  match texpr.expr_data {
+    ExprCall { call_semantics: Present { value: cs }, descent_evidence: _ } =>
+      match cs {
+        FunctionValueCallSemantics => false
+        PlainCallSemantics { target: LocallyBoundCall { name: _ } } => false
+        ResolvedDirectCallSemantics { target: LocallyBoundCall { name: _ }, application_plan: _ } => false
+        LookupCallSemantics { target: LocallyBoundCall { name: _ } } => false
+        PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: owner, decl_name: decl } } =>
+          owner == callee.owner_module_path && decl == callee.decl_name
+        ResolvedDirectCallSemantics { target: SourceDeclarationCall { owner_module_path: owner, decl_name: decl }, application_plan: _ } =>
+          owner == callee.owner_module_path && decl == callee.decl_name
+        LookupCallSemantics { target: SourceDeclarationCall { owner_module_path: owner, decl_name: decl } } =>
+          owner == callee.owner_module_path && decl == callee.decl_name
+        _ => by_name
+      }
+    ExprCall { call_semantics: Absent, descent_evidence: _ } => by_name
+    _ => false
   }
 }
 
-fn expr_has_self_call(texpr: Node, fn_name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn expr_has_self_call(texpr: Node, callee: DeclaredCallableIdentity, source_indices: Map<String, NewlineIndex>) -> Bool {
   match texpr.expr_data {
     ExprCall { call_semantics: _, descent_evidence: _ } =>
-      if call_is_a_self_call_of(texpr: texpr, fn_name: fn_name, source_indices: source_indices) { true }
-      else { texpr.children |> any(child => expr_has_self_call(texpr: child, fn_name: fn_name, source_indices: source_indices)) }
-    _ => texpr.children |> any(child => expr_has_self_call(texpr: child, fn_name: fn_name, source_indices: source_indices))
+      if call_is_a_self_call_of(texpr: texpr, callee: callee, source_indices: source_indices) { true }
+      else { texpr.children |> any(child => expr_has_self_call(texpr: child, callee: callee, source_indices: source_indices)) }
+    _ => texpr.children |> any(child => expr_has_self_call(texpr: child, callee: callee, source_indices: source_indices))
   }
 }
 
-fn expr_has_non_tail_self_call(texpr: Node, fn_name: String, in_tail: Bool, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn expr_has_non_tail_self_call(texpr: Node, callee: DeclaredCallableIdentity, in_tail: Bool, source_indices: Map<String, NewlineIndex>) -> Bool {
   match texpr.expr_data {
     ExprCall { call_semantics: _, descent_evidence: _ } =>
-      if call_is_a_self_call_of(texpr: texpr, fn_name: fn_name, source_indices: source_indices) {
+      if call_is_a_self_call_of(texpr: texpr, callee: callee, source_indices: source_indices) {
         if in_tail == false { true }
-        else { texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: false, source_indices: source_indices)) }
+        else { texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, callee: callee, in_tail: false, source_indices: source_indices)) }
       } else {
-        texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: false, source_indices: source_indices))
+        texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, callee: callee, in_tail: false, source_indices: source_indices))
       }
     ExprError { kind: _, message: _ } => false
     ExprVar { binding_kind: _ } => false
     ExprLiteral { value: _ } => false
     ExprElaboratedLiteral { value: _, elaboration: _ } => false
     ExprFieldAccess { summary: _ } =>
-      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: false, source_indices: source_indices))
+      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, callee: callee, in_tail: false, source_indices: source_indices))
     ExprMethodCall { method_semantics: _ } =>
-      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: false, source_indices: source_indices))
+      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, callee: callee, in_tail: false, source_indices: source_indices))
     ExprIf =>
-      let cond_bad = expr_has_non_tail_self_call(texpr: if_condition(texpr: texpr), fn_name: fn_name, in_tail: false, source_indices: source_indices)
-      let then_bad = expr_has_non_tail_self_call(texpr: if_then_branch(texpr: texpr), fn_name: fn_name, in_tail: in_tail, source_indices: source_indices)
-      let else_bad = match if_else_branch(texpr: texpr) { Present { value: e } => expr_has_non_tail_self_call(texpr: e, fn_name: fn_name, in_tail: in_tail, source_indices: source_indices)  Absent => false }
+      let cond_bad = expr_has_non_tail_self_call(texpr: if_condition(texpr: texpr), callee: callee, in_tail: false, source_indices: source_indices)
+      let then_bad = expr_has_non_tail_self_call(texpr: if_then_branch(texpr: texpr), callee: callee, in_tail: in_tail, source_indices: source_indices)
+      let else_bad = match if_else_branch(texpr: texpr) { Present { value: e } => expr_has_non_tail_self_call(texpr: e, callee: callee, in_tail: in_tail, source_indices: source_indices)  Absent => false }
       cond_bad || then_bad || else_bad
     ExprMatch =>
-      let scrut_bad = expr_has_non_tail_self_call(texpr: match_scrutinee(texpr: texpr), fn_name: fn_name, in_tail: false, source_indices: source_indices)
+      let scrut_bad = expr_has_non_tail_self_call(texpr: match_scrutinee(texpr: texpr), callee: callee, in_tail: false, source_indices: source_indices)
       let arms_bad = match_arm_nodes(texpr: texpr) |> any(arm_node =>
-        expr_has_non_tail_self_call(texpr: arm_body(n: arm_node), fn_name: fn_name, in_tail: in_tail, source_indices: source_indices))
+        expr_has_non_tail_self_call(texpr: arm_body(n: arm_node), callee: callee, in_tail: in_tail, source_indices: source_indices))
       scrut_bad || arms_bad
     ExprLet =>
-      let val_bad = expr_has_non_tail_self_call(texpr: let_value(texpr: texpr), fn_name: fn_name, in_tail: false, source_indices: source_indices)
-      let body_bad = match let_body(texpr: texpr) { Present { value: b } => expr_has_non_tail_self_call(texpr: b, fn_name: fn_name, in_tail: in_tail, source_indices: source_indices)  Absent => false }
+      let val_bad = expr_has_non_tail_self_call(texpr: let_value(texpr: texpr), callee: callee, in_tail: false, source_indices: source_indices)
+      let body_bad = match let_body(texpr: texpr) { Present { value: b } => expr_has_non_tail_self_call(texpr: b, callee: callee, in_tail: in_tail, source_indices: source_indices)  Absent => false }
       val_bad || body_bad
     ExprBlock =>
       let ss = texpr.children
@@ -1986,20 +1993,20 @@ fn expr_has_non_tail_self_call(texpr: Node, fn_name: String, in_tail: Bool, sour
       else {
         let init_bad = ss |> enumerate
           |> filter(p => p.first < ss_count - 1)
-          |> any(p => expr_has_non_tail_self_call(texpr: p.second, fn_name: fn_name, in_tail: false, source_indices: source_indices))
+          |> any(p => expr_has_non_tail_self_call(texpr: p.second, callee: callee, in_tail: false, source_indices: source_indices))
         let last_bad = match ss |> last {
           Present { value: last_expr } =>
-            expr_has_non_tail_self_call(texpr: last_expr, fn_name: fn_name, in_tail: in_tail, source_indices: source_indices)
+            expr_has_non_tail_self_call(texpr: last_expr, callee: callee, in_tail: in_tail, source_indices: source_indices)
           Absent => false
         }
         init_bad || last_bad
       }
     ExprReturn =>
-      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: true, source_indices: source_indices))
+      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, callee: callee, in_tail: true, source_indices: source_indices))
     NoExprData =>
-      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: in_tail, source_indices: source_indices))
+      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, callee: callee, in_tail: in_tail, source_indices: source_indices))
     _ =>
-      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: false, source_indices: source_indices))
+      texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, callee: callee, in_tail: false, source_indices: source_indices))
   }
 }
 

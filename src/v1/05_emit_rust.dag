@@ -6270,7 +6270,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
             Absent => empty_set()
           }
           let item_is_tco = v1.compiler.emit.is_tco_eligible(id: id, body: fn_body, source_indices: env.source_indices)
-            || is_trmc_eligible(body: fn_body, fn_name: item_text, emit_info: emit_info, si: env.source_indices)
+            || is_trmc_eligible(body: fn_body, callee: id, emit_info: emit_info, si: env.source_indices)
           let fn_read_only = if item_is_tco { empty_set() } else {
             match map_get(emit_info.read_only_params_index, qualified_name) {
               Present { value: m } => m
@@ -9536,11 +9536,13 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   let ret_str = emit_inferred(inferred: inferred, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
   let body_scope = v1.compiler.infer.build_params_scope(scope: scope, params: value_params)
   let depth = 0
+  let id = v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }
   let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, body: body, source_indices: si)
-  let plain_tco = !realized_seam && v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, source_indices: si)
-  let use_trmc = !realized_seam && !plain_tco && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)
+  let seam_calls_render_as_bridge = rust_host_seam_declaration_is_realized(module_path: scope.module_name, name: name)
+  let plain_tco = !seam_calls_render_as_bridge && v1.compiler.emit.is_tco_eligible(id: id, body: body, source_indices: si)
+  let use_trmc = !seam_calls_render_as_bridge && !plain_tco && is_trmc_eligible(body: body, callee: id, emit_info: emit_info, si: si)
   let use_tco = plain_tco || use_trmc
-  let needs_stacker = !realized_seam && v1.compiler.emit.is_self_recursive(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, source_indices: si) && use_tco == false
+  let needs_stacker = !seam_calls_render_as_bridge && v1.compiler.emit.is_self_recursive(id: id, body: body, source_indices: si) && use_tco == false
   let seam_definition_refusal = rust_host_seam_definition_refusal_for_body(
     module_path: scope.module_name, name: name, body: body, source_indices: si)
   if seam_definition_refusal != "" {
@@ -9556,9 +9558,9 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   if use_tco {
     let tco_params_str = emit_tco_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
     let loop_emit_info = with(body_emit_info, { trmc_out: use_trmc })
-    let cursor_plan = tco_cursor_plan(body: body, fn_name: name, params: value_params, emit_info: loop_emit_info, si: si)
+    let cursor_plan = tco_cursor_plan(body: body, callee: id, params: value_params, emit_info: loop_emit_info, si: si)
     let cursor_emit_info = with(loop_emit_info, { tco_cursor_params: cursor_plan.params, tco_cursor_tails: cursor_plan.tails })
-    let body_str = emit_typed_tco_body(texpr: body, fn_name: name, params: value_params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: cursor_emit_info)
+    let body_str = emit_typed_tco_body(texpr: body, callee: id, params: value_params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: cursor_emit_info)
     let kw = rust_items().func_keyword
     concat(rust_visibility_prefix(), kw, " ", v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), type_params_str, "(", tco_params_str, ")", ret_str, " {\n",
       v1.compiler.emit_core_support.make_indent(level: depth + 1),body_str, "\n}")
@@ -9759,13 +9761,14 @@ fn emit_func_def(
       "(", params_str, ")", ret_str, " {\n",
       v1.compiler.emit_core_support.make_indent(level: depth + 1), seam_definition_refusal, "\n}")
   }
-  let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, body: body, source_indices: si)
-  let use_tco = !realized_seam && v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, source_indices: si)
+  let id = v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }
+  let seam_calls_render_as_bridge = rust_host_seam_declaration_is_realized(module_path: scope.module_name, name: name)
+  let use_tco = !seam_calls_render_as_bridge && v1.compiler.emit.is_tco_eligible(id: id, body: body, source_indices: si)
   if use_tco {
     let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
     let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
     let all_params = [value_params, effect_params] |> filter(part => part != "") |> join(separator: ", ")
-    let loop_body = emit_typed_tco_body(texpr: body, fn_name: name, params: params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
+    let loop_body = emit_typed_tco_body(texpr: body, callee: id, params: params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
     return concat(rust_visibility_prefix(), rust_items().async_prefix, rust_items().func_keyword, " ", v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust),
       "(", all_params, ")", ret_str, " {\n    Ok(", loop_body, ")\n}")
   }
@@ -14521,7 +14524,9 @@ fn effectful_self_recursion_diagnostics(tm: v1.compiler.infer_items.TypedModule,
           Absent => item.uses |> count > 0
         }
         if effectful {
-          if !v1.compiler.emit.is_tco_eligible(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, source_indices: si) && v1.compiler.emit.is_self_recursive(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, source_indices: si) {
+          if rust_host_seam_declaration_is_realized(module_path: module_name, name: name) {
+            []
+          } else if !v1.compiler.emit.is_tco_eligible(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, source_indices: si) && v1.compiler.emit.is_self_recursive(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, source_indices: si) {
             [v1.std.core.make_error_node(diagnostic: v1.std.core.EffectfulSelfRecursionUnrealized { name: name, span: item.span }, module_name: module_name)]
           } else { [] }
         } else { [] }
@@ -15432,8 +15437,8 @@ fn emit_tco_init_stmt(stmt: v1.std.core.Node, params: List<v1.std.core.Node>, re
   }
 }
 
-fn emit_typed_tco_body(texpr: v1.std.core.Node, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  let inner = emit_typed_tco_expr(texpr: texpr, fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
+fn emit_typed_tco_body(texpr: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+  let inner = emit_typed_tco_expr(texpr: texpr, callee: callee, params: params, registry: registry, scope: scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
   let si = scope.type_env.source_indices
   let cursor_params = emit_info.tco_cursor_params
   let trmc_decl = if emit_info.trmc_out { "let mut __trmc_out = Rc::new(vec![]); " } else { "" }
@@ -15474,17 +15479,17 @@ fn emit_rust_tco_non_self_call(frame: v1.compiler.emit.TcoFrame, registry: Map<S
   }
 }
 
-fn emit_rust_tco_if(frame: v1.compiler.emit.TcoFrame, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_tco_if(frame: v1.compiler.emit.TcoFrame, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprIf =>
       let c = v1.std.core.if_condition(texpr: frame.expr)
       let t = v1.std.core.if_then_branch(texpr: frame.expr)
       let e = v1.std.core.if_else_branch(texpr: frame.expr)
       let cond_str = emit_typed_expr(texpr: c, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-      let then_str = emit_typed_tco_expr(texpr: t, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth + 1, shared_types: shared_types, emit_info: emit_info)
+      let then_str = emit_typed_tco_expr(texpr: t, callee: callee, params: params, registry: registry, scope: frame.scope, depth: frame.depth + 1, shared_types: shared_types, emit_info: emit_info)
       match e {
         Present { value: eb } =>
-          let else_str = emit_typed_tco_expr(texpr: eb, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth + 1, shared_types: shared_types, emit_info: emit_info)
+          let else_str = emit_typed_tco_expr(texpr: eb, callee: callee, params: params, registry: registry, scope: frame.scope, depth: frame.depth + 1, shared_types: shared_types, emit_info: emit_info)
           concat("if ", cond_str, " {\n",
             v1.compiler.emit_core_support.make_indent(level: frame.depth + 1), then_str, "\n} else {\n",
             v1.compiler.emit_core_support.make_indent(level: frame.depth + 1), else_str, "\n}")
@@ -15511,11 +15516,11 @@ type TcoCursorPlan {
   tails: Map<String, Int>
 }
 
-fn is_trmc_eligible(body: v1.std.core.Node, fn_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  trmc_has_cons_site(n: body, fn_name: fn_name, emit_info: emit_info, si: si) && trmc_tail_ok(n: body, fn_name: fn_name, emit_info: emit_info, si: si)
+fn is_trmc_eligible(body: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  trmc_has_cons_site(n: body, callee: callee, emit_info: emit_info, si: si) && trmc_tail_ok(n: body, callee: callee, emit_info: emit_info, si: si)
 }
 
-fn trmc_cons_tail_call(n: v1.std.core.Node, fn_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+fn trmc_cons_tail_call(n: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
   match n.expr_data {
     v1.std.core.ExprRecordLit { parent_enum: pe } =>
       let tn = match v1.std.core.record_lit_type_name_at(texpr: n, source_indices: si) { Present { value: t } => t  Absent => "" }
@@ -15529,7 +15534,7 @@ fn trmc_cons_tail_call(n: v1.std.core.Node, fn_name: String, emit_info: v1.compi
             let tv = v1.std.core.field_init_node_value(n: tf)
             match tv.expr_data {
               v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-                if v1.std.core.call_is_a_self_call_of(texpr: tv, fn_name: fn_name, source_indices: si) { Present { value: tv } } else { none }
+                if v1.std.core.call_is_a_self_call_of(texpr: tv, callee: callee, source_indices: si) { Present { value: tv } } else { none }
               _ => none
             }
           Absent => none
@@ -15546,46 +15551,46 @@ fn trmc_cons_head(n: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>
   }
 }
 
-fn trmc_no_self_call(n: v1.std.core.Node, fn_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  !v1.std.core.expr_has_self_call(texpr: n, fn_name: fn_name, source_indices: si)
+fn trmc_no_self_call(n: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  !v1.std.core.expr_has_self_call(texpr: n, callee: callee, source_indices: si)
 }
 
-fn trmc_has_cons_site(n: v1.std.core.Node, fn_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match trmc_cons_tail_call(n: n, fn_name: fn_name, emit_info: emit_info, si: si) {
+fn trmc_has_cons_site(n: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match trmc_cons_tail_call(n: n, callee: callee, emit_info: emit_info, si: si) {
     Present { value: _ } => true
-    Absent => n.children |> any(c => trmc_has_cons_site(n: c, fn_name: fn_name, emit_info: emit_info, si: si))
+    Absent => n.children |> any(c => trmc_has_cons_site(n: c, callee: callee, emit_info: emit_info, si: si))
   }
 }
 
-fn trmc_tail_ok(n: v1.std.core.Node, fn_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match trmc_cons_tail_call(n: n, fn_name: fn_name, emit_info: emit_info, si: si) {
+fn trmc_tail_ok(n: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match trmc_cons_tail_call(n: n, callee: callee, emit_info: emit_info, si: si) {
     Present { value: call } =>
-      let head_ok = match trmc_cons_head(n: n, si: si) { Present { value: h } => trmc_no_self_call(n: h, fn_name: fn_name, si: si)  Absent => false }
-      head_ok && call.children |> all(a => trmc_no_self_call(n: v1.std.core.arg_value(n: a), fn_name: fn_name, si: si))
+      let head_ok = match trmc_cons_head(n: n, si: si) { Present { value: h } => trmc_no_self_call(n: h, callee: callee, si: si)  Absent => false }
+      head_ok && call.children |> all(a => trmc_no_self_call(n: v1.std.core.arg_value(n: a), callee: callee, si: si))
     Absent =>
       match n.expr_data {
         v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-          if v1.std.core.call_is_a_self_call_of(texpr: n, fn_name: fn_name, source_indices: si) {
-            n.children |> all(a => trmc_no_self_call(n: v1.std.core.arg_value(n: a), fn_name: fn_name, si: si))
-          } else { trmc_no_self_call(n: n, fn_name: fn_name, si: si) }
+          if v1.std.core.call_is_a_self_call_of(texpr: n, callee: callee, source_indices: si) {
+            n.children |> all(a => trmc_no_self_call(n: v1.std.core.arg_value(n: a), callee: callee, si: si))
+          } else { trmc_no_self_call(n: n, callee: callee, si: si) }
         v1.std.core.ExprIf =>
-          let else_ok = match v1.std.core.if_else_branch(texpr: n) { Present { value: eb } => trmc_tail_ok(n: eb, fn_name: fn_name, emit_info: emit_info, si: si)  Absent => true }
-          trmc_no_self_call(n: v1.std.core.if_condition(texpr: n), fn_name: fn_name, si: si) && trmc_tail_ok(n: v1.std.core.if_then_branch(texpr: n), fn_name: fn_name, emit_info: emit_info, si: si) && else_ok
+          let else_ok = match v1.std.core.if_else_branch(texpr: n) { Present { value: eb } => trmc_tail_ok(n: eb, callee: callee, emit_info: emit_info, si: si)  Absent => true }
+          trmc_no_self_call(n: v1.std.core.if_condition(texpr: n), callee: callee, si: si) && trmc_tail_ok(n: v1.std.core.if_then_branch(texpr: n), callee: callee, emit_info: emit_info, si: si) && else_ok
         v1.std.core.ExprMatch =>
-          trmc_no_self_call(n: v1.std.core.match_scrutinee(texpr: n), fn_name: fn_name, si: si)
+          trmc_no_self_call(n: v1.std.core.match_scrutinee(texpr: n), callee: callee, si: si)
             && v1.std.core.match_arm_nodes(texpr: n) |> all(arm =>
-              (match v1.std.core.arm_guard(n: arm) { Present { value: g } => trmc_no_self_call(n: g, fn_name: fn_name, si: si)  Absent => true })
-              && trmc_tail_ok(n: v1.std.core.arm_body(n: arm), fn_name: fn_name, emit_info: emit_info, si: si))
+              (match v1.std.core.arm_guard(n: arm) { Present { value: g } => trmc_no_self_call(n: g, callee: callee, si: si)  Absent => true })
+              && trmc_tail_ok(n: v1.std.core.arm_body(n: arm), callee: callee, emit_info: emit_info, si: si))
         v1.std.core.ExprLet =>
-          let body_ok = match v1.std.core.let_body(texpr: n) { Present { value: b } => trmc_tail_ok(n: b, fn_name: fn_name, emit_info: emit_info, si: si)  Absent => true }
-          trmc_no_self_call(n: v1.std.core.let_value(texpr: n), fn_name: fn_name, si: si) && body_ok
+          let body_ok = match v1.std.core.let_body(texpr: n) { Present { value: b } => trmc_tail_ok(n: b, callee: callee, emit_info: emit_info, si: si)  Absent => true }
+          trmc_no_self_call(n: v1.std.core.let_value(texpr: n), callee: callee, si: si) && body_ok
         v1.std.core.ExprBlock =>
           let ss = n.children
           let ss_count = ss |> count
-          let inits_ok = ss |> enumerate |> all(pair => pair.first == ss_count - 1 || trmc_no_self_call(n: pair.second, fn_name: fn_name, si: si))
-          inits_ok && (match ss |> last { Present { value: e } => trmc_tail_ok(n: e, fn_name: fn_name, emit_info: emit_info, si: si)  Absent => true })
-        v1.std.core.ExprReturn => trmc_tail_ok(n: v1.std.core.return_value(texpr: n), fn_name: fn_name, emit_info: emit_info, si: si)
-        _ => trmc_no_self_call(n: n, fn_name: fn_name, si: si)
+          let inits_ok = ss |> enumerate |> all(pair => pair.first == ss_count - 1 || trmc_no_self_call(n: pair.second, callee: callee, si: si))
+          inits_ok && (match ss |> last { Present { value: e } => trmc_tail_ok(n: e, callee: callee, emit_info: emit_info, si: si)  Absent => true })
+        v1.std.core.ExprReturn => trmc_tail_ok(n: v1.std.core.return_value(texpr: n), callee: callee, emit_info: emit_info, si: si)
+        _ => trmc_no_self_call(n: n, callee: callee, si: si)
       }
   }
 }
@@ -15696,7 +15701,7 @@ fn cursor_scrutinee_is(scrutinee: v1.std.core.Node, param: String, si: Map<Strin
   }
 }
 
-fn cursor_walk_arm(plan: FmArmPlan, p: String, in_tails: List<String>, fn_name: String, param_names: List<String>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> CursorWalk {
+fn cursor_walk_arm(plan: FmArmPlan, p: String, in_tails: List<String>, callee: v1.std.core.DeclaredCallableIdentity, param_names: List<String>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> CursorWalk {
   match plan.analysis {
     FmUnsupportedArm { cause: _ } => cursor_walk_fail()
     FmSpine { exact: e, len: l, head_binds: hbs, tail_bind: tb } =>
@@ -15707,13 +15712,13 @@ fn cursor_walk_arm(plan: FmArmPlan, p: String, in_tails: List<String>, fn_name: 
       } else {
         let binds_tail = !e && tb != "" && tb != "_"
         let new_tails = if binds_tail { [CursorTail { name: tb, depth: l }] } else { [] }
-        let inner = cursor_walk(n: v1.std.core.arm_body(n: plan.arm), p: p, in_tails: concat(in_tails, new_tails |> map(t => t.name)), fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si)
+        let inner = cursor_walk(n: v1.std.core.arm_body(n: plan.arm), p: p, in_tails: concat(in_tails, new_tails |> map(t => t.name)), callee: callee, param_names: param_names, emit_info: emit_info, si: si)
         cursor_walk_join(a: cursor_walk_ok(tails: new_tails), b: inner)
       }
   }
 }
 
-fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: String, param_names: List<String>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> CursorWalk {
+fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, callee: v1.std.core.DeclaredCallableIdentity, param_names: List<String>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> CursorWalk {
   let names = concat([p], in_tails)
   if !cursor_mentions(node: n, names: names, si: si) {
     cursor_walk_ok(tails: [])
@@ -15731,7 +15736,7 @@ fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: 
               Present { value: _ } => cursor_walk_fail()
               Absent =>
                 plans |> fold(init: cursor_walk_ok(tails: []), f: (acc, plan) =>
-                  cursor_walk_join(a: acc, b: cursor_walk_arm(plan: plan, p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si)))
+                  cursor_walk_join(a: acc, b: cursor_walk_arm(plan: plan, p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si)))
             }
           }
         } else if !cursor_escapes_only(node: s, p: p, in_tails: in_tails, si: si) {
@@ -15746,7 +15751,7 @@ fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: 
             if guard_mentions || binders |> any(b => cursor_name_in(names: names, name: b)) {
               cursor_walk_fail()
             } else {
-              cursor_walk_join(a: acc, b: cursor_walk(n: v1.std.core.arm_body(n: arm), p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si))
+              cursor_walk_join(a: acc, b: cursor_walk(n: v1.std.core.arm_body(n: arm), p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si))
             })
         }
       v1.std.core.ExprIf =>
@@ -15755,9 +15760,9 @@ fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: 
         if !cursor_escapes_only(node: c, p: p, in_tails: in_tails, si: si) {
           cursor_walk_fail()
         } else {
-          let then_walk = cursor_walk(n: t, p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si)
+          let then_walk = cursor_walk(n: t, p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si)
           match v1.std.core.if_else_branch(texpr: n) {
-            Present { value: eb } => cursor_walk_join(a: then_walk, b: cursor_walk(n: eb, p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si))
+            Present { value: eb } => cursor_walk_join(a: then_walk, b: cursor_walk(n: eb, p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si))
             Absent => then_walk
           }
         }
@@ -15767,7 +15772,7 @@ fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: 
           cursor_walk_fail()
         } else {
           match v1.std.core.let_body(texpr: n) {
-            Present { value: b } => cursor_walk(n: b, p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si)
+            Present { value: b } => cursor_walk(n: b, p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si)
             Absent => cursor_walk_ok(tails: [])
           }
         }
@@ -15779,14 +15784,14 @@ fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: 
           cursor_walk_fail()
         } else {
           match ss |> last {
-            Present { value: last_expr } => cursor_walk(n: last_expr, p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si)
+            Present { value: last_expr } => cursor_walk(n: last_expr, p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si)
             Absent => cursor_walk_ok(tails: [])
           }
         }
       v1.std.core.ExprReturn =>
-        cursor_walk(n: v1.std.core.return_value(texpr: n), p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si)
+        cursor_walk(n: v1.std.core.return_value(texpr: n), p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si)
       v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-        if v1.std.core.call_is_a_self_call_of(texpr: n, fn_name: fn_name, source_indices: si) {
+        if v1.std.core.call_is_a_self_call_of(texpr: n, callee: callee, source_indices: si) {
           let arg_values = n.children |> map(a => v1.std.core.arg_value(n: a))
           if (arg_values |> count) != (param_names |> count) {
             cursor_walk_fail()
@@ -15814,11 +15819,11 @@ fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: 
           cursor_walk_fail()
         }
       v1.std.core.ExprRecordLit { parent_enum: _ } =>
-        let cons_step = if emit_info.trmc_out { trmc_cons_tail_call(n: n, fn_name: fn_name, emit_info: emit_info, si: si) } else { none }
+        let cons_step = if emit_info.trmc_out { trmc_cons_tail_call(n: n, callee: callee, emit_info: emit_info, si: si) } else { none }
         match cons_step {
           Present { value: call } =>
             let head_ok = match trmc_cons_head(n: n, si: si) { Present { value: h } => cursor_escapes_only(node: h, p: p, in_tails: in_tails, si: si)  Absent => false }
-            if head_ok { cursor_walk(n: call, p: p, in_tails: in_tails, fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si) } else { cursor_walk_fail() }
+            if head_ok { cursor_walk(n: call, p: p, in_tails: in_tails, callee: callee, param_names: param_names, emit_info: emit_info, si: si) } else { cursor_walk_fail() }
           Absent => if cursor_escapes_only(node: n, p: p, in_tails: in_tails, si: si) { cursor_walk_ok(tails: []) } else { cursor_walk_fail() }
         }
       _ => if cursor_escapes_only(node: n, p: p, in_tails: in_tails, si: si) { cursor_walk_ok(tails: []) } else { cursor_walk_fail() }
@@ -15830,10 +15835,10 @@ fn cursor_tails_consistent(tails: List<CursorTail>) -> Bool {
   tails |> all(a => tails |> all(b => a.name != b.name || a.depth == b.depth))
 }
 
-fn tco_cursor_plan(body: v1.std.core.Node, fn_name: String, params: List<v1.std.core.Node>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> TcoCursorPlan {
+fn tco_cursor_plan(body: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> TcoCursorPlan {
   let param_names = params |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: si))
   param_names |> fold(init: no_tco_cursor_plan(), f: (plan, p) =>
-    let walked = cursor_walk(n: body, p: p, in_tails: [], fn_name: fn_name, param_names: param_names, emit_info: emit_info, si: si)
+    let walked = cursor_walk(n: body, p: p, in_tails: [], callee: callee, param_names: param_names, emit_info: emit_info, si: si)
     let shares_spelling = plan.params |> any(q => walked.tails |> any(t => map_contains_key(plan.tails, cursor_tail_key(param: q, tail: t.name))))
     if walked.ok && (walked.tails |> count) > 0 && cursor_tails_consistent(tails: walked.tails) && !shares_spelling {
       TcoCursorPlan {
@@ -15845,26 +15850,26 @@ fn tco_cursor_plan(body: v1.std.core.Node, fn_name: String, params: List<v1.std.
     })
 }
 
-fn emit_native_freemonoid_tco_match(scrut_str: String, cursor_param: String, arms: List<v1.std.core.Node>, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_native_freemonoid_tco_match(scrut_str: String, cursor_param: String, arms: List<v1.std.core.Node>, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   let plans = arms |> map(arm => fm_arm_plan(arm: arm, si: si))
   match fm_plans_refusal(plans: plans) {
     Present { value: bad } => emit_rust_compile_error_expr(message: fm_plan_refusal_text(plan: bad, si: si))
     Absent =>
       let pieces = plans |> map(p => fm_chain_piece(plan: p, cursor_param: cursor_param, si: si,
-        body: emit_typed_tco_expr(texpr: v1.std.core.arm_body(n: p.arm), fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)))
+        body: emit_typed_tco_expr(texpr: v1.std.core.arm_body(n: p.arm), callee: callee, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)))
       concat("{ let __fm = ", scrut_str, "; ", fm_chain_from(pieces: pieces, fuel: 256), " }")
   }
 }
 
-fn emit_rc_grouped_tco_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedArmPlan, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rc_grouped_tco_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedArmPlan, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let inner_arms = members |> map(e =>
-    concat("    ", e.plan.inner_pat_str, " => { ", emit_typed_tco_expr(texpr: v1.std.core.arm_body(n: e.arm), fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info), " },")
+    concat("    ", e.plan.inner_pat_str, " => { ", emit_typed_tco_expr(texpr: v1.std.core.arm_body(n: e.arm), callee: callee, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info), " },")
   ) |> join(separator: "\n")
   concat("    ", plan.pat_str, " => { match ", rc_field_binder_name(field_name: plan.ref_field), ".as_ref() {\n", inner_arms, "\n} },")
 }
 
-fn emit_rust_tco_match(frame: v1.compiler.emit.TcoFrame, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_tco_match(frame: v1.compiler.emit.TcoFrame, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprMatch =>
       let s = v1.std.core.match_scrutinee(texpr: frame.expr)
@@ -15879,20 +15884,20 @@ fn emit_rust_tco_match(frame: v1.compiler.emit.TcoFrame, fn_name: String, params
       }
       let tco_scrut_type = tco_match_scrut_type_name(scrutinee: s, si: tco_si)
       if arms_are_freemonoid_coproduct(arms: arm_list, scrut_type: tco_scrut_type, type_summaries: emit_info.value_refs.type_summaries) {
-        emit_native_freemonoid_tco_match(scrut_str: scrut_str, cursor_param: cursor_of_scrutinee, arms: arm_list, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
+        emit_native_freemonoid_tco_match(scrut_str: scrut_str, cursor_param: cursor_of_scrutinee, arms: arm_list, callee: callee, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
       } else {
       let rc_match = analyze_rc_match(scrutinee: s, arms: arm_list, scrut_type: tco_scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: frame.scope.type_env.source_indices)
       let absent_arm_index = v1.compiler.infer.match_unguarded_absent_arm_index(arm_nodes: arm_list)
       let has_irrefutable = arm_list |> any(a => v1.std.core.match_pattern_is_irrefutable(pattern: v1.std.core.arm_pattern(n: a)))
       let arm_strs = if has_irrefutable {
         arm_list |> enumerate |> map(pair =>
-          emit_typed_tco_match_arm(arm: pair.second, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
+          emit_typed_tco_match_arm(arm: pair.second, callee: callee, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
             present_binding: v1.compiler.infer.optional_match_arm_sees_present_value(scrutinee_type: v1.compiler.infer_types.resolved_type(n: s), arm_pattern: v1.std.core.arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: absent_arm_index)))
       } else {
         rc_grouped_match_arm_strs(arms: arm_list, scope: frame.scope, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, allow_deeper: false,
-          emit_group: (members, rep) => emit_rc_grouped_tco_match_arm(members: members, plan: rep, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info),
+          emit_group: (members, rep) => emit_rc_grouped_tco_match_arm(members: members, plan: rep, callee: callee, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info),
           emit_single: (index, arm) =>
-          emit_typed_tco_match_arm(arm: arm, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
+          emit_typed_tco_match_arm(arm: arm, callee: callee, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
             present_binding: v1.compiler.infer.optional_match_arm_sees_present_value(scrutinee_type: v1.compiler.infer_types.resolved_type(n: s), arm_pattern: v1.std.core.arm_pattern(n: arm), arm_index: index, absent_arm_index: absent_arm_index)))
       }
       let arms_str = arm_strs |> join(separator: "\n")
@@ -15914,7 +15919,7 @@ fn emit_rust_tco_match(frame: v1.compiler.emit.TcoFrame, fn_name: String, params
   }
 }
 
-fn emit_rust_tco_let(frame: v1.compiler.emit.TcoFrame, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_tco_let(frame: v1.compiler.emit.TcoFrame, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprLet =>
       let n = v1.std.core.let_binding_name_at(texpr: frame.expr, source_indices: frame.scope.type_env.source_indices)
@@ -15926,14 +15931,14 @@ fn emit_rust_tco_let(frame: v1.compiler.emit.TcoFrame, fn_name: String, params: 
       let next_scope = v1.compiler.infer.extend_scope(scope: frame.scope, name: n, resolved: v1.compiler.infer_types.resolved_type(n: v), provenance: std.induction.SubValueUnknown)
       match bd {
         Present { value: b } =>
-          concat(let_line, "\n", emit_typed_tco_expr(texpr: b, fn_name: fn_name, params: params, registry: registry, scope: next_scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info))
+          concat(let_line, "\n", emit_typed_tco_expr(texpr: b, callee: callee, params: params, registry: registry, scope: next_scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info))
         Absent => let_line
       }
     _ => v1.compiler.emit.emit_error_expr(message: "emit_rust_tco_let expected ExprLet", target: v1.compiler.artifact.Rust)
   }
 }
 
-fn emit_rust_tco_block(frame: v1.compiler.emit.TcoFrame, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_tco_block(frame: v1.compiler.emit.TcoFrame, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprBlock =>
       let ss = frame.expr.children
@@ -15944,7 +15949,7 @@ fn emit_rust_tco_block(frame: v1.compiler.emit.TcoFrame, fn_name: String, params
           remaining: ss, text: [], scope: frame.scope, registry: registry, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, params: params)
         let last_str = match ss |> last {
           Present { value: last_expr } =>
-            emit_typed_tco_expr(texpr: last_expr, fn_name: fn_name, params: params, registry: registry, scope: init_state.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
+            emit_typed_tco_expr(texpr: last_expr, callee: callee, params: params, registry: registry, scope: init_state.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
           Absent => "break;"
         }
         if init_state.text |> count == 0 { last_str } else { concat(init_state.text |> join(separator: "\n"), "\n", last_str) }
@@ -15957,9 +15962,9 @@ fn trmc_exit(value: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo
   if emit_info.trmc_out { concat("v1_rt::rc_list_concat(__trmc_out, ", value, ")") } else { value }
 }
 
-fn emit_rust_tco_default_return(frame: v1.compiler.emit.TcoFrame, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_tco_default_return(frame: v1.compiler.emit.TcoFrame, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let si = frame.scope.type_env.source_indices
-  let cons_step = if emit_info.trmc_out { trmc_cons_tail_call(n: frame.expr, fn_name: fn_name, emit_info: emit_info, si: si) } else { none }
+  let cons_step = if emit_info.trmc_out { trmc_cons_tail_call(n: frame.expr, callee: callee, emit_info: emit_info, si: si) } else { none }
   match cons_step {
     Present { value: call } =>
       let head_str = match trmc_cons_head(n: frame.expr, si: si) {
@@ -15974,20 +15979,20 @@ fn emit_rust_tco_default_return(frame: v1.compiler.emit.TcoFrame, fn_name: Strin
   }
 }
 
-fn emit_typed_tco_expr(texpr: v1.std.core.Node, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_typed_tco_expr(texpr: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   v1.compiler.emit.emit_shared_tco_expr(
     frame: v1.compiler.emit.TcoFrame { expr: texpr, scope: scope, depth: depth },
-    fn_name: fn_name,
+    callee: callee,
     emit_self_call_reassign: input => emit_typed_tco_reassign(args: input.args, params: params, registry: registry, scope: input.scope, depth: input.depth, shared_types: shared_types, emit_info: emit_info),
     emit_non_self_call: frame => emit_rust_tco_non_self_call(frame: frame, registry: registry, shared_types: shared_types, emit_info: emit_info),
-    emit_if: frame => emit_rust_tco_if(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
-    emit_match: frame => emit_rust_tco_match(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
-    emit_let: frame => emit_rust_tco_let(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
-    emit_block: frame => emit_rust_tco_block(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
-    emit_default_return: frame => emit_rust_tco_default_return(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info))
+    emit_if: frame => emit_rust_tco_if(frame: frame, callee: callee, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
+    emit_match: frame => emit_rust_tco_match(frame: frame, callee: callee, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
+    emit_let: frame => emit_rust_tco_let(frame: frame, callee: callee, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
+    emit_block: frame => emit_rust_tco_block(frame: frame, callee: callee, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
+    emit_default_return: frame => emit_rust_tco_default_return(frame: frame, callee: callee, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info))
 }
 
-fn emit_typed_tco_match_arm(arm: v1.std.core.Node, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, scrut_type: String, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
+fn emit_typed_tco_match_arm(arm: v1.std.core.Node, callee: v1.std.core.DeclaredCallableIdentity, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, scrut_type: String, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
   let arm_pat = v1.std.core.arm_pattern(n: arm)
   let arm_g = v1.std.core.arm_guard(n: arm)
   let arm_b = v1.std.core.arm_body(n: arm)
@@ -16012,7 +16017,7 @@ fn emit_typed_tco_match_arm(arm: v1.std.core.Node, fn_name: String, params: List
   }
   let guard_parts = [field_guards, rc_variant_guards, arm_guard_str] |> filter(g => g != "")
   let guard_str = if guard_parts |> count == 0 { "" } else { concat(" if ", guard_parts |> join(separator: " && ")) }
-  let body_raw = emit_typed_tco_expr(texpr: arm_b, fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let body_raw = emit_typed_tco_expr(texpr: arm_b, callee: callee, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let body_str = rust_match_binding_restore(pattern: arm_pat, scrutinee_unwrapped: scrutinee_unwrapped, expression: body_raw)
   if rc_analysis.needs_rc_pattern {
     let prelude = rc_pattern_preludes(pattern: arm_pat, rc_analysis: rc_analysis, shared_types: shared_types, source_indices: si, emit_info: emit_info)
