@@ -39,13 +39,12 @@ fn expected_cards(host: product.host_identity.HostIdentity) -> std.types.List<Ex
   let boards = std.list.distinct_by_key(concat(selected, installed), b => b as String)
   concat(
     map(boards, b => ExpectedCard { name: b as String, address: card_address(board: b), approved: approved_limit(board: b, host: host) }),
-    cards_without_identity(host: host),
+    cards_without_identity(host: host, rows: gunbc.fleet.host_power_constraints.host_power_constraint_rows),
   )
 }
 
-fn cards_without_identity(host: product.host_identity.HostIdentity) -> std.types.List<ExpectedCard> {
-  let rows = filter(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host))
-  map(flat_map(rows, r => r.unidentified_gpus), g => ExpectedCard {
+fn cards_without_identity(host: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>) -> std.types.List<ExpectedCard> {
+  map(flat_map(filter(rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.unidentified_gpus), g => ExpectedCard {
     name: join([std.nat.nat_to_decimal_string(value: g.count), " x ", g.reported as String], ""),
     address: CardWithoutAddress { cause: concat("it is fitted and has no identity on record, so no reading can be matched to it: ", g.identity_obligation as String) },
     approved: std.optional.Absent,

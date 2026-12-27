@@ -28,6 +28,7 @@ test fn the_rule_lands_each_held_card_where_the_operator_worked_it() -> Bool {
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), board: gunbc.fleet.fleet_asset_identity.gpu_board_04), rated: 300, unclamped: 180, target: 250, raised: true)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), board: gunbc.fleet.fleet_asset_identity.gpu_board_05), rated: 70, unclamped: 42, target: 42, raised: false)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), board: gunbc.fleet.fleet_asset_identity.gpu_board_02), rated: 300, unclamped: 180, target: 210, raised: true)
+    && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), board: gunbc.fleet.fleet_asset_identity.gpu_board_03), rated: 300, unclamped: 180, target: 210, raised: true)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), board: gunbc.fleet.fleet_asset_identity.gpu_board_11), rated: 150, unclamped: 90, target: 100, raised: true)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_14), rated: 300, unclamped: 180, target: 180, raised: false)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_15), rated: 250, unclamped: 150, target: 150, raised: false)
@@ -61,7 +62,7 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
   let srv3 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let h11 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
   let lionel = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
-  any(lionel, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
+  lionel.length() > 0 && !any(lionel, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
     && all(ds, d => match d { gunbc.fleet.gpu_cap_policy_derivation.HostHeadroomUnestablished { host: _, targets: _, needs: ns } => ns.length() > 0  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.NonGpuCeilingUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
@@ -71,7 +72,7 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
     && !any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && !any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.CircuitRatingUnreadNeed { circuit: _, read_obligation: _ } => true  _ => false })
-    && any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
+    && !any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
 }
 
 fn conforms_on(inputs: gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs, t: gunbc.fleet.gpu_cap_policy_derivation.DeviceRuleTarget?) -> Bool {
@@ -101,6 +102,22 @@ test fn the_standing_decisions_conform_or_depart_with_the_operators_words() -> B
     && departs_on(inputs: inputs, t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_14), cap: 150, rule: 180)
     && departs_on(inputs: inputs, t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_15), cap: 125, rule: 150)
     && departs_on(inputs: inputs, t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_16), cap: 100, rule: 150)
+}
+
+fn t10_raised_to_its_floor_and_undecided(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  let inputs = gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs()
+  match target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: host), board: board) {
+    std.optional.Present { value: t } =>
+      lands_at(t: std.optional.Present { value: t }, rated: 150, unclamped: 90, target: 100, raised: true)
+        && match gunbc.fleet.gpu_cap_policy_derivation.decision_conformance(inputs: inputs, t: t) { gunbc.fleet.gpu_cap_policy_derivation.NoOperatorDecision => true  _ => false }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_four_t10_of_dan_and_lionel_get_the_rules_100_w_and_carry_no_decision_of_the_operator() -> Bool {
+  t10_raised_to_its_floor_and_undecided(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, board: gunbc.fleet.fleet_asset_identity.gpu_board_19)
+    && all([gunbc.fleet.fleet_asset_identity.gpu_board_20, gunbc.fleet.fleet_asset_identity.gpu_board_21, gunbc.fleet.fleet_asset_identity.gpu_board_22],
+      b => t10_raised_to_its_floor_and_undecided(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, board: b))
 }
 
 fn constraint_rows_of(host: product.host_identity.HostIdentity) -> std.nat.Nat {
@@ -431,10 +448,14 @@ fn circuit_sum_is_withheld(cards_on_a: std.types.List<gunbc.fleet.host_power_con
   }
 }
 
-test fn a_sum_that_would_leave_out_lionels_three_cards_is_withheld() -> Bool {
-  let cards = gunbc.fleet.host_power_constraints.lionel_c33c42_power_constraints.unidentified_gpus
-  cards.length() == 1 && cards.all(g => g.count == 3 && g.reported as String == "NVIDIA Tesla T10")
-    && circuit_sum_is_withheld(cards_on_a: cards)
+data three_cards_without_identity: gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu = gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
+  host: host_a, reported: "made-up card" as std.types.NonEmptyStr, count: 3, reading: "seen in the machine" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: fixture_authority },
+  identity_obligation: "read serial and UUID" as std.types.NonEmptyStr,
+}
+
+test fn a_sum_that_would_leave_out_cards_without_an_identity_is_withheld() -> Bool {
+  circuit_sum_is_withheld(cards_on_a: [three_cards_without_identity])
     && !circuit_sum_is_withheld(cards_on_a: [])
 }
 

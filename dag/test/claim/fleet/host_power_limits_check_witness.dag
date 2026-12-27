@@ -20,7 +20,7 @@ fn clock_text(khz: String, boot: String) -> String {
 }
 
 fn clock_read(stdout: String) -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs {
-  gunbc.fleet.cpu_clock_cap_converge.ClockLegs { values: answered(stdout: stdout), entries: answered(stdout: "cpufreq\npolicy0\npolicy1\nboost\n") }
+  gunbc.fleet.cpu_clock_cap_converge.ClockLegs { values: answered(stdout: stdout), entries: answered(stdout: "/sys/devices/system/cpu/cpufreq/policy0\n/sys/devices/system/cpu/cpufreq/policy1\n/sys/devices/system/cpu/cpufreq/boost\n") }
 }
 
 fn units_text(state: String) -> String { join(["Id=", clock_unit as String, "\nActiveState=", state, "\n\nId=", cap_unit as String, "\nActiveState=", state, "\n"], "") }
@@ -147,20 +147,57 @@ test fn john_is_held_to_the_limits_the_operator_approved_card_by_card() -> Bool 
     && any(gunbc.fleet.gpu_power_cap_boot_state.gpu_cap_units_on(host: john), u => (u as String) == "gpu-power-cap.service")
 }
 
-test fn dans_amd_card_is_read_from_its_own_limit_file() -> Bool {
-  join(gunbc.fleet.card_limit_reading.amd_limits_argv(cards: gunbc.fleet.card_limit_reading.expected_cards(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)), " ")
-    == "grep -r -H -E . --include=power1_cap /sys/bus/pci/devices/0000:83:00.0/hwmon"
+fn dans_cards() -> std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard> { gunbc.fleet.card_limit_reading.expected_cards(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) }
+
+test fn dans_two_amd_cards_are_read_from_their_own_limit_files() -> Bool {
+  join(gunbc.fleet.card_limit_reading.amd_limits_argv(cards: dans_cards()), " ")
+    == "grep -r -H -E . --include=power1_cap /sys/bus/pci/devices/0000:83:00.0/hwmon /sys/bus/pci/devices/0000:c3:00.0/hwmon"
 }
 
-fn stops_a_raise(host: product.host_identity.HostIdentity, words: String) -> Bool {
-  let silent = gunbc.host_command_binding.LegUnanswered { cause: "no answer" }
-  any(gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: gunbc.fleet.card_limit_reading.expected_cards(host: host), nvidia: silent, amd: silent), t => contains(t, words))
+fn with_a_made_up_card(row: gunbc.fleet.host_power_constraints.HostPowerConstraints) -> gunbc.fleet.host_power_constraints.HostPowerConstraints {
+  gunbc.fleet.host_power_constraints.HostPowerConstraints { host: row.host, psu: row.psu, non_gpu_draw: row.non_gpu_draw, unidentified_gpus: [
+    gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
+      host: row.host, reported: "made-up card" as std.types.NonEmptyStr, count: 2, reading: "seen in the machine" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read it" as std.types.NonEmptyStr },
+      identity_obligation: "read serial and UUID" as std.types.NonEmptyStr,
+    },
+  ] }
 }
 
-test fn a_fitted_card_without_an_identity_is_expected_too_and_stops_a_raise() -> Bool {
-  stops_a_raise(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, words: "the limit of card 1 x NVIDIA Tesla T10 was not read: it is fitted and has no identity on record")
-    && stops_a_raise(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, words: "the limit of card 3 x NVIDIA Tesla T10 was not read: ")
-    && !stops_a_raise(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, words: "no identity on record")
+test fn a_fitted_card_without_an_identity_counts_as_not_read_and_stops_a_raise() -> Bool {
+  let john = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+  let rows = [with_a_made_up_card(row: gunbc.fleet.host_power_constraints.john_ba61f9_power_constraints)]
+  let nothing = answered(stdout: "")
+  let said = gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: gunbc.fleet.card_limit_reading.cards_without_identity(host: john, rows: rows), nvidia: nothing, amd: nothing)
+  said == ["the limit of card 2 x made-up card was not read: it is fitted and has no identity on record, so no reading can be matched to it: read serial and UUID"]
+    && gunbc.fleet.card_limit_reading.cards_without_identity(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, rows: rows).length() == 0
+}
+
+data dans_t10_row: String = "GPU-c0409f0b-1f5f-7492-c389-004674f1d67e, 00000000:01:00.0, 100.00\n"
+data dans_first_amd_line: String = "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:210000000\n"
+
+fn against_dans_raise(nvidia: String, second_amd_line: String) -> std.types.List<String> {
+  gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: dans_cards(), nvidia: answered(stdout: nvidia), amd: answered(stdout: concat(dans_first_amd_line, second_amd_line)))
+}
+
+data dans_t10_objection: String = "card gpu-board-19 has no approved limit; it stands at 100 W"
+
+test fn dans_three_cards_answer_and_only_the_t10s_missing_approval_stops_a_raise() -> Bool {
+  against_dans_raise(nvidia: dans_t10_row, second_amd_line: "/sys/bus/pci/devices/0000:c3:00.0/hwmon/hwmon5/power1_cap:210000000\n") == [dans_t10_objection]
+}
+
+test fn a_limit_that_dan_lost_is_reported_although_his_cap_units_say_active() -> Bool {
+  let lost = gunbc.fleet.card_limit_reading.card_readings(nvidia: answered(stdout: dans_t10_row), amd: answered(stdout: "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:300000000\n"))
+  let units = map(gunbc.fleet.gpu_power_cap_boot_state.gpu_cap_units_on(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), u => u as String)
+  map(filter(dans_cards(), c => c.name == "gpu-board-02"), c => match gunbc.fleet.host_power_limits_check.card_finding(card: c, readings: lost, active: units) {
+    gunbc.fleet.host_power_limits_check.LimitWrong { device: _, cause: w } => w
+    _ => ""
+  }) == ["stands at 300 W, approved is 210 W; r9700-power-cap.service and t10-power-cap.service say active, which does not show that the limit is in place"]
+}
+
+test fn an_r9700_of_dan_that_lost_its_limit_or_does_not_answer_stops_a_raise() -> Bool {
+  against_dans_raise(nvidia: dans_t10_row, second_amd_line: "/sys/bus/pci/devices/0000:c3:00.0/hwmon/hwmon5/power1_cap:300000000\n") == ["card gpu-board-03 stands at 300 W, above its approved 210 W", dans_t10_objection]
+    && against_dans_raise(nvidia: dans_t10_row, second_amd_line: "") == ["the limit of card gpu-board-03 was not read: the card did not answer", dans_t10_objection]
 }
 
 fn findings(nvidia_rows: String, amd: String) -> std.types.List<gunbc.fleet.host_power_limits_check.LimitFinding> {

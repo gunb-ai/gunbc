@@ -138,6 +138,23 @@ test fn witness_the_butch_a2_sale_pendings_is_typed_and_cannot_fire_early() -> B
     && std.algebra.string_contains(s: std.dissolution.dissolution_description(gunbc.fleet.fleet_physical_inventory.butch_a2s_removed_pending_sale), pattern: "gpu_board_07")
 }
 
+fn t10_is_on_record(board: product.placement_supply.PhysicalAssetIdentity, host: product.host_identity.HostIdentity, serial: String) -> Bool {
+  hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host, component: board as String)
+    && current_row_for(board: board as String) == 1
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: board)
+      && a.catalog.decl_name == "nvidia_tesla_t10_board_catalog"
+      && match a.physical_serial { std.optional.Present { value: v } => (v as String) == serial  std.optional.Absent => false })
+}
+
+test fn witness_the_t10_of_dan_and_the_three_of_lionel_are_on_record_by_serial() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_19, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, serial: "1323120054129")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_20, host: lionel, serial: "1323319030845")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_21, host: lionel, serial: "1323120036170")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_22, host: lionel, serial: "1323119049812")
+    && !t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_19, host: lionel, serial: "1323120054129")
+}
+
 test fn witness_card_assets_bind_admitted_board_rows() -> Bool {
   admitted(a: extdeps.gpu.amd.amd_radeon_ai_pro_r9700_board_catalog)
     && admitted(a: extdeps.gpu.gigabyte.gigabyte_r9700_ai_top_32g_board_catalog)

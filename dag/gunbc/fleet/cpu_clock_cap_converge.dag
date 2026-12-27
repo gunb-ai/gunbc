@@ -145,11 +145,16 @@ fn clock_and_boot_argv() -> std.types.List<String> {
 }
 
 fn cpufreq_entries_argv() -> std.types.List<String> {
-  extdeps.exec.command.argv_words(command: extdeps.tools.findutils.find_children_named_command(root: extdeps.linux.cpufreq.cpufreq_sysfs_root as String, name_glob: "*"))
+  extdeps.exec.command.argv_words(command: extdeps.tools.findutils.find_direct_children_command(root: extdeps.linux.cpufreq.cpufreq_sysfs_root as String))
 }
 
 fn clock_legs(run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> ClockLegs {
   ClockLegs { values: run(clock_and_boot_argv()), entries: run(cpufreq_entries_argv()) }
+}
+
+fn cpufreq_entry_names(listing: String) -> std.types.List<String> {
+  let directory = concat(extdeps.linux.cpufreq.cpufreq_sysfs_root as String, "/")
+  map(filter(map(split(listing, separator: "\n"), l => std.algebra.trim(s: l)), l => starts_with(s: l, prefix: directory)), l => substring(s: l, start: string_length(s: directory), end: string_length(s: l)))
 }
 
 fn cpufreq_entries_of(leg: gunbc.host_command_binding.HostLeg) -> extdeps.linux.cpufreq.CpufreqEntries {
@@ -158,7 +163,7 @@ fn cpufreq_entries_of(leg: gunbc.host_command_binding.HostLeg) -> extdeps.linux.
     gunbc.host_command_binding.LegUnanswered { cause: c } => extdeps.linux.cpufreq.CpufreqEntriesNotListed { cause: concat("the listing got no answer: ", c) }
     gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } =>
       if x == 0 {
-        extdeps.linux.cpufreq.CpufreqEntriesListed { names: filter(map(split(o, separator: "\n"), l => std.algebra.trim(s: l)), l => l != "") }
+        extdeps.linux.cpufreq.CpufreqEntriesListed { names: cpufreq_entry_names(listing: o) }
       } else {
         extdeps.linux.cpufreq.CpufreqEntriesNotListed { cause: join(["the listing exited ", to_string(x), ": ", e], "") }
       }

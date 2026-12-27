@@ -39,8 +39,8 @@ fn wanted_clock(megahertz: std.nat.Nat, boost: gunbc.fleet.fleet_cpu_heat_reject
 fn mhz(n: std.nat.Nat) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock { wanted_clock(megahertz: n, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff) }
 fn altra_mhz(n: std.nat.Nat) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock { wanted_clock(megahertz: n, boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch) }
 
-data entries_with_boost: String = "cpufreq\npolicy0\npolicy1\nboost\n"
-data entries_without_boost: String = "cpufreq\npolicy0\npolicy1\n"
+data entries_with_boost: String = "/sys/devices/system/cpu/cpufreq/policy0\n/sys/devices/system/cpu/cpufreq/policy1\n/sys/devices/system/cpu/cpufreq/boost\n"
+data entries_without_boost: String = "/sys/devices/system/cpu/cpufreq/policy0\n/sys/devices/system/cpu/cpufreq/policy1\n"
 
 fn read_of(values: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs {
   let has_boost = match values {
@@ -299,4 +299,25 @@ test fn a_run_that_stops_after_the_script_is_written_says_what_the_next_boot_doe
 
 test fn the_receipt_carries_the_plans_notes() -> Bool {
   contains(said(wanted: mhz(n: 1800), l: legs(before: ok(stdout: epyc(first: "1800000", second: "1800000", boost: "0")), after: ok(stdout: epyc(first: "1800000", second: "1800000", boost: "0")), run: bad())), "a note of the plan")
+}
+
+fn travels(argv: std.types.List<String>) -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: extdeps.sudo.elevation.sudo_elevate_argv(command: argv)) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn the_two_clock_reads_are_made_of_words_the_ssh_route_carries() -> Bool {
+  travels(argv: gunbc.fleet.cpu_clock_cap_converge.clock_and_boot_argv())
+    && travels(argv: gunbc.fleet.cpu_clock_cap_converge.cpufreq_entries_argv())
+    && !travels(argv: ["find", root, "-name", "*"])
+}
+
+test fn the_card_reads_and_the_writes_of_dans_step_are_made_of_words_the_ssh_route_carries() -> Bool {
+  travels(argv: extdeps.nvidia.system_management_interface.nvidia_smi_power_limits_argv())
+    && travels(argv: gunbc.fleet.card_limit_reading.amd_limits_argv(cards: gunbc.fleet.card_limit_reading.expected_cards(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)))
+    && travels(argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
+    && travels(argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_name))
+    && travels(argv: [gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_script_path as String])
 }
