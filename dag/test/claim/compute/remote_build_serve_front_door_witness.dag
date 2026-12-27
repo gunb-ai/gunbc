@@ -380,27 +380,31 @@ test fn a_receipt_goes_out_byte_exact_and_a_refusal_keeps_its_stderr() -> Bool {
 }
 
 test fn the_probe_entry_imports_none_of_the_request_path() -> Bool {
-  let door = w_import_lines(path: "dag/gunbc/compute/remote_build_serve_front_door.dag")
-  let request_entry = w_import_lines(path: "dag/gunbc/compute/restricted_compile_serve.dag")
-  if count(door) == 0 || count(request_entry) == 0 { return false }
+  let door = w_source(path: "dag/gunbc/compute/remote_build_serve_front_door.dag")
+  let request_entry = w_source(path: "dag/gunbc/compute/restricted_compile_serve.dag")
+  if door == "" || request_entry == "" { return false }
   let forbidden = w_forbidden_probe_imports()
-  forbidden |> all(m => !(door |> any(l => contains(haystack: l, needle: m))))
-    && forbidden |> any(m => (request_entry |> any(l => contains(haystack: l, needle: m))))
-    && (door |> any(l => contains(haystack: l, needle: "gunbc.compute.remote_build_wire")))
-    && (door |> any(l => contains(haystack: l, needle: "gunbc.compute.remote_build_serve_principal {")))
-    && (door |> any(l => contains(haystack: l, needle: "gunbc.compute.host_capacity {")))
-    && (door |> any(l => contains(haystack: l, needle: "extdeps.linux.cgroup_v2_memory {")))
-    && !(door |> any(l => contains(haystack: l, needle: "gunbc.compute.restricted_compile_serve")))
-    && !(door |> any(l => contains(haystack: l, needle: "gunbc.compute.remote_build_serve {")))
-    && !(door |> any(l => contains(haystack: l, needle: "gunbc.compute.remote_build_client")))
+  forbidden |> all(m => !w_references(source: door, module: m))
+    && forbidden |> any(m => w_references(source: request_entry, module: m))
+    && w_references(source: door, module: "gunbc.compute.remote_build_wire")
+    && w_references(source: door, module: "gunbc.compute.remote_build_serve_principal")
+    && w_references(source: door, module: "gunbc.compute.host_capacity")
+    && w_references(source: door, module: "extdeps.linux.cgroup_v2_memory")
+    && !w_references(source: door, module: "gunbc.compute.restricted_compile_serve")
+    && !w_references(source: door, module: "gunbc.compute.remote_build_serve")
+    && !w_references(source: door, module: "gunbc.compute.remote_build_client")
+}
+
+fn w_references(source: String, module: String) -> Bool {
+  contains(haystack: source, needle: concat(module, "."))
 }
 
 test fn the_request_entry_never_mints_ready() -> Bool {
   let door = w_source(path: "dag/gunbc/compute/remote_build_serve_front_door.dag")
   let request_entry = w_source(path: "dag/gunbc/compute/restricted_compile_serve.dag")
   request_entry != ""
-    && contains(haystack: door, needle: "ending: ServeReady")
-    && !contains(haystack: request_entry, needle: "ending: ServeReady")
+    && contains(haystack: door, needle: "ending: gunbc.compute.remote_build_wire.ServeReady")
+    && !contains(haystack: request_entry, needle: "ServeReady")
     && contains(haystack: w_source(path: "dag/gunbc/compute/remote_build_wire.dag"), needle: "fn remote_build_leg_is_probe")
 }
 
@@ -419,16 +423,6 @@ fn w_answer_bytes(ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding
   w_wire_bytes(r: gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: "witness"))
 }
 
-fn w_import_lines(path: String) -> std.types.List<String> {
-  w_source_lines(path: path) |> filter(l => starts_with(s: l, prefix: "import "))
-}
-
-fn w_source_lines(path: String) -> std.types.List<String> {
-  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-  if !read.success { return [] }
-  split(s: read.content, delimiter: "\n")
-}
-
 fn w_source(path: String) -> String {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success { return "" }
@@ -445,7 +439,7 @@ fn w_forbidden_probe_imports() -> std.types.List<String> {
     "gunbc.host.host_effect",
     "gunbc.systemctl_show_read",
     "extdeps.git",
-    "extdeps.ssh.",
+    "extdeps.ssh",
     "gunbc.fleet.fleet_known_hosts_anchor",
   ]
 }
@@ -454,8 +448,8 @@ fn w_forbidden_probe_imports() -> std.types.List<String> {
 test fn the_diagnostic_borrows_the_nested_slice_path_from_systemd() -> Bool {
   let src = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "dag/gunbc/compute/remote_build_serve_front_door.dag")
   if !src.success { return false }
-  let uses_home = std.algebra.string_contains(s: src.content, pattern: "systemd_slice_cgroup_path(mount_point: cgroup_v2_mount_point, slice: unit)")
-  let no_fork = !std.algebra.string_contains(s: src.content, pattern: "cgroup_v2_child_path(parent: cgroup_v2_mount_point, child: unit)")
+  let uses_home = std.algebra.string_contains(s: src.content, pattern: "extdeps.systemd.systemd_slice_cgroup_path(mount_point: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, slice: unit)")
+  let no_fork = !std.algebra.string_contains(s: src.content, pattern: "cgroup_v2_child_path(parent: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, child: unit)")
   let nested = match extdeps.systemd.systemd_slice_cgroup_path(mount_point: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, slice: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name) {
     extdeps.systemd.SliceCgroupPath { path: p } => (p as String) == "/sys/fs/cgroup/gunbc.slice/gunbc-user.slice/gunbc-user-work.slice"
     extdeps.systemd.SliceNameNotASlice { spelling: _ } => false
