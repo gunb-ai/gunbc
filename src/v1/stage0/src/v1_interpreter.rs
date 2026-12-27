@@ -24489,13 +24489,13 @@ fn transport_path_text(
             }
             Ok(path)
         }
-        ExprData::ExprLiteral { .. } | ExprData::ExprElaboratedLiteral { .. } => {
-            let template = eval_expr(path_node, param_env, ctx)?;
-            fill_path_template(&format!("{}", template), param_env, ctx)
-        }
-        _ => Err(InterpError::TypeError {
-            msg: "the transport path is neither a string literal nor an interpolation".to_string(),
-        }),
+        _ => match extract_string_value(path_node) {
+            Some(template) => fill_path_template(&template, param_env, ctx),
+            None => Err(InterpError::TypeError {
+                msg: "the transport path is neither a string literal nor an interpolation"
+                    .to_string(),
+            }),
+        },
     }
 }
 
