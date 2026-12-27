@@ -2,8 +2,8 @@ module gunbc.fleet.host_power_operating_facts
 
 
 type FigureBasis
-  = FigureMeasured { observed_on: std.types.NonEmptyStr, artifact: std.types.NonEmptyStr }
-  | FigureRecorded { by: std.decl_ref.DeclarationRef }
+  = FigureMeasured { observed_on: std.types.NonEmptyStr, artifact: std.types.NonEmptyStr, applies_to: gunbc.fleet.reading_parts.ReadingParts }
+  | FigureRecorded { by: std.decl_ref.DeclarationRef, applies_to: gunbc.fleet.reading_parts.ReadingParts }
   | FigureEstimated { basis: std.types.NonEmptyStr, replaced_by: std.types.NonEmptyStr }
 
 type PowerFigure {
@@ -58,16 +58,16 @@ type HostPowerFacts {
 
 data readings_2026_12_27: std.types.NonEmptyStr = "artifacts/host-observations/circuit-power-2026-12-27/readings.txt" as std.types.NonEmptyStr
 
-fn measured(milliwatts: std.nat.Nat) -> PowerFigure {
-  PowerFigure { draw: std.measure.milliwatt(count: milliwatts), basis: FigureMeasured { observed_on: "2026-12-27" as std.types.NonEmptyStr, artifact: readings_2026_12_27 } }
+fn measured(milliwatts: std.nat.Nat, applies_to: gunbc.fleet.reading_parts.ReadingParts) -> PowerFigure {
+  PowerFigure { draw: std.measure.milliwatt(count: milliwatts), basis: FigureMeasured { observed_on: "2026-12-27" as std.types.NonEmptyStr, artifact: readings_2026_12_27, applies_to: applies_to } }
 }
 
 fn estimated(milliwatts: std.nat.Nat, basis: std.types.NonEmptyStr, replaced_by: std.types.NonEmptyStr) -> PowerFigure {
   PowerFigure { draw: std.measure.milliwatt(count: milliwatts), basis: FigureEstimated { basis: basis, replaced_by: replaced_by } }
 }
 
-fn recorded(draw: std.measure.Milliwatt, module_path: String, decl_name: String) -> PowerFigure {
-  PowerFigure { draw: draw, basis: FigureRecorded { by: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+fn recorded(draw: std.measure.Milliwatt, module_path: String, decl_name: String, applies_to: gunbc.fleet.reading_parts.ReadingParts) -> PowerFigure {
+  PowerFigure { draw: draw, basis: FigureRecorded { by: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name), applies_to: applies_to } }
 }
 
 data wall_meter_reading: std.types.NonEmptyStr = "a wall meter on the host with its cards and CPU idle, less the CPU and card readings" as std.types.NonEmptyStr
@@ -129,11 +129,10 @@ fn epyc_per_core(busy_watts: std.nat.Nat) -> std.nat.Nat {
 
 data epyc_boost_light_load_milliwatts_per_core: std.nat.Nat = 3640
 
-fn epyc_figure(milliwatts: std.nat.Nat, read_here: Bool) -> PowerFigure {
-  if read_here {
-    measured(milliwatts: milliwatts)
-  } else {
-    estimated(milliwatts: milliwatts, basis: "read on john, the same processor" as std.types.NonEmptyStr, replaced_by: "epyc-clock-sweep.sh run on this host" as std.types.NonEmptyStr)
+fn epyc_figure(milliwatts: std.nat.Nat, read_here: gunbc.fleet.reading_parts.ReadingParts?) -> PowerFigure {
+  match read_here {
+    std.optional.Present { value: parts } => measured(milliwatts: milliwatts, applies_to: parts)
+    std.optional.Absent => estimated(milliwatts: milliwatts, basis: "read on john, the same processor" as std.types.NonEmptyStr, replaced_by: "epyc-clock-sweep.sh run on this host" as std.types.NonEmptyStr)
   }
 }
 
@@ -144,7 +143,7 @@ fn epyc_full_load(host: product.host_identity.HostIdentity) -> PowerFigure {
     r => std.measure.hertz_count(h: r.ceiling) == base_clock && !gunbc.fleet.fleet_cpu_heat_rejection.boost_was_on(r: r),
   )
   match gunbc.fleet.fleet_cpu_heat_rejection.reading_for_host(host: host, readings: at_base_clock) {
-    std.optional.Present { value: r } => measured(milliwatts: std.measure.watt_count(w: r.package_power) * 1000)
+    std.optional.Present { value: r } => measured(milliwatts: std.measure.watt_count(w: r.package_power) * 1000, applies_to: gunbc.fleet.reading_parts.TakenOn { parts: r.applies_to })
     std.optional.Absent => epyc_design_power
   }
 }
@@ -157,7 +156,7 @@ fn epyc_busy_core_from(full_load: PowerFigure) -> PowerFigure {
   )
 }
 
-fn epyc_points(host: product.host_identity.HostIdentity, read_here: Bool) -> std.types.List<CpuPoint> {
+fn epyc_points(host: product.host_identity.HostIdentity, read_here: gunbc.fleet.reading_parts.ReadingParts?) -> std.types.List<CpuPoint> {
   let full_load = epyc_full_load(host: host)
   [
     CpuPoint {
@@ -259,16 +258,22 @@ fn priced_draw(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> std.measu
   }
 }
 
-fn priced_card(card: std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> CardSetting {
+fn priced_card(card: std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.CapCandidate, applies_to: gunbc.fleet.reading_parts.ReadingParts) -> CardSetting {
   let cap = gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: c)
   CardSetting {
     card: card, cap: cap, cap_floor: cap, clock: c.sm_clock,
-    working: recorded(draw: priced_draw(c: c), module_path: c.identity.module_path as String, decl_name: c.identity.decl_name as String),
+    working: recorded(draw: priced_draw(c: c), module_path: c.identity.module_path as String, decl_name: c.identity.decl_name as String, applies_to: applies_to),
   }
 }
 
+data lionel_card_parts: gunbc.fleet.reading_parts.ReadingParts = gunbc.fleet.reading_parts.PartsNotOnRecord { missing: "lionel's cards, cooler and fans" as std.types.NonEmptyStr }
+data altra_parts_not_on_record: gunbc.fleet.reading_parts.ReadingParts = gunbc.fleet.reading_parts.PartsNotOnRecord { missing: "this host's cooler, fans and supply" as std.types.NonEmptyStr }
+data john_reading_parts: gunbc.fleet.reading_parts.ReadingParts = gunbc.fleet.reading_parts.TakenOn { parts: gunbc.fleet.reading_parts.john_parts_2026_12_27 }
+data ken_reading_parts: gunbc.fleet.reading_parts.ReadingParts = gunbc.fleet.reading_parts.TakenOn { parts: gunbc.fleet.reading_parts.ken_parts_2026_12_27 }
+data srv4_reading_parts: gunbc.fleet.reading_parts.ReadingParts = gunbc.fleet.reading_parts.TakenOn { parts: gunbc.fleet.reading_parts.srv4_parts_2026_12_27 }
+
 fn t10_at(clock: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting, milliwatts: std.nat.Nat, card: std.types.NonEmptyStr) -> CardSetting {
-  CardSetting { card: card, cap: std.measure.watt(count: 100), cap_floor: std.measure.watt(count: 100), clock: clock, working: measured(milliwatts: milliwatts) }
+  CardSetting { card: card, cap: std.measure.watt(count: 100), cap_floor: std.measure.watt(count: 100), clock: clock, working: measured(milliwatts: milliwatts, applies_to: lionel_card_parts) }
 }
 
 fn lionel_t10s(clock: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting, milliwatts: std.nat.Nat) -> std.types.List<CardSetting> {
@@ -289,9 +294,9 @@ data ken_cards: std.types.List<CardsPoint> = [
   CardsPoint {
     label: "1000 MHz ceiling" as std.types.NonEmptyStr,
     cards: [
-      priced_card(card: "T10 GPU0" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_1000mhz_candidate),
-      priced_card(card: "T10 GPU1, the hot one" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_leaky_1000mhz_candidate),
-      priced_card(card: "T10 GPU2" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_1000mhz_candidate),
+      priced_card(card: "T10 GPU0" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_1000mhz_candidate, applies_to: ken_reading_parts),
+      priced_card(card: "T10 GPU1, the hot one" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_leaky_1000mhz_candidate, applies_to: ken_reading_parts),
+      priced_card(card: "T10 GPU2" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_1000mhz_candidate, applies_to: ken_reading_parts),
     ],
     work: CardWorkUnread { read_obligation: "t10-clock-speed.sh on ken's three cards after an hour of continuous use" as std.types.NonEmptyStr },
   },
@@ -301,8 +306,8 @@ data srv4_cards: std.types.List<CardsPoint> = [
   CardsPoint {
     label: "1500 MHz ceiling" as std.types.NonEmptyStr,
     cards: [
-      priced_card(card: "RTX 2000 Ada 0" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate),
-      priced_card(card: "RTX 2000 Ada 1" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate),
+      priced_card(card: "RTX 2000 Ada 0" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate, applies_to: srv4_reading_parts),
+      priced_card(card: "RTX 2000 Ada 1" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate, applies_to: srv4_reading_parts),
     ],
     work: speed_at_cap_unread,
   },
@@ -341,7 +346,7 @@ fn altra_host(
   }
 }
 
-fn epyc_host(host: product.host_identity.HostIdentity, name: std.types.NonEmptyStr, idle: PowerFigure, other_work: PowerFigure, read_here: Bool, cards: std.types.List<CardsPoint>, held_by: std.types.List<std.types.NonEmptyStr>) -> HostPowerFacts {
+fn epyc_host(host: product.host_identity.HostIdentity, name: std.types.NonEmptyStr, idle: PowerFigure, other_work: PowerFigure, read_here: gunbc.fleet.reading_parts.ReadingParts?, cards: std.types.List<CardsPoint>, held_by: std.types.List<std.types.NonEmptyStr>) -> HostPowerFacts {
   HostPowerFacts {
     host: host, name: name, cores: extdeps.cpu.amd.epyc_7702p_catalog.cores,
     board_and_memory: board_guess(watts: 80, basis: "a guess for board, memory, fans and drives of an EPYC host with cards" as std.types.NonEmptyStr),
@@ -512,48 +517,48 @@ data srv4_power_facts: HostPowerFactsStanding = facts_with_work(
 
 data butch_power_facts: HostPowerFacts = altra_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, name: "butch" as std.types.NonEmptyStr, cpu: altra_q80(),
-  board: board_guess(watts: 37, basis: altra_board_basis), idle: measured(milliwatts: 25000), other_work: no_other_cpu_work,
+  board: board_guess(watts: 37, basis: altra_board_basis), idle: measured(milliwatts: 25000, applies_to: altra_parts_not_on_record), other_work: no_other_cpu_work,
   per_core: altra_per_core_at_1500_mhz,
   cards: no_cards, held_by: [],
 )
 
 data bobo_power_facts: HostPowerFacts = altra_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_021171, name: "bobo" as std.types.NonEmptyStr, cpu: altra_q80(),
-  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 24000), other_work: no_other_cpu_work,
+  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 24000, applies_to: altra_parts_not_on_record), other_work: no_other_cpu_work,
   per_core: altra_per_core_at_1500_mhz,
   cards: no_cards, held_by: [],
 )
 
 data sam_power_facts: HostPowerFacts = altra_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, name: "sam" as std.types.NonEmptyStr, cpu: altra_max(),
-  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 31000), other_work: no_other_cpu_work,
+  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 31000, applies_to: altra_parts_not_on_record), other_work: no_other_cpu_work,
   per_core: altra_per_core_at_1500_mhz,
   cards: no_cards, held_by: [],
 )
 
 data john_tok_power_facts: HostPowerFacts = altra_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, name: "john-tok" as std.types.NonEmptyStr, cpu: altra_max(),
-  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 25000), other_work: no_other_cpu_work,
+  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 25000, applies_to: altra_parts_not_on_record), other_work: no_other_cpu_work,
   per_core: altra_per_core_at_1500_mhz,
   cards: no_cards, held_by: [],
 )
 
 data john_power_facts: HostPowerFacts = epyc_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, name: "john" as std.types.NonEmptyStr,
-  idle: measured(milliwatts: 69000), other_work: no_other_cpu_work, read_here: true,
+  idle: measured(milliwatts: 69000, applies_to: john_reading_parts), other_work: no_other_cpu_work, read_here: std.optional.Present { value: john_reading_parts },
   cards: held_and_lowest_caps(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), held_by: [cards_at_floor],
 )
 
 data ken_power_facts: HostPowerFacts = epyc_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, name: "ken" as std.types.NonEmptyStr,
-  idle: measured(milliwatts: 70000), other_work: estimated(milliwatts: 41000, basis: "one reading of ken's normal work above idle, counted as always there; it may include builds" as std.types.NonEmptyStr, replaced_by: normal_day_reading), read_here: false,
+  idle: measured(milliwatts: 70000, applies_to: ken_reading_parts), other_work: estimated(milliwatts: 41000, basis: "one reading of ken's normal work above idle, counted as always there; it may include builds" as std.types.NonEmptyStr, replaced_by: normal_day_reading), read_here: std.optional.Absent,
   cards: ken_cards, held_by: [cards_at_floor, "card clock held for one hot card (1000 MHz)" as std.types.NonEmptyStr],
 )
 
 data dan_power_facts: HostPowerFacts = epyc_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, name: "dan" as std.types.NonEmptyStr,
   idle: estimated(milliwatts: epyc_idle_watts * 1000, basis: "read on john, the same processor" as std.types.NonEmptyStr, replaced_by: "this host's package counter with nothing running" as std.types.NonEmptyStr),
-  other_work: estimated(milliwatts: 10000, basis: "one reading of 79 W at 1500 MHz with 32.6 threads busy, less the idle estimate, counted as always there" as std.types.NonEmptyStr, replaced_by: normal_day_reading), read_here: false,
+  other_work: estimated(milliwatts: 10000, basis: "one reading of 79 W at 1500 MHz with 32.6 threads busy, less the idle estimate, counted as always there" as std.types.NonEmptyStr, replaced_by: normal_day_reading), read_here: std.optional.Absent,
   cards: dan_cards(), held_by: [cards_at_floor],
 )
 
@@ -584,13 +589,64 @@ data lionel_power_facts: HostPowerFacts = HostPowerFacts {
 
 fn established(facts: std.types.List<HostPowerFacts>) -> std.types.List<HostPowerFactsStanding> { map(facts, f => HostPowerFactsEstablished { facts: f }) }
 
-data host_power_facts_standings: std.types.List<HostPowerFactsStanding> = concat(
+type NamedFigure { what: String, figure: PowerFigure }
+
+fn named_figures(f: HostPowerFacts) -> std.types.List<NamedFigure> {
+  concat(
+    [
+      NamedFigure { what: "board and memory watts", figure: f.board_and_memory },
+      NamedFigure { what: "CPU watts with nothing running", figure: f.cpu_idle },
+      NamedFigure { what: "CPU watts of its other work", figure: f.cpu_other_work },
+    ],
+    concat(
+      flat_map(f.cpu_points, p => [
+        NamedFigure { what: join(["CPU watts with every core busy at ", p.label as String], ""), figure: p.every_core_busy },
+        NamedFigure { what: join(["most CPU watts at ", p.label as String], ""), figure: p.at_most },
+        NamedFigure { what: join(["CPU watts of one busy core at ", p.label as String], ""), figure: p.one_busy_core },
+      ]),
+      flat_map(f.cards_points, p => map(p.cards, c => NamedFigure { what: join(["watts of card ", c.card as String, " (", p.label as String, ")"], ""), figure: c.working })),
+    ),
+  )
+}
+
+type FigureOnOtherParts { what: String, change: gunbc.fleet.reading_parts.PartsChange }
+
+fn figure_on_other_parts(n: NamedFigure, installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>) -> std.types.List<FigureOnOtherParts> {
+  let change = match n.figure.basis {
+    FigureMeasured { observed_on: _, artifact: _, applies_to: on } => gunbc.fleet.reading_parts.reading_parts_change(on: on, installed: installed)
+    FigureRecorded { by: _, applies_to: on } => gunbc.fleet.reading_parts.reading_parts_change(on: on, installed: installed)
+    FigureEstimated { basis: _, replaced_by: _ } => std.optional.Absent
+  }
+  match change {
+    std.optional.Absent => [] as std.types.List<FigureOnOtherParts>
+    std.optional.Present { value: c } => [FigureOnOtherParts { what: n.what, change: c }]
+  }
+}
+
+fn facts_on_parts(standing: HostPowerFactsStanding, installed: fn(product.host_identity.HostIdentity) -> std.types.List<product.placement_supply.PhysicalAssetIdentity>) -> HostPowerFactsStanding {
+  match standing {
+    HostPowerFactsRefused { refusal: r } => HostPowerFactsRefused { refusal: r }
+    HostPowerFactsEstablished { facts: f } => {
+      let now = installed(f.host)
+      let moved = flat_map(named_figures(f: f), n => figure_on_other_parts(n: n, installed: now))
+      match moved.first() {
+        std.optional.Absent => HostPowerFactsEstablished { facts: f }
+        std.optional.Present { value: m } => HostPowerFactsRefused { refusal: HostPowerFactsRefusal {
+          host: f.host,
+          cause: join(["its parts changed since they were read (", gunbc.fleet.reading_parts.parts_change_text(c: m.change), "); read again: ", join(map(moved, x => x.what), ", ")], "") as std.types.NonEmptyStr,
+        } }
+      }
+    }
+  }
+}
+
+data host_power_facts_standings: std.types.List<HostPowerFactsStanding> = map(concat(
   [srv1_power_facts, srv2_power_facts, srv3_power_facts, srv4_power_facts],
   established(facts: [
     butch_power_facts, john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
     dan_power_facts,
   ]),
-)
+), s => facts_on_parts(standing: s, installed: gunbc.fleet.fleet_host_assembly.host_installed_components))
 
 data host_power_facts: std.types.List<HostPowerFacts> = flat_map(host_power_facts_standings, s => match s {
   HostPowerFactsEstablished { facts: f } => [f]

@@ -9,7 +9,7 @@ fn host_b() -> product.host_identity.HostIdentity { test.fixture.machine_identit
 fn fig(watts: std.nat.Nat) -> gunbc.fleet.host_power_operating_facts.PowerFigure {
   gunbc.fleet.host_power_operating_facts.PowerFigure {
     draw: std.measure.milliwatt(count: watts * 1000),
-    basis: gunbc.fleet.host_power_operating_facts.FigureMeasured { observed_on: "supplied" as std.types.NonEmptyStr, artifact: "supplied" as std.types.NonEmptyStr },
+    basis: gunbc.fleet.host_power_operating_facts.FigureMeasured { observed_on: "supplied" as std.types.NonEmptyStr, artifact: "supplied" as std.types.NonEmptyStr, applies_to: gunbc.fleet.reading_parts.PartsNotOnRecord { missing: "supplied" as std.types.NonEmptyStr } },
   }
 }
 
@@ -443,6 +443,58 @@ test fn an_estimated_clock_is_shown_and_the_held_clock_stays() -> Bool {
   match gunbc.fleet.circuit_power_plan.clock_ceiling_of(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.fleet.circuit_power_plan.CeilingHeldWithoutPolicy { ceiling: c, estimated: std.optional.Present { value: e } } =>
       std.measure.hertz_count(h: c) == 2000000000 && std.measure.hertz_count(h: e) == 2200000000
+    _ => false
+  }
+}
+
+fn dan_with_a_new_cooler(h: product.host_identity.HostIdentity) -> std.types.List<product.placement_supply.PhysicalAssetIdentity> {
+  if product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+    map(gunbc.fleet.reading_parts.dan_parts_2026_12_27, p => if product.placement_supply.physical_asset_identity_eq(a: p, b: gunbc.fleet.fleet_host_assembly.cooler_dan) { "cooler-fitted-later" as product.placement_supply.PhysicalAssetIdentity } else { p })
+  } else {
+    gunbc.fleet.fleet_host_assembly.host_installed_components(host: h)
+  }
+}
+
+test fn a_new_cooler_on_dan_refuses_his_watts_and_names_what_to_read_again() -> Bool {
+  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+  let base = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
+  let after = map(base.facts, f => gunbc.fleet.host_power_operating_facts.facts_on_parts(
+    standing: gunbc.fleet.host_power_operating_facts.HostPowerFactsEstablished { facts: f },
+    installed: dan_with_a_new_cooler,
+  ))
+  let told = gunbc.fleet.circuit_power_plan.PlanInputs {
+    circuits: base.circuits, strips: base.strips,
+    facts: flat_map(after, s => match s { gunbc.fleet.host_power_operating_facts.HostPowerFactsEstablished { facts: f } => [f]  _ => [] as std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts> }),
+    refused_facts: flat_map(after, s => match s { gunbc.fleet.host_power_operating_facts.HostPowerFactsRefused { refusal: r } => [r]  _ => [] as std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFactsRefusal> }),
+    constraints: base.constraints, assumed_supplies: base.assumed_supplies, seat_busy_cores: base.seat_busy_cores,
+    clock_ceilings: base.clock_ceilings, goal_share: base.goal_share,
+  }
+  match gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: told, host: dan) {
+    gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } =>
+      count(told.refused_facts) == 1
+        && contains(c as String, "no longer installed: cooler-dan; installed since: cooler-fitted-later")
+        && contains(c as String, "read again: CPU watts with every core busy at 2000 MHz, boost off")
+    _ => false
+  }
+}
+
+test fn a_clock_whose_reading_is_stale_is_refused_and_never_replaced_by_the_held_one() -> Bool {
+  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+  let stale = gunbc.fleet.fleet_fan_tier_policy.CpuClockCapRefused { cause: gunbc.fleet.fleet_fan_tier_policy.CapReadingOnOtherParts {
+    host: dan,
+    change: gunbc.fleet.reading_parts.PartsChange { gone: [gunbc.fleet.fleet_host_assembly.case_fans_dan], added: [] },
+    read_again: "supplied reading" as std.types.NonEmptyStr,
+  } }
+  let base = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
+  let told = gunbc.fleet.circuit_power_plan.PlanInputs {
+    circuits: base.circuits, strips: base.strips, facts: base.facts, refused_facts: base.refused_facts,
+    constraints: base.constraints, assumed_supplies: base.assumed_supplies, seat_busy_cores: base.seat_busy_cores,
+    clock_ceilings: [gunbc.fleet.circuit_power_plan.HostClockCeiling { host: dan, ceiling: gunbc.fleet.circuit_power_plan.ceiling_from_cap(host: dan, cap: stale) }],
+    goal_share: base.goal_share,
+  }
+  match gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: told, host: dan) {
+    gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } =>
+      contains(c as String, "no longer installed: case-fans-dan") && contains(c as String, "read again: supplied reading")
     _ => false
   }
 }

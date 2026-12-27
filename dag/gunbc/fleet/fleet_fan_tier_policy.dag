@@ -332,6 +332,7 @@ type CpuClockCapRefusal
   | CapLawHasNoResistance { cooler_model: std.types.NonEmptyStr }
   | CapFanSpeedUnpublished { fan_model: std.types.NonEmptyStr }
   | CapClockFloorUnread { cpu_model: std.types.NonEmptyStr }
+  | CapReadingOnOtherParts { host: product.host_identity.HostIdentity, change: gunbc.fleet.reading_parts.PartsChange, read_again: std.types.NonEmptyStr }
 
 type CpuClockCap
   = CpuClockCapDerived { duty: std.measure.Percent, carried: std.measure.Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
@@ -434,7 +435,17 @@ fn carried_under_estimate(e: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResista
   }
 }
 
+data loaded_package_power_read_again: std.types.NonEmptyStr = "this processor's package power with every core busy at its base clock, boost off" as std.types.NonEmptyStr
+data cooler_window_read_again: std.types.NonEmptyStr = "chip temperature and package power over at least 20 minutes of normal work" as std.types.NonEmptyStr
+
 fn cap_from_estimate(cpu: extdeps.cpu.types.CpuModelCatalogRow, e: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate, unrated: CpuClockCapRefusal) -> CpuClockCap {
+  match gunbc.fleet.fleet_cpu_cooling_subject.window_on_other_parts(e: e) {
+    std.optional.Present { value: w } => CpuClockCapRefused { cause: CapReadingOnOtherParts { host: w.host, change: w.change, read_again: cooler_window_read_again } }
+    std.optional.Absent => cap_from_standing_estimate(cpu: cpu, e: e, unrated: unrated)
+  }
+}
+
+fn cap_from_standing_estimate(cpu: extdeps.cpu.types.CpuModelCatalogRow, e: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate, unrated: CpuClockCapRefusal) -> CpuClockCap {
   match carried_under_estimate(e: e, target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
     std.optional.Absent => CpuClockCapRefused { cause: unrated }
     std.optional.Present { value: carried } => match law_clocks(cpu: cpu, carried: carried) {
@@ -444,7 +455,7 @@ fn cap_from_estimate(cpu: extdeps.cpu.types.CpuModelCatalogRow, e: gunbc.fleet.f
   }
 }
 
-fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling, readings: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading>) -> CpuClockCap {
+fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling, readings: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading>, installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>) -> CpuClockCap {
   match subject.processor {
     gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation } => CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: read_obligation } }
     gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } =>
@@ -457,9 +468,10 @@ fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSu
               std.optional.Present { value: e } => cap_from_estimate(cpu: cpu, e: e, unrated: cause)
             }
             CarriedLeast { power: carried } =>
-              match gunbc.fleet.fleet_cpu_heat_rejection.reading_for_host(host: subject.host, readings: readings) {
-                std.optional.Present { value: r } => cap_from_reading(subject: subject, reading: r, policy_duty: duty)
-                std.optional.Absent => match law_clocks(cpu: cpu, carried: carried) {
+              match gunbc.fleet.fleet_cpu_heat_rejection.reading_on_host(host: subject.host, readings: readings, installed: installed) {
+                gunbc.fleet.fleet_cpu_heat_rejection.ReadingHolds { reading: r } => cap_from_reading(subject: subject, reading: r, policy_duty: duty)
+                gunbc.fleet.fleet_cpu_heat_rejection.ReadingOnOtherParts { reading: _, change: c } => CpuClockCapRefused { cause: CapReadingOnOtherParts { host: subject.host, change: c, read_again: loaded_package_power_read_again } }
+                gunbc.fleet.fleet_cpu_heat_rejection.NoReadingOnHost => match law_clocks(cpu: cpu, carried: carried) {
                   std.optional.Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
                   std.optional.Present { value: c } => CpuClockCapDerived { duty: duty, carried: carried, selected: c.selected, bound_evidence: c.bound_evidence }
                 }
@@ -712,7 +724,7 @@ fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWei
     host_level: host_level,
     clock_cap: match subject {
       std.optional.Absent => CpuClockCapRefused { cause: CapNoCoolingSubject }
-      std.optional.Present { value: s } => clock_cap_for(subject: s, cpu_ceiling: cpu, readings: gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings)
+      std.optional.Present { value: s } => clock_cap_for(subject: s, cpu_ceiling: cpu, readings: gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings, installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: s.host))
     },
   }
 }
@@ -811,6 +823,15 @@ fn host_fan_group_duties(host: product.host_identity.HostIdentity) -> FanGroupDu
 }
 
 type SelectedClock { clock: std.measure.Hertz, fan_duty: std.measure.Percent }
+
+fn stale_reading_cause(cap: CpuClockCap) -> std.types.NonEmptyStr? {
+  match cap {
+    CpuClockCapRefused { cause: CapReadingOnOtherParts { host: h, change: c, read_again: r } } => std.optional.Present { value: join([
+      "the clock policy's reading on ", h as String, " was taken with other parts (", gunbc.fleet.reading_parts.parts_change_text(c: c), "); read again: ", r as String,
+    ], "") as std.types.NonEmptyStr }
+    _ => std.optional.Absent
+  }
+}
 
 fn selected_clock(cap: CpuClockCap) -> SelectedClock? {
   match cap {

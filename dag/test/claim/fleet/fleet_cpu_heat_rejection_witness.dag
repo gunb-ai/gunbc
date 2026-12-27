@@ -127,7 +127,7 @@ test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
     },
     bound_on: "supplied" as std.types.NonEmptyStr,
   }
-  derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
+  derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], installed: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
 }
 
 test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
@@ -143,11 +143,28 @@ test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
     boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch,
     package_power: std.measure.watt(count: 80),
     observed_on: "supplied for this claim" as std.types.NonEmptyStr,
+    applies_to: [],
   }
-  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [reading], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [reading], installed: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
     gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatMeasuredAtCeiling { reading: _ }, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
       speed_of(r: b) == 4164 && speed_of(r: x) == 4164
     _ => false
+  }
+}
+
+test fn a_reading_taken_on_other_parts_answers_nothing_about_heat() -> Bool {
+  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: dan) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(
+      subject: s,
+      readings: gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings,
+      installed: [gunbc.fleet.fleet_host_assembly.psu_dan],
+      target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target,
+    ) {
+      gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.PackagePowerReadOnOtherParts { reading: _, change: _ } } => true
+      _ => false
+    }
   }
 }
 

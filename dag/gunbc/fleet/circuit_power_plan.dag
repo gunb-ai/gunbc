@@ -16,6 +16,7 @@ type PlanInputs {
 type ClockCeiling
   = CeilingFromPolicy { ceiling: std.measure.Hertz, fan_duty: std.measure.Percent }
   | CeilingHeldWithoutPolicy { ceiling: std.measure.Hertz, estimated: std.measure.Hertz? }
+  | CeilingReadingStale { held: std.measure.Hertz?, cause: std.types.NonEmptyStr }
   | NoClockCeiling
 
 type HostClockCeiling { host: product.host_identity.HostIdentity, ceiling: ClockCeiling }
@@ -34,13 +35,20 @@ fn held_without_policy(host: product.host_identity.HostIdentity, estimated: std.
   }
 }
 
+fn ceiling_from_cap(host: product.host_identity.HostIdentity, cap: gunbc.fleet.fleet_fan_tier_policy.CpuClockCap) -> ClockCeiling {
+  match gunbc.fleet.fleet_fan_tier_policy.stale_reading_cause(cap: cap) {
+    std.optional.Present { value: c } => CeilingReadingStale { held: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host), cause: c }
+    std.optional.Absent => match gunbc.fleet.fleet_fan_tier_policy.selected_clock(cap: cap) {
+      std.optional.Present { value: s } => CeilingFromPolicy { ceiling: s.clock, fan_duty: s.fan_duty }
+      std.optional.Absent => held_without_policy(host: host, estimated: estimated_clock(cap: cap))
+    }
+  }
+}
+
 fn clock_ceiling_of(host: product.host_identity.HostIdentity) -> ClockCeiling {
   match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: host) {
     std.optional.Absent => held_without_policy(host: host, estimated: std.optional.Absent)
-    std.optional.Present { value: p } => match gunbc.fleet.fleet_fan_tier_policy.selected_clock(cap: p.clock_cap) {
-      std.optional.Present { value: s } => CeilingFromPolicy { ceiling: s.clock, fan_duty: s.fan_duty }
-      std.optional.Absent => held_without_policy(host: host, estimated: estimated_clock(cap: p.clock_cap))
-    }
+    std.optional.Present { value: p } => ceiling_from_cap(host: host, cap: p.clock_cap)
   }
 }
 
@@ -85,6 +93,8 @@ fn admitted_cpu_points(facts: gunbc.fleet.host_power_operating_facts.HostPowerFa
       gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => true
     })
     CeilingHeldWithoutPolicy { ceiling: c, estimated: _ } => filter(facts.cpu_points, p => std.measure.hertz_count(h: p.clock) <= std.measure.hertz_count(h: c))
+    CeilingReadingStale { held: std.optional.Present { value: c }, cause: _ } => filter(facts.cpu_points, p => std.measure.hertz_count(h: p.clock) <= std.measure.hertz_count(h: c))
+    CeilingReadingStale { held: std.optional.Absent, cause: _ } => facts.cpu_points
     NoClockCeiling => facts.cpu_points
   }
 }
@@ -562,6 +572,7 @@ fn clock_in_plan(plan: CircuitPlan, host: product.host_identity.HostIdentity, fa
 fn host_clock_pick_with(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> HostClockPick {
   match ceiling_in(inputs: inputs, host: host) {
     CeilingHeldWithoutPolicy { ceiling: _, estimated: _ } => NoPolicyClock
+    CeilingReadingStale { held: _, cause: c } => ClockPickRefused { cause: c }
     NoClockCeiling => NoPolicyClock
     CeilingFromPolicy { ceiling: _, fan_duty: d } => match filter(inputs.circuits, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: host)).first() {
       std.optional.Absent => ClockPickRefused { cause: "no circuit on record carries this host" }
@@ -690,6 +701,8 @@ fn ceiling_text(c: ClockCeiling) -> String {
       }
       join(["CPU clock held by hand (", mhz(h: h), "); ", says], "")
     }
+    CeilingReadingStale { held: std.optional.Present { value: h }, cause: x } => join(["CPU clock held by hand (", mhz(h: h), "); ", x as String], "")
+    CeilingReadingStale { held: std.optional.Absent, cause: x } => join(["no CPU clock ceiling on record; ", x as String], "")
     NoClockCeiling => "no CPU clock ceiling on record, and the policy has no answer"
   }
 }
@@ -718,6 +731,21 @@ fn estimate_names(h: PlannedHost) -> std.types.List<String> {
   flat_map(named, x => x)
 }
 
+fn parts_note(on: gunbc.fleet.reading_parts.ReadingParts) -> std.types.List<String> {
+  match on {
+    gunbc.fleet.reading_parts.PartsNotOnRecord { missing: m } => [join(["readings not tied to parts: no record of ", m as String], "")]
+    gunbc.fleet.reading_parts.TakenOn { parts: _ } => [] as std.types.List<String>
+  }
+}
+
+fn untied_readings(f: gunbc.fleet.host_power_operating_facts.HostPowerFacts) -> std.types.List<String> {
+  std.list.distinct_by_key(flat_map(gunbc.fleet.host_power_operating_facts.named_figures(f: f), n => match n.figure.basis {
+    gunbc.fleet.host_power_operating_facts.FigureMeasured { observed_on: _, artifact: _, applies_to: on } => parts_note(on: on)
+    gunbc.fleet.host_power_operating_facts.FigureRecorded { by: _, applies_to: on } => parts_note(on: on)
+    gunbc.fleet.host_power_operating_facts.FigureEstimated { basis: _, replaced_by: _ } => [] as std.types.List<String>
+  }), x => x)
+}
+
 fn supply_note(h: PlannedHost) -> std.types.List<String> {
   match h.supply.rating {
     SupplyRated { rated: r } => [join(["at worst ", std.nat.nat_to_decimal_string(value: std.nat.nat_ceil_div_by_succ(a: worst_dc_mw(p: h.point), divisor_prev: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: r) * 10, b: 1))), " % of its ", w_text(w: std.measure.watt_count(w: r)), " supply"], "")]
@@ -728,7 +756,7 @@ fn supply_note(h: PlannedHost) -> std.types.List<String> {
 
 fn host_line(h: PlannedHost) -> String {
   let p = h.point
-  let limits = concat(concat([ceiling_text(c: h.ceiling)], map(p.facts.held_by, x => x as String)), concat(map(h.lowered, x => x as String), supply_note(h: h)))
+  let limits = concat(concat([ceiling_text(c: h.ceiling)], map(p.facts.held_by, x => x as String)), concat(map(h.lowered, x => x as String), concat(supply_note(h: h), untied_readings(f: p.facts))))
   join([
     "| ", join([
       p.facts.name as String,

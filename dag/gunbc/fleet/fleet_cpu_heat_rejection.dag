@@ -13,6 +13,7 @@ type CpuPackagePowerAtCeilingReading {
   boost: CpuBoostSwitch
   package_power: std.measure.Watt
   observed_on: std.types.NonEmptyStr
+  applies_to: std.types.List<product.placement_supply.PhysicalAssetIdentity>
 }
 
 data john_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingReading = CpuPackagePowerAtCeilingReading {
@@ -21,6 +22,7 @@ data john_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingRea
   boost: BoostSwitchedOff,
   package_power: std.measure.watt(count: 141),
   observed_on: "2026-12-27 ~01:20Z on john: package energy counter over 4 s, 124 openssl rsa2048 processes on 128 threads, 1999 MHz average, 50 C. A short run: the heatsink had not settled, so a long run may read higher as the chip warms. Boost on read 180 W and 1800 MHz read 132 W the same way (artifacts/host-observations/circuit-power-2026-12-27/readings.txt)" as std.types.NonEmptyStr,
+  applies_to: gunbc.fleet.reading_parts.john_parts_2026_12_27,
 }
 
 data ken_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingReading = CpuPackagePowerAtCeilingReading {
@@ -29,6 +31,7 @@ data ken_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingRead
   boost: BoostSwitchedOff,
   package_power: std.measure.watt(count: 124),
   observed_on: "2026-12-27 02:14:58Z on ken: package energy counter over 6 s, 124 openssl rsa2048 processes on 128 threads, 1999 MHz average, 42 C, CPU fan 2000 rpm. A run of about 10 s, so a long run may read higher as the chip warms (artifacts/host-observations/circuit-power-2026-12-27/readings.txt, script epyc-one-point.sh)" as std.types.NonEmptyStr,
+  applies_to: gunbc.fleet.reading_parts.ken_parts_2026_12_27,
 }
 
 data dan_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingReading = CpuPackagePowerAtCeilingReading {
@@ -37,6 +40,7 @@ data dan_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingRead
   boost: BoostSwitchedOff,
   package_power: std.measure.watt(count: 138),
   observed_on: "2026-12-27 02:14:58Z on dan: the same script and load as ken, 1998 MHz average, 50 C, CPU fan 3500 rpm because dan's board runs that zone on automatic. A run of about 10 s, so a long run may read higher as the chip warms (artifacts/host-observations/circuit-power-2026-12-27/readings.txt, script epyc-one-point.sh)" as std.types.NonEmptyStr,
+  applies_to: gunbc.fleet.reading_parts.dan_parts_2026_12_27,
 }
 
 data cpu_package_power_at_ceiling_readings: std.types.List<CpuPackagePowerAtCeilingReading> = [
@@ -163,6 +167,7 @@ type HostHeatRejectionGap
   | CoolerNotRated { cooler_model: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
   | CoolerLawNotEstablished { cause: product.cooler_heat_rejection.CoolerLawRefusal }
   | CoolerCandidatesEmpty
+  | PackagePowerReadOnOtherParts { reading: CpuPackagePowerAtCeilingReading, change: gunbc.fleet.reading_parts.PartsChange }
 
 type HostCpuHeatRejection
   = HostHeatRejectionDerived {
@@ -176,6 +181,21 @@ type HostCpuHeatRejection
 
 fn reading_for_host(host: product.host_identity.HostIdentity, readings: std.types.List<CpuPackagePowerAtCeilingReading>) -> CpuPackagePowerAtCeilingReading? {
   filter(readings, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first()
+}
+
+type ReadingOnHost
+  = NoReadingOnHost
+  | ReadingHolds { reading: CpuPackagePowerAtCeilingReading }
+  | ReadingOnOtherParts { reading: CpuPackagePowerAtCeilingReading, change: gunbc.fleet.reading_parts.PartsChange }
+
+fn reading_on_host(host: product.host_identity.HostIdentity, readings: std.types.List<CpuPackagePowerAtCeilingReading>, installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>) -> ReadingOnHost {
+  match reading_for_host(host: host, readings: readings) {
+    std.optional.Absent => NoReadingOnHost
+    std.optional.Present { value: r } => match gunbc.fleet.reading_parts.parts_change(applies_to: r.applies_to, installed: installed) {
+      std.optional.Absent => ReadingHolds { reading: r }
+      std.optional.Present { value: c } => ReadingOnOtherParts { reading: r, change: c }
+    }
+  }
 }
 
 fn heat_from_catalog(host: product.host_identity.HostIdentity, cpu: extdeps.cpu.types.CpuModelCatalogRow) -> HostCpuHeat? {
@@ -254,17 +274,16 @@ fn worst_requirement_over(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_
 fn host_heat_rejection(
   subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject,
   readings: std.types.List<CpuPackagePowerAtCeilingReading>,
+  installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>,
   target: product.cooler_heat_rejection.HeatRejectionTarget,
 ) -> HostCpuHeatRejection {
   match subject.processor {
     gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: o } => HostHeatRejectionUnresolved { host: subject.host, gap: ProcessorNotRead { read_obligation: o } }
-    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: cpu } => {
-      let heat = match reading_for_host(host: subject.host, readings: readings) {
-        std.optional.Present { value: r } => std.optional.Present { value: HeatMeasuredAtCeiling { reading: r } }
-        std.optional.Absent => heat_from_catalog(host: subject.host, cpu: cpu)
-      }
-      match heat {
-        none => HostHeatRejectionUnresolved { host: subject.host, gap: CpuPowerNotDerived { power: product.node_power_envelope.cpu_power(cpu: cpu, load: host_cpu_load(host: subject.host, cpu: cpu), cap: std.optional.Absent) } }
+    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: cpu } => match reading_on_host(host: subject.host, readings: readings, installed: installed) {
+      ReadingOnOtherParts { reading: r, change: c } => HostHeatRejectionUnresolved { host: subject.host, gap: PackagePowerReadOnOtherParts { reading: r, change: c } }
+      ReadingHolds { reading: r } => requirements_for(subject: subject, heat: HeatMeasuredAtCeiling { reading: r }, target: target)
+      NoReadingOnHost => match heat_from_catalog(host: subject.host, cpu: cpu) {
+        std.optional.Absent => HostHeatRejectionUnresolved { host: subject.host, gap: CpuPowerNotDerived { power: product.node_power_envelope.cpu_power(cpu: cpu, load: host_cpu_load(host: subject.host, cpu: cpu), cap: std.optional.Absent) } }
         std.optional.Present { value: h } => requirements_for(subject: subject, heat: h, target: target)
       }
     }
@@ -293,7 +312,7 @@ fn requirements_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolin
 }
 
 fn fleet_cpu_heat_rejection() -> std.types.List<HostCpuHeatRejection> {
-  map(gunbc.fleet.fleet_cpu_cooling_subject.fleet_cpu_cooling_subjects, s => host_heat_rejection(subject: s, readings: cpu_package_power_at_ceiling_readings, target: fleet_cpu_heat_rejection_target))
+  map(gunbc.fleet.fleet_cpu_cooling_subject.fleet_cpu_cooling_subjects, s => host_heat_rejection(subject: s, readings: cpu_package_power_at_ceiling_readings, installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: s.host), target: fleet_cpu_heat_rejection_target))
 }
 
 fn host_heat_rejection_on(host: product.host_identity.HostIdentity) -> HostCpuHeatRejection? {
