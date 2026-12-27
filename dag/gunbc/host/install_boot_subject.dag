@@ -36,6 +36,39 @@ fn admit_install_boot_subject(
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
 ) -> InstallBootSubjectAdmission {
+  admit_install_boot_subject_with_controller_row(
+    population: population,
+    managed: managed,
+    subject: subject,
+    intended_controller: intended_controller,
+    observed: observed,
+    secured: secured,
+    board: board,
+    route: route,
+    capability_row: capability_row,
+    qualification: qualification,
+    controller_row: gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: subject)
+  )
+}
+
+fn admit_install_boot_subject_with_controller_row(
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
+  subject: product.host_identity.HostIdentity,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  controller_row: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow?,
+) -> InstallBootSubjectAdmission
+  admit_callers: [
+    decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "admit_install_boot_subject"),
+    decl_ref(module_path: "test.claim.host.install_subject_secured_evidence_witness", decl_name: "admit_arrival_with_row"),
+  ]
+{
   let arrival = gunbc.machine_intake.arrival_subject.admit_arrival_subject_in(population: population, managed: managed, wire: subject as String)
   let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: observed, secured: secured)
   match arrival {
@@ -49,7 +82,8 @@ fn admit_install_boot_subject(
       gunbc.host.bmc_control_binding.BmcControlBound { route: bound_route } => match gunbc.host.managed_host_boot_once.bound_controller_of(standing: control) {
         gunbc.host.managed_host_boot_once.BoundControllerFound { endpoint: bound_endpoint, account: account } =>
           if (bound_endpoint.host as String) == (intended_controller.host as String) {
-            match gunbc.machine_intake.bmc_write_controller.select_bmc_write_controller(
+            match gunbc.machine_intake.bmc_write_controller.select_bmc_write_controller_row(
+              row: controller_row,
               host: subject,
               target: intended_controller,
               board: board,

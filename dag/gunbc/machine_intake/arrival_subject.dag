@@ -84,11 +84,78 @@ type ArrivalSecuredControllerEvidence {
 
 data arrival_secured_controller_evidence: std.types.List<ArrivalSecuredControllerEvidence> = []
 
-fn arrival_secured_controller_evidence_for(host: product.host_identity.HostIdentity) -> ArrivalSecuredControllerEvidence? {
-  let none_yet: ArrivalSecuredControllerEvidence? = none
-  fold(arrival_secured_controller_evidence, init: none_yet, f: (acc, row) =>
-    match acc {
-      std.optional.Present { value: _ } => acc
-      std.optional.Absent => if (row.host as String) == (host as String) { std.optional.Present { value: row } } else { acc }
-    })
+type ArrivalSecuredControllerEvidenceLookup
+  = ArrivalSecuredControllerEvidenceFound { evidence: ArrivalSecuredControllerEvidence }
+  | ArrivalSecuredControllerEvidenceAbsent
+  | ArrivalSecuredControllerEvidenceDuplicate { host: product.host_identity.HostIdentity }
+  | ArrivalSecuredControllerEvidenceNoBoundUnit { host: product.host_identity.HostIdentity }
+  | ArrivalSecuredControllerEvidenceSerialDiffers {
+      host: product.host_identity.HostIdentity
+      standing: gunbc.machine_intake.subject.UnitKey
+      bound: gunbc.machine_intake.subject.UnitKey
+    }
+  | ArrivalSecuredControllerEvidenceSerialHeldByAnother {
+      host: product.host_identity.HostIdentity
+      holder: product.host_identity.HostIdentity
+      unit: gunbc.machine_intake.subject.UnitKey
+    }
+
+fn arrival_secured_controller_evidence_matches(rows: std.types.List<ArrivalSecuredControllerEvidence>, host: product.host_identity.HostIdentity) -> std.types.Number {
+  fold(rows, init: 0, f: (acc, row) => if (row.host as String) == (host as String) { acc + 1 } else { acc })
+}
+
+fn arrival_secured_controller_evidence_host_binding(admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitBinding? {
+  std.list.first_where(admission.bound, b => (b.machine as String) == (host as String))
+}
+
+fn arrival_secured_controller_evidence_host_binds_serial(admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, host: product.host_identity.HostIdentity, unit: gunbc.machine_intake.subject.UnitKey) -> Bool {
+  any(admission.bound, b => (b.machine as String) == (host as String) && gunbc.machine_intake.subject.unit_key_equal(a: b.unit, b: unit))
+}
+
+fn arrival_secured_controller_evidence_other_holder(admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, host: product.host_identity.HostIdentity, unit: gunbc.machine_intake.subject.UnitKey) -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitBinding? {
+  std.list.first_where(admission.bound, b => (b.machine as String) != (host as String) && gunbc.machine_intake.subject.unit_key_equal(a: b.unit, b: unit))
+}
+
+fn arrival_secured_controller_evidence_standings_admit(evidence: ArrivalSecuredControllerEvidence, host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission) -> ArrivalSecuredControllerEvidenceLookup {
+  let unit = evidence.secure.subject.subject.unit_key
+  match arrival_secured_controller_evidence_host_binding(admission: admission, host: host) {
+    std.optional.Absent => ArrivalSecuredControllerEvidenceNoBoundUnit { host: host }
+    std.optional.Present { value: bound_for_host } =>
+      if !arrival_secured_controller_evidence_host_binds_serial(admission: admission, host: host, unit: unit) {
+        ArrivalSecuredControllerEvidenceSerialDiffers { host: host, standing: unit, bound: bound_for_host.unit }
+      } else {
+        match arrival_secured_controller_evidence_other_holder(admission: admission, host: host, unit: unit) {
+          std.optional.Absent => ArrivalSecuredControllerEvidenceFound { evidence: evidence }
+          std.optional.Present { value: other } => ArrivalSecuredControllerEvidenceSerialHeldByAnother { host: host, holder: other.machine, unit: unit }
+        }
+      }
+  }
+}
+
+fn arrival_secured_controller_evidence_in(rows: std.types.List<ArrivalSecuredControllerEvidence>, host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission) -> ArrivalSecuredControllerEvidenceLookup {
+  let count = arrival_secured_controller_evidence_matches(rows: rows, host: host)
+  match std.list.first_where(rows, row => (row.host as String) == (host as String)) {
+    std.optional.Absent => ArrivalSecuredControllerEvidenceAbsent
+    std.optional.Present { value: evidence } =>
+      if count == 1 {
+        arrival_secured_controller_evidence_standings_admit(evidence: evidence, host: host, admission: admission)
+      } else {
+        ArrivalSecuredControllerEvidenceDuplicate { host: host }
+      }
+  }
+}
+
+fn arrival_secured_controller_evidence_lookup(host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission) -> ArrivalSecuredControllerEvidenceLookup {
+  arrival_secured_controller_evidence_in(rows: arrival_secured_controller_evidence, host: host, admission: admission)
+}
+
+fn arrival_secured_controller_evidence_for(host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission) -> ArrivalSecuredControllerEvidence? {
+  match arrival_secured_controller_evidence_lookup(host: host, admission: admission) {
+    ArrivalSecuredControllerEvidenceFound { evidence: evidence } => std.optional.Present { value: evidence }
+    ArrivalSecuredControllerEvidenceAbsent => std.optional.Absent
+    ArrivalSecuredControllerEvidenceDuplicate { host: _ } => std.optional.Absent
+    ArrivalSecuredControllerEvidenceNoBoundUnit { host: _ } => std.optional.Absent
+    ArrivalSecuredControllerEvidenceSerialDiffers { host: _, standing: _, bound: _ } => std.optional.Absent
+    ArrivalSecuredControllerEvidenceSerialHeldByAnother { host: _, holder: _, unit: _ } => std.optional.Absent
+  }
 }
