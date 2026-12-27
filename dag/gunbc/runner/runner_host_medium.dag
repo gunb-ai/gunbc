@@ -375,7 +375,7 @@ data runner_host_medium_live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoi
 }
 
 type RunnerHostMediumImage
-  = RunnerHostMediumImageDerived { architecture: extdeps.toolchain.types.Architecture, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, runner: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact }
+  = RunnerHostMediumImageDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, runner: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact }
   | RunnerHostMediumRunnerUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
   | RunnerHostMediumUserDataRefused { reason: String }
   | RunnerHostMediumBaseMediaAbsent { architecture: extdeps.toolchain.types.Architecture }
@@ -414,7 +414,7 @@ fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRe
                 pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
                 builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
               }) {
-                gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: a, input: input } => RunnerHostMediumImageDerived { architecture: a, runner: artifact, input: input }
+                gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => RunnerHostMediumImageDerived { runner: artifact, input: input }
                 gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: a } => RunnerHostMediumBaseMediaAbsent { architecture: a }
               }
           }

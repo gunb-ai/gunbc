@@ -40,15 +40,18 @@ type HostImageManifest {
 }
 
 type HostImageBuild
-  = HostImageBuildDerived { architecture: extdeps.toolchain.types.Architecture, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput }
+  = HostImageBuildDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput }
   | HostImageBaseMediaAbsent { architecture: extdeps.toolchain.types.Architecture }
+
+fn host_image_arch_of_input(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> extdeps.toolchain.types.Architecture {
+  host_image_arch_of_media(arch: input.stock_artifact.architecture)
+}
 
 fn host_image_build(manifest: HostImageManifest) -> HostImageBuild {
   match host_image_base_media_for_arch(architecture: manifest.architecture) {
     std.optional.Absent => HostImageBaseMediaAbsent { architecture: manifest.architecture }
     std.optional.Present { value: row } =>
       HostImageBuildDerived {
-        architecture: manifest.architecture,
         input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
           stock_artifact: row.stock_media,
           nocloud_dir_on_iso: manifest.nocloud_dir_on_iso,
@@ -74,14 +77,14 @@ fn host_image_build(manifest: HostImageManifest) -> HostImageBuild {
 type HostImageBuildReceipt sole_constructor {
   architecture: extdeps.toolchain.types.Architecture
   build_key: std.types.NonEmptyStr
-  digest: std.types.NonEmptyStr
+  digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest
 }
 
-fn host_image_receipt_when_measured(architecture: extdeps.toolchain.types.Architecture, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt) -> HostImageBuildReceipt? {
+fn host_image_receipt_when_measured(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt) -> HostImageBuildReceipt? {
   if built.build_key == extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input) {
     std.optional.Present {
       value: HostImageBuildReceipt {
-        architecture: architecture,
+        architecture: host_image_arch_of_input(input: input),
         build_key: built.build_key,
         digest: built.output_digest,
       },
@@ -94,9 +97,9 @@ fn host_image_receipt_when_measured(architecture: extdeps.toolchain.types.Archit
 fn host_image_build_receipt(build: HostImageBuild, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> HostImageBuildReceipt? {
   if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
     match build {
-      HostImageBuildDerived { architecture: architecture, input: input } => match publication {
-        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: _, work: _, staging_residue: _ } => host_image_receipt_when_measured(architecture: architecture, input: input, built: built)
-        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: _ } => host_image_receipt_when_measured(architecture: architecture, input: input, built: built)
+      HostImageBuildDerived { input: input } => match publication {
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: _, work: _, staging_residue: _ } => host_image_receipt_when_measured(input: input, built: built)
+        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: _ } => host_image_receipt_when_measured(input: input, built: built)
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: _, work: _ } => std.optional.Absent
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => std.optional.Absent
       }
@@ -117,7 +120,7 @@ fn render_host_image_build_receipt(receipt: HostImageBuildReceipt) -> std.types.
     host_image_receipt_header as String,
     concat(host_image_receipt_architecture_prefix as String, extdeps.toolchain.types.architecture_diagnostic_name(arch: receipt.architecture) as String),
     concat(host_image_receipt_build_key_prefix as String, receipt.build_key as String),
-    concat(host_image_receipt_digest_prefix as String, receipt.digest as String),
+    concat(host_image_receipt_digest_prefix as String, receipt.digest.hex as String),
   ], "\n") as std.types.NonEmptyStr
 }
 

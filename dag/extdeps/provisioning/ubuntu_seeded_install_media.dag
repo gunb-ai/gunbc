@@ -92,9 +92,38 @@ type SeededInstallMediaPinnedDates {
   file_date: std.types.NonEmptyStr
 }
 
+type MeasuredImageDigest sole_constructor {
+  hex: std.types.NonEmptyStr
+}
+
+fn measured_image_digest_from_sha256sum_output(path: std.types.NonEmptyStr, success: Bool, line: String) -> MeasuredImageDigest? {
+  match extdeps.tools.sha256sum.sha256sum_digest_from_line(path: path, success: success, line: line) {
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
+      if sha256sum_output_line_names_path(line: line, path: path) {
+        std.optional.Present { value: MeasuredImageDigest { hex: d.hex } }
+      } else {
+        std.optional.Absent
+      }
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => std.optional.Absent
+  }
+}
+
+fn sha256sum_output_line_names_path(line: String, path: std.types.NonEmptyStr) -> Bool {
+  let fields = filter(split(s: std.algebra.trim(s: line), delimiter: " "), f => f.length() > 0)
+  match get(xs: fields, index: 1) {
+    std.optional.Absent => false
+    std.optional.Present { value: named } =>
+      if starts_with(s: named, prefix: "*") {
+        (substring(s: named, start: 1, end: named.length()) as std.types.NonEmptyStr) == path
+      } else {
+        (named as std.types.NonEmptyStr) == path
+      }
+  }
+}
+
 type UbuntuSeededInstallMediaBuilt {
   build_key: std.types.NonEmptyStr
-  output_digest: std.types.NonEmptyStr
+  output_digest: MeasuredImageDigest
   image_name: std.types.NonEmptyStr
 }
 
@@ -219,11 +248,11 @@ fn ubuntu_seeded_install_media_name_digest_prefix(image_stem: std.types.NonEmpty
   }
 }
 
-fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: std.types.NonEmptyStr) -> UbuntuSeededInstallMediaBuilt {
+fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: MeasuredImageDigest) -> UbuntuSeededInstallMediaBuilt {
   UbuntuSeededInstallMediaBuilt {
     build_key: seeded_install_media_build_key(input: input),
     output_digest: output_digest,
-    image_name: ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: output_digest),
+    image_name: ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: output_digest.hex),
   }
 }
 
