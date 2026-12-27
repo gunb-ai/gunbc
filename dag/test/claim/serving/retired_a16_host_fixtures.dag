@@ -1,0 +1,149 @@
+module test.claim.serving.retired_a16_host_fixtures
+
+
+fn fx_a16_device(bus: String) -> gunbc.serving.serving_layout.ServingDevice {
+  gunbc.serving.serving_layout.ServingDevice {
+    device: ("a16-" + bus) as std.types.NonEmptyStr,
+    board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_catalog"),
+    vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15356)), provenance: "nvidia-smi memory.total 15356 MiB, every A16 GPU on h11-a16, read 2026-10-30" as std.types.NonEmptyStr },
+  }
+}
+
+data fx_a16_buses: std.types.List<String> = ["85", "87", "88", "c8"]
+
+data fx_a16_expert_artifact: gunbc.serving.serving_layout.ServingSharedArtifact = gunbc.serving.serving_layout.ServingSharedArtifact {
+  name: "Qwen3.8-Flash-Next IQ3_S routed-expert GGUF part 1" as std.types.NonEmptyStr,
+  bytes: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.shared_resident,
+  owner: "strata-expert-lock.service (mlock, one page-cache copy mapped by every engine)" as std.types.NonEmptyStr,
+  device: std.optional.Absent,
+  host_ram: std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung {
+    holds: gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: "strata-expert-lock.service mlocks the file; engines start After= it, so no engine pays for it and nothing can reclaim it" as std.types.NonEmptyStr },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.shared_resident, provenance: "the lock service's resident copy as the host charges it (host_6ce85c_serving_memory_observed.shared_resident)" as std.types.NonEmptyStr },
+    realizes: "one page-cache copy, mlocked, mapped by every engine on the host; the GGUF shard on the drive is its source, so an expert miss is a re-read, never a loss -- the drive is where the bytes come FROM, not a rung charged to anyone (review 92384)" as std.types.NonEmptyStr,
+  } },
+  disk: std.optional.Absent,
+}
+
+data fx_a16_grant: gunbc.serving.serving_layout.ServingResourceGrant = gunbc.serving.serving_layout.ServingResourceGrant {
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  usable_ram: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.usable_ram,
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)), reason: "h11 host overhead: a 6 GiB allowance for the OS, sshd and the server.py front ends until a reading with every engine stopped replaces it" as std.types.NonEmptyStr },
+  shared: [fx_a16_expert_artifact],
+  swap_bound: gunbc.serving.serving_host_memory.serving_engine_swap_bound,
+  charging: ["shared expert pages are charged to strata-expert-lock, not the engines: 47,784 MiB of the 51.05 GiB file read unevictable in its cgroup on 2026-10-30T19:20Z, and engines start After= it from that date; the remaining ~3.3 GiB's charge is unread" as std.types.NonEmptyStr],
+  devices: map(fx_a16_buses, b => fx_a16_device(bus: b)),
+}
+
+data fx_a16_groups: std.types.List<gunbc.serving.serving_layout.ServingDeviceGroup> = map(fx_a16_buses, b => gunbc.serving.serving_layout.ServingDeviceGroup {
+  name: concat("h11-strata@", b) as std.types.NonEmptyStr,
+  devices: [concat("a16-", b) as std.types.NonEmptyStr],
+})
+
+data fx_a16_backend: gunbc.serving.serving_layout.ServingBackendProfile = gunbc.serving.serving_layout.ServingBackendProfile {
+  backend: "strata 0.1.48 (44df8fd5) qwen3.8-flash-next-iq3_s" as std.types.NonEmptyStr,
+  device_fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 6609)), provenance: "h11-a16 nvidia-smi memory.used 14544 MiB less the engine's expert_cache_mib 7935, 2026-10-30" as std.types.NonEmptyStr },
+  device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 2)), reason: "least expert cache the engine is run with: a 2 GiB assumption until a run below it is read" as std.types.NonEmptyStr },
+  replica_base_ram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 5747)), provenance: "h11-strata@c7 memory.current 5747 MiB (anon 3405 + shmem 2224), loaded, idle for the whole window, nothing parked, read every 15 s 2026-10-31T20:05-21:06Z by ~/runs/cm-anon-sampler.sh on h11" as std.types.NonEmptyStr },
+  active_slots: 1,
+  active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 3328)), reason: "the LIVE conversation stays in host RAM after its turn: measured +2308 MiB anon on h11-strata@85 at 166,510 tokens (3289 -> 5597 MiB), +1608 MiB on c5 at 98,710 and +1033 MiB on 88 at 97,840, i.e. 10.8-17 KiB per token (sampler 2026-10-31T20:05-21:06Z). Extrapolated to the 229,376-token ceiling at the measured 14.2 KiB/token: 3328 MiB. An extrapolation, not a reading at the ceiling (the previous 512 MiB figure was 4-6x low)" as std.types.NonEmptyStr },
+  retention: gunbc.serving.serving_layout.RetainedInHostRam { cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost },
+  park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)), provenance: "h11-strata@c7 engine log: skip parking (physical RAM admission; need 1250 MiB plus 512 MiB floor, 1262 MiB available, source cgroup), 2026-10-30" as std.types.NonEmptyStr },
+  max_devices_with_retention: 1,
+  max_context: std.measure.token_count(count: 229376),
+}
+
+data fx_a16_layout: gunbc.serving.serving_layout.ServingLayoutResult = gunbc.serving.serving_layout.serving_layout_with_qualification(
+  result: gunbc.serving.serving_layout.serving_layout_derive(g: fx_a16_grant, groups: fx_a16_groups, b: fx_a16_backend, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement),
+  q: gunbc.serving.serving_layout.ServingLiveUnqualified { obligation: "h11 has not run this configuration: apply it, read each engine's memory.peak through real turns at the ceiling, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
+)
+
+fn fx_a16_replica(bus: String) -> gunbc.serving.serving_replica_profile.ServingReplicaProfile {
+  let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
+  let card = filter(fx_a16_grant.devices, d => d.device == ("a16-" + bus))
+  gunbc.serving.serving_replica_profile.ServingReplicaProfile {
+    id: ("h11-strata-" + bus) as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    engine_kind: gunbc.serving.serving_replica_profile.StrataEngine,
+    gpu_kv_pool: gunbc.serving.serving_replica_profile.strata_gpu_kv_pool(),
+    model: gunbc.serving.serving_replica_profile.StrataModel {
+      artifact: gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact,
+      artifact_standing: gunbc.serving.serving_replica_profile.borrowed(o: "BORROWED: h11 runs the same IQ3_S shards as srv3 and the digest was read THERE; read h11's own artifact digests before quoting its model as verified"),
+      flags: std.optional.Absent,
+      flags_standing: std.optional.Present { value: gunbc.serving.serving_replica_profile.borrowed(o: "h11's launched flags (experts mlocked in RAM, one slot) are described in its serving_host_memory rows; read the live units' ExecStart before quoting flags") },
+    },
+    gpu: map(card, d => gunbc.serving.serving_replica_profile.card_of(d: d, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)),
+    parallelism: gunbc.serving.serving_replica_profile.ReplicaOnOneDevice,
+    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+    figures: gunbc.serving.serving_replica_profile.FiguresOnRow {
+      context: std.measure.token_count(count: 100000),
+      throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 12), at_concurrency: 1, standing: gunbc.serving.serving_replica_profile.borrowed(o: "router_dev_policy note: one 16 GB A16 engine serves ~10-13 warm tok/s at 200k; read an h11 engine log at 100k") },
+      cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 210) },
+      cold_prefill_standing: gunbc.serving.serving_replica_profile.borrowed(o: "router_dev_policy note: a moved Strata session re-reads 50-115k tokens in 4-9 min on an A16"),
+    },
+    warm_ladder: [gunbc.serving.serving_capacity_anchor.engine_warm_swap(e: engine, cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost, restore: std.measure.millisecond(count: 300), standing: gunbc.serving.serving_replica_profile.borrowed(o: "borrowed from srv3's Strata restore times; read an h11 engine log"))],
+    grant: match engine.conversation_slots {
+      std.optional.Absent => gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "h11's engine row for this bus has not been read its conversation_slots; read the live unit before quoting its grant" as std.types.NonEmptyStr }
+      std.optional.Present { value: n } => gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: n }
+    },
+    engine_memory: std.optional.Present { value: engine },
+    expert_artifact: std.optional.Present { value: fx_a16_expert_artifact },
+    monthly_cost: std.optional.Absent,
+    monthly_cost_standing: std.optional.Absent,
+  }
+}
+
+data fx_a16_replicas: std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile> = map(fx_a16_buses, b => fx_a16_replica(bus: b))
+
+data fx_a16_pass_population_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the four concurrent agents come from the serving pass whose printed counters the operator's report of 2026-11-21 relayed from this host; no launch record in either repository produced that pass, so the counters are the relay's and not an instrument's -- read the live units' ExecStart and the engine's own counters before quoting this as a read (gunbc.serving.serving_replica_profile::srv_strata_profile_unread)" as std.types.NonEmptyStr,
+}
+
+data fx_a16_pass_ratio_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the same relay: that pass reported three hits against fifty misses, and the interval those counters cover is not stated. A lifetime ratio is refused for the same reason extdeps.vllm.metrics::prefix_cache_verdict refuses one -- read the engine's own prefix counters over a named interval before quoting this as a rate" as std.types.NonEmptyStr,
+}
+
+data fx_a16_pass_concurrent_agents: gunbc.serving.serving_replica_configuration.ConcurrentAgentPopulation = gunbc.serving.serving_replica_configuration.PopulationObserved { admitted_sessions: 4, standing: fx_a16_pass_population_standing }
+
+data fx_a16_pass_prefix_cache_ratio: gunbc.serving.serving_replica_configuration.PrefixCachePassRatio = gunbc.serving.serving_replica_configuration.prefix_cache_pass_ratio(
+  hits: 3,
+  misses: 50,
+  pass_label: "the 2026-11-21 serving pass on this host, whose printed counters the operator's report relayed" as std.types.NonEmptyStr,
+  empty_column_obligation: gunbc.serving.serving_replica_configuration.ratio_unread_obligation,
+  standing: fx_a16_pass_ratio_standing,
+)
+
+data fx_a16_two_engine_population_unread: std.types.NonEmptyStr = "no pass has ever served h11 on two engines; the only concurrent-agent count this host has is the 2026-11-21 four-engine pass's (fx_a16_pass_concurrent_agents), which is that configuration's observation and not this one's -- serve this configuration and read its concurrent agents before quoting a number for it" as std.types.NonEmptyStr
+
+data fx_a16_two_engine_ratio_unread: std.types.NonEmptyStr = "no pass has reported prefix-cache hits and misses for a two-engine run on this host; the only counters ever relayed here are the four-engine pass's (fx_a16_pass_prefix_cache_ratio), and a ratio measured while four engines ran says nothing about a configuration that has never run -- run it and read the engine's prefix counters over a named interval" as std.types.NonEmptyStr
+
+data fx_a16_four_engines: gunbc.serving.serving_replica_configuration.ReplicaConfiguration = gunbc.serving.serving_replica_configuration.ReplicaConfiguration {
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  id: "h11-four-engines-locked" as std.types.NonEmptyStr,
+  label: "four A16 engines, experts mlocked in RAM" as std.types.NonEmptyStr,
+  description: "What this host ran until its A16 cards were removed: one engine per in-service A16 bus, every conversation in the engine's RAM cache, experts pinned by the lock service" as std.types.NonEmptyStr,
+  replicas: fx_a16_replicas,
+  replica_count: fx_a16_replicas.length(),
+  warm_ladder: fx_a16_replica(bus: "85").warm_ladder,
+  expert_artifact: std.optional.Present { value: fx_a16_expert_artifact },
+  engine_memory: fx_a16_replica(bus: "85").engine_memory,
+  figures: fx_a16_replica(bus: "85").figures,
+  concurrent_agents: fx_a16_pass_concurrent_agents,
+  prefix_cache_ratio: fx_a16_pass_prefix_cache_ratio,
+  provenance: "composed from this fixture's own rows: its replica rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as std.types.NonEmptyStr,
+}
+
+data fx_a16_two_engines: gunbc.serving.serving_replica_configuration.ReplicaConfiguration = gunbc.serving.serving_replica_configuration.ReplicaConfiguration {
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  id: "h11-two-engines-locked" as std.types.NonEmptyStr,
+  label: "two A16 engines, experts mlocked in RAM" as std.types.NonEmptyStr,
+  description: "Half the engines on the same host: the mlocked expert copy is charged once either way, while each engine adds its own cache and base -- fewer conversations, less RAM" as std.types.NonEmptyStr,
+  replicas: std.algebra.take_prefix(xs: fx_a16_replicas, n: 2),
+  replica_count: 2,
+  warm_ladder: fx_a16_replica(bus: "85").warm_ladder,
+  expert_artifact: std.optional.Present { value: fx_a16_expert_artifact },
+  engine_memory: fx_a16_replica(bus: "85").engine_memory,
+  figures: fx_a16_replica(bus: "85").figures,
+  concurrent_agents: gunbc.serving.serving_replica_configuration.PopulationUnread { obligation: fx_a16_two_engine_population_unread },
+  prefix_cache_ratio: gunbc.serving.serving_replica_configuration.RatioUnread { obligation: fx_a16_two_engine_ratio_unread },
+  provenance: "never served on two engines; composed from h11's own engine rows with half of them running" as std.types.NonEmptyStr,
+}

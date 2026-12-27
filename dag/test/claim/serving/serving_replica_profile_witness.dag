@@ -5,16 +5,18 @@ fn every<T>(xs: std.types.List<T>, predicate: fn(T) -> Bool) -> Bool {
   fold(xs, init: true, f: (acc, x) => acc && predicate(x))
 }
 
-test fn roster_is_the_live_fleet() -> Bool {
-  gunbc.serving.serving_replica_profile.serving_replica_roster.length() == 10
+fn roster_rows_on(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile> {
+  filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: host))
 }
 
-test fn roster_hosts_are_the_four_operating_hosts() -> Bool {
-  let srv1_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
-  let srv3_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
-  let srv4_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
-  let h11_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c))
-  srv1_rows.length() == 2 && srv3_rows.length() == 2 && srv4_rows.length() == 2 && h11_rows.length() == 4
+test fn roster_rows_are_the_srv1_pair_and_one_per_srv3_and_srv4_card() -> Bool {
+  let srv1 = roster_rows_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let srv3 = roster_rows_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let srv4 = roster_rows_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  srv1.length() == 2
+    && srv3.length() == gunbc.serving.serving_layout.srv3_card_rows.length()
+    && srv4.length() == gunbc.serving.serving_layout.srv4_card_rows.length()
+    && gunbc.serving.serving_replica_profile.serving_replica_roster.length() == srv1.length() + srv3.length() + srv4.length()
 }
 
 fn one_replica_per_card(rows: std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile>) -> Bool {
@@ -28,15 +30,11 @@ test fn srv3_and_srv4_run_one_replica_per_card() -> Bool {
   one_replica_per_card(rows: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profiles) && one_replica_per_card(rows: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profiles)
 }
 
-test fn srv1_replicas_and_h11_run_one_device_each() -> Bool {
-  match gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.parallelism {
-    gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => match gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.parallelism {
-      gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => all(filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)),
-        r => match r.parallelism { gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => true gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: _ } => false })
-      gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: _ } => false
-    }
+test fn srv1_replicas_run_one_device_each() -> Bool {
+  all([gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile], r => match r.parallelism {
+    gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => true
     gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: _ } => false
-  }
+  })
 }
 
 test fn srv1_pair_cards_differ_in_board() -> Bool {
@@ -71,7 +69,7 @@ test fn srv1_replica_throughput_resolves_from_the_pair_reading() -> Bool {
 test fn restart_durability_reads_the_ladder_per_host() -> Bool {
   gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile)
     && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0))
-    && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: "85"))
+    && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: test.claim.serving.retired_a16_host_fixtures.fx_a16_replica(bus: "85"))
 }
 
 test fn warm_mechanisms_come_off_the_rungs() -> Bool {
@@ -143,8 +141,8 @@ test fn srv1_disk_tier_did_not_move_when_l1_joined() -> Bool {
   }
 }
 
-test fn h11_experts_are_pinned_in_host_ram() -> Bool {
-  let rungs = gunbc.serving.serving_replica_profile.replica_expert_rungs(p: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: "87"))
+test fn a16_experts_are_pinned_in_host_ram() -> Bool {
+  let rungs = gunbc.serving.serving_replica_profile.replica_expert_rungs(p: test.claim.serving.retired_a16_host_fixtures.fx_a16_replica(bus: "87"))
   rungs.length() == 1
     && match rungs.first() {
       std.optional.Present { value: rung } => match rung {
@@ -234,8 +232,8 @@ test fn srv3_ram_refuses_with_an_obligation() -> Bool {
   match p.ram { std.optional.Absent => p.obligations.length() > 0 std.optional.Present { value: _ } => false }
 }
 
-test fn h11_ram_refuses_with_an_obligation() -> Bool {
-  let p = gunbc.serving.serving_replica_profile.replica_host_charges(p: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: "87"))
+test fn a16_ram_refuses_with_an_obligation() -> Bool {
+  let p = gunbc.serving.serving_replica_profile.replica_host_charges(p: test.claim.serving.retired_a16_host_fixtures.fx_a16_replica(bus: "87"))
   match p.ram { std.optional.Absent => p.obligations.length() > 0 std.optional.Present { value: _ } => false }
 }
 

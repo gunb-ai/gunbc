@@ -193,16 +193,23 @@ test fn the_two_way_operating_point_derives_two_slots() -> Bool {
   launch_slots(launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: srv3_variant_read_at(concurrency: 2, aggregate: 26), layout: srv3_layout_granting(2), group: srv3_fixture_group())) == 2
 }
 
+fn srv3_shape(n: gunbc.serving.router_dev_policy.RouterDevReplicaNaming, layout: gunbc.serving.serving_layout.ServingLayoutResult) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape? {
+  match n.anchor {
+    gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } => std.optional.Present { value: gunbc.serving.router_dev_policy.router_dev_replica_shape(names: gunbc.serving.strata_names.srv3_strata_names, n: n, profile: p, layout: layout) }
+    gunbc.serving.router_dev_policy.AnchorSetByOperator { turns: _, conversations: _, read_obligation: _ } => std.optional.Absent
+  }
+}
+
 test fn a_reduced_grant_caps_the_router_and_the_engine_at_one() -> Bool {
   let layout = srv3_layout_granting(1)
   match first(gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
     std.optional.Present { value: n } =>
-      (match gunbc.serving.router_dev_policy.router_dev_replica_shape(n: n, layout: layout) {
-        gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } => t == 1
+      (match srv3_shape(n: n, layout: layout) {
+        std.optional.Present { value: gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } } => t == 1
         _ => false
       })
-      && launch_slots(launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: fx_strata_profile(), layout: layout, group: n.group)) == 1
-      && match launch_flags(launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: fx_strata_profile(), layout: layout, group: n.group)) {
+      && launch_slots(launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: fx_strata_profile(), layout: layout, group: gunbc.serving.router_dev_policy.router_dev_row_group(names: gunbc.serving.strata_names.srv3_strata_names, n: n))) == 1
+      && match launch_flags(launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: fx_strata_profile(), layout: layout, group: gunbc.serving.router_dev_policy.router_dev_row_group(names: gunbc.serving.strata_names.srv3_strata_names, n: n))) {
         std.optional.Present { value: f } => flag_value(words: extdeps.strata.serve_flags.strata_serve_flag_words(flags: f), flag: "--parallel") == "1"
         std.optional.Absent => false
       }
@@ -214,11 +221,11 @@ test fn a_refused_grant_refuses_both_the_router_row_and_the_engine_launch() -> B
   let layout = srv3_layout_without_the_group()
   match first(gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
     std.optional.Present { value: n } =>
-      (match gunbc.serving.router_dev_policy.router_dev_replica_shape(n: n, layout: layout) {
-        gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: gunbc.serving.serving_capacity_anchor.ShapeGrantRefused { detail: _ } } => true
+      (match srv3_shape(n: n, layout: layout) {
+        std.optional.Present { value: gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: gunbc.serving.serving_capacity_anchor.ShapeGrantRefused { detail: _ } } } => true
         _ => false
       })
-      && match gunbc.serving.serving_replica_profile.replica_engine_launch(p: fx_strata_profile(), layout: layout, group: n.group) {
+      && match gunbc.serving.serving_replica_profile.replica_engine_launch(p: fx_strata_profile(), layout: layout, group: gunbc.serving.router_dev_policy.router_dev_row_group(names: gunbc.serving.strata_names.srv3_strata_names, n: n)) {
         gunbc.serving.serving_replica_profile.EngineLaunchRefused { deployment: _, reason: gunbc.serving.serving_replica_profile.LaunchShapeRefused { reason: gunbc.serving.serving_capacity_anchor.ShapeGrantRefused { detail: _ } } } => true
         _ => false
       }
@@ -229,21 +236,21 @@ test fn a_refused_grant_refuses_both_the_router_row_and_the_engine_launch() -> B
 test fn a_binding_gpu_kv_pool_floors_both_ends_to_the_pool() -> Bool {
   let layout = srv3_layout_granting(2)
   let n = gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
-    group: srv3_fixture_group() as String, name: "srv3-strata", model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps,
+    card: gunbc.serving.serving_layout.srv3_card_0.card, bus: gunbc.serving.serving_layout.srv3_card_0.bus, model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps,
     port: 18443, tls_name: std.optional.Absent,
     anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: fx_strata_profile_binding_kv_pool() }, retiring: [],
   }
   launch_slots(launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: fx_strata_profile_binding_kv_pool(), layout: layout, group: srv3_fixture_group())) == 1
-    && match gunbc.serving.router_dev_policy.router_dev_replica_shape(n: n, layout: layout) {
-         gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, turns_bound: gunbc.serving.serving_capacity_anchor.TurnsByGpuKvPool { pool_tokens: _ }, cold_reread: _, standings: _ } => t == 1
-         gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: t, held: _, turns_bound: gunbc.serving.serving_capacity_anchor.TurnsByGpuKvPool { pool_tokens: _ }, cold_reread: _ } => t == 1
+    && match srv3_shape(n: n, layout: layout) {
+         std.optional.Present { value: gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, turns_bound: gunbc.serving.serving_capacity_anchor.TurnsByGpuKvPool { pool_tokens: _ }, cold_reread: _, standings: _ } } => t == 1
+         std.optional.Present { value: gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: t, held: _, turns_bound: gunbc.serving.serving_capacity_anchor.TurnsByGpuKvPool { pool_tokens: _ }, cold_reread: _ } } => t == 1
          _ => false
        }
 }
 
 test fn the_controls_join_on_the_group_the_router_row_names() -> Bool {
   match first(gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
-    std.optional.Present { value: n } => (n.group as String) == (srv3_fixture_group() as String) && n.name == (gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0).id as String)
+    std.optional.Present { value: n } => (gunbc.serving.router_dev_policy.router_dev_row_group(names: gunbc.serving.strata_names.srv3_strata_names, n: n) as String) == (srv3_fixture_group() as String) && gunbc.serving.router_dev_policy.router_dev_row_name(names: gunbc.serving.strata_names.srv3_strata_names, n: n) == (gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0).id as String)
     std.optional.Absent => false
   }
 }

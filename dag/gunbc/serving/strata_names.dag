@@ -22,6 +22,13 @@ fn strata_names(machine: gunbc.hostname_allocation.HostnameAllocation) -> Strata
 data srv3_strata_names: StrataNames = strata_names(machine: gunbc.hostname_allocation.fleet_machine_srv3)
 data srv4_strata_names: StrataNames = strata_names(machine: gunbc.hostname_allocation.fleet_machine_srv4)
 
+fn strata_names_of_host(host: product.host_identity.HostIdentity) -> StrataNames? {
+  match filter(gunbc.hostname_allocation.fleet_machine_registry, m => product.host_identity.host_identity_eq(a: m.fleet_slot, b: host)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: m } => std.optional.Present { value: strata_names(machine: m) }
+  }
+}
+
 fn strata_card_group(names: StrataNames, bus: String) -> std.types.NonEmptyStr {
   concat(names.deployment as String, "@", bus) as std.types.NonEmptyStr
 }

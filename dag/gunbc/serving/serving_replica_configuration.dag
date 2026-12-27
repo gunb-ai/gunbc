@@ -47,28 +47,6 @@ data population_unread_obligation: std.types.NonEmptyStr = "no pass on this host
 
 data ratio_unread_obligation: std.types.NonEmptyStr = "no serving pass on this host has reported prefix-cache hits and misses over a named interval; the ratio is the measurement that says whether the cache was adequate at all, and its absence is a read obligation rather than a fine" as std.types.NonEmptyStr
 
-data h11_pass_population_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "the four concurrent agents come from the serving pass whose printed counters the operator's report of 2026-11-21 relayed from this host; no launch record in either repository produced that pass, so the counters are the relay's and not an instrument's -- read the live units' ExecStart and the engine's own counters before quoting this as a read (gunbc.serving.serving_replica_profile::srv_strata_profile_unread)" as std.types.NonEmptyStr,
-}
-
-data h11_pass_ratio_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "the same relay: that pass reported three hits against fifty misses, and the interval those counters cover is not stated. A lifetime ratio is refused for the same reason extdeps.vllm.metrics::prefix_cache_verdict refuses one -- read the engine's own prefix counters over a named interval before quoting this as a rate" as std.types.NonEmptyStr,
-}
-
-data h11_pass_concurrent_agents: ConcurrentAgentPopulation = PopulationObserved { admitted_sessions: 4, standing: h11_pass_population_standing }
-
-data h11_pass_prefix_cache_ratio: PrefixCachePassRatio = prefix_cache_pass_ratio(
-  hits: 3,
-  misses: 50,
-  pass_label: "the 2026-11-21 serving pass on this host, whose printed counters the operator's report relayed" as std.types.NonEmptyStr,
-  empty_column_obligation: ratio_unread_obligation,
-  standing: h11_pass_ratio_standing,
-)
-
-data h11_two_engine_population_unread_obligation: std.types.NonEmptyStr = "no pass has ever served h11 on two engines; the only concurrent-agent count this host has is the 2026-11-21 four-engine pass's (h11_pass_concurrent_agents), which is that configuration's observation and not this one's -- serve this configuration and read its concurrent agents before quoting a number for it" as std.types.NonEmptyStr
-
-data h11_two_engine_ratio_unread_obligation: std.types.NonEmptyStr = "no pass has reported prefix-cache hits and misses for a two-engine run on this host; the only counters ever relayed here are the four-engine pass's (h11_pass_prefix_cache_ratio), and a ratio measured while four engines ran says nothing about a configuration that has never run -- run it and read the engine's prefix counters over a named interval" as std.types.NonEmptyStr
-
 fn warm_rungs_without_disk(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap> {
   filter(ladder, r => rung_is_host_ram(rung: r))
 }
@@ -167,46 +145,12 @@ data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(
 
 data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "srv4-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv4_qwen4_card_figures)
 
-data h11_four_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
-  id: "h11-four-engines-locked" as std.types.NonEmptyStr,
-  label: "four A16 engines, experts mlocked in RAM" as std.types.NonEmptyStr,
-  description: "What h11 runs today: one engine per in-service A16 bus, every conversation in the engine's RAM cache, experts pinned by the lock service" as std.types.NonEmptyStr,
-  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c),
-  replica_count: host_6ce85c_a16_bus_count(),
-  warm_ladder: h11_engine_ladder(),
-  expert_artifact: std.optional.Present { value: gunbc.serving.serving_layout.host_6ce85c_routed_expert_artifact },
-  engine_memory: h11_engine_memory(),
-  figures: h11_engine_figures(),
-  concurrent_agents: h11_pass_concurrent_agents,
-  prefix_cache_ratio: h11_pass_prefix_cache_ratio,
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as std.types.NonEmptyStr,
-}
-
-data h11_two_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
-  id: "h11-two-engines-locked" as std.types.NonEmptyStr,
-  label: "two A16 engines, experts mlocked in RAM" as std.types.NonEmptyStr,
-  description: "Half the engines on the same host: the mlocked expert copy is charged once either way, while each engine adds its own cache and base -- fewer conversations, less RAM" as std.types.NonEmptyStr,
-  replicas: std.algebra.take_prefix(xs: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), n: 2),
-  replica_count: 2,
-  warm_ladder: h11_engine_ladder(),
-  expert_artifact: std.optional.Present { value: gunbc.serving.serving_layout.host_6ce85c_routed_expert_artifact },
-  engine_memory: h11_engine_memory(),
-  figures: h11_engine_figures(),
-  concurrent_agents: PopulationUnread { obligation: h11_two_engine_population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: h11_two_engine_ratio_unread_obligation },
-  provenance: "never served on two engines; composed from h11's own engine rows with half of them running" as std.types.NonEmptyStr,
-}
-
 data replica_configuration_field: std.types.List<ReplicaConfiguration> = [
   srv1_pair_l1_l2_configuration,
   srv1_pair_l1_only_configuration,
   srv1_tp2_l1_l2_configuration,
   srv3_per_card_configuration,
   srv4_per_card_configuration,
-  h11_four_engines_configuration,
-  h11_two_engines_configuration,
 ]
 
 fn host_configurations(host: product.host_identity.HostIdentity) -> std.types.List<ReplicaConfiguration> {
@@ -381,37 +325,6 @@ fn prefix_cache_ratio_permille(ratio: PrefixCachePassRatio) -> std.optional.Opti
     RatioEmptyOnPass { pass: _, obligation: _ } => std.optional.Absent
     RatioObserved { counts: counts, standing: _ } =>
       std.optional.Present { value: std.measure.permille(count: counts.hits * 1000 / std.measure.positive_measure_count_nat(count: counts.total)) }
-  }
-}
-
-fn h11_engines() -> std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile> {
-  gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-}
-
-fn host_6ce85c_a16_bus_count() -> std.nat.Nat {
-  h11_engines().length()
-}
-
-fn h11_engine_ladder() -> std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap> {
-  match h11_engines().first() {
-    std.optional.Absent => [] as std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>,
-    std.optional.Present { value: row } => row.warm_ladder,
-  }
-}
-
-fn h11_engine_memory() -> std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory> {
-  match h11_engines().first() {
-    std.optional.Absent => std.optional.Absent,
-    std.optional.Present { value: row } => row.engine_memory,
-  }
-}
-
-fn h11_engine_figures() -> gunbc.serving.serving_replica_profile.ReplicaFigures {
-  match h11_engines().first() {
-    std.optional.Absent => gunbc.serving.serving_replica_profile.FiguresUnmeasured {
-      obligation: "h11 has no in-service engine row, so nothing can be quoted for it" as std.types.NonEmptyStr,
-    },
-    std.optional.Present { value: row } => row.figures,
   }
 }
 

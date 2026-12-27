@@ -29,8 +29,7 @@ test fn every_live_upstream_row_is_accounted_for() -> Bool {
 
 test fn the_rows_no_render_produces_each_name_an_owner() -> Bool {
   let unrendered = gunbc.serving.router_dev_policy.live_rows_no_render_produces()
-  unrendered.length() == 6
-    && unrendered.any(r => (r.name as String) == (gunbc.serving.strata_names.srv3_strata_names.deployment as String))
+  unrendered.any(r => (r.name as String) == (gunbc.serving.strata_names.srv3_strata_names.deployment as String))
     && unrendered.any(r => (r.name as String) == (gunbc.serving.strata_names.srv4_strata_names.deployment as String))
     && unrendered.all(r => match r.standing {
       gunbc.serving.router_dev_policy.RowNoRenderProduces { why: w, owner: o } => (w as String) != "" && (o as String) != ""
@@ -43,9 +42,23 @@ test fn every_diverging_live_row_agrees_with_what_the_render_produces() -> Bool 
   gunbc.serving.router_dev_policy.every_diverging_live_row_agrees_with_the_projection()
 }
 
-test fn the_render_produces_rows_that_are_not_live_and_removals_are_a_separate_account() -> Bool {
-  gunbc.serving.router_dev_policy.srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25.length() == 8
-    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.length() == 1
+fn rendered_names() -> std.types.List<std.types.NonEmptyStr> {
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => []
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => map(rs, u => u.name as std.types.NonEmptyStr)
+  }
+}
+
+test fn every_rendered_row_is_either_live_or_listed_as_not_live() -> Bool {
+  let rendered = rendered_names()
+  let not_live = gunbc.serving.router_dev_policy.srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25
+  rendered.length() > 0
+    && rendered.all(n => live_row_is(name: n) != rendered_row_is_not_live(name: n))
+    && not_live.all(n => rendered.any(r => (r as String) == (n as String)))
+}
+
+test fn removals_are_a_separate_account() -> Bool {
+  gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.length() == 1
     && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.all(r =>
       !live_row_is(name: r.name) && !rendered_row_is_not_live(name: r.name))
 }
