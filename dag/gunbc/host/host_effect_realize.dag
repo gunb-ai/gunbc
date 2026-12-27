@@ -3205,7 +3205,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
         grounding: std.realization_reconcile.Grounds {
           evidence: gunbc.host.host_effect.ConvergePlanApplied {
             exit_code: 0,
-            stdout: concat("install-media-remaster: already published at ", p as String, " sha256 ", b.output_digest as String),
+            stdout: concat("install-media-remaster: already published at ", p as String, " sha256 ", b.output_digest.hex as String),
           }
         }
       )
@@ -3213,7 +3213,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
       if !gunbc.host_command_binding.scratch_removed(o: w) || match residue { Absent => false Present { value: _ } => true } {
         std.realization_reconcile.NotConverged {
           reason: concat(
-            "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest as String,
+            "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String,
             " but residue remains: ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
             match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
           ),
@@ -3226,7 +3226,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
           grounding: std.realization_reconcile.Grounds {
             evidence: gunbc.host.host_effect.ConvergePlanApplied {
               exit_code: 0,
-              stdout: concat("install-media-remaster: built and published at ", p as String, " sha256 ", b.output_digest as String),
+              stdout: concat("install-media-remaster: built and published at ", p as String, " sha256 ", b.output_digest.hex as String),
             }
           }
         )
@@ -3234,7 +3234,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: b, path: p, work: w, staging_residue: residue, record: rec } =>
       std.realization_reconcile.NotConverged {
         reason: concat(
-          "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest as String,
+          "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String,
           " but its derivation record ", gunbc.host_command_binding.host_file_write_text(w: rec), "; ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
           match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
         ),
@@ -4230,7 +4230,7 @@ fn live_deploy_apply_prepared_on_host(
   intent: gunbc.host.host_effect.HostEffectIntent,
   access: gunbc.ci.ci_deploy_access.DeployAccess,
 ) -> DeployApplyPrepared {
-  let source_root = git.Inspect.Toplevel().path as String
+  let source_root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
   let selected = deploy_apply_selected_plan(
     spec: spec,
     approval: approval,
@@ -6498,7 +6498,7 @@ fn realize_approval_broker_dark_install_on_host(
     spec: spec,
     revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision }),
     principal: access.principal,
-    source_root: git.Inspect.Toplevel().path as String,
+    source_root: extdeps.git.inspect.git.Inspect.Toplevel().path as String,
     transport: transport,
   ) {
     DarkInstallRefused { step: s, reason: r } =>
@@ -9346,7 +9346,7 @@ fn microvm_controller_run_receipt(
 }
 
 fn microvm_controller_source_root() -> String {
-  git.Inspect.Toplevel().path as String
+  extdeps.git.inspect.git.Inspect.Toplevel().path as String
 }
 
 fn realize_microvm_controller_install_on_host(
