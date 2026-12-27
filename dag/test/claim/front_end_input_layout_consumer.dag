@@ -63,7 +63,7 @@ test fn the_layout_consumer_reads_headers_from_view_bytes_holds() -> Bool {
       v2.cli.layout_verbs.LayoutGathered { view: view, headers: headers } =>
         std.algebra.length(xs: headers) == 2
           && all_declared_as(headers: std.algebra.list_reverse(xs: headers), names: fixture_sample)
-          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 2
+          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 1
           && v2.cli.shared_input_view.shared_input_retained_files(view: view) == 0
           && v2.cli.shared_input_view.shared_input_retained_lexes(view: view) == 0
       v2.cli.layout_verbs.LayoutHeadersRefused { cause: _ } => false
@@ -71,7 +71,7 @@ test fn the_layout_consumer_reads_headers_from_view_bytes_holds() -> Bool {
   })
 }
 
-test fn the_layout_consumer_counts_a_reread_after_release_never_hides_it_holds() -> Bool {
+test fn the_layout_consumer_second_pass_reads_again_and_gives_the_same_header_holds() -> Bool {
   with_env(fn(env) {
     match std.algebra.list_head(xs: std.algebra.list_reverse(xs: sample_files())) {
       std.optional.Absent => false
@@ -84,7 +84,7 @@ test fn the_layout_consumer_counts_a_reread_after_release_never_hides_it_holds()
                 std.algebra.length(xs: first_headers) == 1
                   && all_declared_as(headers: std.algebra.list_reverse(xs: second_headers), names: fixture_single_name)
                   && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: first_pass, allowed: ["read"]) == 1
-                  && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second_pass, allowed: ["read"]) == 2
+                  && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second_pass, allowed: ["read"]) == 1
                   && v2.cli.shared_input_view.shared_input_retained_files(view: second_pass) == 0
             v2.cli.layout_verbs.LayoutHeadersRefused { cause: _ } => false
             }

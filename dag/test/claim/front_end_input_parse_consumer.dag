@@ -12,9 +12,13 @@ data fixture_import_name: String = "test.claim.fe_inputs_authored_import"
 
 data fixture_authored_import_cause: String = "authored_import_forbidden"
 
-data fixture_supplied_refusal_site: String = "3:21"
+data fixture_supplied_refusal_site: String = "3:15"
+
+data fixture_supplied_refusal_cause: String = "tokenize_lex_e4_mode_unterminated"
 
 data fixture_roster_root: String = "fixtures/front_end_inputs"
+
+data fixture_specimen_root: String = "fixtures/front_end_inputs/specimens"
 
 data fixture_fe_row_alpha: String = "gunbc.rung_drop.fe_alpha_row"
 
@@ -82,7 +86,7 @@ test fn parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds() -> 
   })
 }
 
-test fn parse_consumer_second_walk_of_the_same_name_is_counted_and_equal_holds() -> Bool {
+test fn parse_consumer_second_walk_of_the_same_name_is_equal_holds() -> Bool {
   with_env(fn(env) {
     begin_tally(fn(tally) {
       let units = v2.cli.population_verbs.population_parse_units(layout: env.layout, modules: fixture_sample)
@@ -92,8 +96,8 @@ test fn parse_consumer_second_walk_of_the_same_name_is_counted_and_equal_holds()
         && second.tally.parsed == 2
         && std.algebra.length(xs: second.tally.refusals) == 0
         && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: first.view, allowed: ["read"]) == 1
-        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second.view, allowed: ["read"]) == 2
-        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second.view, allowed: ["tokenize"]) == 2
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second.view, allowed: ["read"]) == 1
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second.view, allowed: ["tokenize"]) == 1
         && v2.cli.shared_input_view.shared_input_retained_lexes(view: second.view) == 0
     })
   })
@@ -109,8 +113,8 @@ test fn the_second_unit_starts_empty_where_the_first_left_its_bytes_holds() -> B
           v2.cli.shared_input_view.SharedInputUndemanded => true
           _ => false
         }
-        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 2
-        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 2
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
     })
   })
 }
@@ -141,7 +145,7 @@ fn units_groups_equal(left: std.types.List<std.types.List<String>>, right: std.t
 
 test fn population_units_put_rows_with_their_roster_in_order_of_first_appearance_holds() -> Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
-    let modules = [fixture_fe_row_alpha, fixture_fe_guarantee_roster, fixture_fe_roster_name, fixture_fe_row_beta, fixture_fe_single_row, fixture_units_orphan_row]
+    let modules = [fixture_fe_row_alpha, fixture_fe_guarantee_roster, fixture_fe_roster_name, fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_single_row, fixture_units_orphan_row]
     let expected = [[fixture_fe_guarantee_roster, fixture_fe_single_row], [fixture_fe_roster_name, fixture_fe_row_alpha, fixture_fe_row_beta], [fixture_units_orphan_row]]
     units_groups_equal(left: v2.cli.population_verbs.population_parse_units(layout: env.layout, modules: modules), right: expected)
   })
@@ -282,14 +286,14 @@ test fn the_roster_member_carries_the_text_a_roster_renders_for_two_rows_holds()
 }
 
 test fn parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds() -> Bool {
-  with_env(fn(env) {
+  with_env_at(root: fixture_specimen_root, f: fn(env) {
     let view = v2.cli.shared_input_view.shared_input_read(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_supplied_name]), name: fixture_supplied_name)
     match v2.cli.population_verbs.population_member_verdict(view: view, name: fixture_supplied_name) {
       step =>
         let second = v2.cli.population_verbs.population_member_verdict(view: step.view, name: fixture_supplied_name)
         match step.verdict {
           v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } =>
-            cause != ""
+            cause == fixture_supplied_refusal_cause
               && match at { std.optional.Present { value: place } => place == fixture_supplied_refusal_site, std.optional.Absent => false }
               && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
               && is_refused_verdict(second.verdict)
@@ -301,7 +305,7 @@ test fn parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds() 
 }
 
 test fn the_parse_arm_refuses_an_authored_import_member_with_the_shared_cause_holds() -> Bool {
-  with_env(fn(env) {
+  with_env_at(root: fixture_specimen_root, f: fn(env) {
     let view = v2.cli.shared_input_view.shared_input_read(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_import_name]), name: fixture_import_name)
     match v2.cli.population_verbs.population_member_verdict(view: view, name: fixture_import_name) {
       step => match step.verdict {

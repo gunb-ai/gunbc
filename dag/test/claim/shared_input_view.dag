@@ -438,6 +438,33 @@ test fn after_a_scan_of_non_candidates_no_file_reads_are_retained() -> Bool {
   siv_ret_peak_files() == 0
 }
 
+data siv_fi_root: String = "fixtures/front_end_inputs"
+
+data siv_fi_roster: String = "gunbc.rung_drop.roster"
+
+data siv_fi_population: std.types.List<String> = ["gunbc.rung_drop.roster", "gunbc.rung_drop.fe_alpha_row", "gunbc.rung_drop.fe_beta_row", "gunbc.guarantee_stall.roster", "gunbc.guarantee_stall.fe_single_row"]
+
+fn siv_fi_scan(env: v2.compiler.module_acquisition.AcquisitionEnv) -> v2.cli.shared_input_view.SharedInputView {
+  std.algebra.fold_list(xs: siv_fi_population, empty: v2.cli.shared_input_view.shared_input_view_empty(env: env), cons: fn(acc, name) { v2.cli.shared_input_view.shared_input_walk_scan(view: acc, name: name, constructors: []).view })
+}
+
+fn siv_fi_scan_view() -> std.optional.Optional<v2.cli.shared_input_view.SharedInputView> {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [ (v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: siv_fi_root }) ]) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => std.optional.optional_present(value: siv_fi_scan(env: env))
+  }
+}
+
+test fn a_reference_walk_over_a_population_with_a_non_candidate_roster_retains_no_files_holds() -> Bool {
+  match siv_fi_scan_view() {
+    std.optional.Absent => false
+    std.optional.Present { value: view } =>
+      v2.cli.shared_input_view.shared_input_retained_files(view: view) == 0
+        && match v2.cli.shared_input_view.shared_input_member_of(view: view, name: siv_fi_roster) { std.optional.Absent => true, _ => false }
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read", "tokenize", "parse", "normalize"]) == v2.cli.shared_input_view.shared_input_census_tags(view: view)
+  }
+}
+
 test fn after_the_walk_the_working_set_is_bounded_to_lexed_and_load_demanded() -> Bool {
   siv_ret_member_present(name: siv_ret_home)
     && (siv_ret_member_present(name: siv_ret_plain_a) == false)

@@ -436,19 +436,7 @@ fn population_parse_unit_rows(layout: v2.compiler.source_authority.SourceStorage
 }
 
 fn population_parse_unit_grouped(layout: v2.compiler.source_authority.SourceStorageLayout, modules: std.types.List<String>) -> std.types.Map<String, std.types.List<String>> {
-  std.algebra.fold_list(xs: modules, empty: std.algebra.empty_map(), cons: fn(acc, name) { population_parse_unit_rows(layout: layout, name: name, groups: acc) })
-}
-
-fn population_parse_take_rows(rows: std.types.List<String>, assigned: std.types.Map<String, Bool>, unit: std.types.List<String>) -> std.types.List<String> {
-  match rows {
-    std.algebra.Empty => unit
-    std.algebra.Cons { head: row, tail: rest } =>
-      if std.algebra.map_contains_key(m: assigned, key: row) {
-        population_parse_take_rows(rows: rest, assigned: assigned, unit: unit)
-      } else {
-        population_parse_take_rows(rows: rest, assigned: std.algebra.map_insert(m: assigned, key: row, value: true), unit: std.algebra.Cons { head: row, tail: unit })
-      }
-  }
+  std.algebra.fold_list(xs: std.algebra.list_reverse(xs: modules), empty: std.algebra.empty_map(), cons: fn(acc, name) { population_parse_unit_rows(layout: layout, name: name, groups: acc) })
 }
 
 fn population_parse_membership(modules: std.types.List<String>) -> std.types.Map<String, Bool> {
@@ -477,7 +465,7 @@ fn population_parse_units_go(layout: v2.compiler.source_authority.SourceStorageL
               std.optional.Present { value: r } => r
               std.optional.Absent => []
             }
-            let unit = std.algebra.Cons { head: name, tail: population_parse_take_rows(rows: rows, assigned: std.algebra.map_insert(m: assigned, key: name, value: true), unit: []) }
+            let unit = std.algebra.Cons { head: name, tail: rows }
             let marked = std.algebra.fold_list(xs: unit, empty: assigned, cons: fn(m, n) { std.algebra.map_insert(m: m, key: n, value: true) })
             population_parse_units_go(layout: layout, pending: std.algebra.skip(xs: pending, n: 1), listed: listed, assigned: marked, groups: groups, acc: std.algebra.Cons { head: unit, tail: acc })
           std.optional.Absent =>
@@ -492,7 +480,20 @@ fn population_parse_units_go(layout: v2.compiler.source_authority.SourceStorageL
 }
 
 fn population_parse_units(layout: v2.compiler.source_authority.SourceStorageLayout, modules: std.types.List<String>) -> std.types.List<std.types.List<String>> {
-  population_parse_units_go(layout: layout, pending: modules, listed: population_parse_membership(modules: modules), assigned: std.algebra.empty_map(), groups: population_parse_unit_grouped(layout: layout, modules: modules), acc: [])
+  let deduped = population_parse_dedup(modules: modules, seen: std.algebra.empty_map(), acc: [])
+  population_parse_units_go(layout: layout, pending: deduped, listed: population_parse_membership(modules: deduped), assigned: std.algebra.empty_map(), groups: population_parse_unit_grouped(layout: layout, modules: deduped), acc: [])
+}
+
+fn population_parse_dedup(modules: std.types.List<String>, seen: std.types.Map<String, Bool>, acc: std.types.List<String>) -> std.types.List<String> {
+  match std.algebra.list_head(xs: modules) {
+    std.optional.Absent => std.algebra.list_reverse(xs: acc)
+    std.optional.Present { value: name } =>
+      if std.algebra.map_contains_key(m: seen, key: name) {
+        population_parse_dedup(modules: std.algebra.skip(xs: modules, n: 1), seen: seen, acc: acc)
+      } else {
+        population_parse_dedup(modules: std.algebra.skip(xs: modules, n: 1), seen: std.algebra.map_insert(m: seen, key: name, value: true), acc: std.algebra.Cons { head: name, tail: acc })
+      }
+  }
 }
 
 fn population_parse_unit_stepped(view: v2.cli.shared_input_view.SharedInputView, pending: std.types.List<String>, tally: PopulationParse) -> PopulationParseStep {

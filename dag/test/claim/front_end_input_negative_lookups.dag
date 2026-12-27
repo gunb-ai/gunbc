@@ -16,7 +16,7 @@ data fixture_misfiled_suffix: String = ", so it is not that file's bytes"
 
 data fixture_misfiled_target_relative: String = "std/determinism.dag"
 
-data fixture_misfiled_held_relative: String = "std/algebra.dag"
+data fixture_misfiled_held_relative: String = "std/anonymous_binder.dag"
 
 fn bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree {}, host_directory: fixture_witness_root }]
@@ -79,8 +79,31 @@ test fn a_held_read_filed_under_another_file_key_refuses_with_the_misfiled_cause
         match v2.compiler.module_acquisition.population_member_of(name: fixture_present_name, file: target, host_directory: fixture_witness_root, held: std.algebra.map_insert(m: std.algebra.empty_map(), key: target_key, value: other_read)) {
           v2.compiler.module_acquisition.PopulationMemberRefused { cause: cause } =>
             cause == concat(concat(concat(concat(fixture_misfiled_prefix, target_key), fixture_misfiled_middle), other_key), fixture_misfiled_suffix)
-          v2.compiler.module_acquisition.PopulationMemberRead { member: _, read: _ } => false
+          v2.compiler.module_acquisition.PopulationMemberRead { member: _ } => false
         }
+      _ => false
+    }
+  })
+}
+
+test fn the_view_refuses_bytes_filed_under_the_requested_key_that_belong_to_another_file_holds() -> Bool {
+  with_env(fn(env) {
+    let target = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: fixture_misfiled_target_relative }
+    let other = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: fixture_misfiled_held_relative }
+    let target_key = v2.compiler.source_authority.module_file_key(file: target)
+    let other_key = v2.compiler.source_authority.module_file_key(file: other)
+    let declared = v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_present_name])
+    match v2.compiler.module_acquisition.acquisition_read_source(host_directory: fixture_witness_root, file: other) {
+      v2.compiler.module_acquisition.HeldSourcePresent { read: other_read } => {
+        let crafted = v2.cli.shared_input_view.SharedInputView { env: declared.env, demanded: declared.demanded, reads: declared.reads, file_reads: std.algebra.map_insert(m: declared.file_reads, key: target_key, value: v2.cli.shared_input_view.SharedInputFilePresent { read: other_read }), lexes: declared.lexes, tags: declared.tags }
+        let view = v2.cli.shared_input_view.shared_input_read(view: crafted, name: fixture_present_name)
+        match v2.cli.shared_input_view.shared_input_read_of(view: view, name: fixture_present_name) {
+          v2.cli.shared_input_view.SharedInputAbsent { cause: cause } =>
+            cause == concat(concat(concat(concat(fixture_misfiled_prefix, target_key), fixture_misfiled_middle), other_key), fixture_misfiled_suffix)
+              && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
+          _ => false
+        }
+      }
       _ => false
     }
   })

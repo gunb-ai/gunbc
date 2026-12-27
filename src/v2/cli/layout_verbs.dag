@@ -33,11 +33,12 @@ fn layout_headers_go(view: v2.cli.shared_input_view.SharedInputView, env: v2.com
     std.optional.Absent => LayoutGathered { view: view, headers: acc }
     std.optional.Present { value: file } =>
       let key = v2.compiler.source_authority.module_file_key(file: file)
-      let read_view = v2.cli.shared_input_view.shared_input_file_read(view: view, host_directory: host_directory, file: file)
+      let unit_view = v2.cli.shared_input_view.shared_input_next_unit(view: view, names: [])
+      let read_view = v2.cli.shared_input_view.shared_input_file_read(view: unit_view, host_directory: host_directory, file: file)
       match v2.cli.shared_input_view.shared_input_file_read_of(view: read_view, key: key) {
         v2.cli.shared_input_view.SharedInputFilePresent { read: read } =>
           layout_headers_go(
-            view: v2.cli.shared_input_view.shared_input_next_unit(view: read_view, names: []),
+            view: read_view,
             env: env,
             host_directory: host_directory,
             pending: std.algebra.skip(xs: pending, n: 1),
