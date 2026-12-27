@@ -192,8 +192,12 @@ fn power_circuit_layer(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircu
   }
 }
 
+fn fleet_power_enclosures() -> std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> {
+  concat(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), gunbc.fleet.fleet_power_circuit.strips_beneath_breakers |> map(s => s.strip))
+}
+
 fn power_circuit_layers(watts_left: fn(gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft) -> std.types.List<LimitLayer> {
-  gunbc.fleet.fleet_power_circuit.fleet_power_circuits() |> map(c => power_circuit_layer(circuit: c, watts_left: watts_left))
+  fleet_power_enclosures() |> map(c => power_circuit_layer(circuit: c, watts_left: watts_left))
 }
 
 data circuit_power_plan_unlanded: std.types.NonEmptyStr = "the circuit's watts left for builds and each host's watts per build seat are the power-facts owner's functions (gunbc.fleet.circuit_power_plan watts_left_for_builds and build_seat_watts), which have not landed; until they do, a circuit layer is listed with its members and not enforced, each build host stays inside its own ruled width, and every placement across the layer reports it (declared drop gunbc.rung_drop placement_limit_layer_power_budgets_unenforced)" as std.types.NonEmptyStr

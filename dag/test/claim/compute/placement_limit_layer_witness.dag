@@ -172,7 +172,7 @@ test fn a_layer_full_answer_waits_like_a_full_host_and_names_its_layer_on_the_wi
 }
 
 test fn the_fleet_layers_are_the_power_circuit_rows_and_none_is_enforced_until_its_watts_land() -> Bool {
-  let circuits = gunbc.fleet.fleet_power_circuit.fleet_power_circuits()
+  let circuits = concat(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), gunbc.fleet.fleet_power_circuit.strips_beneath_breakers |> map(s => s.strip))
   let layers = gunbc.compute.placement_limit_layer.fleet_limit_layers()
   count(layers) == count(circuits)
     && all(circuits, c => any(layers, l =>
@@ -183,4 +183,14 @@ test fn the_fleet_layers_are_the_power_circuit_rows_and_none_is_enforced_until_i
           gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation } => (read_obligation as String) == (gunbc.compute.placement_limit_layer.circuit_power_plan_unlanded as String)
           _ => false
         }))
+}
+
+test fn a_host_beneath_a_strip_reports_the_strip_and_its_breaker_as_unenforced() -> Bool {
+  let layers = gunbc.compute.placement_limit_layer.fleet_limit_layers()
+  count(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers) > 0
+    && all(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, s => all(gunbc.fleet.fleet_power_circuit.circuit_members(c: s.strip), m => {
+      let crossed = gunbc.compute.placement_limit_layer.unenforced_layers_enclosing(layers: layers, host: m)
+      any(crossed, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
+        && any(crossed, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: s.breaker))
+    }))
 }
