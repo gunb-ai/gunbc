@@ -6248,25 +6248,7 @@ pub fn equality_resolved_declaration_structure(
 }
 
 pub fn equality_referenced_declaration_is_marker(n: Rc<Node>, scope: Rc<InferScope>) -> bool {
-    {
-        let source_indices = scope.type_env.source_indices.clone();
-        match crate::v1_compiler_infer_env::carried_declaration_ref(
-            n,
-            source_indices.clone(),
-            scope.type_env.clone(),
-        ) {
-            Some(d) => match crate::v1_compiler_infer_env::declaration_node_of_ref(
-                d.clone(),
-                scope.type_env.clone(),
-            ) {
-                Some(owner) => {
-                    equality_declaration_is_marker(owner.clone(), source_indices.clone())
-                }
-                std::option::Option::None => false,
-            },
-            std::option::Option::None => false,
-        }
-    }
+    false
 }
 
 pub fn equality_argument_is_enclosing_type_parameter(n: Rc<Node>, scope: Rc<InferScope>) -> bool {
@@ -7242,8 +7224,7 @@ pub fn equality_coproduct_arguments_conflict_both_ways(
     right: Rc<Node>,
     scope: Rc<InferScope>,
 ) -> bool {
-    (nominal_coproduct_applied_argument_conflict(left.clone(), right.clone(), scope.clone())
-        && nominal_coproduct_applied_argument_conflict(right.clone(), left.clone(), scope.clone()))
+    false
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10479,125 +10460,7 @@ pub fn applied_type_argument_marker_conflict(
     produced: Rc<Node>,
     scope: Rc<InferScope>,
 ) -> Option<bool> {
-    {
-        let env = scope.type_env.clone();
-        let source_indices = env.source_indices.clone();
-        let declared_optional = applied_type_argument_is_optional_argument(
-            declared_arg.clone(),
-            source_indices.clone(),
-            scope.clone(),
-        );
-        let produced_optional = applied_type_argument_is_optional_argument(
-            produced_arg.clone(),
-            source_indices.clone(),
-            scope.clone(),
-        );
-        let declared_inside = applied_type_argument_optional_inside(
-            declared_arg.clone(),
-            declared,
-            source_indices.clone(),
-            scope.clone(),
-        );
-        let produced_inside = applied_type_argument_optional_inside(
-            produced_arg.clone(),
-            produced,
-            source_indices.clone(),
-            scope.clone(),
-        );
-        if (((applied_type_argument_is_optional_argument(
-            declared_inside.clone(),
-            source_indices.clone(),
-            scope.clone(),
-        ) || applied_type_argument_is_optional_argument(
-            produced_inside.clone(),
-            source_indices.clone(),
-            scope.clone(),
-        )) || applied_type_argument_is_undetermined_argument(
-            declared_inside.clone(),
-            scope.clone(),
-        )) || applied_type_argument_is_undetermined_argument(
-            produced_inside.clone(),
-            scope.clone(),
-        )) {
-            std::option::Option::None
-        } else {
-            match crate::v1_compiler_infer_env::settled_type(
-                declared_inside.clone(),
-                source_indices.clone(),
-                env.clone(),
-                16,
-            ) {
-                Some(d_settled) => {
-                    if crate::std_decl_ref::declaration_ref_is_type_parameter(
-                        d_settled.head.clone(),
-                    ) {
-                        std::option::Option::None
-                    } else {
-                        match crate::v1_compiler_infer_env::settled_type(
-                            produced_inside.clone(),
-                            source_indices.clone(),
-                            env.clone(),
-                            16,
-                        ) {
-                            Some(p_settled) => {
-                                if crate::std_decl_ref::declaration_ref_is_type_parameter(
-                                    p_settled.head.clone(),
-                                ) {
-                                    std::option::Option::None
-                                } else {
-                                    if (applied_type_argument_head_is_alias_body(
-                                        d_settled.head.clone(),
-                                        scope.clone(),
-                                    ) || applied_type_argument_head_is_alias_body(
-                                        p_settled.head.clone(),
-                                        scope.clone(),
-                                    )) {
-                                        std::option::Option::None
-                                    } else {
-                                        if (applied_type_argument_side_is_marker(
-                                            d_settled.head.clone(),
-                                            scope.clone(),
-                                        ) || applied_type_argument_side_is_marker(
-                                            p_settled.head.clone(),
-                                            scope.clone(),
-                                        )) {
-                                            Some(
-                                                (((declared_optional.clone()
-                                                    != produced_optional.clone())
-                                                    || !crate::std_decl_ref::declaration_ref_eq(
-                                                        d_settled.head.clone(),
-                                                        p_settled.head.clone(),
-                                                    ))
-                                                    || applied_marker_arguments_conflict(
-                                                        d_settled.args.clone(),
-                                                        p_settled.args.clone(),
-                                                        scope.clone(),
-                                                    )),
-                                            )
-                                        } else {
-                                            std::option::Option::None
-                                        }
-                                    }
-                                }
-                            }
-                            std::option::Option::None => {
-                                applied_type_argument_kernel_marker_conflict(
-                                    declared_inside.clone(),
-                                    produced_inside.clone(),
-                                    scope.clone(),
-                                )
-                            }
-                        }
-                    }
-                }
-                std::option::Option::None => applied_type_argument_kernel_marker_conflict(
-                    declared_inside.clone(),
-                    produced_inside.clone(),
-                    scope.clone(),
-                ),
-            }
-        }
-    }
+    std::option::Option::None
 }
 
 pub fn applied_type_argument_is_undetermined_argument(n: Rc<Node>, scope: Rc<InferScope>) -> bool {

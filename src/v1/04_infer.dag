@@ -3039,15 +3039,7 @@ fn equality_resolved_declaration_structure(rt: v1.std.core.Node, peeled: v1.std.
 }
 
 fn equality_referenced_declaration_is_marker(n: v1.std.core.Node, scope: InferScope) -> Bool {
-  let source_indices = scope.type_env.source_indices
-  match v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: source_indices, env: scope.type_env) {
-    Present { value: d } =>
-      match v1.compiler.infer_env.declaration_node_of_ref(d: d, env: scope.type_env) {
-        Present { value: owner } => equality_declaration_is_marker(item: owner, source_indices: source_indices)
-        Absent => false
-      }
-    Absent => false
-  }
+  false
 }
 
 fn equality_argument_is_enclosing_type_parameter(n: v1.std.core.Node, scope: InferScope) -> Bool {
@@ -3330,8 +3322,7 @@ fn equality_operands_never_inhabit_together(left: v1.std.core.Node, right: v1.st
 }
 
 fn equality_coproduct_arguments_conflict_both_ways(left: v1.std.core.Node, right: v1.std.core.Node, scope: InferScope) -> Bool {
-  nominal_coproduct_applied_argument_conflict(declared: left, produced: right, scope: scope)
-    && nominal_coproduct_applied_argument_conflict(declared: right, produced: left, scope: scope)
+  false
 }
 
 type EqualityAdmission {
@@ -4879,44 +4870,7 @@ fn applied_type_argument_marker_conflict(
   produced: v1.std.core.Node,
   scope: InferScope
 ) -> Bool? {
-  let env = scope.type_env
-  let source_indices = env.source_indices
-  let declared_optional = applied_type_argument_is_optional_argument(n: declared_arg, source_indices: source_indices, scope: scope)
-  let produced_optional = applied_type_argument_is_optional_argument(n: produced_arg, source_indices: source_indices, scope: scope)
-  let declared_inside = applied_type_argument_optional_inside(arg: declared_arg, inside: declared, source_indices: source_indices, scope: scope)
-  let produced_inside = applied_type_argument_optional_inside(arg: produced_arg, inside: produced, source_indices: source_indices, scope: scope)
-  if applied_type_argument_is_optional_argument(n: declared_inside, source_indices: source_indices, scope: scope)
-    || applied_type_argument_is_optional_argument(n: produced_inside, source_indices: source_indices, scope: scope)
-    || applied_type_argument_is_undetermined_argument(n: declared_inside, scope: scope)
-    || applied_type_argument_is_undetermined_argument(n: produced_inside, scope: scope) {
-    none
-  } else {
-    match v1.compiler.infer_env.settled_type(n: declared_inside, source_indices: source_indices, env: env, fuel: 16) {
-      Present { value: d_settled } =>
-        if std.decl_ref.declaration_ref_is_type_parameter(ref: d_settled.head) {
-          none
-        } else {
-          match v1.compiler.infer_env.settled_type(n: produced_inside, source_indices: source_indices, env: env, fuel: 16) {
-            Present { value: p_settled } =>
-              if std.decl_ref.declaration_ref_is_type_parameter(ref: p_settled.head) {
-                none
-              } else if applied_type_argument_head_is_alias_body(head: d_settled.head, scope: scope)
-                || applied_type_argument_head_is_alias_body(head: p_settled.head, scope: scope) {
-                Absent
-              } else if applied_type_argument_side_is_marker(head: d_settled.head, scope: scope)
-                || applied_type_argument_side_is_marker(head: p_settled.head, scope: scope) {
-                Present { value: declared_optional != produced_optional
-                  || !std.decl_ref.declaration_ref_eq(a: d_settled.head, b: p_settled.head)
-                  || applied_marker_arguments_conflict(declared_args: d_settled.args, produced_args: p_settled.args, scope: scope) }
-              } else {
-                none
-              }
-            Absent => applied_type_argument_kernel_marker_conflict(declared: declared_inside, produced: produced_inside, scope: scope)
-          }
-        }
-      Absent => applied_type_argument_kernel_marker_conflict(declared: declared_inside, produced: produced_inside, scope: scope)
-    }
-  }
+  none
 }
 
 fn applied_type_argument_is_undetermined_argument(n: v1.std.core.Node, scope: InferScope) -> Bool {
