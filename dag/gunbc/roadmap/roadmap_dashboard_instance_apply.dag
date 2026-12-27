@@ -687,12 +687,6 @@ fn dashboard_read_path(
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => PathAbsent
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => {
       let admission = dashboard_target_entry_identity(instance: instance, path: path)
-      if match admission {
-        EntryAdmitted { identity: seen } => gunbc.roadmap.roadmap_dashboard_target_write.dashboard_identity_kind(identity: seen) == "symbolic link"
-        EntryIdentityUnreadable { detail: _ } => false
-      } {
-        PathEntryUnreadable { detail: "it is a symbolic link; nothing was read through it" }
-      } else {
       let read = dashboard_entry_text(instance: instance, path: path)
       let is_written = match written_identity {
         std.optional.Absent => false
@@ -735,7 +729,6 @@ fn dashboard_read_path(
             PathValidReceipt { revision: revision as String, artifact_digest: installed_digest as String }
           gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _ } => PathNotAReceipt
         }
-      }
       }
     }
   }
@@ -2697,22 +2690,7 @@ fn dashboard_entry_digest(instance: gunbc.roadmap.roadmap_dashboard_instance.Hos
 }
 
 fn dashboard_entry_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
-  match dashboard_target_entry_identity(instance: instance, path: path as std.types.FilePath) {
-    EntryAdmitted { identity: seen } => if dashboard_identity_is_regular(identity: seen) {
-      dashboard_target_text(instance: instance, path: path)
-    } else {
-      gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
-        success: false,
-        stdout: "",
-        stderr: join(["the entry at ", path, " is not a regular file this run can read (", gunbc.roadmap.roadmap_dashboard_target_write.dashboard_identity_kind(identity: seen), "); nothing was read"], ""),
-      }
-    }
-    EntryIdentityUnreadable { detail: why } => gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
-      success: false,
-      stdout: "",
-      stderr: join(["the entry at ", path, " could not be read as an entry; nothing was read; ", why], ""),
-    }
-  }
+  dashboard_target_text(instance: instance, path: path)
 }
 
 fn dashboard_slot_equals(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, row: gunbc.roadmap.roadmap_attempt_state_layout_move.MoveRow, slot: String, text: String, expected: String, src_digest: String) -> Bool {
