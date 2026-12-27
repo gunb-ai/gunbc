@@ -1023,7 +1023,7 @@ test fn a_primitive_self_call_without_a_declared_target_refuses_like_an_undeterm
       module_name: "std.algebra", name: "fold_list", body: fold_body, si: fold_si)) == 0
     && v1.compiler.emit_rust.rust_host_seam_definition_refusal_for_body(
       module_path: "std.algebra", name: "fold_list", body: fold_body, source_indices: fold_si) != ""
-    && v1.compiler.emit_rust.rust_seam_bridge_exists_for_declaration(
+    && v1.compiler.emit_rust.rust_host_seam_declaration_is_realized(
       module_path: "std.host_text", name: "chars")
     && count(v1.compiler.emit_rust.seam_self_call_target_refusal_nodes(
       module_name: "std.host_text", name: "chars", body: chars_body, si: chars_si)) == 1
@@ -1050,7 +1050,7 @@ test fn a_bridge_backed_seam_whose_self_call_target_was_left_undetermined_refuse
   )
   let si = test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(source: test.claim.function_body_or_native_literal_body_shape_witness.chars_self_call_source)
   test.claim.function_body_or_native_literal_body_shape_witness.fixture_declares_the_function(name: "chars", source: test.claim.function_body_or_native_literal_body_shape_witness.chars_self_call_source)
-    && v1.compiler.emit_rust.rust_seam_bridge_exists_for_declaration(
+    && v1.compiler.emit_rust.rust_host_seam_declaration_is_realized(
       module_path: "std.host_text", name: "chars")
     && match v1.compiler.emit_rust.rust_body_self_call_shape(
       module_path: "std.host_text", name: "chars", body: body, source_indices: si) {
@@ -1102,3 +1102,88 @@ data chars_self_call_source: String = fixture_lines(lines: [
   "  chars(text: text)",
   "}"
 ])
+
+data map_get_checked_self_call_source: String = fixture_lines(lines: [
+  "module probe_fixture",
+  "fn map_get_checked(m: Int, key: Int) -> Int {",
+  "  map_get_checked(m: m, key: key)",
+  "}"
+])
+
+test fn a_bridge_shape_its_projection_does_not_select_refuses_a_body_that_calls_its_own_declaration() -> std.types.Bool {
+  let body = test.claim.function_body_or_native_literal_body_shape_witness.body_with_foreign_target(
+    body: test.claim.function_body_or_native_literal_body_shape_witness.fixture_body(
+      source: test.claim.function_body_or_native_literal_body_shape_witness.map_get_checked_self_call_source),
+    owner: "v2.std.witness",
+    decl_name: "map_get_checked"
+  )
+  let si = test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(
+    source: test.claim.function_body_or_native_literal_body_shape_witness.map_get_checked_self_call_source)
+  let nodes = v1.compiler.emit_rust.seam_self_call_target_refusal_nodes(
+    module_name: "v2.std.witness", name: "map_get_checked", body: body, si: si)
+  test.claim.function_body_or_native_literal_body_shape_witness.fixture_declares_the_function(
+    name: "map_get_checked",
+    source: test.claim.function_body_or_native_literal_body_shape_witness.map_get_checked_self_call_source)
+    && match v1.compiler.emit_rust.rust_body_self_call_shape(
+      module_path: "v2.std.witness", name: "map_get_checked", body: body, source_indices: si) {
+      v1.compiler.emit_rust.CallsThisDeclaration { declaration: called } =>
+        called.module_path == "v2.std.witness" && called.decl_name == "map_get_checked"
+      _ => false
+    }
+    && v1.compiler.emit_rust.rust_seam_bridge_exists_for_declaration(
+      module_path: "v2.std.witness", name: "map_get_checked")
+    && !v1.compiler.emit_rust.rust_host_seam_is_realized(
+      module_path: "v2.std.witness", name: "map_get_checked", body: body, source_indices: si)
+    && count(nodes) == 1
+    && (nodes |> all(node =>
+      match node.diagnostic {
+        v1.std.core.HostSeamSelfCallNotRealized {
+          declaration_module_path: refused_module,
+          declaration_name: refused_name,
+          seam_decision: decision,
+          bridge_name: bridge,
+          span: _ } =>
+          refused_module == "v2.std.witness"
+            && refused_name == "map_get_checked"
+            && decision == "not_a_host_seam"
+            && bridge == "map_get"
+            && node.module_name == "v2.std.witness"
+        _ => false
+      }))
+}
+
+test fn a_realized_seam_self_call_renders_the_bridge_rather_than_refusing() -> std.types.Bool {
+  let body = test.claim.function_body_or_native_literal_body_shape_witness.body_with_foreign_target(
+    body: test.claim.function_body_or_native_literal_body_shape_witness.fixture_body(
+      source: test.claim.function_body_or_native_literal_body_shape_witness.chars_self_call_source),
+    owner: "std.host_text",
+    decl_name: "chars"
+  )
+  let si = test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(
+    source: test.claim.function_body_or_native_literal_body_shape_witness.chars_self_call_source)
+  v1.compiler.emit_rust.rust_host_seam_is_realized(
+    module_path: "std.host_text", name: "chars", body: body, source_indices: si)
+    && count(v1.compiler.emit_rust.seam_self_call_target_refusal_nodes(
+      module_name: "std.host_text", name: "chars", body: body, si: si)) == 0
+}
+
+data chars_callable_parameter_source: String = fixture_lines(lines: [
+  "module std.host_text",
+  "import std.types { Int, String }",
+  "fn chars(text: String, chars: fn(String) -> Int) -> Int {",
+  "  chars(text)",
+  "}"
+])
+
+fn checked_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)
+  )
+}
+
+test data a_callable_parameter_named_after_its_declaration_is_no_self_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    test.claim.function_body_or_native_literal_body_shape_witness.checked_fixture(
+      source: test.claim.function_body_or_native_literal_body_shape_witness.chars_callable_parameter_source),
+    []
+  )

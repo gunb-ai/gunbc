@@ -201,6 +201,7 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         EffectfulSelfRecursionUnrealized { name, .. } => name.clone(), None;
         NativeEmitterBodyAndLiteralRefused { declaration_name, .. } => declaration_name.clone(), None;
         HostSeamSelfCallTargetUndetermined { declaration_name, .. } => declaration_name.clone(), None;
+        HostSeamSelfCallNotRealized { declaration_name, .. } => declaration_name.clone(), None;
         ModuleFilenameCollision { filename, .. } => filename.clone(), None;
         EmittedSymbolCollision { symbol, .. } => symbol.clone(), None;
         NativeEffectRealizationRefused { entry, refusals, .. } =>

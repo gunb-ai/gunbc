@@ -255,3 +255,23 @@ test data the_effectful_route_refuses_a_host_seam_bare_self_call_as_the_pure_rou
     ["async fn shell_materialize_operation_argv", "panic!("],
     ["compile_error!("]
   )
+
+data bridge_shape_its_projection_does_not_select_source: String = "module v2.std.witness\nimport std.types { Int }\n\nfn map_get_checked(m: Int, key: Int) -> Int \{\n  map_get_checked(m: m, key: key)\n\}\n"
+
+data effectful_bridge_shape_its_projection_does_not_select_source: String = "module v2.std.witness\nimport std.types { Int }\n\ntype ProbeSeamResource \{\n  id: Int\n\}\n\nfn map_get_checked(m: Int, key: Int) -> Int\n  uses probe: ProbeSeamResource\n\{\n  map_get_checked(m: m, key: key)\n\}\n"
+
+test data the_pure_route_refuses_a_seam_body_that_calls_itself_when_its_projection_selects_no_bridge: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.bridge_shape_its_projection_does_not_select_source),
+    "src/v2_std_witness.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "HostSeamSelfCallNotRealized", subject: "map_get_checked")]
+  )
+
+test data the_effectful_route_refuses_a_seam_body_that_calls_itself_when_its_projection_selects_no_bridge: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.effectful_bridge_shape_its_projection_does_not_select_source),
+    "src/v2_std_witness.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "HostSeamSelfCallNotRealized", subject: "map_get_checked")]
+  )

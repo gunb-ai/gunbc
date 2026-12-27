@@ -566,7 +566,7 @@ test fn every_host_text_family_seam_realizes_its_bridge_by_identity() -> Bool {
   total > 0 && family_realized_count(declarations: seams) == total
 }
 
-test fn the_literal_decision_stays_silent_for_a_mixed_pair_the_seam_authority_refuses() -> Bool {
+test fn the_literal_decision_refuses_a_mixed_pair_of_projection_rows_whatever_its_body() -> Bool {
   let modeled_first_selection = extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
     declaration: mixed_fidelity_declaration(),
     projection_rows: string_seam_modeled_first_rows())
@@ -575,27 +575,33 @@ test fn the_literal_decision_stays_silent_for_a_mixed_pair_the_seam_authority_re
     projection_rows: string_seam_first_rows())
   match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
     declaration: mixed_fidelity_declaration(),
-    kind: extdeps.languages.rust.emit.BareSelfCall,
+    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
     projection_rows: string_seam_modeled_first_rows(),
     literal_rows: extdeps.languages.rust.emit.native_emitter_literals
   ) {
-    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
-      std.decl_ref.declaration_ref_eq(a: unhosted, b: mixed_fidelity_declaration())
+    extdeps.languages.rust.emit.InadmissibleLiteralRows {
+      declaration: refused, primitive: _, refusal: refused_message } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration())
+        && std.algebra.string_contains(s: refused_message, pattern: "ambiguous host seam '")
+        && std.algebra.string_contains(s: refused_message, pattern: "delete the extra row")
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
     extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
     extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
-    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
   }
     && match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
       declaration: mixed_fidelity_declaration(),
-      kind: extdeps.languages.rust.emit.BareSelfCall,
+      kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
       projection_rows: string_seam_first_rows(),
       literal_rows: extdeps.languages.rust.emit.native_emitter_literals
     ) {
-      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
-        std.decl_ref.declaration_ref_eq(a: unhosted, b: mixed_fidelity_declaration())
+      extdeps.languages.rust.emit.InadmissibleLiteralRows {
+        declaration: refused, primitive: _, refusal: refused_message } =>
+        std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration())
+          && std.algebra.string_contains(s: refused_message, pattern: "ambiguous host seam '")
+          && std.algebra.string_contains(s: refused_message, pattern: "delete the extra row")
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
       extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
       extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
-      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
     }
     && match modeled_first_selection {
       extdeps.languages.rust.emit.AmbiguousHostSeam {
@@ -603,10 +609,6 @@ test fn the_literal_decision_stays_silent_for_a_mixed_pair_the_seam_authority_re
         std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration())
           && rows == 2
           && hosted == 1
-          && std.algebra.string_contains(
-            s: extdeps.languages.rust.emit.rust_host_seam_selection_refusal_reason(
-              selection: modeled_first_selection),
-            pattern: "ambiguous host seam '")
       _ => false
     }
     && match seam_first_selection {
@@ -615,10 +617,6 @@ test fn the_literal_decision_stays_silent_for_a_mixed_pair_the_seam_authority_re
         std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration())
           && rows == 2
           && hosted == 1
-          && std.algebra.string_contains(
-            s: extdeps.languages.rust.emit.rust_host_seam_selection_refusal_reason(
-              selection: seam_first_selection),
-            pattern: "delete the extra row")
       _ => false
     }
 }

@@ -9111,7 +9111,9 @@ fn rust_body_self_call_shape(
   match body.expr_data {
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
       let call_spelling = v1.std.core.qualified_last_segment(name: v1.std.core.expr_call_func_at(texpr: body, source_indices: source_indices))
-      match v1.std.core.call_semantics_target(cs: cs) {
+      match cs {
+        std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => CallsALocallyBoundName { name: call_spelling }
+        _ => match v1.std.core.call_semantics_target(cs: cs) {
         v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
           if (owner as String) == module_path && (decl as String) == name {
             CallsThisDeclaration { declaration: std.decl_ref.decl_ref(module_path: owner, decl_name: decl) }
@@ -9128,6 +9130,7 @@ fn rust_body_self_call_shape(
           PrimitiveCallWithoutDeclaredTarget { call_spelling: call_spelling }
         v1.std.core.LocallyBoundCall { name: bound_name } => CallsALocallyBoundName { name: bound_name }
         v1.std.core.CallableTargetUndetermined => CallTargetLeftUndetermined { call_spelling: call_spelling }
+      }
       }
     _ => BodyCarriesNoCall
   }
@@ -9160,9 +9163,18 @@ fn rust_body_undeclared_self_call_spelling(
   }
 }
 
+fn rust_host_seam_declaration_is_realized(module_path: String, name: String) -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
+    declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: name),
+    projection_rows: std.primitive_projection.primitive_projection_roster()) {
+    extdeps.languages.rust.emit.SeamRealized { bridge: _ } => true
+    _ => false
+  }
+}
+
 fn rust_host_seam_is_realized(module_path: String, name: String, body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   rust_body_calls_this_declaration(module_path: module_path, name: name, body: body, source_indices: source_indices)
-    && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
+    && rust_host_seam_declaration_is_realized(module_path: module_path, name: name)
 }
 
 fn rust_seam_body_is_a_self_call_of_its_own_declaration(
@@ -9250,21 +9262,38 @@ fn seam_self_call_target_refusal_nodes(
   body: v1.std.core.Node,
   si: Map<String, v1.std.core.NewlineIndex>
 ) -> List<v1.std.core.ErrorNode> {
-  let undeclared_spelling = rust_body_undeclared_self_call_spelling(
+  if rust_host_seam_declaration_is_realized(module_path: module_name, name: name) {
+    match rust_body_undeclared_self_call_spelling(
+      module_path: module_name, name: name, body: body, source_indices: si) {
+      Present { value: spelling } =>
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.HostSeamSelfCallTargetUndetermined {
+            declaration_module_path: module_name,
+            declaration_name: name,
+            call_spelling: spelling,
+            span: body.span },
+          module_name: module_name)]
+      Absent => []
+    }
+  } else if rust_seam_body_is_a_self_call_of_its_own_declaration(
     module_path: module_name, name: name, body: body, source_indices: si)
-  match undeclared_spelling {
-    Present { value: spelling } => if rust_seam_bridge_exists_for_declaration(
-      module_path: module_name, name: name) {
-      [v1.std.core.make_error_node(
-        diagnostic: v1.std.core.HostSeamSelfCallTargetUndetermined {
-          declaration_module_path: module_name,
-          declaration_name: name,
-          call_spelling: spelling,
-          span: body.span },
-        module_name: module_name)]
-    } else { [] }
-    Absent => []
-  }
+    && rust_seam_bridge_exists_for_declaration(module_path: module_name, name: name) {
+    [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.HostSeamSelfCallNotRealized {
+        declaration_module_path: module_name,
+        declaration_name: name,
+        seam_decision: rust_host_seam_declaration_decision_name(module_path: module_name, name: name),
+        bridge_name: rust_seam_bridge_symbol(module_path: module_name, name: name),
+        span: body.span },
+      module_name: module_name)]
+  } else { [] }
+}
+
+fn rust_host_seam_declaration_decision_name(module_path: String, name: String) -> String {
+  extdeps.languages.rust.emit.rust_host_seam_bridge_decision_name(
+    decision: extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
+      declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: name),
+      projection_rows: std.primitive_projection.primitive_projection_roster()))
 }
 
 fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> Bool {

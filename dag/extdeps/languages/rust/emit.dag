@@ -530,6 +530,7 @@ type NativeEmitterLiteralBoundary
   | LiteralRowsForeign { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity }
   | LiteralRowsDuplicated { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, row_count: Int }
   | LiteralArmClaimedByTwoRows { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, arm_identity: std.types.NonEmptyStr, claim_count: Int }
+  | LiteralSeamRowsAmbiguous { declaration: std.decl_ref.DeclarationRef, row_count: Int, host_row_count: Int }
 
 type NativeEmitterRouteOutput
   = RouteRendersLiteral { definition: String }
@@ -639,7 +640,8 @@ fn native_emitter_literal_selection_with_rows(
       literal_rows: literal_rows
     )
     std.host_seam_realization.NotAHostRealizedSeam { declaration: unrostered } => LiteralRowsForeign { declaration: unrostered, primitive: std.primitive_projection.primitive_identity_slug(name: "none") }
-    std.host_seam_realization.AmbiguousProjectionRows { declaration: ambiguous } => LiteralRowsForeign { declaration: ambiguous, primitive: std.primitive_projection.primitive_identity_slug(name: "ambiguous") }
+    std.host_seam_realization.AmbiguousProjectionRows { declaration: ambiguous, row_count: seam_row_count, host_row_count: seam_host_row_count } =>
+      LiteralSeamRowsAmbiguous { declaration: ambiguous, row_count: seam_row_count, host_row_count: seam_host_row_count }
   }
 }
 
@@ -704,6 +706,29 @@ fn native_emitter_definition_decision_with_rows(
             " is claimed by another row too"))
         )
       }
+    LiteralSeamRowsAmbiguous { declaration: refused, row_count: seam_rows, host_row_count: seam_host_rows } =>
+      match std.host_seam_realization.host_seam_first_matching_projection_row(rows: projection_rows, declaration: refused) {
+        std.optional.Present { value: first_row } =>
+          InadmissibleLiteralRows {
+            declaration: refused,
+            primitive: first_row.primitive,
+            refusal: rust_host_seam_ambiguity_refusal_message(
+              declaration: refused,
+              row_count: seam_rows,
+              host_row_count: seam_host_rows
+            )
+          }
+        std.optional.Absent =>
+          InadmissibleLiteralRows {
+            declaration: refused,
+            primitive: std.primitive_projection.primitive_identity_slug(name: refused.decl_name),
+            refusal: rust_host_seam_ambiguity_refusal_message(
+              declaration: refused,
+              row_count: seam_rows,
+              host_row_count: seam_host_rows
+            )
+          }
+      }
   }
 }
 
@@ -763,6 +788,15 @@ fn rust_host_seam_bridge_decision(
             wraps_result: shape.wraps_result,
           } }
       }
+  }
+}
+
+fn rust_host_seam_bridge_decision_name(decision: RustHostSeamBridgeDecision) -> String {
+  match decision {
+    SeamRealized { bridge: _ } => "seam_realized"
+    NotAHostSeam { declaration: _ } => "not_a_host_seam"
+    AmbiguousHostSeam { declaration: _, row_count: _, host_row_count: _ } => "ambiguous_projection_rows"
+    HostSeamRealizationAbsent { declaration: _, primitive: _ } => "host_seam_bridge_row_absent"
   }
 }
 

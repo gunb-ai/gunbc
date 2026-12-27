@@ -263,6 +263,7 @@ type CompilerDiagnostic
   | EffectfulSelfRecursionUnrealized { name: String, span: std.types.SourceSpan }
   | NativeEmitterBodyAndLiteralRefused { declaration_module_path: String, declaration_name: String, observation: String, span: std.types.SourceSpan }
   | HostSeamSelfCallTargetUndetermined { declaration_module_path: String, declaration_name: String, call_spelling: String, span: std.types.SourceSpan }
+  | HostSeamSelfCallNotRealized { declaration_module_path: String, declaration_name: String, seam_decision: String, bridge_name: String, span: std.types.SourceSpan }
   | ModuleFilenameCollision { filename: String, modules: List<String>, span: std.types.SourceSpan }
   | EmittedSymbolCollision { symbol: String, identities: List<String>, span: std.types.SourceSpan }
   | NativeEffectRealizationRefused { entry: String, refusals: List<String>, span: std.types.SourceSpan }
@@ -494,6 +495,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> std.types.SourceSpan {
     EffectfulSelfRecursionUnrealized { name: _, span: s } => s
     NativeEmitterBodyAndLiteralRefused { declaration_module_path: _, declaration_name: _, observation: _, span: s } => s
     HostSeamSelfCallTargetUndetermined { declaration_module_path: _, declaration_name: _, call_spelling: _, span: s } => s
+    HostSeamSelfCallNotRealized { declaration_module_path: _, declaration_name: _, seam_decision: _, bridge_name: _, span: s } => s
     ModuleFilenameCollision { filename: _, modules: _, span: s } => s
     EmittedSymbolCollision { symbol: _, identities: _, span: s } => s
     NativeEffectRealizationRefused { entry: _, refusals: _, span: s } => s
@@ -624,6 +626,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     EffectfulSelfRecursionUnrealized { name: n, span: _ } => concat("effectful declaration '", n, "' calls itself outside tail position: the Rust realization lowers tail calls to a loop, but non-tail async recursion has no realization. Put the recursive call in tail position or move it into a pure helper.")
     NativeEmitterBodyAndLiteralRefused { declaration_module_path: m, declaration_name: n, observation: o, span: _ } => concat(concat(concat("declaration '", m), "."), concat(concat(n, "' is refused by the native emitter: "), o))
     HostSeamSelfCallTargetUndetermined { declaration_module_path: m, declaration_name: n, call_spelling: c, span: _ } => concat(concat(concat(concat(concat("declaration '", m), "."), n), "' has a body whose call target was left undetermined while the call is spelled as the declaration's own name '"), concat(c, "': the emitter realizes a host seam only for a call that resolves to this declaration, so this body is neither a seam nor a program; resolve the call target, or give the declaration a body that carries a program"))
+    HostSeamSelfCallNotRealized { declaration_module_path: m, declaration_name: n, seam_decision: d, bridge_name: b, span: _ } => concat(concat(concat(concat(concat("declaration '", m), "."), concat(concat(n, "' has a body that is a call of its own declaration while std.primitive_projection selects '"), d)), concat("' as its host seam realization, yet rust_host_bridge_shapes carries the bridge '", concat(b, "': the emitter would render the call as ordinary recursion, which never returns. Give the declaration a body that carries a program other than its own call, or make exactly one std.primitive_projection row for it HostRealizedSeam"))))
     ModuleFilenameCollision { filename: f, modules: ms, span: _ } => concat("module filename collision: ", to_string(value: ms |> count), " modules render one emitted file name '", f, "': ", join(ms, separator: ", "), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment")
     EmittedSymbolCollision { symbol: s, identities: ids, span: _ } => concat("emitted symbol collision: ", to_string(value: ids |> count), " authored identities render one emitted symbol '", s, "': ", join(ids, separator: ", "), " — two authored identities one emitted scope cannot hold apart (an undotted service with a type's name, a type spelled with `__`, dotted services differing only in first-letter case or in a segment's leading or trailing `_`); rename one")
     NativeEffectRealizationRefused { entry: e, refusals: rs, span: _ } => concat("native effect realization refused for entry '", e, "': ", join(rs, separator: "; "), " (v1.compiler.emit NativeEffectRealizationAdmission: the rendered main binds only admitted handlers, so an unadmitted effect refuses here rather than failing to build or link)")
@@ -773,6 +776,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     EffectfulSelfRecursionUnrealized { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     NativeEmitterBodyAndLiteralRefused { declaration_module_path: _, declaration_name: _, observation: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     HostSeamSelfCallTargetUndetermined { declaration_module_path: _, declaration_name: _, call_spelling: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    HostSeamSelfCallNotRealized { declaration_module_path: _, declaration_name: _, seam_decision: _, bridge_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     ModuleFilenameCollision { filename: _, modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EmittedSymbolCollision { symbol: _, identities: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     NativeEffectRealizationRefused { entry: _, refusals: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
