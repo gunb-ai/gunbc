@@ -957,6 +957,7 @@ fn heal_admit() -> std.process.ProcessExit {
 type LocalTidyCheck
   = LocalTidyWitnessCheck { entry: String, check_fns: List<String> }
   | LocalTidyCargoFmtCheck
+  | LocalTidyRemoteClippyCheck
 
 type CommitWorkflowSurface
   = GithubActionsCiJob
@@ -967,6 +968,7 @@ type CommitCheckKind
   = CommitSpecGate { gate: gunbc.ci.ci_gate.Gate }
   | CommitWitnessClaim { entry: String, check_fns: List<String>, kind: std.realization_schedule.WitnessKind, span: std.realization_schedule.WitnessSpan }
   | CommitCargoFmtCheck
+  | CommitRemoteClippyCheck
 
 type CommitCheckEnrollment {
   check: CommitCheckKind
@@ -1504,6 +1506,10 @@ data commit_gate_roster: List<CommitCheckEnrollment> = [
   CommitCheckEnrollment {
     check: CommitCargoFmtCheck,
     surfaces: [GitPrePushHook]
+  },
+  CommitCheckEnrollment {
+    check: CommitRemoteClippyCheck,
+    surfaces: [GitPrePushHook]
   }
 ]
 
@@ -1529,6 +1535,7 @@ fn gates_from_enrollments(rows: List<CommitCheckEnrollment>) -> List<gunbc.ci.ci
       CommitSpecGate { gate: g } => concat(acc, [g])
       CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => acc
       CommitCargoFmtCheck => acc
+      CommitRemoteClippyCheck => acc
     }
   })
 }
@@ -1558,6 +1565,7 @@ fn witness_entries_from_enrollments(rows: List<CommitCheckEnrollment>) -> List<s
         }
       CommitSpecGate { gate: _ } => acc
       CommitCargoFmtCheck => acc
+      CommitRemoteClippyCheck => acc
     }
   })
 }
@@ -1575,6 +1583,7 @@ fn enrollment_is_witness_claim(e: CommitCheckEnrollment) -> Bool {
     CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => true
     CommitSpecGate { gate: _ } => false
     CommitCargoFmtCheck => false
+    CommitRemoteClippyCheck => false
   }
 }
 
@@ -1587,6 +1596,7 @@ fn enrollment_is_spec_gate(e: CommitCheckEnrollment) -> Bool {
     CommitSpecGate { gate: _ } => true
     CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
     CommitCargoFmtCheck => false
+    CommitRemoteClippyCheck => false
   }
 }
 
@@ -1713,6 +1723,7 @@ fn commit_check_kind_eq(a: CommitCheckKind, b: CommitCheckKind) -> Bool {
       CommitSpecGate { gate: other } => gate == other
       CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
       CommitCargoFmtCheck => false
+      CommitRemoteClippyCheck => false
     }
     CommitWitnessClaim { entry, check_fns, kind, span } => match b {
       CommitSpecGate { gate: _ } => false
@@ -1727,11 +1738,19 @@ fn commit_check_kind_eq(a: CommitCheckKind, b: CommitCheckKind) -> Bool {
           && std.realization_schedule.witness_kind_eq(a: kind, b: other_kind)
           && witness_span_eq(a: span, b: other_span)
       CommitCargoFmtCheck => false
+      CommitRemoteClippyCheck => false
     }
     CommitCargoFmtCheck => match b {
       CommitSpecGate { gate: _ } => false
       CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
       CommitCargoFmtCheck => true
+      CommitRemoteClippyCheck => false
+    }
+    CommitRemoteClippyCheck => match b {
+      CommitSpecGate { gate: _ } => false
+      CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
+      CommitCargoFmtCheck => false
+      CommitRemoteClippyCheck => true
     }
   }
 }
@@ -1824,6 +1843,7 @@ fn roster_references_discovery_entry(
         candidate == entry
       CommitSpecGate { gate: _ } => false
       CommitCargoFmtCheck => false
+      CommitRemoteClippyCheck => false
     }
   })
 }
@@ -1917,6 +1937,10 @@ fn project_one_enrollment_witness_demand(
         row: EnrollmentWitnessDemand { check: check, declarations: [] }
       }
     CommitCargoFmtCheck =>
+      SingleDemandQualified {
+        row: EnrollmentWitnessDemand { check: check, declarations: [] }
+      }
+    CommitRemoteClippyCheck =>
       SingleDemandQualified {
         row: EnrollmentWitnessDemand { check: check, declarations: [] }
       }
@@ -2130,6 +2154,7 @@ fn roster_witness_spans_wellformed(roster: List<CommitCheckEnrollment>) -> Bool 
         acc && witness_span_wellformed(span: span)
       CommitSpecGate { gate: _ } => acc
       CommitCargoFmtCheck => acc
+      CommitRemoteClippyCheck => acc
     }
   })
 }
@@ -2138,7 +2163,10 @@ fn project_local_tidy_checks(roster: List<CommitCheckEnrollment>) -> List<LocalT
   let pre_push = filter(roster, e => enrollment_has_surface(e: e, surface: GitPrePushHook))
   concat(
     project_local_tidy_witness_rows(roster: pre_push),
-    project_local_tidy_fmt_rows(roster: pre_push)
+    concat(
+      project_local_tidy_fmt_rows(roster: pre_push),
+      project_local_tidy_remote_clippy_rows(roster: pre_push)
+    )
   )
 }
 
@@ -2149,6 +2177,7 @@ fn project_local_tidy_witness_rows(roster: List<CommitCheckEnrollment>) -> List<
         concat(acc, [LocalTidyWitnessCheck { entry: entry, check_fns: check_fns }])
       CommitSpecGate { gate: _ } => acc
       CommitCargoFmtCheck => acc
+      CommitRemoteClippyCheck => acc
     }
   })
 }
@@ -2157,6 +2186,18 @@ fn project_local_tidy_fmt_rows(roster: List<CommitCheckEnrollment>) -> List<Loca
   fold(roster, init: [], f: fn(acc, row) {
     match row.check {
       CommitCargoFmtCheck => concat(acc, [LocalTidyCargoFmtCheck])
+      CommitRemoteClippyCheck => acc
+      CommitSpecGate { gate: _ } => acc
+      CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => acc
+    }
+  })
+}
+
+fn project_local_tidy_remote_clippy_rows(roster: List<CommitCheckEnrollment>) -> List<LocalTidyCheck> {
+  fold(roster, init: [], f: fn(acc, row) {
+    match row.check {
+      CommitRemoteClippyCheck => concat(acc, [LocalTidyRemoteClippyCheck])
+      CommitCargoFmtCheck => acc
       CommitSpecGate { gate: _ } => acc
       CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => acc
     }

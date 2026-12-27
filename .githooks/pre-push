@@ -33,3 +33,14 @@ if [[ "$fmt_rc" != "0" ]]; then
   echo "[pre-push] cargo could not be run (exit status $fmt_rc) — the fmt check DID NOT RUN, so this is not a formatting finding. Install a Rust toolchain so this check can report, then re-run." >&2
   exit 1
 fi
+if [[ ! -x /opt/gunbc/client/bin/gunbc ]]; then
+  echo "[pre-push] no gunbc client is installed at /opt/gunbc/client/bin/gunbc, so the remote clippy row cannot be asked. The fleet-converge mode gunbc_client_install installs the pinned client there (gunbc.host.gunbc_client_install); converge this host, then push again." >&2
+  exit 1
+fi
+echo "[pre-push] /opt/gunbc/client/bin/gunbc test //gunbc/instruments:clippy"
+clippy_rc=0
+/opt/gunbc/client/bin/gunbc test //gunbc/instruments:clippy || clippy_rc=$?
+if [[ "$clippy_rc" != "0" ]]; then
+  echo "[pre-push] remote clippy did not pass (exit $clippy_rc). The answer above is the remote route's own, with its receipt under .gunbc-remote-receipts/. Nothing runs clippy on this host instead: fix the finding and push again, or report the refusal with its receipt." >&2
+  exit 1
+fi
