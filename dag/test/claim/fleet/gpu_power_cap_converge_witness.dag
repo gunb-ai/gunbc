@@ -94,3 +94,10 @@ test fn a_different_desired_cap_demands_a_different_readback() -> Bool {
   (match r250.outcome { gunbc.fleet.gpu_power_cap_converge.GpuCapNotConverged { cause: _ } => true _ => false })
     && (match r250_ok.outcome { gunbc.fleet.gpu_power_cap_converge.GpuCapConvergedAfterApply => true _ => false })
 }
+
+test fn the_entry_srv1s_boot_unit_runs_compiles_and_refuses_a_machine_it_does_not_know() -> Bool {
+  match gunbc.fleet.gpu_power_cap_converge.gpu_power_cap_converge_cli(host: "no-such-machine" as std.types.NonEmptyStr) {
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: std.process.ExitFailure { code: _, reason: r } } => b == "" && starts_with(s: r, prefix: "gpu power-cap converge: ")
+    _ => false
+  }
+}
