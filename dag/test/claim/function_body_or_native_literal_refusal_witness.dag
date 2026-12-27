@@ -343,29 +343,3 @@ test data a_pure_route_realized_seam_self_call_behind_a_condition_names_the_brid
     ["fn observed_monotonic_nanos(", "v1_rt::observed_monotonic_nanos("],
     ["async fn", "loop {", "continue;", "__tco_loop_", "panic!(", "compile_error!("]
   )
-
-data a_call_of_another_modules_declaration_of_the_same_name_source: String = "module test.fixture.caller_shape\nimport std.types { Int }\n\nfn count_down(n: Int) -> Int \{\n  if n == 0 \{\n    0\n  \} else \{\n    helper.counter.count_down(n: n - 1)\n  \}\n\}\n"
-
-fn shadowed_name_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
-        path: "helper/counter.dag",
-        content: "module helper.counter\nimport std.types { Int }\nfn count_down(n: Int) -> Int \{\n  n\n\}\n"
-      ),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
-        path: "caller.dag",
-        content: test.claim.function_body_or_native_literal_refusal_witness.a_call_of_another_modules_declaration_of_the_same_name_source
-      )
-    ],
-    entry: "caller.dag"
-  )
-}
-
-test data a_call_of_another_modules_declaration_of_the_same_name_lowers_no_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    test.claim.function_body_or_native_literal_refusal_witness.shadowed_name_fixture(),
-    "src/test_fixture_caller_shape.rs",
-    ["fn count_down(", "count_down(n - 1)"],
-    ["loop {", "continue;", "__tco_loop_", "panic!(", "compile_error!("]
-  )

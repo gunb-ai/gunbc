@@ -324,10 +324,9 @@ fn emit_go_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std
   let params_str = v1.compiler.emit.emit_params_shared(params: params, target: v1.compiler.artifact.Go, source_indices: si)
   let ret_str = v1.compiler.emit.emit_inferred_shared(inferred: inferred, target: v1.compiler.artifact.Go, source_indices: si)
   let body_scope = v1.compiler.infer.build_params_scope(scope: scope, params: params)
-  let id = v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }
-  let use_tco = v1.compiler.emit.is_tco_eligible(id: id, body: body, source_indices: si)
+  let use_tco = v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, source_indices: si)
   if use_tco {
-    let body_str = v1.compiler.emit.emit_tco_unified(texpr: body, callee: id, params: params,
+    let body_str = v1.compiler.emit.emit_tco_unified(texpr: body, fn_name: name, params: params,
       target: v1.compiler.artifact.Go, registry: registry, scope: body_scope, depth: 1,
       render_pattern: pat => v1.compiler.emit.emit_unified_pattern(pattern: pat, target: v1.compiler.artifact.Go, source_indices: si))
     concat(v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Go).items.func_keyword, " ", go_export_ident(name: name), "(", params_str, ")", ret_str, " {\n",
