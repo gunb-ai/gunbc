@@ -355,53 +355,12 @@ type PopulationParseStep {
   tally: PopulationParse
 }
 
-fn population_parse_still_pending(name: String, current: String, pending_names: std.types.Map<String, Bool>, consumed: std.types.Map<String, Bool>) -> Bool {
-  std.algebra.map_contains_key(m: pending_names, key: name)
-    && !std.algebra.map_contains_key(m: consumed, key: name)
-    && name != current
-}
-
-fn population_parse_owed_by_pending_roster(view: v2.cli.shared_input_view.SharedInputView, name: String, current: String, pending_names: std.types.Map<String, Bool>, consumed: std.types.Map<String, Bool>) -> Bool {
-  match v2.compiler.source_authority.derived_roster_sibling_of(layout: view.env.layout, module: name) {
-    std.optional.Present { value: roster } => population_parse_still_pending(name: v2.compiler.source_authority.derived_roster_module(roster: roster), current: current, pending_names: pending_names, consumed: consumed)
-    std.optional.Absent => false
-  }
-}
-
-fn population_parse_member_release(view: v2.cli.shared_input_view.SharedInputView, name: String, member: v2.compiler.module_acquisition.AcquiredModule, pending_names: std.types.Map<String, Bool>, consumed: std.types.Map<String, Bool>) -> v2.cli.shared_input_view.SharedInputView {
-  match member.origin {
-    v2.compiler.module_acquisition.AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
-      population_release_roster(view: view, name: name, siblings: siblings, pending_names: pending_names, consumed: consumed)
-    _ =>
-      if population_parse_owed_by_pending_roster(view: view, name: name, current: name, pending_names: pending_names, consumed: consumed) {
-        view
-      } else {
-        v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: view, key: name), key: v2.compiler.source_authority.module_file_key(file: member.file))
-      }
-  }
-}
-
-fn population_release_roster(view: v2.cli.shared_input_view.SharedInputView, name: String, siblings: std.types.List<v2.compiler.module_acquisition.DerivedSiblingRead>, pending_names: std.types.Map<String, Bool>, consumed: std.types.Map<String, Bool>) -> v2.cli.shared_input_view.SharedInputView {
-  std.algebra.fold_list(xs: siblings, empty: v2.cli.shared_input_view.shared_input_release(view: view, key: name), cons: fn(acc, sibling) {
-    if population_sibling_owed(sibling_module: sibling.module, roster: name, current: name, pending_names: pending_names, consumed: consumed) {
-      acc
-    } else {
-      v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: acc, key: sibling.module), key: v2.compiler.source_authority.module_file_key(file: sibling.read.file))
-    }
-  })
-}
-
-fn population_sibling_owed(sibling_module: String, roster: String, current: String, pending_names: std.types.Map<String, Bool>, consumed: std.types.Map<String, Bool>) -> Bool {
-  population_parse_still_pending(name: sibling_module, current: current, pending_names: pending_names, consumed: consumed)
-    || population_parse_still_pending(name: roster, current: current, pending_names: pending_names, consumed: consumed)
-}
-
-fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name: String, tally: PopulationParse, pending_names: std.types.Map<String, Bool>, consumed: std.types.Map<String, Bool>) -> PopulationParseStep {
+fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name: String, tally: PopulationParse) -> PopulationParseStep {
   let read_view = v2.cli.shared_input_view.shared_input_read(view: view, name: name)
   match v2.cli.shared_input_view.shared_input_read_of(view: read_view, name: name) {
     v2.cli.shared_input_view.SharedInputAbsent { cause: cause } =>
       PopulationParseStep {
-        view: v2.cli.shared_input_view.shared_input_release(view: read_view, key: name),
+        view: read_view,
         tally: PopulationParse {
           parsed: tally.parsed,
           declared: tally.declared,
@@ -415,7 +374,7 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
       }
     v2.cli.shared_input_view.SharedInputUndemanded =>
       PopulationParseStep {
-        view: v2.cli.shared_input_view.shared_input_release(view: read_view, key: name),
+        view: read_view,
         tally: PopulationParse {
           parsed: tally.parsed,
           declared: tally.declared,
@@ -427,14 +386,14 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
           reuse: tally.reuse
         }
       }
-    v2.cli.shared_input_view.SharedInputPresent { member: member } => {
+    v2.cli.shared_input_view.SharedInputPresent { member: member, read: _ } => {
       let key = v2.compiler.source_authority.module_file_key(file: member.file)
       match population_parse_digest_demand(tally: tally, key: key) {
         NoDigestSettled { standing: standing } => {
           let counted = population_parse_counted(tally: tally, standing: standing)
           match population_member_verdict(view: read_view, name: name) {
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, pending_names: pending_names, consumed: consumed), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, pending_names: pending_names, consumed: consumed), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParses } => PopulationParseStep { view: v2.cli.shared_input_view.shared_input_lexes_cleared(view: stepped_view), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: v2.cli.shared_input_view.shared_input_lexes_cleared(view: stepped_view), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
         WalkNeedsComparison { sealed: sealed } => {
@@ -444,11 +403,11 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
           let standing = population_declared_override(tally: tally, key: key, standing: compared)
           let counted = population_parse_counted(tally: hashed.tally, standing: std.optional.Present { value: standing })
           match standing {
-            gunbc.parse_verdict_schema.Reused => PopulationParseStep { view: population_parse_member_release(view: read_view, name: name, member: member, pending_names: pending_names, consumed: consumed), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
+            gunbc.parse_verdict_schema.Reused => PopulationParseStep { view: read_view, tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
             _ =>
               match population_member_verdict(view: read_view, name: name) {
-                MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, pending_names: pending_names, consumed: consumed), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
-                MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, pending_names: pending_names, consumed: consumed), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+                MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParses } => PopulationParseStep { view: v2.cli.shared_input_view.shared_input_lexes_cleared(view: stepped_view), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
+                MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: v2.cli.shared_input_view.shared_input_lexes_cleared(view: stepped_view), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
               }
           }
         }
@@ -456,8 +415,8 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
           let hashed = population_parse_hash(tally: tally, content: member.content)
           let counted = hashed.tally
           match population_member_verdict(view: read_view, name: name) {
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, pending_names: pending_names, consumed: consumed), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: hashed.digest }) }
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, pending_names: pending_names, consumed: consumed), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParses } => PopulationParseStep { view: v2.cli.shared_input_view.shared_input_lexes_cleared(view: stepped_view), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: hashed.digest }) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: v2.cli.shared_input_view.shared_input_lexes_cleared(view: stepped_view), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
       }
@@ -465,20 +424,92 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
   }
 }
 
-fn population_parse_names(pending: std.types.List<String>) -> std.types.Map<String, Bool> {
-  std.algebra.fold_list(xs: pending, empty: std.algebra.empty_map(), cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
+fn population_parse_unit_rows(layout: v2.compiler.source_authority.SourceStorageLayout, name: String, groups: std.types.Map<String, std.types.List<String>>) -> std.types.Map<String, std.types.List<String>> {
+  match v2.compiler.source_authority.derived_roster_sibling_of(layout: layout, module: name) {
+    std.optional.Present { value: roster } =>
+      match std.algebra.map_lookup(m: groups, key: v2.compiler.source_authority.derived_roster_module(roster: roster)) {
+        std.optional.Present { value: rows } => std.algebra.map_insert(m: groups, key: v2.compiler.source_authority.derived_roster_module(roster: roster), value: std.algebra.Cons { head: name, tail: rows })
+        std.optional.Absent => std.algebra.map_insert(m: groups, key: v2.compiler.source_authority.derived_roster_module(roster: roster), value: [name])
+      }
+    std.optional.Absent => groups
+  }
 }
 
-fn population_parse_go(view: v2.cli.shared_input_view.SharedInputView, pending: std.types.List<String>, tally: PopulationParse) -> PopulationParseStep {
-  population_parse_stepped(view: view, pending: pending, pending_names: population_parse_names(pending: pending), consumed: std.algebra.empty_map(), tally: tally)
+fn population_parse_unit_grouped(layout: v2.compiler.source_authority.SourceStorageLayout, modules: std.types.List<String>) -> std.types.Map<String, std.types.List<String>> {
+  std.algebra.fold_list(xs: modules, empty: std.algebra.empty_map(), cons: fn(acc, name) { population_parse_unit_rows(layout: layout, name: name, groups: acc) })
 }
 
-fn population_parse_stepped(view: v2.cli.shared_input_view.SharedInputView, pending: std.types.List<String>, pending_names: std.types.Map<String, Bool>, consumed: std.types.Map<String, Bool>, tally: PopulationParse) -> PopulationParseStep {
+fn population_parse_take_rows(rows: std.types.List<String>, assigned: std.types.Map<String, Bool>, unit: std.types.List<String>) -> std.types.List<String> {
+  match rows {
+    std.algebra.Empty => unit
+    std.algebra.Cons { head: row, tail: rest } =>
+      if std.algebra.map_contains_key(m: assigned, key: row) {
+        population_parse_take_rows(rows: rest, assigned: assigned, unit: unit)
+      } else {
+        population_parse_take_rows(rows: rest, assigned: std.algebra.map_insert(m: assigned, key: row, value: true), unit: std.algebra.Cons { head: row, tail: unit })
+      }
+  }
+}
+
+fn population_parse_membership(modules: std.types.List<String>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: modules, empty: std.algebra.empty_map(), cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
+}
+
+fn population_parse_row_defers(layout: v2.compiler.source_authority.SourceStorageLayout, name: String, listed: std.types.Map<String, Bool>, assigned: std.types.Map<String, Bool>) -> Bool {
+  match v2.compiler.source_authority.derived_roster_sibling_of(layout: layout, module: name) {
+    std.optional.Absent => false
+    std.optional.Present { value: roster } =>
+      std.algebra.map_contains_key(m: listed, key: v2.compiler.source_authority.derived_roster_module(roster: roster))
+        && !std.algebra.map_contains_key(m: assigned, key: v2.compiler.source_authority.derived_roster_module(roster: roster))
+  }
+}
+
+fn population_parse_units_go(layout: v2.compiler.source_authority.SourceStorageLayout, pending: std.types.List<String>, listed: std.types.Map<String, Bool>, assigned: std.types.Map<String, Bool>, groups: std.types.Map<String, std.types.List<String>>, acc: std.types.List<std.types.List<String>>) -> std.types.List<std.types.List<String>> {
+  match std.algebra.list_head(xs: pending) {
+    std.optional.Absent => std.algebra.list_reverse(xs: acc)
+    std.optional.Present { value: name } =>
+      if std.algebra.map_contains_key(m: assigned, key: name) {
+        population_parse_units_go(layout: layout, pending: std.algebra.skip(xs: pending, n: 1), listed: listed, assigned: assigned, groups: groups, acc: acc)
+      } else {
+        match v2.compiler.source_authority.derived_roster_named(layout: layout, module: name) {
+          std.optional.Present { value: _ } =>
+            let rows = match std.algebra.map_lookup(m: groups, key: name) {
+              std.optional.Present { value: r } => r
+              std.optional.Absent => []
+            }
+            let unit = std.algebra.Cons { head: name, tail: population_parse_take_rows(rows: rows, assigned: std.algebra.map_insert(m: assigned, key: name, value: true), unit: []) }
+            let marked = std.algebra.fold_list(xs: unit, empty: assigned, cons: fn(m, n) { std.algebra.map_insert(m: m, key: n, value: true) })
+            population_parse_units_go(layout: layout, pending: std.algebra.skip(xs: pending, n: 1), listed: listed, assigned: marked, groups: groups, acc: std.algebra.Cons { head: unit, tail: acc })
+          std.optional.Absent =>
+            if population_parse_row_defers(layout: layout, name: name, listed: listed, assigned: assigned) {
+              population_parse_units_go(layout: layout, pending: std.algebra.skip(xs: pending, n: 1), listed: listed, assigned: assigned, groups: groups, acc: acc)
+            } else {
+              population_parse_units_go(layout: layout, pending: std.algebra.skip(xs: pending, n: 1), listed: listed, assigned: std.algebra.map_insert(m: assigned, key: name, value: true), groups: groups, acc: std.algebra.Cons { head: [name], tail: acc })
+            }
+        }
+      }
+  }
+}
+
+fn population_parse_units(layout: v2.compiler.source_authority.SourceStorageLayout, modules: std.types.List<String>) -> std.types.List<std.types.List<String>> {
+  population_parse_units_go(layout: layout, pending: modules, listed: population_parse_membership(modules: modules), assigned: std.algebra.empty_map(), groups: population_parse_unit_grouped(layout: layout, modules: modules), acc: [])
+}
+
+fn population_parse_unit_stepped(view: v2.cli.shared_input_view.SharedInputView, pending: std.types.List<String>, tally: PopulationParse) -> PopulationParseStep {
   match pending {
     std.algebra.Empty => PopulationParseStep { view: view, tally: tally }
     std.algebra.Cons { head: name, tail: rest } =>
-      let step = population_parse_member(view: view, name: name, tally: tally, pending_names: pending_names, consumed: consumed)
-      population_parse_stepped(view: step.view, pending: rest, pending_names: pending_names, consumed: std.algebra.map_insert(m: consumed, key: name, value: true), tally: step.tally)
+      let step = population_parse_member(view: view, name: name, tally: tally)
+      population_parse_unit_stepped(view: step.view, pending: rest, tally: step.tally)
+  }
+}
+
+fn population_parse_go(view: v2.cli.shared_input_view.SharedInputView, pending: std.types.List<std.types.List<String>>, tally: PopulationParse) -> PopulationParseStep {
+  match pending {
+    std.algebra.Empty => PopulationParseStep { view: view, tally: tally }
+    std.algebra.Cons { head: unit, tail: rest } =>
+      let stepped = population_parse_unit_stepped(view: v2.cli.shared_input_view.shared_input_next_unit(view: view, names: unit), pending: unit, tally: tally)
+      population_parse_go(view: stepped.view, pending: rest, tally: stepped.tally)
   }
 }
 
@@ -573,7 +604,7 @@ fn population_declaration_duplicated_report(keys: std.types.List<String>) -> Pop
 fn parse_population_listed(env: v2.compiler.module_acquisition.AcquisitionEnv, modules: std.types.List<String>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationReport {
   match population_parse_begin(classes: gunbc.parse_population_refusals.parse_population_declared_refusal_classes(), receipts: receipts, reuse: reuse) {
     PopulationDeclarationDuplicated { keys: keys } => population_declaration_duplicated_report(keys: keys)
-    PopulationBegun { tally: tally } => population_parse_report(tally: population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: modules), pending: modules, tally: tally).tally)
+    PopulationBegun { tally: tally } => population_parse_report(tally: population_parse_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), pending: population_parse_units(layout: env.layout, modules: modules), tally: tally).tally)
   }
 }
 

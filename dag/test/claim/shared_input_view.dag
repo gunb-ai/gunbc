@@ -427,6 +427,17 @@ test fn candidates_are_retained_at_peak_and_non_candidates_are_dropped_during_th
     && siv_ret_peak_census_phase_tag_count() == siv_ret_peak_census_tags()
 }
 
+fn siv_ret_peak_files() -> Int {
+  match siv_ret_walk() {
+    std.optional.Absent => -1
+    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_retained_files(view: w.view)
+  }
+}
+
+test fn after_a_scan_of_non_candidates_no_file_reads_are_retained() -> Bool {
+  siv_ret_peak_files() == 0
+}
+
 test fn after_the_walk_the_working_set_is_bounded_to_lexed_and_load_demanded() -> Bool {
   siv_ret_member_present(name: siv_ret_home)
     && (siv_ret_member_present(name: siv_ret_plain_a) == false)

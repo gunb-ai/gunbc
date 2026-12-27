@@ -74,11 +74,14 @@ test fn a_held_read_filed_under_another_file_key_refuses_with_the_misfiled_cause
     let other = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: fixture_misfiled_held_relative }
     let target_key = v2.compiler.source_authority.module_file_key(file: target)
     let other_key = v2.compiler.source_authority.module_file_key(file: other)
-    let held = std.algebra.map_insert(m: std.algebra.empty_map(), key: target_key, value: v2.compiler.module_acquisition.held_source_read_of(file: other, content: "module a.b\nfn f() -> Bool { true }\n"))
-    match v2.compiler.module_acquisition.population_member_of(name: fixture_present_name, file: target, host_directory: fixture_witness_root, held: held) {
-      v2.compiler.module_acquisition.PopulationMemberRefused { cause: cause } =>
-        cause == concat(concat(concat(concat(fixture_misfiled_prefix, target_key), fixture_misfiled_middle), other_key), fixture_misfiled_suffix)
-      v2.compiler.module_acquisition.PopulationMemberRead { member: _ } => false
+    match v2.compiler.module_acquisition.acquisition_read_source(host_directory: fixture_witness_root, file: other) {
+      v2.compiler.module_acquisition.HeldSourcePresent { read: other_read } =>
+        match v2.compiler.module_acquisition.population_member_of(name: fixture_present_name, file: target, host_directory: fixture_witness_root, held: std.algebra.map_insert(m: std.algebra.empty_map(), key: target_key, value: other_read)) {
+          v2.compiler.module_acquisition.PopulationMemberRefused { cause: cause } =>
+            cause == concat(concat(concat(concat(fixture_misfiled_prefix, target_key), fixture_misfiled_middle), other_key), fixture_misfiled_suffix)
+          v2.compiler.module_acquisition.PopulationMemberRead { member: _, read: _ } => false
+        }
+      _ => false
     }
   })
 }

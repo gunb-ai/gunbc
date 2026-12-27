@@ -35,13 +35,13 @@ fn layout_headers_go(view: v2.cli.shared_input_view.SharedInputView, env: v2.com
       let key = v2.compiler.source_authority.module_file_key(file: file)
       let read_view = v2.cli.shared_input_view.shared_input_file_read(view: view, host_directory: host_directory, file: file)
       match v2.cli.shared_input_view.shared_input_file_read_of(view: read_view, key: key) {
-        v2.cli.shared_input_view.SharedInputFilePresent { file: _, content: content } =>
+        v2.cli.shared_input_view.SharedInputFilePresent { read: read } =>
           layout_headers_go(
-            view: v2.cli.shared_input_view.shared_input_release(view: read_view, key: key),
+            view: v2.cli.shared_input_view.shared_input_next_unit(view: read_view, names: []),
             env: env,
             host_directory: host_directory,
             pending: std.algebra.skip(xs: pending, n: 1),
-            acc: std.algebra.Cons { head: v2.compiler.source_authority.LayoutFileHeader { file: file, declared: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_acquisition.acquisition_header_reader(env: env), file: key, content: content) }, tail: acc }
+            acc: std.algebra.Cons { head: v2.compiler.source_authority.LayoutFileHeader { file: file, declared: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_acquisition.acquisition_header_reader(env: env), file: key, content: read.content) }, tail: acc }
           )
         v2.cli.shared_input_view.SharedInputFileMissing { cause: _ } =>
           LayoutHeadersRefused { cause: concat(key, ": the walk listed the file and it is absent") }

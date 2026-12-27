@@ -98,7 +98,7 @@ test fn the_parse_consumer_receipt_line_equals_the_base_digest_recipe_holds() ->
     let atom = std.content_hash.content_hash_atom(value: content)
     match v2.cli.population_verbs.population_parse_begin(classes: [], receipts: v2.cli.population_verbs.PublishReceipts { compiler: fixture_compiler }, reuse: v2.cli.population_verbs.parse_verdict_reuse_off()) {
         v2.cli.population_verbs.PopulationBegun { tally: tally } =>
-          let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_parse_name]), pending: [fixture_parse_name], tally: tally)
+          let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_parse_name]), pending: v2.cli.population_verbs.population_parse_units(layout: env.layout, modules: [fixture_parse_name]), tally: tally)
           let report = v2.cli.population_verbs.population_parse_report(tally: step.tally)
           report.held
                 && report.text == gunbc.parse_verdict_schema.parse_verdict_stored_accepted_line(module_path: key_of(fixture_parse_name), source_digest: atom.digest as String, compiler: fixture_compiler)

@@ -181,10 +181,6 @@ type HeldReadLookup
   | HeldReadNone
   | HeldReadMisfiled { held: v2.compiler.source_authority.ModuleFileRef }
 
-fn held_source_read_of(file: v2.compiler.source_authority.ModuleFileRef, content: String) -> HeldSourceRead {
-  HeldSourceRead { file: file, content: content }
-}
-
 fn held_read_of(held: std.types.Map<String, HeldSourceRead>, file: v2.compiler.source_authority.ModuleFileRef) -> HeldReadLookup {
   match std.algebra.map_lookup(m: held, key: v2.compiler.source_authority.module_file_key(file: file)) {
     std.optional.Absent => HeldReadNone {}
@@ -1812,13 +1808,14 @@ type PopulationRead
   | PopulationReadRefused { name: String, cause: String }
 
 type PopulationMember
-  = PopulationMemberRead { member: AcquiredModule }
+  = PopulationMemberRead { member: AcquiredModule, read: std.optional.Optional<HeldSourceRead> }
   | PopulationMemberRefused { cause: String }
 
 fn population_member_of(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String, held: std.types.Map<String, HeldSourceRead>) -> PopulationMember {
   match held_read_of(held: held, file: file) {
     HeldReadFor { read: kept } => PopulationMemberRead {
-      member: AcquiredModule { name: name, file: file, host_directory: host_directory, content: kept.content, requests: [], test_markers: [], origin: AcquiredFromFile }
+      member: AcquiredModule { name: name, file: file, host_directory: host_directory, content: kept.content, requests: [], test_markers: [], origin: AcquiredFromFile },
+      read: std.optional.optional_present(value: kept)
     }
     HeldReadMisfiled { held: other } => PopulationMemberRefused { cause: held_misfiled_cause(file: file, held: other) }
     HeldReadNone {} => population_member_from_source(name: name, file: file, host_directory: host_directory)
@@ -1826,29 +1823,19 @@ fn population_member_of(name: String, file: v2.compiler.source_authority.ModuleF
 }
 
 fn population_member_from_source(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String) -> PopulationMember {
-  match acquisition_probe(host_directory: host_directory, file: file) {
-    v2.compiler.source_authority.ModuleFilePresent { file: _, content: content } =>
+  match acquisition_read_source(host_directory: host_directory, file: file) {
+    HeldSourcePresent { read: read } =>
       PopulationMemberRead {
-        member: AcquiredModule { name: name, file: file, host_directory: host_directory, content: content, requests: [], test_markers: [], origin: AcquiredFromFile }
+        member: AcquiredModule { name: name, file: file, host_directory: host_directory, content: read.content, requests: [], test_markers: [], origin: AcquiredFromFile },
+        read: std.optional.optional_present(value: read)
       }
-    v2.compiler.source_authority.ModuleFileAbsent { file: _ } => PopulationMemberRefused { cause: concat("the file ", v2.compiler.source_authority.module_file_key(file: file), " is absent") }
-    v2.compiler.source_authority.ModuleFileRefused { file: _, cause: cause } => PopulationMemberRefused { cause: cause }
+    HeldSourceAbsent { file: _ } => PopulationMemberRefused { cause: concat("the file ", v2.compiler.source_authority.module_file_key(file: file), " is absent") }
+    HeldSourceRefused { file: _, cause: cause } => PopulationMemberRefused { cause: cause }
   }
 }
 
 fn population_member(layout: v2.compiler.source_authority.SourceStorageLayout, bindings: std.types.List<SourceRootBinding>, name: String) -> PopulationMember {
   population_member_held(layout: layout, bindings: bindings, name: name, held: std.algebra.empty_map())
-}
-
-type PopulationHeldInput {
-  file: v2.compiler.source_authority.ModuleFileRef
-  content: String
-}
-
-fn population_held(inputs: std.types.List<PopulationHeldInput>) -> std.types.Map<String, HeldSourceRead> {
-  std.algebra.fold_list(xs: inputs, empty: std.algebra.empty_map(), cons: fn(acc, item) {
-    std.algebra.map_insert(m: acc, key: v2.compiler.source_authority.module_file_key(file: item.file), value: HeldSourceRead { file: item.file, content: item.content })
-  })
 }
 
 fn population_member_held(layout: v2.compiler.source_authority.SourceStorageLayout, bindings: std.types.List<SourceRootBinding>, name: String, held: std.types.Map<String, HeldSourceRead>) -> PopulationMember {
@@ -1881,7 +1868,8 @@ fn population_derived_member(roster: v2.compiler.source_authority.StorageDerived
           requests: [],
           test_markers: [],
           origin: AcquiredDerivedRoster { inputs: inputs, siblings: siblings }
-        }
+        },
+        read: std.optional.optional_absent()
       }
   }
 }
@@ -1897,7 +1885,7 @@ fn read_population_go(
     std.optional.Present { value: name } =>
       match population_member(layout: layout, bindings: bindings, name: name) {
         PopulationMemberRefused { cause: cause } => PopulationReadRefused { name: name, cause: cause }
-        PopulationMemberRead { member: member } =>
+        PopulationMemberRead { member: member, read: _ } =>
           read_population_go(layout: layout, bindings: bindings, pending: std.algebra.skip(xs: pending, n: 1), acc: std.algebra.Cons { head: member, tail: acc })
       }
   }
