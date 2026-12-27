@@ -1585,7 +1585,7 @@ mod compiler_tests {
     // the payload is the kernel's. Importing a non-mint Optional is refused at the import; the claim
     // row importing_a_non_mint_optional_refuses_at_the_import holds that.
     #[test]
-    fn unstamped_bare_optional_follows_the_lookup_binding_order() {
+    fn a_bare_optional_carries_the_declaration_it_resolves_to() {
         use crate::v1_compiler_compile::SourceFile;
         let sources = vec![
             std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/optional.dag".to_string(), content: "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n".to_string() }),
@@ -1610,8 +1610,8 @@ mod compiler_tests {
             !plain.is_empty()
                 && plain
                     .iter()
-                    .all(|r| r == "kernel_mint:Resolved:std.optional.Optional"),
-            "an unimported Optional is the kernel's:\n{receipt}"
+                    .all(|r| r == "carried_declaration:Resolved:std.optional.Optional"),
+            "a bare Optional carries the declaration std.optional.Optional:\n{receipt}"
         );
         assert!(!receipt.contains("LeafAmbiguous:Optional"), "{receipt}");
     }
