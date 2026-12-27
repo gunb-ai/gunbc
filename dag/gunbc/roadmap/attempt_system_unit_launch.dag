@@ -982,7 +982,7 @@ fn attempt_worker_program(instance: gunbc.roadmap.roadmap_dashboard_instance.Hos
   if !attempt_worker_uses_lab_snapshot(instance: instance, plan: plan) {
     AttemptWorkerProgramReady { plan: plan }
   } else {
-    match extdeps.shell.shell.Env.Get(name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name as std.types.NonEmptyStr).value {
+    match gunbc.environment_value.environment_value_trimmed(name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name as std.types.NonEmptyStr) {
       std.optional.Absent => AttemptWorkerProgramRefused { reason: "the lab drain has no helper workspace" }
       std.optional.Present { value: directory } =>
         if !gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: directory) {

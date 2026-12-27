@@ -49,13 +49,13 @@ fn observe_run_frame() -> Int? {
 }
 
 fn observe_isolated_job_toolchain_homes() -> gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes? {
-  match extdeps.shell.shell.Env.Get(name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv)).value {
+  match gunbc.environment_value.environment_value_trimmed(name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv)) {
     std.optional.Absent => none
     std.optional.Present { value: cargo_home } =>
       if std.algebra.trim(s: cargo_home) == "" {
         none
       } else {
-        match extdeps.shell.shell.Env.Get(name: extdeps.rust.rustup.rustup_home_env_name).value {
+        match gunbc.environment_value.environment_value_trimmed(name: extdeps.rust.rustup.rustup_home_env_name) {
           std.optional.Absent => none
           std.optional.Present { value: rustup_home } =>
             if std.algebra.trim(s: rustup_home) == "" {

@@ -12,13 +12,6 @@ type FabricCiChildObservation {
   diagnostics: String
 }
 
-fn fabric_ci_env_required(name: std.types.NonEmptyStr) -> String? {
-  match extdeps.shell.shell.Env.Get(name: name).value {
-    std.optional.Absent => none
-    std.optional.Present { value: v } => if trim(s: v) == "" { none } else { std.optional.Present { value: trim(s: v) } }
-  }
-}
-
 fn fabric_ci_calibration_entry(context: FabricCiCalibrationContext) -> String {
   concat(context.source_root, "/dag/gunbc/instruments/fabric_ci_evidence.dag")
 }
@@ -308,13 +301,13 @@ fn fabric_ci_calibration_run_all(context: FabricCiCalibrationContext) -> std.pro
 }
 
 fn fabric_ci_calibration_run() -> std.process.ProcessExit {
-  match fabric_ci_env_required(name: "FABRIC_CI_GUNBC_BIN") {
+  match gunbc.environment_value.environment_value_trimmed(name: "FABRIC_CI_GUNBC_BIN") {
     std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_GUNBC_BIN unset")
     std.optional.Present { value: gunbc_bin } =>
-      match fabric_ci_env_required(name: "FABRIC_CI_SOURCE_ROOT") {
+      match gunbc.environment_value.environment_value_trimmed(name: "FABRIC_CI_SOURCE_ROOT") {
         std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_SOURCE_ROOT unset")
         std.optional.Present { value: source_root } =>
-          match fabric_ci_env_required(name: "FABRIC_CI_VALUE_ROOT") {
+          match gunbc.environment_value.environment_value_trimmed(name: "FABRIC_CI_VALUE_ROOT") {
             std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_VALUE_ROOT unset")
             std.optional.Present { value: value_root } =>
               fabric_ci_calibration_run_all(FabricCiCalibrationContext { gunbc_bin: gunbc_bin as std.types.NonEmptyStr, source_root: source_root, value_root: value_root })
