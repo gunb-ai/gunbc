@@ -411,9 +411,37 @@ test fn a_factory_stage_dropped_from_the_result_is_named() -> Bool {
   map(missing_factory_stages(given: dropped), s => s.id as String) == [gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass.id as String]
 }
 
-test fn the_active_results_are_three_declared_results_with_the_factory_first() -> Bool {
-  map(gunbc.planning.plan.active_results, r => r as String) == [gunbc.planning.result.factory_takes_a_ranked_piece_to_accepted.factory_takes_a_ranked_piece_to_accepted.id as String, gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id as String, gunbc.planning.result.native_seven_typed.native_seven_typed.id as String]
-    && count(gunbc.planning.plan.active_roots()) == 3 && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.native_seven.native_seven.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String))
+test fn the_active_results_are_four_declared_results_with_the_factory_first() -> Bool {
+  map(gunbc.planning.plan.active_results, r => r as String) == [gunbc.planning.result.factory_takes_a_ranked_piece_to_accepted.factory_takes_a_ranked_piece_to_accepted.id as String, gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id as String, gunbc.planning.result.native_seven_typed.native_seven_typed.id as String, gunbc.planning.result.a_new_machine_reaches_its_role_with_no_hand_step.a_new_machine_reaches_its_role_with_no_hand_step.id as String]
+    && count(gunbc.planning.plan.active_roots()) == 4 && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.native_seven.native_seven.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String))
+}
+
+fn disk_only_pieces_reached(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: given), piece: gunbc.planning.piece.john_boots_its_image_by_one_dispatch.john_boots_its_image_by_one_dispatch.id)
+  map(filter([gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift.id, gunbc.planning.piece.install_target_designated_or_unformatted.install_target_designated_or_unformatted.id, gunbc.planning.piece.install_adoption_of_installed_units.install_adoption_of_installed_units.id, gunbc.planning.piece.install_survives_a_mirror_sync_race.install_survives_a_mirror_sync_race.id], id => set_contains(reached, id)), id => id as String)
+}
+
+fn with_need(given: gunbc.planning.piece.Plan, piece: gunbc.planning.piece.Piece, need: gunbc.planning.piece.Piece) -> gunbc.planning.piece.Plan {
+  gunbc.planning.piece.Plan { pieces: map(given.pieces, p => if (p.id as String) == (piece.id as String) {
+    gunbc.planning.piece.Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: concat(p.needs, [need.id]), checks: p.checks }
+  } else { p }) }
+}
+
+test fn a_diskless_boot_waits_on_no_disk_only_piece() -> Bool {
+  count(disk_only_pieces_reached(given: gunbc.planning.plan.plan)) == 0
+}
+
+test fn every_diskless_host_waits_for_repeat_boot_and_standing_offer_rules() -> Bool {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  all([gunbc.planning.piece.john_boots_its_image_by_one_dispatch.john_boots_its_image_by_one_dispatch.id, gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step.h8dg6_serves_after_power_on_with_no_hand_step.id, gunbc.planning.piece.diskless_host_rolls_images_and_rolls_back.diskless_host_rolls_images_and_rolls_back.id], host => {
+    let reached = gunbc.planning.piece.reached_from(index: index, piece: host)
+    set_contains(reached, gunbc.planning.piece.repeat_boots_are_resumed_ignored_or_authorized.repeat_boots_are_resumed_ignored_or_authorized.id) && set_contains(reached, gunbc.planning.piece.image_boot_offer_stands_for_its_machine.image_boot_offer_stands_for_its_machine.id)
+  })
+}
+
+test fn a_disk_only_piece_put_back_on_the_diskless_path_is_named() -> Bool {
+  let tangled = with_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.srv4_site_pxe_edge_live_source_row.srv4_site_pxe_edge_live_source_row, need: gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift)
+  disk_only_pieces_reached(given: tangled) == [gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift.id as String]
 }
 
 test fn the_full_path_rewrite_waits_for_kernel_types_and_serves_the_names_result() -> Bool {

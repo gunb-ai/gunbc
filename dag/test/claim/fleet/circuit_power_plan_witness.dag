@@ -1,0 +1,206 @@
+module test.claim.fleet.circuit_power_plan_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn host_a() -> product.host_identity.HostIdentity { test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA) }
+fn host_b() -> product.host_identity.HostIdentity { test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB) }
+
+fn fig(watts: std.nat.Nat) -> gunbc.fleet.host_power_operating_facts.PowerFigure {
+  gunbc.fleet.host_power_operating_facts.PowerFigure {
+    draw: std.measure.milliwatt(count: watts * 1000),
+    basis: gunbc.fleet.host_power_operating_facts.FigureMeasured { observed_on: "supplied" as std.types.NonEmptyStr, artifact: "supplied" as std.types.NonEmptyStr },
+  }
+}
+
+fn cpu(mhz: std.nat.Nat, busy: std.nat.Nat, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch) -> gunbc.fleet.host_power_operating_facts.CpuPoint {
+  gunbc.fleet.host_power_operating_facts.CpuPoint {
+    label: join([std.nat.nat_to_decimal_string(value: mhz), " MHz at ", std.nat.nat_to_decimal_string(value: busy), " W"], "") as std.types.NonEmptyStr,
+    clock: std.measure.hertz(count: mhz * 1000000),
+    boost: boost,
+    every_core_busy: fig(watts: busy),
+    at_most: fig(watts: busy),
+    one_busy_core: fig(watts: busy / 10),
+    work: gunbc.fleet.host_power_operating_facts.cpu_speed_unread,
+  }
+}
+
+fn cards(label: String, watts: std.nat.Nat, work: gunbc.fleet.host_power_operating_facts.CardWork) -> gunbc.fleet.host_power_operating_facts.CardsPoint {
+  gunbc.fleet.host_power_operating_facts.CardsPoint {
+    label: label as std.types.NonEmptyStr,
+    cards: [gunbc.fleet.host_power_operating_facts.CardSetting {
+      card: "card" as std.types.NonEmptyStr,
+      cap: std.measure.watt(count: watts),
+      cap_floor: std.measure.watt(count: watts),
+      clock: gunbc.serving.gpu_power_cap_pricing.Unlocked,
+      working: fig(watts: watts),
+    }],
+    work: work,
+  }
+}
+
+fn speed(tokens: std.nat.Nat) -> gunbc.fleet.host_power_operating_facts.CardWork { gunbc.fleet.host_power_operating_facts.t10_speed(prompt: tokens * 1000, output: tokens * 1000) }
+
+fn no_speed() -> gunbc.fleet.host_power_operating_facts.CardWork { gunbc.fleet.host_power_operating_facts.speed_at_cap_unread }
+
+fn host(id: product.host_identity.HostIdentity, name: String, points: std.types.List<gunbc.fleet.host_power_operating_facts.CardsPoint>) -> gunbc.fleet.host_power_operating_facts.HostPowerFacts {
+  gunbc.fleet.host_power_operating_facts.HostPowerFacts {
+    host: id, name: name as std.types.NonEmptyStr, cores: 10,
+    board_and_memory: fig(watts: 40), cpu_idle: fig(watts: 20), cpu_other_work: fig(watts: 0),
+    cpu_points: [
+      cpu(mhz: 2000, busy: 180, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn),
+      cpu(mhz: 2000, busy: 140, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff),
+      cpu(mhz: 1000, busy: 80, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff),
+    ],
+    cards_points: points,
+    held_by: [],
+    clock_authority: extdeps.cpu.amd.extdeps_external_authority_anchor,
+  }
+}
+
+fn circuit(carry: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.circuit_power_plan_witness", decl_name: "circuit"),
+    label: "a supplied circuit" as std.types.NonEmptyStr,
+    members: members,
+    rating: gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
+      carry_limit: std.measure.watt(count: carry),
+      stated_by: gunbc.design_ruling.power_settings_fit_the_circuit_goal_2026_12_27.reference,
+    },
+    member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "supplied" as std.types.NonEmptyStr },
+    trips: [],
+  }
+}
+
+fn inputs(facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts>, ceiling_mhz: std.nat.Nat, supply: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.PlanInputs {
+  gunbc.fleet.circuit_power_plan.PlanInputs {
+    circuits: [],
+    facts: facts,
+    constraints: [],
+    assumed_supplies: map(facts, f => gunbc.fleet.host_power_operating_facts.AssumedSupply { host: f.host, at_least: std.measure.watt(count: supply), assumption: "supplied" as std.types.NonEmptyStr }),
+    seat_busy_cores: map(facts, f => gunbc.fleet.host_power_operating_facts.BuildSeatBusyCores { host: f.host, centi: 300, builds: 1 }),
+    clock_ceilings: map(facts, f => gunbc.fleet.circuit_power_plan.HostClockCeiling { host: f.host, ceiling: gunbc.fleet.circuit_power_plan.CeilingFromPolicy { ceiling: std.measure.hertz(count: ceiling_mhz * 1000000) } }),
+    goal_share: gunbc.fleet.host_power_operating_facts.circuit_goal_share,
+  }
+}
+
+fn one_host() -> std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts> {
+  [host(id: host_a(), name: "a", points: [cards(label: "full", watts: 300, work: no_speed()), cards(label: "low", watts: 100, work: no_speed())])]
+}
+
+fn plan_one(carry: std.nat.Nat, supply: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.CircuitPlan {
+  gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: inputs(facts: one_host(), ceiling_mhz: 2000, supply: supply), c: circuit(carry: carry, members: [host_a()]))
+}
+
+fn card_labels(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
+  match p {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, worst: _, hosts: hs } => join(map(hs, h => join([h.point.facts.name as String, "=", h.point.cards.label as String], "")), " ")
+    gunbc.fleet.circuit_power_plan.CircuitPlanRefused { circuit: _, causes: cs } => join(["refused: ", join(map(cs, c => c as String), "; ")], "")
+  }
+}
+
+test fn a_circuit_that_fits_keeps_the_fastest_point_and_says_what_is_left() -> Bool {
+  match plan_one(carry: 1000, supply: 1000) {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: l, worst: _, hosts: hs } =>
+      std.measure.watt_count(w: a) == 800 && std.measure.watt_count(w: s) == 400 && std.measure.watt_count(w: l) == 534 && hs.length() == 1
+        && all(hs, h => (h.point.cards.label as String) == "full" && (h.point.cpu.label as String) == "2000 MHz at 140 W")
+    _ => false
+  } && match gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: inputs(facts: one_host(), ceiling_mhz: 2000, supply: 1000), circuit: circuit(carry: 1000, members: [host_a()])) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: w, assumes: xs } => std.measure.watt_count(w: w) == 400 && xs.length() == 0
+    _ => false
+  }
+}
+
+test fn a_circuit_too_small_for_the_fast_setting_lowers_the_cards() -> Bool {
+  card_labels(p: plan_one(carry: 400, supply: 1000)) == "a=low"
+}
+
+test fn a_circuit_over_its_budget_at_every_setting_is_refused() -> Bool {
+  let text = card_labels(p: plan_one(carry: 200, supply: 1000))
+  contains(text, "refused: ") && contains(text, "178 W") && contains(text, "160 W")
+    && match gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: inputs(facts: one_host(), ceiling_mhz: 2000, supply: 1000), circuit: circuit(carry: 200, members: [host_a()])) {
+      gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: _ } => true
+      _ => false
+    }
+}
+
+test fn a_supply_too_small_for_every_point_is_refused() -> Bool {
+  let text = card_labels(p: plan_one(carry: 1000, supply: 150))
+  contains(text, "refused: a: no point fits its circuit share and its supply")
+}
+
+test fn a_supply_too_small_for_the_fast_setting_takes_a_slower_one() -> Bool {
+  match plan_one(carry: 1000, supply: 300) {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, worst: _, hosts: hs } => all(hs, h => (h.point.cards.label as String) == "low" && (h.point.cpu.label as String) == "2000 MHz at 140 W" && any(h.lowered, x => (x as String) == "cards lowered to fit the supply"))
+    _ => false
+  }
+}
+
+fn planned_likely(ceiling_mhz: std.nat.Nat) -> std.nat.Nat {
+  match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: inputs(facts: one_host(), ceiling_mhz: ceiling_mhz, supply: 1000), c: circuit(carry: 1000, members: [host_a()])) {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: l, worst: _, hosts: _ } => std.measure.watt_count(w: l)
+    _ => 0
+  }
+}
+
+test fn a_lower_clock_ceiling_lowers_the_watts() -> Bool {
+  planned_likely(ceiling_mhz: 2000) == 534 && planned_likely(ceiling_mhz: 1000) == 467
+}
+
+test fn the_setting_that_loses_least_work_per_watt_is_lowered_first() -> Bool {
+  let facts = [
+    host(id: host_a(), name: "a", points: [cards(label: "full", watts: 200, work: speed(tokens: 100)), cards(label: "low", watts: 150, work: speed(tokens: 60))]),
+    host(id: host_b(), name: "b", points: [cards(label: "full", watts: 200, work: speed(tokens: 100)), cards(label: "low", watts: 150, work: speed(tokens: 90))]),
+  ]
+  card_labels(p: gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: inputs(facts: facts, ceiling_mhz: 2000, supply: 1000), c: circuit(carry: 700, members: [host_a(), host_b()]))) == "a=full b=low"
+}
+
+test fn a_member_without_facts_is_refused_by_name() -> Bool {
+  contains(card_labels(p: gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: inputs(facts: one_host(), ceiling_mhz: 2000, supply: 1000), c: circuit(carry: 1000, members: [host_a(), host_b()]))), "fixture-host-b is on this circuit and has no power facts")
+}
+
+fn seat_host() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_74c35a }
+
+fn seat_inputs(ceiling_mhz: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.PlanInputs {
+  inputs(facts: [host(id: seat_host(), name: "seat", points: [cards(label: "full", watts: 100, work: no_speed())])], ceiling_mhz: ceiling_mhz, supply: 1000)
+}
+
+fn seat_likely(ceiling_mhz: std.nat.Nat) -> std.nat.Nat {
+  match gunbc.fleet.circuit_power_plan.build_seat_watts_with(inputs: seat_inputs(ceiling_mhz: ceiling_mhz), host: seat_host()) {
+    gunbc.fleet.circuit_power_plan.BuildSeatWattsDerived { host: _, likely: l, at_most: m, estimates: _ } => if std.measure.watt_count(w: l) <= std.measure.watt_count(w: m) { std.measure.watt_count(w: l) } else { 0 }
+    _ => 0
+  }
+}
+
+test fn a_build_seat_costs_more_at_a_higher_clock_and_is_refused_without_facts() -> Bool {
+  seat_likely(ceiling_mhz: 1000) == 27 && seat_likely(ceiling_mhz: 2000) == 47
+    && match gunbc.fleet.circuit_power_plan.build_seat_watts_with(inputs: seat_inputs(ceiling_mhz: 2000), host: host_b()) {
+      gunbc.fleet.circuit_power_plan.BuildSeatWattsRefused { host: _, cause: _ } => true
+      _ => false
+    }
+}
+
+test fn the_real_circuits_plan_every_member_and_leave_the_rest_for_builds() -> Bool {
+  let real = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
+  real.circuits.length() > 0 && all(real.circuits, c => match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: real, c: c) {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: hs } =>
+      std.measure.watt_count(w: s) <= std.measure.watt_count(w: a)
+        && all(c.members, m => any(hs, h => product.host_identity.host_identity_eq(a: h.point.facts.host, b: m)))
+    gunbc.fleet.circuit_power_plan.CircuitPlanRefused { circuit: _, causes: _ } => false
+  })
+}
+
+test fn every_host_that_takes_remote_builds_has_a_seat_figure() -> Bool {
+  all(gunbc.fleet.host_power_operating_facts.build_seat_busy_cores, b => match gunbc.fleet.circuit_power_plan.build_seat_watts(host: b.host) {
+    gunbc.fleet.circuit_power_plan.BuildSeatWattsDerived { host: _, likely: l, at_most: m, estimates: _ } => std.measure.watt_count(w: l) > 0 && std.measure.watt_count(w: l) <= std.measure.watt_count(w: m)
+    _ => false
+  })
+}
+
+test fn the_watts_left_on_a_real_breaker_carry_the_operators_assumption() -> Bool {
+  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: xs } =>
+      any(xs, x => contains(x as String, "assumption, not a reading"))
+    _ => false
+  }
+}

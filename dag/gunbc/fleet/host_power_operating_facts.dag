@@ -1,0 +1,474 @@
+module gunbc.fleet.host_power_operating_facts
+
+
+type FigureBasis
+  = FigureMeasured { observed_on: std.types.NonEmptyStr, artifact: std.types.NonEmptyStr }
+  | FigureRecorded { by: std.decl_ref.DeclarationRef }
+  | FigureEstimated { basis: std.types.NonEmptyStr, replaced_by: std.types.NonEmptyStr }
+
+type PowerFigure {
+  draw: std.measure.Milliwatt
+  basis: FigureBasis
+}
+
+type CpuWork
+  = CpuWorkRead { operations_per_second: std.nat.Nat }
+  | CpuWorkUnread { read_obligation: std.types.NonEmptyStr }
+
+type CpuPoint {
+  label: std.types.NonEmptyStr
+  clock: std.measure.Hertz
+  boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch
+  every_core_busy: PowerFigure
+  at_most: PowerFigure
+  one_busy_core: PowerFigure
+  work: CpuWork
+}
+
+type CardWork
+  = CardWorkRead { prompt: std.measure.MilliTokensPerSecond, output: std.measure.MilliTokensPerSecond }
+  | CardWorkUnread { read_obligation: std.types.NonEmptyStr }
+
+type CardSetting {
+  card: std.types.NonEmptyStr
+  cap: std.measure.Watt
+  cap_floor: std.measure.Watt
+  clock: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting
+  working: PowerFigure
+}
+
+type CardsPoint {
+  label: std.types.NonEmptyStr
+  cards: std.types.List<CardSetting>
+  work: CardWork
+}
+
+type HostPowerFacts {
+  host: product.host_identity.HostIdentity
+  name: std.types.NonEmptyStr
+  cores: std.nat.Nat
+  board_and_memory: PowerFigure
+  cpu_idle: PowerFigure
+  cpu_other_work: PowerFigure
+  cpu_points: std.types.List<CpuPoint>
+  cards_points: std.types.List<CardsPoint>
+  held_by: std.types.List<std.types.NonEmptyStr>
+  clock_authority: extdeps.external_authority.ExternalAuthority
+}
+
+data readings_2026_12_27: std.types.NonEmptyStr = "artifacts/host-observations/circuit-power-2026-12-27/readings.txt" as std.types.NonEmptyStr
+
+fn measured(milliwatts: std.nat.Nat) -> PowerFigure {
+  PowerFigure { draw: std.measure.milliwatt(count: milliwatts), basis: FigureMeasured { observed_on: "2026-12-27" as std.types.NonEmptyStr, artifact: readings_2026_12_27 } }
+}
+
+fn estimated(milliwatts: std.nat.Nat, basis: std.types.NonEmptyStr, replaced_by: std.types.NonEmptyStr) -> PowerFigure {
+  PowerFigure { draw: std.measure.milliwatt(count: milliwatts), basis: FigureEstimated { basis: basis, replaced_by: replaced_by } }
+}
+
+fn recorded(draw: std.measure.Milliwatt, module_path: String, decl_name: String) -> PowerFigure {
+  PowerFigure { draw: draw, basis: FigureRecorded { by: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
+}
+
+data wall_meter_reading: std.types.NonEmptyStr = "a wall meter on the host with its cards and CPU idle, less the CPU and card readings" as std.types.NonEmptyStr
+data loaded_counter_reading: std.types.NonEmptyStr = "the package power counter after at least a minute with every core busy at this clock" as std.types.NonEmptyStr
+
+fn board_guess(watts: std.nat.Nat, basis: std.types.NonEmptyStr) -> PowerFigure {
+  estimated(milliwatts: watts * 1000, basis: basis, replaced_by: wall_meter_reading)
+}
+
+data no_other_cpu_work: PowerFigure = estimated(milliwatts: 0, basis: "no work of its own was seen on this host" as std.types.NonEmptyStr, replaced_by: "the package counter over a normal working day" as std.types.NonEmptyStr)
+
+data cpu_speed_unread: CpuWork = CpuWorkUnread { read_obligation: "one compile timed at each clock the cooler admits, with its package power" as std.types.NonEmptyStr }
+
+fn clock_law_bound(cpu: extdeps.cpu.types.CpuModelCatalogRow, clock: std.measure.Hertz) -> PowerFigure {
+  match gunbc.fleet.fleet_cpu_heat_rejection.cpu_heat_at_clock(cpu: cpu, ceiling: clock) {
+    product.node_power_envelope.CpuPowerScaledToClock { bound: b, expected: _, ceiling: _, anchor_standing: _, law_standing: _ } =>
+      estimated(milliwatts: std.measure.watt_count(w: b) * 1000, basis: "the clock law's upper bound (product.node_power_envelope cpu_power_scaled_from)" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
+    product.node_power_envelope.CpuPowerDerived { watts: w, standing: _ } =>
+      estimated(milliwatts: std.measure.watt_count(w: w) * 1000, basis: "the processor's design power" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
+    _ =>
+      estimated(milliwatts: std.measure.watt_count(w: cpu.tdp_watts) * 1000, basis: "the processor's design power; the clock law refused this processor" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
+  }
+}
+
+data altra_idle_guess: PowerFigure = estimated(milliwatts: 24000, basis: "butch read 25 W with 0.7 cores busy and bobo 24 W lightly loaded; this host was not read idle" as std.types.NonEmptyStr, replaced_by: "this host's package counter with nothing running" as std.types.NonEmptyStr)
+
+fn altra_point(cpu: extdeps.cpu.types.CpuModelCatalogRow, clock: std.measure.Hertz, idle: PowerFigure, per_core: PowerFigure) -> CpuPoint {
+  CpuPoint {
+    label: join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: clock) / 1000000), " MHz, no boost control"], "") as std.types.NonEmptyStr,
+    clock: clock,
+    boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch,
+    every_core_busy: estimated(
+      milliwatts: std.measure.milliwatt_count(w: idle.draw) + cpu.cores * std.measure.milliwatt_count(w: per_core.draw),
+      basis: "idle plus the per-core reading times every core" as std.types.NonEmptyStr,
+      replaced_by: loaded_counter_reading,
+    ),
+    at_most: clock_law_bound(cpu: cpu, clock: clock),
+    one_busy_core: per_core,
+    work: cpu_speed_unread,
+  }
+}
+
+data altra_per_core_at_1500_mhz: PowerFigure = estimated(milliwatts: 450, basis: "the higher of srv3 and srv4 in normal work at 1500 MHz: watts above a 24 W idle over busy cores" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
+data altra_per_core_at_2000_mhz: PowerFigure = estimated(milliwatts: 680, basis: "the higher of srv1 and srv2 in normal work at 2000 MHz: watts above a 24 W idle over busy cores" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
+
+fn altra_points(host: product.host_identity.HostIdentity, cpu: extdeps.cpu.types.CpuModelCatalogRow, idle: PowerFigure, per_core: PowerFigure) -> std.types.List<CpuPoint> {
+  match gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host) {
+    std.optional.Present { value: c } => [altra_point(cpu: cpu, clock: c, idle: idle, per_core: per_core)]
+    std.optional.Absent => [altra_point(cpu: cpu, clock: cpu.nominal_sustained_per_thread_hz, idle: idle, per_core: per_core)]
+  }
+}
+
+data epyc_idle_watts: std.nat.Nat = 69
+data epyc_design_power: PowerFigure = clock_law_bound(cpu: extdeps.cpu.amd.epyc_7702p_catalog, clock: extdeps.cpu.amd.epyc_7702p_catalog.nominal_sustained_per_thread_hz)
+
+fn epyc_per_core(busy_watts: std.nat.Nat) -> std.nat.Nat {
+  std.nat.nat_saturating_sub(a: busy_watts, b: epyc_idle_watts) * 1000 / extdeps.cpu.amd.epyc_7702p_catalog.cores
+}
+
+data epyc_boost_light_load_milliwatts_per_core: std.nat.Nat = 3640
+
+fn epyc_figure(milliwatts: std.nat.Nat, read_here: Bool) -> PowerFigure {
+  if read_here {
+    measured(milliwatts: milliwatts)
+  } else {
+    estimated(milliwatts: milliwatts, basis: "read on john, the same processor" as std.types.NonEmptyStr, replaced_by: "epyc-clock-sweep.sh run on this host" as std.types.NonEmptyStr)
+  }
+}
+
+fn epyc_points(read_here: Bool) -> std.types.List<CpuPoint> {
+  [
+    CpuPoint {
+      label: "2000 MHz, boost on" as std.types.NonEmptyStr,
+      clock: std.measure.hertz(count: 2000000000),
+      boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn,
+      every_core_busy: epyc_figure(milliwatts: 180000, read_here: read_here),
+      at_most: epyc_design_power,
+      one_busy_core: estimated(
+        milliwatts: epyc_boost_light_load_milliwatts_per_core,
+        basis: "ken's normal work: 70 W at 2.0 % busy to 111 W at 10.8 % of 128 threads, a few cores near 3350 MHz each" as std.types.NonEmptyStr,
+        replaced_by: "the package counter before and during one build on this host" as std.types.NonEmptyStr,
+      ),
+      work: CpuWorkRead { operations_per_second: 77869 },
+    },
+    CpuPoint {
+      label: "2000 MHz, boost off" as std.types.NonEmptyStr,
+      clock: std.measure.hertz(count: 2000000000),
+      boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff,
+      every_core_busy: epyc_figure(milliwatts: 141000, read_here: read_here),
+      at_most: epyc_design_power,
+      one_busy_core: epyc_figure(milliwatts: epyc_per_core(busy_watts: 141), read_here: read_here),
+      work: CpuWorkRead { operations_per_second: 64812 },
+    },
+    CpuPoint {
+      label: "1800 MHz, boost off" as std.types.NonEmptyStr,
+      clock: std.measure.hertz(count: 1800000000),
+      boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff,
+      every_core_busy: epyc_figure(milliwatts: 132000, read_here: read_here),
+      at_most: clock_law_bound(cpu: extdeps.cpu.amd.epyc_7702p_catalog, clock: std.measure.hertz(count: 1800000000)),
+      one_busy_core: epyc_figure(milliwatts: epyc_per_core(busy_watts: 132), read_here: read_here),
+      work: CpuWorkRead { operations_per_second: 57154 },
+    },
+    CpuPoint {
+      label: "1500 MHz, boost cannot engage" as std.types.NonEmptyStr,
+      clock: std.measure.hertz(count: 1500000000),
+      boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff,
+      every_core_busy: estimated(milliwatts: 119000, basis: "the straight line through john's 2000 and 1800 MHz readings" as std.types.NonEmptyStr, replaced_by: "epyc-clock-sweep.sh's 1500 MHz step, which its first run did not reach" as std.types.NonEmptyStr),
+      at_most: clock_law_bound(cpu: extdeps.cpu.amd.epyc_7702p_catalog, clock: std.measure.hertz(count: 1500000000)),
+      one_busy_core: estimated(milliwatts: epyc_per_core(busy_watts: 119), basis: "the same line less idle, over 64 cores; a lightly loaded package may draw more per core" as std.types.NonEmptyStr, replaced_by: "the package counter before and during one build on this host" as std.types.NonEmptyStr),
+      work: cpu_speed_unread,
+    },
+  ]
+}
+
+data no_cards: std.types.List<CardsPoint> = [
+  CardsPoint { label: "no cards" as std.types.NonEmptyStr, cards: [], work: CardWorkUnread { read_obligation: "no card is on record for this host" as std.types.NonEmptyStr } },
+]
+
+data card_clock_unread: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting = gunbc.serving.gpu_power_cap_pricing.CeilingUnread { read_obligation: "speed and watts of this card at two or more clock ceilings" as std.types.NonEmptyStr }
+
+fn capped_card(board: product.placement_supply.PhysicalAssetIdentity, cap: std.measure.Watt, floor: std.measure.Watt) -> CardSetting {
+  CardSetting {
+    card: board as String as std.types.NonEmptyStr,
+    cap: cap,
+    cap_floor: floor,
+    clock: card_clock_unread,
+    working: estimated(milliwatts: std.measure.watt_count(w: cap) * 1000, basis: "a working card averages its power limit" as std.types.NonEmptyStr, replaced_by: "nvidia-smi or amdgpu power averaged over a minute of this host's own serving" as std.types.NonEmptyStr),
+  }
+}
+
+fn cap_floor_of(board: product.placement_supply.PhysicalAssetIdentity, held: std.measure.Watt) -> std.measure.Watt {
+  match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board).first() {
+    std.optional.Present { value: gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: lo, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } } => lo
+    _ => held
+  }
+}
+
+fn held_cards(host: product.host_identity.HostIdentity) -> std.types.List<CardSetting> {
+  map(filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => product.host_identity.host_identity_eq(a: i.host, b: host)), i => {
+    let cap = gunbc.serving.gpu_power_state_policy.gpu_power_cap_selected(s: i.selection)
+    capped_card(board: i.board, cap: cap, floor: cap_floor_of(board: i.board, held: cap))
+  })
+}
+
+data speed_at_cap_unread: CardWork = CardWorkUnread { read_obligation: "tokens per second at this limit and at the card's lowest limit" as std.types.NonEmptyStr }
+
+fn held_and_lowest_caps(host: product.host_identity.HostIdentity) -> std.types.List<CardsPoint> {
+  let held = held_cards(host: host)
+  let at_held = CardsPoint { label: "held limits" as std.types.NonEmptyStr, cards: held, work: speed_at_cap_unread }
+  if any(held, c => std.measure.watt_count(w: c.cap_floor) < std.measure.watt_count(w: c.cap)) {
+    [
+      at_held,
+      CardsPoint {
+        label: "every card at its lowest limit" as std.types.NonEmptyStr,
+        cards: map(held, c => CardSetting { card: c.card, cap: c.cap_floor, cap_floor: c.cap_floor, clock: c.clock, working: estimated(milliwatts: std.measure.watt_count(w: c.cap_floor) * 1000, basis: "a working card averages its power limit" as std.types.NonEmptyStr, replaced_by: "tokens per second and watts at the lowest limit" as std.types.NonEmptyStr) }),
+        work: speed_at_cap_unread,
+      },
+    ]
+  } else {
+    [at_held]
+  }
+}
+
+fn priced_draw(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> std.measure.Milliwatt {
+  match c.draw {
+    gunbc.serving.gpu_power_cap_pricing.DrawRead { draw_low: _, draw_high: h, samples: _, subject: _, throttle_share: _, observed_on: _, standing: _ } => h
+    gunbc.serving.gpu_power_cap_pricing.DrawUnread { read_obligation: _ } => std.measure.milliwatt(count: std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: c)) * 1000)
+  }
+}
+
+fn priced_card(card: std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> CardSetting {
+  let cap = gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: c)
+  CardSetting {
+    card: card, cap: cap, cap_floor: cap, clock: c.sm_clock,
+    working: recorded(draw: priced_draw(c: c), module_path: c.identity.module_path as String, decl_name: c.identity.decl_name as String),
+  }
+}
+
+fn t10_at(clock: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting, milliwatts: std.nat.Nat, card: std.types.NonEmptyStr) -> CardSetting {
+  CardSetting { card: card, cap: std.measure.watt(count: 100), cap_floor: std.measure.watt(count: 100), clock: clock, working: measured(milliwatts: milliwatts) }
+}
+
+fn lionel_t10s(clock: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting, milliwatts: std.nat.Nat) -> std.types.List<CardSetting> {
+  map(["T10 card 0" as std.types.NonEmptyStr, "T10 card 1" as std.types.NonEmptyStr, "T10 card 2" as std.types.NonEmptyStr], c => t10_at(clock: clock, milliwatts: milliwatts, card: c))
+}
+
+fn t10_speed(prompt: std.nat.Nat, output: std.nat.Nat) -> CardWork {
+  CardWorkRead { prompt: std.measure.milli_tokens_per_second(count: prompt), output: std.measure.milli_tokens_per_second(count: output) }
+}
+
+data lionel_cards: std.types.List<CardsPoint> = [
+  CardsPoint { label: "normal clocks" as std.types.NonEmptyStr, cards: lionel_t10s(clock: gunbc.serving.gpu_power_cap_pricing.Unlocked, milliwatts: 97000), work: t10_speed(prompt: 487000, output: 47000) },
+  CardsPoint { label: "1000 MHz ceiling" as std.types.NonEmptyStr, cards: lionel_t10s(clock: gunbc.serving.gpu_power_cap_pricing.CappedWithin { maximum: std.measure.hertz(count: 1000000000) }, milliwatts: 74000), work: t10_speed(prompt: 360500, output: 39300) },
+  CardsPoint { label: "800 MHz ceiling" as std.types.NonEmptyStr, cards: lionel_t10s(clock: gunbc.serving.gpu_power_cap_pricing.CappedWithin { maximum: std.measure.hertz(count: 800000000) }, milliwatts: 67000), work: t10_speed(prompt: 300000, output: 30500) },
+]
+
+data ken_cards: std.types.List<CardsPoint> = [
+  CardsPoint {
+    label: "1000 MHz ceiling" as std.types.NonEmptyStr,
+    cards: [
+      priced_card(card: "T10 GPU0" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_1000mhz_candidate),
+      priced_card(card: "T10 GPU1, the hot one" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_leaky_1000mhz_candidate),
+      priced_card(card: "T10 GPU2" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_1000mhz_candidate),
+    ],
+    work: CardWorkUnread { read_obligation: "t10-clock-speed.sh on ken's three cards after an hour of continuous use" as std.types.NonEmptyStr },
+  },
+]
+
+data srv4_cards: std.types.List<CardsPoint> = [
+  CardsPoint {
+    label: "1500 MHz ceiling" as std.types.NonEmptyStr,
+    cards: [
+      priced_card(card: "RTX 2000 Ada 0" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate),
+      priced_card(card: "RTX 2000 Ada 1" as std.types.NonEmptyStr, c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate),
+    ],
+    work: speed_at_cap_unread,
+  },
+]
+
+fn dan_cards() -> std.types.List<CardsPoint> {
+  map(held_and_lowest_caps(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), p => CardsPoint {
+    label: p.label, work: p.work,
+    cards: concat(p.cards, [CardSetting {
+      card: "T10" as std.types.NonEmptyStr, cap: std.measure.watt(count: 100), cap_floor: std.measure.watt(count: 100), clock: card_clock_unread,
+      working: estimated(milliwatts: 97000, basis: "read on a lionel T10 at the same limit" as std.types.NonEmptyStr, replaced_by: "t10-clock-speed.sh on this card" as std.types.NonEmptyStr),
+    }]),
+  })
+}
+
+fn altra_max() -> extdeps.cpu.types.CpuModelCatalogRow { extdeps.cpu.ampere.altra_max_m12830_catalog }
+fn altra_q80() -> extdeps.cpu.types.CpuModelCatalogRow { extdeps.cpu.ampere.altra_q8030_catalog }
+
+fn altra_host(
+  host: product.host_identity.HostIdentity,
+  name: std.types.NonEmptyStr,
+  cpu: extdeps.cpu.types.CpuModelCatalogRow,
+  board: PowerFigure,
+  idle: PowerFigure,
+  other_work: PowerFigure,
+  per_core: PowerFigure,
+  cards: std.types.List<CardsPoint>,
+  held_by: std.types.List<std.types.NonEmptyStr>,
+) -> HostPowerFacts {
+  HostPowerFacts {
+    host: host, name: name, cores: cpu.cores, board_and_memory: board, cpu_idle: idle, cpu_other_work: other_work,
+    cpu_points: altra_points(host: host, cpu: cpu, idle: idle, per_core: per_core),
+    cards_points: cards,
+    held_by: held_by,
+    clock_authority: extdeps.cpu.ampere.extdeps_external_authority_anchor,
+  }
+}
+
+fn epyc_host(host: product.host_identity.HostIdentity, name: std.types.NonEmptyStr, idle: PowerFigure, other_work: PowerFigure, read_here: Bool, cards: std.types.List<CardsPoint>, held_by: std.types.List<std.types.NonEmptyStr>) -> HostPowerFacts {
+  HostPowerFacts {
+    host: host, name: name, cores: extdeps.cpu.amd.epyc_7702p_catalog.cores,
+    board_and_memory: board_guess(watts: 80, basis: "a guess for board, memory, fans and drives of an EPYC host with cards" as std.types.NonEmptyStr),
+    cpu_idle: idle, cpu_other_work: other_work,
+    cpu_points: epyc_points(read_here: read_here),
+    cards_points: cards, held_by: held_by,
+    clock_authority: extdeps.cpu.amd.extdeps_external_authority_anchor,
+  }
+}
+
+data altra_board_basis: std.types.NonEmptyStr = "memory from the 2026-12-07 regulator reading plus a 25 W guess for board, fans and drives" as std.types.NonEmptyStr
+data altra_board_guess: std.types.NonEmptyStr = "a guess: this host's memory and board were never read" as std.types.NonEmptyStr
+data cards_at_floor: std.types.NonEmptyStr = "card limits at the lowest each card accepts" as std.types.NonEmptyStr
+data strip_rating_open: std.types.NonEmptyStr = "surge strip rating unread (strips_feeding); not checked" as std.types.NonEmptyStr
+
+fn above_idle(milliwatts: std.nat.Nat) -> PowerFigure {
+  estimated(milliwatts: milliwatts, basis: "one reading of this host's normal work above idle, counted as always there" as std.types.NonEmptyStr, replaced_by: "the package counter over a normal working day, builds excluded" as std.types.NonEmptyStr)
+}
+
+data srv1_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, name: "srv1" as std.types.NonEmptyStr, cpu: altra_max(),
+  board: board_guess(watts: 64, basis: altra_board_basis), idle: altra_idle_guess, other_work: above_idle(milliwatts: 10000),
+  per_core: altra_per_core_at_2000_mhz,
+  cards: held_and_lowest_caps(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+  held_by: ["card limits held by the operator (300 W each)" as std.types.NonEmptyStr],
+)
+
+data srv2_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, name: "srv2" as std.types.NonEmptyStr, cpu: altra_max(),
+  board: board_guess(watts: 42, basis: altra_board_basis), idle: altra_idle_guess, other_work: above_idle(milliwatts: 10000),
+  per_core: altra_per_core_at_2000_mhz,
+  cards: no_cards, held_by: [],
+)
+
+data srv3_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, name: "srv3" as std.types.NonEmptyStr, cpu: altra_max(),
+  board: board_guess(watts: 51, basis: altra_board_basis), idle: altra_idle_guess, other_work: above_idle(milliwatts: 13000),
+  per_core: altra_per_core_at_1500_mhz,
+  cards: held_and_lowest_caps(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+  held_by: ["card limits held by the operator (40 W each)" as std.types.NonEmptyStr, strip_rating_open],
+)
+
+data srv4_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4" as std.types.NonEmptyStr, cpu: altra_max(),
+  board: board_guess(watts: 54, basis: altra_board_basis), idle: altra_idle_guess, other_work: above_idle(milliwatts: 20000),
+  per_core: altra_per_core_at_1500_mhz,
+  cards: srv4_cards,
+  held_by: [cards_at_floor, "card clock held by the operator (1500 MHz)" as std.types.NonEmptyStr, strip_rating_open],
+)
+
+data butch_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, name: "butch" as std.types.NonEmptyStr, cpu: altra_q80(),
+  board: board_guess(watts: 37, basis: altra_board_basis), idle: measured(milliwatts: 25000), other_work: no_other_cpu_work,
+  per_core: altra_per_core_at_1500_mhz,
+  cards: no_cards, held_by: [],
+)
+
+data bobo_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_021171, name: "bobo" as std.types.NonEmptyStr, cpu: altra_q80(),
+  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 24000), other_work: no_other_cpu_work,
+  per_core: altra_per_core_at_1500_mhz,
+  cards: no_cards, held_by: [],
+)
+
+data sam_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, name: "sam" as std.types.NonEmptyStr, cpu: altra_max(),
+  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 31000), other_work: no_other_cpu_work,
+  per_core: altra_per_core_at_1500_mhz,
+  cards: no_cards, held_by: [],
+)
+
+data john_tok_power_facts: HostPowerFacts = altra_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, name: "john-tok" as std.types.NonEmptyStr, cpu: altra_max(),
+  board: board_guess(watts: 40, basis: altra_board_guess), idle: measured(milliwatts: 25000), other_work: no_other_cpu_work,
+  per_core: altra_per_core_at_1500_mhz,
+  cards: no_cards, held_by: [],
+)
+
+data john_power_facts: HostPowerFacts = epyc_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, name: "john" as std.types.NonEmptyStr,
+  idle: measured(milliwatts: 69000), other_work: no_other_cpu_work, read_here: true,
+  cards: held_and_lowest_caps(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), held_by: [cards_at_floor],
+)
+
+data ken_power_facts: HostPowerFacts = epyc_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, name: "ken" as std.types.NonEmptyStr,
+  idle: measured(milliwatts: 70000), other_work: above_idle(milliwatts: 41000), read_here: false,
+  cards: ken_cards, held_by: [cards_at_floor, "card clock held for one hot card (1000 MHz)" as std.types.NonEmptyStr],
+)
+
+data dan_power_facts: HostPowerFacts = epyc_host(
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, name: "dan" as std.types.NonEmptyStr,
+  idle: estimated(milliwatts: epyc_idle_watts * 1000, basis: "read on john, the same processor" as std.types.NonEmptyStr, replaced_by: "this host's package counter with nothing running" as std.types.NonEmptyStr),
+  other_work: no_other_cpu_work, read_here: false,
+  cards: dan_cards(), held_by: [cards_at_floor],
+)
+
+data opteron_design_watts: std.nat.Nat = 230
+data opteron_idle_watts: std.nat.Nat = 69
+data opteron_threads: std.nat.Nat = 32
+data opteron_basis: std.types.NonEmptyStr = "two Opteron 6376 at 115 W design power each; this board has no working CPU power counter" as std.types.NonEmptyStr
+data lionel_wall_reading: std.types.NonEmptyStr = "a wall meter on lionel, idle and with every core busy" as std.types.NonEmptyStr
+
+data lionel_power_facts: HostPowerFacts = HostPowerFacts {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, name: "lionel" as std.types.NonEmptyStr, cores: opteron_threads,
+  board_and_memory: estimated(milliwatts: 100000, basis: "a guess for a two-socket board, memory, fans and drives" as std.types.NonEmptyStr, replaced_by: lionel_wall_reading),
+  cpu_idle: estimated(milliwatts: opteron_idle_watts * 1000, basis: "30 % of design power, the clock law's static share" as std.types.NonEmptyStr, replaced_by: lionel_wall_reading),
+  cpu_other_work: no_other_cpu_work,
+  cpu_points: [CpuPoint {
+    label: "2300 MHz" as std.types.NonEmptyStr,
+    clock: std.measure.hertz(count: 2300000000),
+    boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch,
+    every_core_busy: estimated(milliwatts: opteron_design_watts * 1000, basis: opteron_basis, replaced_by: lionel_wall_reading),
+    at_most: estimated(milliwatts: opteron_design_watts * 1000, basis: opteron_basis, replaced_by: lionel_wall_reading),
+    one_busy_core: estimated(milliwatts: std.nat.nat_saturating_sub(a: opteron_design_watts, b: opteron_idle_watts) * 1000 / opteron_threads, basis: opteron_basis, replaced_by: lionel_wall_reading),
+    work: CpuWorkUnread { read_obligation: "openssl speed at 2300, 2100, 1800, 1600 and 1400 MHz with a wall meter" as std.types.NonEmptyStr },
+  }],
+  cards_points: lionel_cards,
+  held_by: [cards_at_floor],
+  clock_authority: extdeps.cpu.amd.extdeps_external_authority_anchor,
+}
+
+data host_power_facts: std.types.List<HostPowerFacts> = [
+  srv1_power_facts, srv2_power_facts, srv3_power_facts, srv4_power_facts, butch_power_facts,
+  john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
+  dan_power_facts,
+]
+
+type BuildSeatBusyCores { host: product.host_identity.HostIdentity, centi: std.nat.Nat, builds: std.nat.Nat }
+
+data build_seat_busy_cores: std.types.List<BuildSeatBusyCores> = [
+  BuildSeatBusyCores { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, centi: 311, builds: 392 },
+  BuildSeatBusyCores { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, centi: 298, builds: 314 },
+  BuildSeatBusyCores { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, centi: 347, builds: 554 },
+  BuildSeatBusyCores { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, centi: 327, builds: 466 },
+  BuildSeatBusyCores { host: gunbc.fleet.fleet_host_identity.operator_host_021171, centi: 307, builds: 545 },
+]
+
+data build_seat_busy_cores_read: std.types.NonEmptyStr = "total CPU time over total wall time of the gunbc-compile@ units in 72 h of journals to 2026-12-27" as std.types.NonEmptyStr
+
+data assumed_supply_efficiency: std.measure.Percent = std.measure.percent(count: 90)
+data circuit_goal_share: std.measure.Percent = std.measure.percent(count: 80)
+
+data lowest_supply_bought: std.measure.Watt = std.measure.watt(count: 500)
+
+type AssumedSupply { host: product.host_identity.HostIdentity, at_least: std.measure.Watt, assumption: std.types.NonEmptyStr }
+
+data assumed_supplies: std.types.List<AssumedSupply> = map(
+  [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_c7692b],
+  h => AssumedSupply { host: h, at_least: lowest_supply_bought, assumption: "supply unread, taken as 500 W, the smallest one bought" as std.types.NonEmptyStr },
+)
