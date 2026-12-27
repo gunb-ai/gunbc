@@ -326,7 +326,7 @@ fn remote_build_placement_order(surveyed: std.types.List<RemoteBuildSurveyed>, l
   let layered = ready |> map(r => RemoteBuildLayeredHost {
     ready: r,
     fits: gunbc.compute.placement_limit_layer.enclosing_layer_fits(layers: layers, loads: loads, sources: sources, host: r.candidate.host),
-    seat_watts: sources.unit_watts(r.candidate.host, gunbc.compute.placement_limit_layer.BuildSeatUnit),
+    seat_watts: sources.seat_watts(r.candidate.host),
   })
   let read = layered |> filter(l => count(gunbc.compute.placement_limit_layer.layer_fits_unread_obligations(fits: l.fits)) == 0)
   let unread = layered |> filter(l => count(gunbc.compute.placement_limit_layer.layer_fits_unread_obligations(fits: l.fits)) > 0) |> map(l => gunbc.compute.remote_build.RemoteBuildAttempt {

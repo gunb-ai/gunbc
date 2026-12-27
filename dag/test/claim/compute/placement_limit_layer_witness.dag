@@ -26,25 +26,20 @@ fn w_seat_watts(likely: std.nat.Nat, at_most: std.nat.Nat) -> gunbc.compute.plac
   gunbc.compute.placement_limit_layer.UnitWattsStated { likely: std.measure.watt(count: likely), at_most: std.measure.watt(count: at_most), estimates: ["fixture figure" as std.types.NonEmptyStr] }
 }
 
-fn w_unit_watts(host: product.host_identity.HostIdentity, unit: gunbc.compute.placement_limit_layer.LayerLoadUnit, bobo_likely: std.nat.Nat, sam_likely: std.nat.Nat, sam_unread: Bool) -> gunbc.compute.placement_limit_layer.UnitWatts {
-  match unit {
-    gunbc.compute.placement_limit_layer.CiRunnerSlotUnit => w_seat_watts(likely: 1, at_most: 1)
-    gunbc.compute.placement_limit_layer.BuildSeatUnit =>
-      if host == w_bobo { w_seat_watts(likely: bobo_likely, at_most: 4) }
-      else if host == w_sam { if sam_unread { gunbc.compute.placement_limit_layer.UnitWattsUnread { read_obligation: "fixture: sam's seat watts refused" as std.types.NonEmptyStr } } else { w_seat_watts(likely: sam_likely, at_most: 4) } }
-      else { w_seat_watts(likely: 9, at_most: 9) }
-  }
+fn w_host_seat_watts(host: product.host_identity.HostIdentity, bobo_likely: std.nat.Nat, sam_likely: std.nat.Nat, sam_unread: Bool) -> gunbc.compute.placement_limit_layer.UnitWatts {
+  if host == w_bobo { w_seat_watts(likely: bobo_likely, at_most: 4) }
+  else if host == w_sam { if sam_unread { gunbc.compute.placement_limit_layer.UnitWattsUnread { read_obligation: "fixture: sam's seat watts refused" as std.types.NonEmptyStr } } else { w_seat_watts(likely: sam_likely, at_most: 4) } }
+  else { w_seat_watts(likely: 9, at_most: 9) }
 }
 
-fn w_sources(bobo_likely: std.nat.Nat, sam_likely: std.nat.Nat, sam_unread: Bool, sam_ci: std.nat.Nat) -> gunbc.compute.placement_limit_layer.LayerLoadSources {
+fn w_sources(bobo_likely: std.nat.Nat, sam_likely: std.nat.Nat, sam_unread: Bool) -> gunbc.compute.placement_limit_layer.LayerLoadSources {
   gunbc.compute.placement_limit_layer.LayerLoadSources {
-    unit_watts: fn(h, u) { w_unit_watts(host: h, unit: u, bobo_likely: bobo_likely, sam_likely: sam_likely, sam_unread: sam_unread) },
-    ci_slots: h => if h == w_sam { gunbc.compute.placement_limit_layer.CiSlotsRead { slots: sam_ci } } else { gunbc.compute.placement_limit_layer.CiSlotsRead { slots: 0 } },
+    seat_watts: h => w_host_seat_watts(host: h, bobo_likely: bobo_likely, sam_likely: sam_likely, sam_unread: sam_unread),
   }
 }
 
 fn w_plain() -> gunbc.compute.placement_limit_layer.LayerLoadSources {
-  w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: false, sam_ci: 0)
+  w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: false)
 }
 
 fn w_ready(host: product.host_identity.HostIdentity, held: Int, seats: Int) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
@@ -105,15 +100,8 @@ test fn a_seat_that_fills_the_circuit_exactly_is_admitted() -> Bool {
     && !w_layer_full(p: placed, host: w_sam)
 }
 
-test fn ci_runner_slots_are_load_on_the_circuit() -> Bool {
-  let with_ci = w_place(layer: w_watts(left: 12), sources: w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: false, sam_ci: 1))
-  let without_ci = w_place(layer: w_watts(left: 12), sources: w_plain())
-  w_layer_full(p: with_ci, host: w_bobo) && w_layer_full(p: with_ci, host: w_sam)
-    && w_ordered(p: without_ci, host: w_bobo)
-}
-
 test fn a_refused_member_seat_figure_refuses_the_layer_and_never_reads_as_zero() -> Bool {
-  let placed = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: true, sam_ci: 0))
+  let placed = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: true))
   w_cannot_serve_unread(p: placed, host: w_bobo)
     && w_cannot_serve_unread(p: placed, host: w_sam)
     && w_ordered(p: placed, host: w_srv3)
@@ -162,8 +150,8 @@ test fn the_delivery_receipt_counts_the_unenforced_layers_it_crossed() -> Bool {
 }
 
 test fn within_the_layers_the_cheapest_watts_fill_first() -> Bool {
-  let bobo_cheaper = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: false, sam_ci: 0))
-  let sam_cheaper = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 3, sam_likely: 2, sam_unread: false, sam_ci: 0))
+  let bobo_cheaper = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: false))
+  let sam_cheaper = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 3, sam_likely: 2, sam_unread: false))
   w_first(p: bobo_cheaper) == (w_bobo as String) && w_first(p: sam_cheaper) == (w_sam as String)
 }
 
@@ -194,16 +182,30 @@ test fn the_fleet_layers_are_the_power_circuit_rows_with_the_plans_budget() -> B
         }))
 }
 
-test fn a_host_beneath_a_strip_crosses_the_strip_and_its_breaker() -> Bool {
+test fn every_seat_beneath_the_unrated_strip_reports_the_strip_as_unenforced_and_crosses_its_breaker() -> Bool {
   let layers = gunbc.compute.placement_limit_layer.fleet_limit_layers()
   count(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers) > 0
     && all(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, s => all(gunbc.fleet.fleet_power_circuit.circuit_members(c: s.strip), m => {
       let crossed = gunbc.compute.remote_build_placement.remote_build_layer_crossings(layers: layers, host: m)
-      let names = concat(crossed.unenforced |> map(u => u.layer), crossed.enforced |> map(e => e.layer))
-      any(names, n => std.decl_ref.declaration_ref_eq(a: n, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
-        && any(names, n => std.decl_ref.declaration_ref_eq(a: n, b: s.breaker))
+      any(crossed.unenforced, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
+        && (any(crossed.unenforced, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: s.breaker)) || any(crossed.enforced, e => std.decl_ref.declaration_ref_eq(a: e.layer, b: s.breaker)))
+        && w_receipt_names(host: m, crossed: crossed, pattern: std.decl_ref.declaration_ref_display_key(ref: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
     }))
 }
+
+fn w_receipt_names(host: product.host_identity.HostIdentity, crossed: gunbc.compute.remote_build_placement.RemoteBuildLayerCrossings, pattern: String) -> Bool {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    std.optional.Absent => false
+    std.optional.Present { value: commit } => {
+      let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+        host: host, commit: commit, payload_bytes: 12, staging_cleanup: none, answer_by: none,
+        unenforced_layers: crossed.unenforced, enforced_layers: crossed.enforced,
+      }))
+      std.algebra.string_contains(s: receipt, pattern: "\"unenforced_layers\"") && std.algebra.string_contains(s: receipt, pattern: pattern)
+    }
+  }
+}
+
 test fn an_enforced_layer_carries_its_assumptions_into_the_delivery_receipt() -> Bool {
   let placed = w_place(layer: w_watts(left: 12), sources: w_plain())
   let crossed = gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_bobo)

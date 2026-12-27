@@ -3,16 +3,12 @@ module test.claim.compute.remote_build_placement_witness
 
 data w_group_file: String = "briansrls:x:1000:\ngunbc-compile:x:1007:\nkvm:x:993:\ngunbc-compute:x:1006:briansrls,gunbc-compile\ndocker:x:998:\n"
 
-fn w_no_watts(host: product.host_identity.HostIdentity, unit: gunbc.compute.placement_limit_layer.LayerLoadUnit) -> gunbc.compute.placement_limit_layer.UnitWatts {
+fn w_no_watts(host: product.host_identity.HostIdentity) -> gunbc.compute.placement_limit_layer.UnitWatts {
   gunbc.compute.placement_limit_layer.UnitWattsUnread { read_obligation: "no watts in this fixture" as std.types.NonEmptyStr }
 }
 
-fn w_no_ci(host: product.host_identity.HostIdentity) -> gunbc.compute.placement_limit_layer.CiSlotReading {
-  gunbc.compute.placement_limit_layer.CiSlotsRead { slots: 0 }
-}
-
 fn w_order_unlayered(surveyed: std.types.List<gunbc.compute.remote_build_placement.RemoteBuildSurveyed>) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
-  gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed, layers: [], sources: gunbc.compute.placement_limit_layer.LayerLoadSources { unit_watts: fn(h, u) { w_no_watts(host: h, unit: u) }, ci_slots: h => w_no_ci(host: h) })
+  gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed, layers: [], sources: gunbc.compute.placement_limit_layer.LayerLoadSources { seat_watts: h => w_no_watts(host: h) })
 }
 
 fn w_principal() -> gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipal {
