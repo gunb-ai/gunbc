@@ -92,6 +92,7 @@ test fn witness_blocked_child_fold_reaches_no_actuation() -> Bool {
     graph: graph_child_contracted(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    claim_reads: [],
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -171,6 +172,7 @@ test fn witness_timer_fold_in_manual_ready_starts_nothing() -> Bool {
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    claim_reads: [],
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -207,6 +209,7 @@ test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> 
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    claim_reads: [],
   )
   match action_of(a: ui) {
     Absent => false
@@ -506,6 +509,7 @@ test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
+    claim_reads: [],
   )
   count(ds) == 3
     && (match nth(ds: ds, n: 0) { Present { value: d } => decision_admits_node(d: d, id: parent_key()) Absent => false })
@@ -526,6 +530,7 @@ test fn witness_three_candidates_manual_ready_all_reach_cause_gate() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
+    claim_reads: [],
   )
   count(ds) == 3
     && all(ds, d => match d {
@@ -567,6 +572,7 @@ fn timer_pass_over_canary(standing: gunbc.roadmap.roadmap_launch_admission.Launc
     graph: graph(),
     merged: [],
     tmux_live: [],
+    claim_reads: [],
   )
 }
 
@@ -665,6 +671,7 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
     standing: standing,
     graph: graph(),
     merged: [],
+    claim_reads: [],
   )).first() {
     Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } } => Present { value: launch }
     _ => none

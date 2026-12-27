@@ -56,7 +56,7 @@ fn fx_snapshot_free_plan(
   let attempt = gunbc.dispatch_attempt.DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key }
   match fx_prepared_launch(requested: attempt, launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: executor }), effort: effort, model: model) {
     std.optional.Present { value: prepared } =>
-      gunbc.roadmap.roadmap_dispatch_actuator.dispatch_spawn_commands_for_launch(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst)
+      gunbc.roadmap.roadmap_dispatch_actuator.dispatch_spawn_commands_for_launch(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst, opens_claim: true)
     none => gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: "fixture-preparation" as std.types.NonEmptyStr, detail: "the fixture launch was not prepared" }
   }
 }
@@ -330,6 +330,7 @@ test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
     session_uuid: "uuid-unused-by-codex",
     resolution: fixture_ready_resolution(node_id: "codex-selected", result_ids: []),
     run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst,
+    opens_claim: true,
   ) {
     gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: _, detail: _ } => false
     gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnReady { commands: cmds } =>

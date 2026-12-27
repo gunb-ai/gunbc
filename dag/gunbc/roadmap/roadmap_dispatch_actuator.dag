@@ -2095,6 +2095,7 @@ fn dispatch_spawn_commands_for_launch(
   session_uuid: String,
   resolution: gunbc.roadmap.roadmap_alignment.AlignmentResolution,
   run: DispatchWorkerRun,
+  opens_claim: Bool,
 ) -> DispatchSpawnPlan {
   let attempt = gunbc.dispatch_attempt_launch.prepared_attempt(prepared: prepared)
   let instance = attempt.instance
@@ -2102,7 +2103,7 @@ fn dispatch_spawn_commands_for_launch(
   let attempt_key = attempt.attempt_key
   let provider = prepared_attempt_provider(prepared: prepared)
   match dispatch_worker_run_admitted(run: run, provider: provider) {
-    std.optional.Absent => dispatch_spawn_commands_for_admitted_run(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: run)
+    std.optional.Absent => dispatch_spawn_commands_for_admitted_run(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: run, opens_claim: opens_claim)
     std.optional.Present { value: why } => DispatchSpawnRefused { step: "resume-provider" as std.types.NonEmptyStr, detail: why }
   }
 }
@@ -2127,6 +2128,7 @@ fn dispatch_spawn_commands_for_admitted_run(
   session_uuid: String,
   resolution: gunbc.roadmap.roadmap_alignment.AlignmentResolution,
   run: DispatchWorkerRun,
+  opens_claim: Bool,
 ) -> DispatchSpawnPlan {
   let attempt = gunbc.dispatch_attempt_launch.prepared_attempt(prepared: prepared)
   let instance = attempt.instance
@@ -2157,7 +2159,12 @@ fn dispatch_spawn_commands_for_admitted_run(
     node: node,
     environment: instance.execution_environment,
   )
-  let brief = concat(dispatch_brief_with_orientation(fields: fields), gunbc.roadmap.roadmap_dispatch_actuator.dispatch_brief_leaf_line_for_item(node: node))
+  let oriented = dispatch_brief_with_orientation(fields: fields)
+  let brief = if opens_claim {
+    concat(oriented, gunbc.roadmap.roadmap_dispatch_actuator.dispatch_brief_leaf_line_for_item(node: node))
+  } else {
+    oriented
+  }
   let session_name = dispatch_tmux_session_name(node_id: node.identity)
   let worktree_path = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(
     instance: instance,
