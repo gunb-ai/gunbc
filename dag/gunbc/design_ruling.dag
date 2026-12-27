@@ -1565,6 +1565,13 @@ data surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27: Des
   provenance: "Operator, 2026-12-27, two answers relayed to the worker on the fleet rows by the session that was bringing up host-c33c42. FIRST, asked what opened on 2026-12-23, when srv1, srv2, srv3, srv4 and butch all lost power at about 15:32 UTC and again at about 15:56 UTC, verbatim: \"it was the surge protector, not the breaker\". RULED: that outage is a trip of the surge strip and not of the 20 A breaker those five hosts share. SECOND, asked what else is plugged into the two 20 A breakers, verbatim: \"nothing, i would assume nothing for now\". RULED: for now the model assumes nothing else is on them. That is the operator's ASSUMPTION, not a reading, and gunbc.fleet.fleet_power_circuit nothing_else_on_the_breakers carries it, together with the same assumption about dan's breaker. WHAT THIS DOES NOT STATE: which of the five hosts hung on the strip at that moment, what the load was, and the strip's rating.",
 }
 
+data surge_strip_identity_and_members_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "surge_strip_identity_and_members_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "surge_strip"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, asked what the surge strip is and what is plugged into it. VERBATIM: \"srv2 and butch are plpugged into it - its this one\", with a product listing titled \"10 Ft Surge Protector Power Strip - YISHU 3 Side Outlet Extender with 8 Widely AC Outlets and 4 USB Ports, 10 Feet Extension Cord with Flat Plug … ETL,White\" (the relay shortened the title). RULED: the strip is that product, and it feeds srv2 and butch besides srv3 and srv4, which breaker_a_members_and_rating_2026_12_27 already put on it; srv1 stays on a wall outlet. READ, NOT OPERATOR WORDS: the coordinating session read a maximum of 10 A and 1250 W and a surge rating of 600 J on the listing, and the same 10 A and 1250 W at a second retailer. The carry limit is 10 A at the ASSUMED 120 V the breakers use, 1200 W, not the 1250 W of the listing. INFERENCE: the load estimated for 2026-11-24 is above that, so overload is the likely cause of that day's two trips. WHAT THIS DOES NOT STATE: what the plate on the strip says, which hosts hung on it on 2026-12-23 and what the load was then, any member's draw, and any instruction to move a live cap or a plug.",
+}
+
 data operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28"),
   decided: "2026-11-28",
@@ -1973,6 +1980,7 @@ fn design_rulings() -> List<DesignRuling> {
     breaker_a_members_and_rating_2026_12_27,
     dan_breaker_at_remote_location_1_2026_12_27,
     surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27,
+    surge_strip_identity_and_members_2026_12_27,
     operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28,
     turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25,
     dag_invocation_is_one_conformance_pattern,
