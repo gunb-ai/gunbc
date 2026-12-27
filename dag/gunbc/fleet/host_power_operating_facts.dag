@@ -137,7 +137,28 @@ fn epyc_figure(milliwatts: std.nat.Nat, read_here: Bool) -> PowerFigure {
   }
 }
 
-fn epyc_points(read_here: Bool) -> std.types.List<CpuPoint> {
+fn epyc_full_load(host: product.host_identity.HostIdentity) -> PowerFigure {
+  let base_clock = std.measure.hertz_count(h: extdeps.cpu.amd.epyc_7702p_catalog.nominal_sustained_per_thread_hz)
+  let at_base_clock = filter(
+    gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings,
+    r => std.measure.hertz_count(h: r.ceiling) == base_clock && !gunbc.fleet.fleet_cpu_heat_rejection.boost_was_on(r: r),
+  )
+  match gunbc.fleet.fleet_cpu_heat_rejection.reading_for_host(host: host, readings: at_base_clock) {
+    std.optional.Present { value: r } => measured(milliwatts: std.measure.watt_count(w: r.package_power) * 1000)
+    std.optional.Absent => epyc_design_power
+  }
+}
+
+fn epyc_busy_core_from(full_load: PowerFigure) -> PowerFigure {
+  estimated(
+    milliwatts: std.nat.nat_saturating_sub(a: std.measure.milliwatt_count(w: full_load.draw), b: epyc_idle_watts * 1000) / extdeps.cpu.amd.epyc_7702p_catalog.cores,
+    basis: "this host's full-load figure less john's idle, over 64 cores; a lightly loaded package may draw more per core" as std.types.NonEmptyStr,
+    replaced_by: "the package counter before and during one build on this host" as std.types.NonEmptyStr,
+  )
+}
+
+fn epyc_points(host: product.host_identity.HostIdentity, read_here: Bool) -> std.types.List<CpuPoint> {
+  let full_load = epyc_full_load(host: host)
   [
     CpuPoint {
       label: "2000 MHz, boost on" as std.types.NonEmptyStr,
@@ -156,9 +177,9 @@ fn epyc_points(read_here: Bool) -> std.types.List<CpuPoint> {
       label: "2000 MHz, boost off" as std.types.NonEmptyStr,
       clock: std.measure.hertz(count: 2000000000),
       boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff,
-      every_core_busy: epyc_figure(milliwatts: 141000, read_here: read_here),
+      every_core_busy: full_load,
       at_most: epyc_design_power,
-      one_busy_core: epyc_figure(milliwatts: epyc_per_core(busy_watts: 141), read_here: read_here),
+      one_busy_core: epyc_busy_core_from(full_load: full_load),
       work: CpuWorkRead { operations_per_second: 64812 },
     },
     CpuPoint {
@@ -325,7 +346,7 @@ fn epyc_host(host: product.host_identity.HostIdentity, name: std.types.NonEmptyS
     host: host, name: name, cores: extdeps.cpu.amd.epyc_7702p_catalog.cores,
     board_and_memory: board_guess(watts: 80, basis: "a guess for board, memory, fans and drives of an EPYC host with cards" as std.types.NonEmptyStr),
     cpu_idle: idle, cpu_other_work: other_work,
-    cpu_points: epyc_points(read_here: read_here),
+    cpu_points: epyc_points(host: host, read_here: read_here),
     cards_points: cards, held_by: held_by,
     clock_authority: extdeps.cpu.amd.extdeps_external_authority_anchor,
   }
@@ -533,7 +554,7 @@ data ken_power_facts: HostPowerFacts = epyc_host(
 data dan_power_facts: HostPowerFacts = epyc_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, name: "dan" as std.types.NonEmptyStr,
   idle: estimated(milliwatts: epyc_idle_watts * 1000, basis: "read on john, the same processor" as std.types.NonEmptyStr, replaced_by: "this host's package counter with nothing running" as std.types.NonEmptyStr),
-  other_work: no_other_cpu_work, read_here: false,
+  other_work: estimated(milliwatts: 10000, basis: "one reading of 79 W at 1500 MHz with 32.6 threads busy, less the idle estimate, counted as always there" as std.types.NonEmptyStr, replaced_by: normal_day_reading), read_here: false,
   cards: dan_cards(), held_by: [cards_at_floor],
 )
 
