@@ -1352,9 +1352,7 @@ fn dashboard_destination_read(
   carried: DashboardEntryIdentity,
   body: String,
 ) -> DashboardDestinationRead {
-  if !dashboard_identity_matches_carried(carried: carried, admission: dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath)) {
-    NotTheCarriedEntry
-  } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(
+  if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(
     ran: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
       instance: instance,
       program: "/usr/bin/cmp" as std.types.FilePath,
@@ -1363,6 +1361,8 @@ fn dashboard_destination_read(
     ),
   ).success {
     CarriedBytes
+  } else if !dashboard_identity_matches_carried(carried: carried, admission: dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath)) {
+    NotTheCarriedEntry
   } else {
     OtherBytes
   }
