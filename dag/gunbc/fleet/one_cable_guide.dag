@@ -87,7 +87,7 @@ type CableStanding
   | CablingNotEstablished
 
 fn carrying_ports(reading: gunbc.host.host_primary_network_observed.BoardCarrierReading, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> std.types.List<extdeps.boards.types.OnboardEthernetPortRow> {
-  if any(reading.carrying, m => length(gunbc.fleet.board_function_admission.nic_port_bindings(nic: m, bindings: bindings)) != 1) { [] }
+  if length(reading.unread) > 0 || any(reading.carrying, m => length(gunbc.fleet.board_function_admission.nic_port_bindings(nic: m, bindings: bindings)) != 1) { [] }
   else { flat_map(reading.carrying, m => map(gunbc.fleet.board_function_admission.nic_port_bindings(nic: m, bindings: bindings), b => b.port)) }
 }
 
