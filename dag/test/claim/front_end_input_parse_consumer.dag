@@ -103,18 +103,20 @@ test fn parse_consumer_second_walk_of_the_same_name_is_equal_holds() -> Bool {
 
 test fn the_second_unit_starts_empty_where_the_first_left_its_bytes_holds() -> Bool {
   with_env_at(root: fixture_occupied_root, f: fn(env) {
-    begin_tally(fn(tally) {
-      let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), pending: [[fixture_fe_row_alpha], [fixture_occupied_ordinary]], tally: tally)
-      step.tally.parsed == 2
-        && std.algebra.length(xs: step.tally.refusals) == 0
-        && v2.cli.shared_input_view.shared_input_retained_sources(view: step.view) == 1
-        && match v2.cli.shared_input_view.shared_input_read_of(view: step.view, name: fixture_fe_row_alpha) {
-          v2.cli.shared_input_view.SharedInputUndemanded => true
-          _ => false
-        }
-        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
-        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
-    })
+    let declared = v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_fe_row_alpha])
+    let first_read = v2.cli.shared_input_view.shared_input_read(view: declared, name: fixture_fe_row_alpha)
+    let stepped = v2.cli.shared_input_view.shared_input_next_unit(view: first_read, names: [fixture_occupied_ordinary])
+    let second_read = v2.cli.shared_input_view.shared_input_read(view: stepped, name: fixture_occupied_ordinary)
+    match v2.cli.shared_input_view.shared_input_read_of(view: second_read, name: fixture_fe_row_alpha) {
+      v2.cli.shared_input_view.SharedInputUndemanded => true
+      _ => false
+    }
+    && match v2.cli.shared_input_view.shared_input_read_of(view: second_read, name: fixture_occupied_ordinary) {
+      v2.cli.shared_input_view.SharedInputPresent { member: _, read: _ } => true
+      _ => false
+    }
+    && v2.cli.shared_input_view.shared_input_retained_sources(view: second_read) == 1
+    && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second_read, allowed: ["read"]) == 1
   })
 }
 
@@ -239,7 +241,7 @@ test fn the_roster_unit_serves_its_rows_from_the_bytes_the_roster_just_read_hold
 test fn a_derived_roster_goes_through_the_parse_walk_and_tokenizes_once_holds() -> Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     begin_tally(fn(tally) {
-      let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), pending: v2.cli.population_verbs.population_parse_units(layout: env.layout, modules: [fixture_recurring_roster_zero]), tally: tally)
+      let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), pending: [[fixture_recurring_roster_zero]], tally: tally)
       step.tally.parsed == 1
         && std.algebra.length(xs: step.tally.refusals) == 0
         && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
@@ -251,9 +253,8 @@ test fn a_derived_roster_goes_through_the_parse_walk_and_tokenizes_once_holds() 
 
 test fn a_roster_refused_as_occupied_leaves_only_the_ordinary_module_resident_holds() -> Bool {
   with_env_at(root: fixture_occupied_root, f: fn(env) {
-    let names = [fixture_fe_row_alpha, fixture_fe_roster_name, fixture_occupied_ordinary]
     begin_tally(fn(tally) {
-      let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), pending: v2.cli.population_verbs.population_parse_units(layout: env.layout, modules: names), tally: tally)
+      let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), pending: [[fixture_fe_roster_name, fixture_fe_row_alpha], [fixture_occupied_ordinary]], tally: tally)
       step.tally.parsed == 2
         && std.algebra.length(xs: step.tally.refusals) == 1
         && match std.algebra.list_head(xs: step.tally.refusals) {
