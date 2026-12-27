@@ -318,6 +318,22 @@ test fn w_bobo_sam_and_john_tok_select_what_the_same_processor_under_the_same_co
     && selects(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, megahertz: 1500, cooler_inferred: true)
 }
 
+fn cooler_is_inferred(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: s.cooler) {
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityInferred { from: _, read_obligation: o } => std.algebra.string_contains(s: o as String, pattern: "read the model on the cooler")
+      _ => false
+    }
+  }
+}
+
+test fn w_the_w1_of_sam_and_john_tok_is_inferred_and_butchs_is_stated() -> Bool {
+  cooler_is_inferred(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b)
+    && cooler_is_inferred(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b)
+    && !cooler_is_inferred(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+}
+
 test fn w_lionel_refuses_a_cap_on_a_processor_with_no_catalogue_row() -> Bool {
   match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) {
     std.optional.Present { value: p } => match p.clock_cap { gunbc.fleet.fleet_fan_tier_policy.CpuClockCapRefused { cause: gunbc.fleet.fleet_fan_tier_policy.CapProcessorUnread { read_obligation: _ } } => true  _ => false }

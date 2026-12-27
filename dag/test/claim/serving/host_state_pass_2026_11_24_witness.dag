@@ -16,11 +16,8 @@ test fn the_router_nginx_divergence_is_declared_and_actually_a_divergence() -> B
 
 test fn the_upstream_rows_have_a_render_to_diverge_from_and_it_is_not_the_live_file() -> Bool {
   let rendered_rows = gunbc.serving.router_dev_policy.router_first_party_rows_render_sha256()
-  let rendered_nginx = gunbc.serving.router_dev_policy.router_nginx_render_sha256()
   !std.algebra.string_contains(s: rendered_rows, pattern: "refused")
-    && !std.algebra.string_contains(s: rendered_nginx, pattern: "refused")
     && (rendered_rows != gunbc.serving.router_dev_policy.srv1_router_upstreams_json_observation.sha256_computed_on_host as String)
-    && (rendered_nginx != gunbc.serving.router_dev_policy.srv1_router_nginx_conf_observation.sha256_computed_on_host as String)
 }
 
 test fn every_live_upstream_row_is_accounted_for() -> Bool {
