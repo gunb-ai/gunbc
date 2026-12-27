@@ -152,7 +152,7 @@ fn classify_oci_list(operation: String, exchange: OciExchange) -> OciListRead {
     OciExchangeRefused { cause } => OciListRefused { cause: cause }
     OciAnswered { status, body, next_page, header_file_remains } =>
       if header_file_remains {
-        OciListRefused { cause: "the signed header file could not be removed; the answer is not used" as std.types.NonEmptyStr }
+        OciListRefused { cause: "the signed header's private directory or file could not be removed and needs cleaning up; the answer is not used" as std.types.NonEmptyStr }
       } else if status == 401 || status == 404 {
         OciListInaccessible { status: status, body: body }
       } else if status != 200 {

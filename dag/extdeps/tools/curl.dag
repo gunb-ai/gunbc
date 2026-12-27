@@ -707,7 +707,7 @@ fn curl_exit_outcome_name(outcome: CurlExitOutcome) -> String {
 service curl.HttpSignature {
   operation SignedGet {
     requires std.resources.Network
-    input { url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
+    input { url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, header_file_item: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output {
       outcome: extdeps.transports.shell.ShellOutcome
       exit_code: Int from "exit_code"
@@ -716,7 +716,7 @@ service curl.HttpSignature {
     }
     readonly
     transport shell {
-      argv: [curl_program().invocation, "-sS", "--max-time", "{max_seconds}", "-H", "date: {date}", "-H", "@{header_file}", "-D", "/dev/stderr", "-w", "\n%\{http_code\}", "{url}"]
+      argv: [curl_program().invocation, "-sS", "--max-time", "{max_seconds}", "-H", "date: {date}", "-H", "{header_file_item}", "-D", "/dev/stderr", "-w", "\n%\{http_code\}", "{url}"]
     }
     exit {
       0 => Unit
@@ -729,7 +729,7 @@ service curl.HttpSignature {
     input {
       url: std.types.NonEmptyStr,
       date: std.types.NonEmptyStr,
-      header_file: std.types.NonEmptyStr,
+      header_file_item: std.types.NonEmptyStr,
       max_seconds: std.types.NonEmptyStr,
       content_sha256: std.types.NonEmptyStr,
       retry_token: std.types.NonEmptyStr,
@@ -742,7 +742,7 @@ service curl.HttpSignature {
       stderr: String from "stderr"
     }
     transport shell {
-      argv: [curl_program().invocation, "-sS", "--max-time", "{max_seconds}", "-X", "POST", "-H", "date: {date}", "-H", "@{header_file}", "-H", "content-type: application/json", "-H", "x-content-sha256: {content_sha256}", "-H", "opc-retry-token: {retry_token}", "--data-binary", "@-", "-D", "/dev/stderr", "-w", "\n%\{http_code\}", "{url}"]
+      argv: [curl_program().invocation, "-sS", "--max-time", "{max_seconds}", "-X", "POST", "-H", "date: {date}", "-H", "{header_file_item}", "-H", "content-type: application/json", "-H", "x-content-sha256: {content_sha256}", "-H", "opc-retry-token: {retry_token}", "--data-binary", "@-", "-D", "/dev/stderr", "-w", "\n%\{http_code\}", "{url}"]
       stdin: body
     }
     exit {
@@ -787,12 +787,16 @@ type CurlSignedRun {
   stderr: String
 }
 
+fn curl_header_file_item(header_file: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["@", header_file as String], "") as std.types.NonEmptyStr
+}
+
 fn curl_http_signature_get(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, max_time: std.measure.Second) -> CurlSignedRun uses net: std.resources.Network {
-  let run = curl.HttpSignature.SignedGet(url: url, date: date, header_file: header_file, max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr)
+  let run = curl.HttpSignature.SignedGet(url: url, date: date, header_file_item: curl_header_file_item(header_file: header_file), max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr)
   CurlSignedRun { outcome: run.outcome, exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
 }
 
 fn curl_http_signature_post_json(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, max_time: std.measure.Second, content_sha256: std.types.NonEmptyStr, retry_token: std.types.NonEmptyStr, body: String) -> CurlSignedRun uses net: std.resources.Network {
-  let run = curl.HttpSignature.SignedPostJson(url: url, date: date, header_file: header_file, max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr, content_sha256: content_sha256, retry_token: retry_token, body: body)
+  let run = curl.HttpSignature.SignedPostJson(url: url, date: date, header_file_item: curl_header_file_item(header_file: header_file), max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr, content_sha256: content_sha256, retry_token: retry_token, body: body)
   CurlSignedRun { outcome: run.outcome, exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
 }
