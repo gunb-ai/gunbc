@@ -293,12 +293,12 @@ fn cutover_switched_answers_by_the_emitting_binary(switched: CutoverSwitched) ->
 }
 
 fn cutover_declared_pair_refusal(run: CutoverRun, declared: CutoverDeclaredPair) -> std.optional.Optional<CutoverRefusal> {
-  if run.switched.revision != declared.switched {
+  if declared.switched == declared.comparison {
+    std.optional.Present { value: RevisionsEqual { revision: declared.switched } }
+  } else if run.switched.revision != declared.switched {
     std.optional.Present { value: RevisionsNotTheDeclaredPair { side: Switched, declared: declared.switched, read: run.switched.revision } }
   } else if run.comparison.revision != declared.comparison {
     std.optional.Present { value: RevisionsNotTheDeclaredPair { side: Comparison, declared: declared.comparison, read: run.comparison.revision } }
-  } else if declared.switched == declared.comparison {
-    std.optional.Present { value: RevisionsEqual { revision: declared.switched } }
   } else {
     std.optional.Absent
   }
