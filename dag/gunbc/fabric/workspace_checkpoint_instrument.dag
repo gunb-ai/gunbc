@@ -294,7 +294,7 @@ fn workspace_commit_is_committed(c: WorkspaceInstrumentCommit) -> Bool {
 }
 
 type WorkspaceRestoredFile {
-  path: std.types.NonEmptyStr
+  path: std.checked_paths.CheckedRelativePath
   digest: std.content_hash.Sha256Digest
 }
 
@@ -306,7 +306,7 @@ type WorkspaceRestoreComparison
   | RestoreCarriesUncommittedChunk { path: std.types.NonEmptyStr }
 
 fn workspace_restore_compare(barrier: std.types.List<std.checkpointed_workspace.WorkspaceEntry>, restored: std.types.List<WorkspaceRestoredFile>, uncommitted: std.fabric_blob.FabricBlobAddress) -> WorkspaceRestoreComparison {
-  let by_path: std.types.Map<String, std.content_hash.Sha256Digest> = std.algebra.map_from_entries(entries: map(restored, f => std.algebra.MapIntroductionEntry { key: f.path as String, value: f.digest }))
+  let by_path: std.types.Map<String, std.content_hash.Sha256Digest> = std.algebra.map_from_entries(entries: map(restored, f => std.algebra.MapIntroductionEntry { key: std.checked_paths.checked_relative_path_text(path: f.path) as String, value: f.digest }))
   let barrier_paths: std.types.Map<String, Bool> = std.algebra.map_from_entries(entries: map(barrier, e => std.algebra.MapIntroductionEntry { key: std.checked_paths.checked_relative_path_text(path: e.path) as String, value: true }))
   match workspace_restore_first_uncommitted(restored: restored, uncommitted: uncommitted) {
     std.optional.Present { value: p } => RestoreCarriesUncommittedChunk { path: p }
@@ -326,7 +326,7 @@ fn workspace_restore_first_uncommitted(restored: std.types.List<WorkspaceRestore
   match restored {
     std.algebra.Empty => none
     std.algebra.Cons { head: f, tail: rest } =>
-      if std.content_hash.content_hash_eq_cryptographic(left: f.digest, right: uncommitted.key) { std.optional.Present { value: f.path } } else { workspace_restore_first_uncommitted(restored: rest, uncommitted: uncommitted) }
+      if std.content_hash.content_hash_eq_cryptographic(left: f.digest, right: uncommitted.key) { std.optional.Present { value: std.checked_paths.checked_relative_path_text(path: f.path) } } else { workspace_restore_first_uncommitted(restored: rest, uncommitted: uncommitted) }
   }
 }
 
@@ -346,8 +346,8 @@ fn workspace_restore_extra(restored: std.types.List<WorkspaceRestoredFile>, barr
   match restored {
     std.algebra.Empty => none
     std.algebra.Cons { head: f, tail: rest } =>
-      match map_get(barrier_paths, f.path as String) {
-        std.optional.Absent => std.optional.Present { value: f.path }
+      match map_get(barrier_paths, std.checked_paths.checked_relative_path_text(path: f.path) as String) {
+        std.optional.Absent => std.optional.Present { value: std.checked_paths.checked_relative_path_text(path: f.path) }
         std.optional.Present { value: _ } => workspace_restore_extra(restored: rest, barrier_paths: barrier_paths)
       }
   }
@@ -1142,9 +1142,13 @@ fn workspace_restored_file(dir: std.types.NonEmptyStr, line: String) -> Workspac
       if kind != "f" || relative == "" {
         none
       } else {
-        match std.fabric_blob.read_staged_fabric_blob(path: join([dir as String, "/", relative], "") as std.types.NonEmptyStr) {
-          std.fabric_blob.FabricBlobReadRefused { fault: _ } => none
-          std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: WorkspaceRestoredFile { path: relative as std.types.NonEmptyStr, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r) } }
+        match std.checked_paths.admit_checked_relative_path(text: relative) {
+          std.checked_paths.CheckedPathRefused { text: _, cause: _ } => none
+          std.checked_paths.CheckedPathAdmitted { path: checked } =>
+            match std.fabric_blob.read_staged_fabric_blob(path: join([dir as String, "/", std.checked_paths.checked_relative_path_text(path: checked) as String], "") as std.types.NonEmptyStr) {
+              std.fabric_blob.FabricBlobReadRefused { fault: _ } => none
+              std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: WorkspaceRestoredFile { path: checked, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r) } }
+            }
         }
       }
     std.algebra.Cons { head: _, tail: _ } => none

@@ -392,8 +392,27 @@ test fn an_ungrounded_cas_refuses_the_commit_with_its_read_obligation() -> Bool 
   })
 }
 
-fn restored(path: String, c: String) -> gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile {
-  gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile { path: path as std.types.NonEmptyStr, digest: digest(c: c) }
+fn restored(path: String, c: String) -> gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile? {
+  match std.checked_paths.admit_checked_relative_path(text: path) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } =>
+      std.optional.Present { value: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile { path: checked, digest: digest(c: c) } }
+  }
+}
+
+fn all_present_files(files: std.types.List<gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile?>) -> std.types.List<gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile>? {
+  match files {
+    std.algebra.Empty => std.optional.Present { value: [] }
+    std.algebra.Cons { head: h, tail: rest } =>
+      match h {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: f } =>
+          match all_present_files(files: rest) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: tail } => std.optional.Present { value: std.algebra.Cons { head: f, tail: tail } }
+          }
+      }
+  }
 }
 
 fn barrier_entries() -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
@@ -404,10 +423,14 @@ test fn an_identical_tree_restores_byte_equal() -> Bool {
   match barrier_entries() {
     std.optional.Absent => false
     std.optional.Present { value: barrier } =>
-  match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: [restored(path: "src/a.txt", c: "b"), restored(path: "README.md", c: "a")], uncommitted: address(c: "f")) {
-    gunbc.fabric.workspace_checkpoint_instrument.RestoreByteEqual { files: n } => n == 2
-    other => false
-  }
+      match all_present_files(files: [restored(path: "src/a.txt", c: "b"), restored(path: "README.md", c: "a")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) {
+            gunbc.fabric.workspace_checkpoint_instrument.RestoreByteEqual { files: n } => n == 2
+            other => false
+          }
+      }
   }
 }
 
@@ -415,9 +438,21 @@ test fn a_missing_extra_or_changed_file_is_its_own_refusal() -> Bool {
   match barrier_entries() {
     std.optional.Absent => false
     std.optional.Present { value: barrier } => {
-  let missing = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: [restored(path: "README.md", c: "a")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile { path: p } => (p as String) == "src/a.txt"  other => false }
-  let extra = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile { path: p } => (p as String) == "stray"  other => false }
-  let changed = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer { path: p } => (p as String) == "README.md"  other => false }
+      let missing = match all_present_files(files: [restored(path: "README.md", c: "a")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile { path: p } => (p as String) == "src/a.txt"  other => false }
+      }
+      let extra = match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile { path: p } => (p as String) == "stray"  other => false }
+      }
+      let changed = match all_present_files(files: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer { path: p } => (p as String) == "README.md"  other => false }
+      }
       missing && extra && changed
     }
   }
@@ -427,10 +462,14 @@ test fn a_restored_file_holding_the_uncommitted_chunk_refuses() -> Bool {
   match barrier_entries() {
     std.optional.Absent => false
     std.optional.Present { value: barrier } =>
-  match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "f")], uncommitted: address(c: "f")) {
-    gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk { path: p } => (p as String) == "src/a.txt"
-    other => false
-  }
+      match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "f")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) {
+            gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk { path: p } => (p as String) == "src/a.txt"
+            other => false
+          }
+      }
   }
 }
 
