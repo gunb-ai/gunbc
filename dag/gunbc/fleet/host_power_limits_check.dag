@@ -54,14 +54,14 @@ fn expected_clock(host: product.host_identity.HostIdentity) -> ExpectedClock {
 
 fn card_address(board: product.placement_supply.PhysicalAssetIdentity) -> CardAddress {
   match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board) {
-    Cons { head: o, tail: Empty } => match o {
+    std.algebra.Cons { head: o, tail: std.algebra.Empty } => match o {
       gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: c, read_on: _ } => CardWithoutAddress { cause: concat("the machine did not list this card when it was last read: ", c as String) }
       gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: u, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: k, read_on: _ } => match k {
         gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit => NvidiaCard { uuid: u, pci: p }
         gunbc.fleet.gpu_device_observation.AmdgpuHwmonPowerCap { attribute: a } => AmdCard { pci: p, limit_file: extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_power_attribute_file(a: a) }
       }
     }
-    Empty => CardWithoutAddress { cause: "no reading of this card is on record, so there is no address to read" }
+    std.algebra.Empty => CardWithoutAddress { cause: "no reading of this card is on record, so there is no address to read" }
     _ => CardWithoutAddress { cause: "several devices are on record for this card, and a limit names one" }
   }
 }
@@ -321,8 +321,8 @@ fn amd_limits_argv(cards: std.types.List<ExpectedCard>) -> std.types.List<String
     CardWithoutAddress { cause: _ } => [] as std.types.List<AmdLimitFile>
   })
   match amd {
-    Empty => [] as std.types.List<String>
-    Cons { head: first, tail: more } => concat(
+    std.algebra.Empty => [] as std.types.List<String>
+    std.algebra.Cons { head: first, tail: more } => concat(
       extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(file_names: std.list.distinct_by_key(map(amd, a => a.file), f => f as String), root: first.root),
       map(more, a => a.root as String),
     )
