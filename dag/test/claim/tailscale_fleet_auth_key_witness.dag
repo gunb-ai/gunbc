@@ -376,8 +376,8 @@ test fn w_wet_entry_expiry_refusal_is_loud_and_key_free() -> Bool {
 }
 
 test fn w_a_refused_outcome_is_named_and_never_settles() -> Bool {
-  let refused_outcome = gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cause: "key expired" }
-  let run = gunbc.tailscale_join_converge.TailscaleJoinRun { outcome: refused_outcome, key_copy: gunbc.tailscale_join_converge.KeyCopyGone }
+  let refused_outcome = gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cause: "key expired", seen: std.optional.Absent }
+  let run = gunbc.tailscale_join_converge.TailscaleJoinRun { outcome: refused_outcome, key_copy: gunbc.tailscale_join_converge.tailscale_join_key_copy_of(readings: map(gunbc.tailscale_join_converge.tailscale_join_key_paths(), p => gunbc.fleet.host_credential_custody_converge.CustodyRetired { path: p })) }
   let refused = gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run)
   std.algebra.string_contains(s: refused, pattern: "outcome=refused")
     && std.algebra.string_contains(s: refused, pattern: "key expired")

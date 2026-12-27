@@ -87,11 +87,23 @@ test fn a_machine_outside_the_registry_gets_no_row() -> Bool {
   }
 }
 
-test fn every_live_row_on_a_registered_machine_carries_its_name() -> Bool {
-  all(gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_11_25, r => match r.machine {
-    gunbc.serving.router_dev_policy.RegisteredMachine { host: h } => name_belongs_to_host(name: r.name as String, host: h)
-    gunbc.serving.router_dev_policy.RentedInstance => !any(gunbc.hostname_allocation.fleet_machine_registry, m => name_starts_with_hostname(name: r.name as String, hostname: hostname_of(m: m)))
-  })
+test fn every_row_read_on_2026_12_27_carries_its_machines_name() -> Bool {
+  all(gunbc.serving.router_dev_policy.srv1_router_live_rows_reading_2026_12_27.rows, r => name_belongs_to_host(name: r.name as String, host: r.host))
+}
+
+test fn every_row_read_on_2026_12_27_stands_to_the_render_as_recorded() -> Bool {
+  let rendered = rendered_rows()
+  count(rendered) > 0
+    && all(gunbc.serving.router_dev_policy.srv1_router_live_rows_reading_2026_12_27.rows, r =>
+      gunbc.serving.router_dev_policy.live_row_read_stands_as_recorded(row: r, rendered: rendered))
+}
+
+test fn every_rendered_row_was_live_on_2026_12_27_or_is_listed_as_not_live() -> Bool {
+  let read = gunbc.serving.router_dev_policy.srv1_router_live_rows_reading_2026_12_27
+  let rendered = map(rendered_rows(), u => u.name)
+  count(rendered) > 0
+    && all(rendered, n => any(read.rows, r => (r.name as String) == n) != any(read.rendered_but_not_live, x => (x as String) == n))
+    && all(read.rendered_but_not_live, x => any(rendered, n => n == (x as String)))
 }
 
 test fn a_renamed_row_keeps_its_old_name_retiring() -> Bool {

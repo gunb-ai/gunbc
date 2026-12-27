@@ -504,6 +504,11 @@ fn anchored_ssh_target(host: product.host_identity.HostIdentity, principal: std.
   }
 }
 
+fn known_host_rows_checked_for(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  let field = extdeps.ssh.known_hosts.known_hosts_host_field(address: target.address) as String
+  filter(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) == field)
+}
+
 fn ssh_target_refusal_text(endpoint: String, refusal: SshTargetRefusal) -> String {
   match refusal {
     TargetEndpointUnparseable { reason: why } =>

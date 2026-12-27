@@ -21,6 +21,10 @@ data extdeps_status_source_citation: extdeps.external_authority.ExternalAuthorit
   uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/main/ipn/ipnstate/ipnstate.go" }
 }
 
+data extdeps_backend_state_source_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/v1.106.7/ipn/backend.go" }
+}
+
 data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
   subject: extdeps.external_authority.ExternalSubjectRef {
     declaration: std.decl_ref.DeclarationRef {
@@ -35,6 +39,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     extdeps_cli_source_citation,
     extdeps_ping_source_citation,
     extdeps_status_source_citation,
+    extdeps_backend_state_source_citation,
   ]
 }
 
@@ -255,12 +260,15 @@ fn tailscale_tag_list_wire(tags: std.types.List<std.types.NonEmptyStr>) -> Strin
   }
 }
 
-data tailscale_backend_state_running: String = "Running"
-
 type TailscaleJoinState
   = JoinStateJoinedWithRequiredTag { self_tags: std.types.List<String> }
   | JoinStateJoinedWithoutRequiredTag { self_tags: std.types.List<String> }
-  | JoinStateNotJoined { state: String }
+  | JoinStateNeedsLogin
+  | JoinStateNeedsMachineAuth
+  | JoinStateStopped
+  | JoinStateStarting
+  | JoinStateNoState
+  | JoinStateInUseOtherUser
   | JoinStateUnreadable { cause: String }
 
 type TailscaleSelfTagReading
@@ -294,22 +302,42 @@ fn tailscale_up_join_state_of(status_json: String, required_tag: std.types.NonEm
     extdeps.languages.json.parse.JsonDocumentParsed { value: document } =>
       match extdeps.languages.json.parse.json_field_string(obj: document, key: "BackendState") {
         extdeps.languages.json.parse.FieldRead { value: value } =>
-          if value == tailscale_backend_state_running {
-            match tailscale_status_self_tags_of(document: document) {
-              SelfTagsUnreadable { cause: cause } => JoinStateUnreadable { cause: cause }
-              SelfTagsCarried { tags: tags } =>
-                if tailscale_self_tags_include(tags: tags, tag: required_tag) {
-                  JoinStateJoinedWithRequiredTag { self_tags: tags }
-                } else {
-                  JoinStateJoinedWithoutRequiredTag { self_tags: tags }
-                }
-            }
-          } else {
-            JoinStateNotJoined { state: value }
-          }
+          extdeps.tailscale.join.tailscale_join_state_named(name: value, document: document, required_tag: required_tag)
         extdeps.languages.json.parse.FieldAbsent => JoinStateUnreadable { cause: "status JSON carries no BackendState member" }
         extdeps.languages.json.parse.FieldMalformed { cause: cause } => JoinStateUnreadable { cause: cause }
       }
+  }
+}
+
+fn tailscale_join_state_named(
+  name: String,
+  document: extdeps.languages.json.emit.JsonValue,
+  required_tag: std.types.NonEmptyStr,
+) -> TailscaleJoinState {
+  if name == "Running" {
+    match tailscale_status_self_tags_of(document: document) {
+      SelfTagsUnreadable { cause: cause } => JoinStateUnreadable { cause: cause }
+      SelfTagsCarried { tags: tags } =>
+        if tailscale_self_tags_include(tags: tags, tag: required_tag) {
+          JoinStateJoinedWithRequiredTag { self_tags: tags }
+        } else {
+          JoinStateJoinedWithoutRequiredTag { self_tags: tags }
+        }
+    }
+  } else if name == "NeedsLogin" {
+    JoinStateNeedsLogin
+  } else if name == "NeedsMachineAuth" {
+    JoinStateNeedsMachineAuth
+  } else if name == "Stopped" {
+    JoinStateStopped
+  } else if name == "Starting" {
+    JoinStateStarting
+  } else if name == "NoState" {
+    JoinStateNoState
+  } else if name == "InUseOtherUser" {
+    JoinStateInUseOtherUser
+  } else {
+    JoinStateUnreadable { cause: "BackendState is none of the state names in Tailscale's ipn/backend.go" }
   }
 }
 
@@ -317,7 +345,12 @@ fn tailscale_up_join_state_is_joined(state: TailscaleJoinState) -> Bool {
   match state {
     JoinStateJoinedWithRequiredTag { self_tags: _ } => true
     JoinStateJoinedWithoutRequiredTag { self_tags: _ } => true
-    JoinStateNotJoined { state: _ } => false
+    JoinStateNeedsLogin => false
+    JoinStateNeedsMachineAuth => false
+    JoinStateStopped => false
+    JoinStateStarting => false
+    JoinStateNoState => false
+    JoinStateInUseOtherUser => false
     JoinStateUnreadable { cause: _ } => false
   }
 }

@@ -35,50 +35,58 @@ fn boot(run: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity) 
   gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: run)
 }
 
-fn reading_across(
-  key: std.optional.Optional<String>,
-  boot_before: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
-  boot_now: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
-  host: extdeps.tailscale.status_node.TailscaleStatusNodes,
-  router: extdeps.tailscale.status_node.TailscaleStatusNodes,
-) -> gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
-  gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
-    ssh_host_key: key,
-    boot_before: boot_before,
-    boot_now: boot_now,
-    on_host: host,
-    on_router: router,
-  }
+type DeviceRead {
+  key: std.optional.Optional<String>
+  boot_before_device: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>
+  host: extdeps.tailscale.status_node.TailscaleStatusNodes
+  router: extdeps.tailscale.status_node.TailscaleStatusNodes
+  boot_after_device: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>
 }
 
 fn reading(
   key: std.optional.Optional<String>,
   host: extdeps.tailscale.status_node.TailscaleStatusNodes,
   router: extdeps.tailscale.status_node.TailscaleStatusNodes,
-) -> gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
-  let same = boot(run: this_boot)
-  reading_across(key: key, boot_before: same, boot_now: same, host: host, router: router)
+) -> DeviceRead {
+  test.claim.tailscale_join_device_binding_witness.DeviceRead {
+    key: key,
+    boot_before_device: boot(run: this_boot),
+    host: host,
+    router: router,
+    boot_after_device: boot(run: this_boot),
+  }
 }
 
-fn bound(r: gunbc.tailscale_join_converge.TailscaleJoinDeviceReading) -> gunbc.tailscale_join_converge.TailscaleJoinReadback {
-  gunbc.tailscale_join_converge.tailscale_join_bind_device(
-    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
-    expected: named,
-    required_tags: ["tag:ci", "tag:serving"],
-    reading: r,
-  )
+fn bound(r: DeviceRead) -> gunbc.tailscale_join_converge.TailscaleJoinReadback {
+  match boot(run: this_boot) {
+    std.optional.Absent => gunbc.tailscale_join_converge.JoinReadbackFailed { cause: "the fixture has no boot id", seen: std.optional.Absent }
+    std.optional.Present { value: start } =>
+      gunbc.tailscale_join_converge.tailscale_join_bind_device(
+        host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+        expected: named,
+        required_tags: ["tag:ci", "tag:serving"],
+        reading: gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
+          ssh_host_key: r.key,
+          boot_at_start: start,
+          boot_before_device: r.boot_before_device,
+          on_host: r.host,
+          on_router: r.router,
+          boot_after_device: r.boot_after_device,
+        },
+      )
+  }
 }
 
-fn refused_for(r: gunbc.tailscale_join_converge.TailscaleJoinDeviceReading, why: String) -> Bool {
+fn refused_for(r: DeviceRead, why: String) -> Bool {
   match bound(r: r) {
-    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: cause } => std.algebra.string_contains(s: cause, pattern: why)
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: cause, seen: _ } => std.algebra.string_contains(s: cause, pattern: why)
     gunbc.tailscale_join_converge.JoinReadbackOk { device: _ } => false
   }
 }
 
 data both_tags: std.types.List<String> = ["tag:ci", "tag:serving"]
 
-fn the_right_device() -> gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
+fn the_right_device() -> DeviceRead {
   reading(
     key: Present { value: "SHA256:lionel" },
     host: on_host(name: named as String, tags: both_tags),
@@ -94,7 +102,7 @@ test fn a_join_binds_the_device_the_boot_and_the_host_key() -> Bool {
         && d.ssh_host_key == "SHA256:lionel"
         && d.host == gunbc.fleet.fleet_host_identity.operator_host_c33c42
         && std.algebra.string_contains(s: gunbc.tailscale_join_converge.tailscale_join_device_text(device: d), pattern: "node_key_expires=2027-05-17T03:36:59Z")
-    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _ } => false
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _, seen: _ } => false
   }
 }
 
@@ -111,7 +119,7 @@ test fn the_status_text_of_the_machine_binds_its_device() -> Bool {
           Present { value: at } => at == "2027-05-17T03:36:59Z"
           Absent => false
         }
-    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _ } => false
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _, seen: _ } => false
   }
 }
 
@@ -123,7 +131,7 @@ test fn the_status_text_of_the_router_binds_the_device_it_reaches() -> Bool {
   )
   match bound(r: r) {
     gunbc.tailscale_join_converge.JoinReadbackOk { device: d } => (d.node.id as String) == "nLIONEL"
-    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _ } => false
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _, seen: _ } => false
   }
 }
 
@@ -199,17 +207,54 @@ test fn a_device_without_a_tag_of_its_roles_is_refused_by_the_tag() -> Bool {
       host: on_host(name: named as String, tags: ["tag:ci"]),
       router: on_router(id_under_the_name: "nLIONEL"),
     ),
-    why: "lacks tag:serving",
+    why: "it lacks tag:serving;",
   )
 }
 
+test fn a_device_with_a_tag_beyond_its_roles_is_refused() -> Bool {
+  let r = reading(
+    key: Present { value: "SHA256:lionel" },
+    host: on_host(name: named as String, tags: ["tag:ci", "tag:serving", "tag:dashboard"]),
+    router: on_router(id_under_the_name: "nLIONEL"),
+  )
+  refused_for(r: r, why: "tags it carries beyond them: 1")
+}
+
+test fn the_order_of_the_tags_does_not_matter() -> Bool {
+  match bound(r: reading(
+    key: Present { value: "SHA256:lionel" },
+    host: on_host(name: named as String, tags: ["tag:serving", "tag:ci"]),
+    router: on_router(id_under_the_name: "nLIONEL"),
+  )) {
+    gunbc.tailscale_join_converge.JoinReadbackOk { device: _ } => true
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _, seen: _ } => false
+  }
+}
+
+fn device_read_between(
+  before: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
+  after: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
+) -> DeviceRead {
+  test.claim.tailscale_join_device_binding_witness.DeviceRead {
+    key: Present { value: "SHA256:lionel" },
+    boot_before_device: before,
+    host: on_host(name: named as String, tags: both_tags),
+    router: on_router(id_under_the_name: "nLIONEL"),
+    boot_after_device: after,
+  }
+}
+
+test fn a_restart_while_the_device_is_read_is_refused() -> Bool {
+  refused_for(r: device_read_between(before: boot(run: this_boot), after: boot(run: next_boot)), why: "restarted while its device was being read")
+}
+
 test fn a_machine_in_another_boot_is_refused() -> Bool {
-  let started = boot(run: this_boot)
-  let host = on_host(name: named as String, tags: both_tags)
-  let router = on_router(id_under_the_name: "nLIONEL")
-  let restarted = reading_across(key: Present { value: "SHA256:lionel" }, boot_before: started, boot_now: boot(run: next_boot), host: host, router: router)
-  let unread = reading_across(key: Present { value: "SHA256:lionel" }, boot_before: started, boot_now: Absent, host: host, router: router)
-  refused_for(r: restarted, why: "not in the boot") && refused_for(r: unread, why: "boot id could not be read")
+  refused_for(r: device_read_between(before: boot(run: next_boot), after: boot(run: next_boot)), why: "restarted between the start of the run and the reading of its device")
+}
+
+test fn an_unread_boot_id_is_not_called_a_restart() -> Bool {
+  refused_for(r: device_read_between(before: Absent, after: boot(run: this_boot)), why: "could not be read before the device")
+    && refused_for(r: device_read_between(before: boot(run: this_boot), after: Absent), why: "could not be read after the device")
 }
 
 test fn a_machine_without_a_pinned_host_key_is_refused() -> Bool {
@@ -219,7 +264,7 @@ test fn a_machine_without_a_pinned_host_key_is_refused() -> Bool {
       host: on_host(name: named as String, tags: both_tags),
       router: on_router(id_under_the_name: "nLIONEL"),
     ),
-    why: "no SSH host key is pinned",
+    why: "no SSH host key with a readable fingerprint is pinned",
   )
 }
 
@@ -228,28 +273,136 @@ test fn a_serving_host_must_carry_the_serving_tag() -> Bool {
   tags == ["tag:ci", "tag:serving"]
 }
 
-fn plan_after_the_key_lapsed(state: extdeps.tailscale.join.TailscaleJoinState) -> gunbc.tailscale_join_converge.TailscaleJoinPlan {
+fn plan_in(
+  boot_read: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
+  state: extdeps.tailscale.join.TailscaleJoinState,
+  key_refusal: std.optional.Optional<String>,
+) -> gunbc.tailscale_join_converge.TailscaleJoinPlan {
   gunbc.tailscale_join_converge.tailscale_join_plan(
     host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    boot: boot_read,
     observation: gunbc.tailscale_join_converge.JoinObsInstalled { join_state: state },
-    key_refusal: gunbc.tailscale_join_converge.tailscale_join_key_refusal(
-      today: extdeps.units.iso8601_calendar.iso8601_civil_date(year: 2026, month: 12, day: 27),
-    ),
+    key_refusal: key_refusal,
   )
 }
 
+fn key_refusal_after_it_lapsed() -> std.optional.Optional<String> {
+  gunbc.tailscale_join_converge.tailscale_join_key_refusal(
+    today: extdeps.units.iso8601_calendar.iso8601_civil_date(year: 2026, month: 12, day: 27),
+  )
+}
+
+fn plan_refused_for(plan: gunbc.tailscale_join_converge.TailscaleJoinPlan, why: String) -> Bool {
+  match plan {
+    gunbc.tailscale_join_converge.JoinPlanRefused { host: _, cause: cause } => std.algebra.string_contains(s: cause, pattern: why)
+    _ => false
+  }
+}
+
+fn plan_joins(plan: gunbc.tailscale_join_converge.TailscaleJoinPlan) -> Bool {
+  match plan {
+    gunbc.tailscale_join_converge.JoinPlanPlaceAndJoin { host: _, tailnet_name: _, hostname: _, boot: _, package_action: _ } => true
+    _ => false
+  }
+}
+
 test fn a_joined_machine_is_read_back_after_the_key_lapsed() -> Bool {
-  match plan_after_the_key_lapsed(state: extdeps.tailscale.join.JoinStateJoinedWithRequiredTag { self_tags: ["tag:ci", "tag:serving"] }) {
-    gunbc.tailscale_join_converge.JoinPlanNoop { host: _, tailnet_name: _, reason: _ } => true
+  match plan_in(
+    boot_read: boot(run: this_boot),
+    state: extdeps.tailscale.join.JoinStateJoinedWithRequiredTag { self_tags: ["tag:ci", "tag:serving"] },
+    key_refusal: key_refusal_after_it_lapsed(),
+  ) {
+    gunbc.tailscale_join_converge.JoinPlanNoop { host: _, tailnet_name: _, boot: _, reason: _ } => true
     _ => false
   }
 }
 
 test fn a_machine_that_must_join_is_refused_after_the_key_lapsed() -> Bool {
-  match plan_after_the_key_lapsed(state: extdeps.tailscale.join.JoinStateNotJoined { state: "NeedsLogin" }) {
-    gunbc.tailscale_join_converge.JoinPlanRefused { host: _, cause: cause } => std.algebra.string_contains(s: cause, pattern: "expired on 2026-12-19")
-    _ => false
-  }
+  plan_refused_for(
+    plan: plan_in(boot_read: boot(run: this_boot), state: extdeps.tailscale.join.JoinStateNeedsLogin, key_refusal: key_refusal_after_it_lapsed()),
+    why: "expired on 2026-12-19",
+  )
+}
+
+test fn a_machine_whose_boot_id_is_unread_is_refused_before_the_key() -> Bool {
+  plan_refused_for(
+    plan: plan_in(boot_read: Absent, state: extdeps.tailscale.join.JoinStateNeedsLogin, key_refusal: Absent),
+    why: "boot id could not be read",
+  )
+}
+
+fn state_named(name: String) -> extdeps.tailscale.join.TailscaleJoinState {
+  extdeps.tailscale.join.tailscale_up_join_state_of(
+    status_json: concat(concat("{\"BackendState\":\"", name), "\"}"),
+    required_tag: gunbc.tailscale_fleet_auth_key.tailscale_fleet_node_tag,
+  )
+}
+
+fn refused_under_its_own_name(name: String) -> Bool {
+  plan_refused_for(
+    plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: name), key_refusal: Absent),
+    why: concat("the node reports ", name),
+  )
+}
+
+test fn a_member_that_is_down_or_starting_is_not_joined() -> Bool {
+  refused_under_its_own_name(name: "Stopped") && refused_under_its_own_name(name: "Starting")
+}
+
+test fn a_state_that_asks_for_no_login_is_not_joined() -> Bool {
+  refused_under_its_own_name(name: "NoState")
+    && refused_under_its_own_name(name: "InUseOtherUser")
+    && refused_under_its_own_name(name: "NeedsMachineAuth")
+}
+
+test fn a_state_name_that_tailscale_does_not_have_is_not_joined() -> Bool {
+  plan_refused_for(
+    plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: "Paused"), key_refusal: Absent),
+    why: "none of the state names",
+  )
+}
+
+test fn only_a_machine_that_asks_for_a_login_is_joined() -> Bool {
+  plan_joins(plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: "NeedsLogin"), key_refusal: Absent))
+}
+
+data placed_path: String = "/etc/gunbc-tailscale/fleet-auth.key"
+data staged_path: String = "/etc/gunbc-tailscale/fleet-auth.key.gunbc-staging"
+
+fn removed(path: String, rm_exit: Int, probe_exit: Int) -> gunbc.fleet.host_credential_custody_converge.CustodyRetirementLegOutcome {
+  gunbc.fleet.host_credential_custody_converge.custody_retirement_read_back_of(rm_exit: rm_exit, probe_exit: probe_exit, path: path)
+}
+
+fn key_copy_after(readings: std.types.List<gunbc.fleet.host_credential_custody_converge.CustodyRetirementLegOutcome>) -> gunbc.tailscale_join_converge.TailscaleJoinKeyCopy {
+  gunbc.tailscale_join_converge.tailscale_join_key_copy_of(readings: readings)
+}
+
+fn key_line_after(readings: std.types.List<gunbc.fleet.host_credential_custody_converge.CustodyRetirementLegOutcome>) -> String {
+  gunbc.tailscale_join_converge.tailscale_join_key_copy_line(key_copy: key_copy_after(readings: readings))
+}
+
+test fn a_staged_key_that_stayed_is_not_gone() -> Bool {
+  key_line_after(readings: [removed(path: placed_path, rm_exit: 0, probe_exit: 1), removed(path: staged_path, rm_exit: 0, probe_exit: 0)])
+    == "tailscale_join key_copy=open path=/etc/gunbc-tailscale/fleet-auth.key.gunbc-staging cause=the copy is still present after removal\n"
+}
+
+test fn a_key_path_that_was_not_looked_at_is_not_gone() -> Bool {
+  key_line_after(readings: [removed(path: placed_path, rm_exit: 0, probe_exit: 1)])
+    == "tailscale_join key_copy=open path=/etc/gunbc-tailscale/fleet-auth.key.gunbc-staging cause=this path was not looked at\n"
+}
+
+test fn an_absence_that_was_not_read_back_is_not_gone() -> Bool {
+  key_line_after(readings: [removed(path: placed_path, rm_exit: 0, probe_exit: 255), removed(path: staged_path, rm_exit: 0, probe_exit: 1)])
+    == "tailscale_join key_copy=open path=/etc/gunbc-tailscale/fleet-auth.key cause=absence read-back unobservable (probe exit=255)\n"
+}
+
+fn both_paths_read_absent() -> std.types.List<gunbc.fleet.host_credential_custody_converge.CustodyRetirementLegOutcome> {
+  [removed(path: placed_path, rm_exit: 0, probe_exit: 1), removed(path: staged_path, rm_exit: 0, probe_exit: 1)]
+}
+
+test fn a_key_is_gone_when_both_paths_read_absent() -> Bool {
+  key_line_after(readings: both_paths_read_absent())
+    == "tailscale_join key_copy=gone read_absent=/etc/gunbc-tailscale/fleet-auth.key,/etc/gunbc-tailscale/fleet-auth.key.gunbc-staging\n"
 }
 
 fn run_over(key_copy: gunbc.tailscale_join_converge.TailscaleJoinKeyCopy) -> std.types.List<gunbc.tailscale_join_converge.TailscaleJoinRun> {
@@ -264,13 +417,13 @@ fn run_over(key_copy: gunbc.tailscale_join_converge.TailscaleJoinKeyCopy) -> std
         key_copy: key_copy,
       },
     ]
-    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _ } => []
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _, seen: _ } => []
   }
 }
 
 test fn a_run_settles_only_when_the_key_copy_is_gone() -> Bool {
-  let gone = run_over(key_copy: gunbc.tailscale_join_converge.tailscale_join_key_copy_after(removal: Absent))
-  let left = run_over(key_copy: gunbc.tailscale_join_converge.tailscale_join_key_copy_after(removal: Present { value: "rm placed key copy exit=1" }))
+  let gone = run_over(key_copy: key_copy_after(readings: both_paths_read_absent()))
+  let left = run_over(key_copy: key_copy_after(readings: [removed(path: placed_path, rm_exit: 0, probe_exit: 1)]))
   gone.count() == 2
     && left.count() == 2
     && all(gone, r => gunbc.tailscale_join_converge.tailscale_join_run_settled(run: r))
@@ -279,11 +432,81 @@ test fn a_run_settles_only_when_the_key_copy_is_gone() -> Bool {
 
 test fn a_refused_join_names_a_key_copy_that_stayed() -> Bool {
   let run = gunbc.tailscale_join_converge.TailscaleJoinRun {
-    outcome: gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, cause: "tailscale up exit=1" },
-    key_copy: gunbc.tailscale_join_converge.tailscale_join_key_copy_after(removal: Present { value: "rm placed key copy exit=1" }),
+    outcome: gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, cause: "tailscale up exit=1", seen: Absent },
+    key_copy: key_copy_after(readings: [removed(path: placed_path, rm_exit: 1, probe_exit: 1), removed(path: staged_path, rm_exit: 0, probe_exit: 1)]),
   }
   let receipt = gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run)
-  std.algebra.string_contains(s: receipt, pattern: "cause=tailscale up exit=1")
-    && std.algebra.string_contains(s: receipt, pattern: "key_copy=open path=/etc/gunbc-tailscale/fleet-auth.key")
+  std.algebra.string_contains(s: receipt, pattern: "outcome=refused device=not_read cause=tailscale up exit=1")
+    && std.algebra.string_contains(s: receipt, pattern: "key_copy=open path=/etc/gunbc-tailscale/fleet-auth.key cause=removal leg exited 1")
     && !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: run)
+}
+
+fn refusal_line(r: DeviceRead) -> String {
+  match bound(r: r) {
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: cause, seen: seen } =>
+      gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(
+        outcome: gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, cause: cause, seen: seen },
+      )
+    gunbc.tailscale_join_converge.JoinReadbackOk { device: _ } => ""
+  }
+}
+
+test fn a_refusal_names_the_device_it_read_and_when_its_key_ends() -> Bool {
+  let r = reading(
+    key: Present { value: "SHA256:lionel" },
+    host: on_host(name: named as String, tags: both_tags),
+    router: extdeps.tailscale.status_node.StatusNodesUnreadable { cause: "no pong from lionel.tailnet.test" },
+  )
+  std.algebra.string_contains(
+    s: refusal_line(r: r),
+    pattern: "outcome=refused node_id=nLIONEL node_key_expires=2027-05-17T03:36:59Z cause=on the router: no pong from lionel.tailnet.test",
+  )
+}
+
+test fn a_refusal_that_read_no_device_says_so() -> Bool {
+  let r = reading(
+    key: Present { value: "SHA256:lionel" },
+    host: extdeps.tailscale.status_node.StatusNodesUnreadable { cause: "status leg exit=1" },
+    router: on_router(id_under_the_name: "nLIONEL"),
+  )
+  std.algebra.string_contains(s: refusal_line(r: r), pattern: "outcome=refused device=not_read cause=device leg on the machine: status leg exit=1")
+}
+
+data enrolled_key: gunbc.fleet.fleet_host_keys.KnownHostKeyRow = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  address: extdeps.network.endpoint.socket_address(
+    host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: ["lionel" as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified }),
+    port: extdeps.ssh.known_hosts.openssh_standard_port,
+  ),
+  key_type: "ssh-ed25519",
+  public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIMrtQR3hOhmZ1ujNoHUktXhDeJE9bbsVtpn4NfLyOKHi",
+  sha256_fingerprint: "SHA256:written-by-hand",
+  provenance: gunbc.fleet.fleet_host_keys.IndependentlyAnchored { authority: "a claim's fixture" },
+}
+
+test fn the_printed_fingerprint_is_the_checked_keys() -> Bool {
+  match gunbc.tailscale_join_converge.tailscale_join_checked_key_fingerprint(checked: [enrolled_key]) {
+    Present { value: printed } => printed == "SHA256:eiUHSnxcme0XsI98sMcZoQ7kk9HL+jOT94SZ52MHluM"
+    Absent => false
+  }
+}
+
+test fn an_address_without_exactly_one_key_prints_no_fingerprint() -> Bool {
+  match gunbc.tailscale_join_converge.tailscale_join_checked_key_fingerprint(checked: [enrolled_key, enrolled_key]) {
+    Present { value: _ } => false
+    Absent => match gunbc.tailscale_join_converge.tailscale_join_checked_key_fingerprint(checked: []) {
+      Present { value: _ } => false
+      Absent => true
+    }
+  }
+}
+
+test fn an_enrolled_machines_session_checks_its_one_key() -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.anchored_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, principal: "anyone") {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => false
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } => {
+      let rows = gunbc.fleet.fleet_known_hosts_anchor.known_host_rows_checked_for(target: target)
+      count(rows) == 1 && all(rows, r => r.host == gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+    }
+  }
 }
