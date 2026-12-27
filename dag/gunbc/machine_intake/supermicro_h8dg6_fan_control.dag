@@ -1,0 +1,196 @@
+module gunbc.machine_intake.supermicro_h8dg6_fan_control
+
+
+data fan_chip_1: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-1.txt",
+  sha256: "fa177c1ca56652f5a727717a01aa44133262b8f78bc6df065a0a9c00813c944e" as std.content_hash.Sha256DigestHex,
+}
+
+data fan_chip_2: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-2.txt",
+  sha256: "e0e124ab6582f93774f2158f3e2642c9db43b1021c963a8892bd595819e3669e" as std.content_hash.Sha256DigestHex,
+}
+
+data fan_chip_3: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-3.txt",
+  sha256: "0a4c6be27010bb4624af27b15dd84388c60af6bd698592fcb1af2ec5f7edf326" as std.content_hash.Sha256DigestHex,
+}
+
+data fan_script: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+  label: "the fan script running on the machine since 2026-12-27 00:58Z as the unit t10-fans, kept outside this repository",
+  sha256: "5065bf32a0a8e531d33280c70d1cade8484da1ea1d00d3295c76862c858bda51" as std.content_hash.Sha256DigestHex,
+}
+
+data earlier_watcher_log: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+  label: "the log of the fan watcher that ran on another machine before that unit, 2026-12-26 22:47 to 22:49Z, kept outside this repository",
+  sha256: "3c8a228c296515de7180f3c563861c7d6fbcb76d93f90037993f36ce92ef31fa" as std.content_hash.Sha256DigestHex,
+}
+
+type FanChipOnBus {
+  bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus
+  seven_bit_address: Int
+}
+
+data h8dg6_fan_chip: FanChipOnBus = FanChipOnBus {
+  bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus { channel: 0, bus_id: 2, bus_type: extdeps.bmc.ipmi_master_write_read.PrivateBus },
+  seven_bit_address: 47,
+}
+
+type FanChipRegister {
+  register: extdeps.linux.w83795.W83795Register
+  value: Int
+  capture: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence
+}
+
+data h8dg6_fan_chip_after_a_start: std.types.List<FanChipRegister> = [
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 1 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 2 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 3 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 4 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 1 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 2 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 3 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 4 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 5 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 6 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 7 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 8 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 1 }, value: 65, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 2 }, value: 65, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 1, point: 1 }, value: 55, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 1, point: 2 }, value: 65, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 1 }, value: 76, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 2 }, value: 255, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 2, point: 1 }, value: 55, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 2, point: 2 }, value: 65, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 2, point: 1 }, value: 76, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 2, point: 2 }, value: 255, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 3, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 3, point: 2 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 3, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 3, point: 2 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 4, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 4, point: 2 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 4, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 4, point: 2 }, value: 0, capture: fan_chip_3 },
+]
+
+fn register_value(chip: std.types.List<FanChipRegister>, register: extdeps.linux.w83795.W83795Register) -> Int? {
+  match chip.filter(r => extdeps.linux.w83795.w83795_register_address(r: r.register) == extdeps.linux.w83795.w83795_register_address(r: register)).first() {
+    Absent => none
+    Present { value: r } => Present { value: r.value }
+  }
+}
+
+fn written_over(chip: std.types.List<FanChipRegister>, writes: std.types.List<FanChipRegister>) -> std.types.List<FanChipRegister> {
+  concat(chip.filter(r => !writes.any(w => extdeps.linux.w83795.w83795_register_address(r: w.register) == extdeps.linux.w83795.w83795_register_address(r: r.register))), writes)
+}
+
+fn script_writes(duty_register: Int) -> std.types.List<FanChipRegister> {
+  [
+    FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 1 }, value: duty_register, capture: fan_script },
+    FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 2, point: 1 }, value: duty_register, capture: fan_script },
+    FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 3 }, value: 0, capture: fan_script },
+    FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 4 }, value: 0, capture: fan_script },
+  ]
+}
+
+type ChipCurve
+  = LowestDutyThenFull { lowest_duty_register: Int, rises_from: std.measure.Celsius, full_at: std.measure.Celsius }
+  | CurveAllZero
+  | CurveNotRead
+
+type TemperatureInputInUse {
+  temperature_input: Int
+  curve: ChipCurve
+}
+
+fn chip_curve(chip: std.types.List<FanChipRegister>, temperature_input: Int) -> ChipCurve {
+  match register_value(chip: chip, register: extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 1 }) {
+    Absent => CurveNotRead
+    Present { value: lowest } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 1 }) {
+      Absent => CurveNotRead
+      Present { value: from } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 2 }) {
+        Absent => CurveNotRead
+        Present { value: full } => if lowest == 0 && from == 0 && full == 0 {
+          CurveAllZero
+        } else {
+          LowestDutyThenFull { lowest_duty_register: lowest, rises_from: std.measure.celsius(count: from), full_at: std.measure.celsius(count: full) }
+        }
+      }
+    }
+  }
+}
+
+fn temperature_inputs_in_use(chip: std.types.List<FanChipRegister>) -> std.types.List<TemperatureInputInUse> {
+  map([1, 2, 3, 4].filter(t => match register_value(chip: chip, register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: t }) {
+    Absent => false
+    Present { value: v } => v != 0
+  }), t => TemperatureInputInUse { temperature_input: t, curve: chip_curve(chip: chip, temperature_input: t) })
+}
+
+fn every_output_at_full_duty(chip: std.types.List<FanChipRegister>) -> Bool {
+  [1, 2, 3, 4, 5, 6, 7, 8].all(o => match register_value(chip: chip, register: extdeps.linux.w83795.OutputDuty { output: o }) {
+    Absent => false
+    Present { value: v } => v == extdeps.linux.w83795.w83795_full_duty_register
+  })
+}
+
+type H8dg6FanControlLoss
+  = StartFromPowerOff
+  | ACardGivesNoTemperature
+  | NoProcessorTemperature
+  | AWriteIsNotReadBack
+  | TheFanUnitStops
+  | TheMachineHangs
+  | TheManagementControllerResets
+  | TheManagementControllerIsDead
+
+data h8dg6_fan_control_losses: std.types.List<H8dg6FanControlLoss> = [
+  StartFromPowerOff, ACardGivesNoTemperature, NoProcessorTemperature, AWriteIsNotReadBack,
+  TheFanUnitStops, TheMachineHangs, TheManagementControllerResets, TheManagementControllerIsDead,
+]
+
+type H8dg6FansAfterLoss
+  = FullDutySeen { chip: std.types.List<FanChipRegister> }
+  | FullDutyOrderedNotSeen { ordered_by: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence, ask: std.types.NonEmptyStr }
+  | FansAfterLossUnread { known: std.types.NonEmptyStr, ask: std.types.NonEmptyStr }
+
+type H8dg6FanControlLossRow {
+  loss: H8dg6FanControlLoss
+  fans: H8dg6FansAfterLoss
+}
+
+data chip_left_alone: std.types.NonEmptyStr = "the last duty the unit wrote is the chip's lowest duty; above 55 C of a processor the chip raises the fans by itself, to full at 65 C; no temperature of a card reaches the chip"
+
+data h8dg6_fan_control_loss_rows: std.types.List<H8dg6FanControlLossRow> = [
+  H8dg6FanControlLossRow { loss: StartFromPowerOff, fans: FullDutySeen { chip: h8dg6_fan_chip_after_a_start } },
+  H8dg6FanControlLossRow { loss: ACardGivesNoTemperature, fans: FullDutyOrderedNotSeen { ordered_by: fan_script, ask: "do the fans reach full duty when fewer than three cards answer?" } },
+  H8dg6FanControlLossRow { loss: NoProcessorTemperature, fans: FullDutyOrderedNotSeen { ordered_by: fan_script, ask: "do the fans reach full duty when no processor temperature can be read?" } },
+  H8dg6FanControlLossRow { loss: AWriteIsNotReadBack, fans: FansAfterLossUnread {
+    known: "the unit tries the duty it wanted again about every 5 s and does not order full duty; until a write holds, the chip keeps what the interrupted write left",
+    ask: "which duty do the fans keep while the writes fail?",
+  } },
+  H8dg6FanControlLossRow { loss: TheFanUnitStops, fans: FullDutyOrderedNotSeen { ordered_by: fan_script, ask: "do the fans reach full duty when the unit stops? Only the earlier watcher, on another machine, was seen to set it as it stopped" } },
+  H8dg6FanControlLossRow { loss: TheMachineHangs, fans: FansAfterLossUnread { known: chip_left_alone, ask: "what do the fans do while the machine hangs with hot cards?" } },
+  H8dg6FanControlLossRow { loss: TheManagementControllerResets, fans: FansAfterLossUnread {
+    known: "the unit writes the chip through the management controller, so it can write nothing during the reset",
+    ask: "does the chip keep its registers over a reset of the management controller, and does the controller write its own at its start?",
+  } },
+  H8dg6FanControlLossRow { loss: TheManagementControllerIsDead, fans: FansAfterLossUnread {
+    known: "the unit writes the chip through the management controller, so it can write nothing from then on",
+    ask: "do the fans keep the last duty, and does the chip still follow the processors, when the management controller is dead?",
+  } },
+]
+
+fn losses_without_one_row(rows: std.types.List<H8dg6FanControlLossRow>) -> std.types.List<H8dg6FanControlLoss> {
+  h8dg6_fan_control_losses.filter(l => rows.filter(r => r.loss == l).length() != 1)
+}
+
+fn fan_loss_question(row: H8dg6FanControlLossRow) -> std.types.NonEmptyStr? {
+  match row.fans {
+    FullDutySeen { chip: _ } => none
+    FullDutyOrderedNotSeen { ordered_by: _, ask: a } => Present { value: a }
+    FansAfterLossUnread { known: _, ask: a } => Present { value: a }
+  }
+}
