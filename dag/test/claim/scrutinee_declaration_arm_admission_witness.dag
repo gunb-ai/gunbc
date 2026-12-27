@@ -429,3 +429,26 @@ test fn sdaw_make_result_match_admits() -> std.process.ProcessExit {
   sdaw_infer_ok(a: sdaw_infer2_subject(owner: sdaw_owner_make_u, entry: sdaw_entry_make_result_match, subject: [^p, ^ae]))
 }
 
+data sdaw_owner_mark_record: String = "module sdaw_owner\n\ntype U = Mark { code: Int } | Other\n\ntype V = Mark { code: Int } | Last\n\ntype Mark { code: Int }\n"
+
+data sdaw_entry_mark_record_wrong: String = "module sdaw_entry\n\nfn pick(u: sdaw_owner.U) -> Int {\n  match u {\n    sdaw_owner.Mark { code } => code\n    sdaw_owner.U.Other => 0\n  }\n}\n"
+
+data sdaw_entry_mark_record_right_owner: String = "module sdaw_entry\n\nfn pick(u: sdaw_owner.U) -> Int {\n  match u {\n    sdaw_owner.U.Mark { code } => code\n    sdaw_owner.U.Other => 0\n  }\n}\n"
+
+data sdaw_entry_nested_right_owner_v: String = "module sdaw_entry\n\nfn pick(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.T.Wrap { inner: sdaw_owner.U.Mark { code } } => code\n    sdaw_owner.T.Wrap { inner: _ } => 2\n    sdaw_owner.T.Leaf { code } => 0\n  }\n}\n"
+
+test fn sdaw_record_named_like_variant_refuses_program() -> std.process.ProcessExit {
+  sdaw_refused_with(
+    a: sdaw_infer2(owner: sdaw_owner_mark_record, entry: sdaw_entry_mark_record_wrong),
+    stage: "infer",
+    needle: "infer_match_pattern_variant_not_declared"
+  )
+}
+
+test fn sdaw_record_named_like_variant_right_owner_admits() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer2(owner: sdaw_owner_mark_record, entry: sdaw_entry_mark_record_right_owner))
+}
+
+test fn sdaw_nested_right_owner_v_twin_admits() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer2(owner: sdaw_owner_v_source, entry: sdaw_entry_nested_right_owner_v))
+}
