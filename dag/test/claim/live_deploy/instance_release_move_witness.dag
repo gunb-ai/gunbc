@@ -182,14 +182,14 @@ test fn a_row_that_is_not_pair_delivered_renders_no_launcher() -> Bool {
     && all(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab()), i => gunbc.live_deploy.emit.pair_drop_in(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab()), unit: i) != std.optional.Absent)
 }
 
-fn lab_ingress() -> gunbc.live_deploy.served_ingress.ServedIngress {
-  first(l: gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab())))
+fn lab_ingresses() -> std.types.List<gunbc.live_deploy.served_ingress.ServedIngress> {
+  gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab()))
 }
 
 fn rehearsed(verdict: gunbc.live_deploy.startup_rehearsal.ServiceRehearsalVerdict) -> gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal {
   gunbc.live_deploy.startup_rehearsal.DeploymentRehearsed {
     instance_id: "lab",
-    services: [gunbc.live_deploy.startup_rehearsal.rehearsal_of(ingress: lab_ingress(), verdict: verdict, stop: gunbc.live_deploy.startup_rehearsal.RehearsalStopped { reaped: "exited 0" })],
+    services: map(lab_ingresses(), i => gunbc.live_deploy.startup_rehearsal.rehearsal_of(ingress: i, verdict: verdict, stop: gunbc.live_deploy.startup_rehearsal.RehearsalStopped { reaped: "exited 0" })),
   }
 }
 
@@ -222,14 +222,14 @@ test fn the_rehearsal_runs_the_placed_release_under_the_instance_root() -> Bool 
   (candidate.binary as String) == move.target.executable
     && (candidate.source as String) == move.target.source_root
     && candidate.revision == move.target.head
-    && count(gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab()))) > 0
-    && all(gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab())),
+    && count(lab_ingresses()) > 0
+    && all(lab_ingresses(),
       i => string_length(s: gunbc.live_deploy.startup_rehearsal.rehearsal_socket_path(dir: dir, ingress: i)) <= gunbc.live_deploy.startup_rehearsal.startup_rehearsal_socket_path_max_bytes)
 }
 
 test fn a_refused_rehearsal_fails_prepare_and_nothing_is_switched() -> Bool {
   let refused = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(
-    rehearsal: rehearsed(verdict: gunbc.live_deploy.startup_rehearsal.RehearsalNeverListened { waited: lab_ingress().startup_bound, diagnostics: ["error: the source root does not resolve"] }),
+    rehearsal: rehearsed(verdict: gunbc.live_deploy.startup_rehearsal.RehearsalExitedBeforeListening { exit: "exited 1", diagnostics: ["error: the source root does not resolve"] }),
     report_written: true,
   )
   let unprepared = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(
