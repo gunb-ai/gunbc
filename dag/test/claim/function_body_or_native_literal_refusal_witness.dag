@@ -341,5 +341,15 @@ test data a_pure_route_realized_seam_self_call_behind_a_condition_names_the_brid
     test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.pure_host_seam_self_call_behind_a_condition_source),
     "src/std_realization_measurement.rs",
     ["fn observed_monotonic_nanos(", "v1_rt::observed_monotonic_nanos("],
-    ["async fn", "loop {", "continue;", "__tco_loop_", "panic!(", "compile_error!("]
+    ["async fn", "loop {", "continue;", "__tco_loop_", "stacker::maybe_grow", "panic!(", "compile_error!("]
+  )
+
+data effectful_host_seam_non_tail_self_call_source: String = "module std.realization_measurement\nimport std.types { Int, String }\n\ntype ProbeSeamResource \{\n  id: Int\n\}\n\nfn observed_monotonic_nanos(label: String) -> Int\n  uses probe: ProbeSeamResource\n\{\n  let zero = observed_monotonic_nanos(label: label)\n  zero + 1\n\}\n"
+
+test data an_effectful_realized_seam_with_a_non_tail_self_call_is_admitted_and_names_the_bridge: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.effectful_host_seam_non_tail_self_call_source),
+    "src/std_realization_measurement.rs",
+    ["async fn observed_monotonic_nanos", "v1_rt::observed_monotonic_nanos("],
+    ["loop {", "continue;", "__tco_loop_", "panic!(", "compile_error!("]
   )
