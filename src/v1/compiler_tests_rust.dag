@@ -1416,7 +1416,7 @@ fn ct_kernel_mint_without_std_optional_refuses_typed_test() -> String {
 }
 
 
-fn ct_unstamped_bare_optional_follows_the_lookup_binding_order_test() -> String {
+fn ct_a_bare_optional_carries_the_declaration_it_resolves_to_test() -> String {
   [
     "    // AN UNSTAMPED BARE `Optional` FOLLOWS THE TYPECHECKER'S lookup_binding ORDER: own file, then\n",
     "    // the file's named import (followed through re-exports), then the kernel\n",
@@ -1426,7 +1426,7 @@ fn ct_unstamped_bare_optional_follows_the_lookup_binding_order_test() -> String 
     "    // the payload is the kernel's. Importing a non-mint Optional is refused at the import; the claim\n",
     "    // row importing_a_non_mint_optional_refuses_at_the_import holds that.\n",
     "    #[test]\n",
-    "    fn unstamped_bare_optional_follows_the_lookup_binding_order() {\n",
+    "    fn a_bare_optional_carries_the_declaration_it_resolves_to() {\n",
     "        use crate::v1_compiler_compile::SourceFile;\n",
     "        let sources = vec![\n",
     "            std::rc::Rc::new(SourceFile { path: \"fixtures/kernel_shadow/optional.dag\".to_string(), content: \"module std.optional\\n\\ntype Optional<T>\\n  = Present { value: T }\\n  | Absent\\n\".to_string() }),\n",
@@ -1441,7 +1441,7 @@ fn ct_unstamped_bare_optional_follows_the_lookup_binding_order_test() -> String 
     "                .map(|c| c[13].to_string()).collect()\n",
     "        };\n",
     "        let plain = routes(\"PlainChoice\");\n",
-    "        assert!(!plain.is_empty() && plain.iter().all(|r| r == \"kernel_mint:Resolved:std.optional.Optional\"), \"an unimported Optional is the kernel's:\\n\{receipt}\");\n",
+    "        assert!(!plain.is_empty() && plain.iter().all(|r| r == \"carried_declaration:Resolved:std.optional.Optional\"), \"a bare Optional carries the declaration std.optional.Optional:\\n\{receipt}\");\n",
     "        assert!(!receipt.contains(\"LeafAmbiguous:Optional\"), \"\{receipt}\");\n",
     "    }\n",
     "\n",
@@ -7605,7 +7605,7 @@ fn compiler_tests_source() -> String {
     ct_if_join_admits_a_transparent_alias_of_its_other_branch_test(),
     ct_present_empty_list_fold_init_emits_no_unit_element_test(),
     ct_kernel_mint_without_std_optional_refuses_typed_test(),
-    ct_unstamped_bare_optional_follows_the_lookup_binding_order_test(),
+    ct_a_bare_optional_carries_the_declaration_it_resolves_to_test(),
     ct_record_field_under_optional_expected_keeps_its_declared_type_test(),
     ct_callable_product_owners_test(),
     ct_if_join_argument_identity_is_strict_test(),
