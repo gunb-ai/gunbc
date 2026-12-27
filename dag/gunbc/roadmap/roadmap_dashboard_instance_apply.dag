@@ -380,7 +380,7 @@ fn dashboard_reuse_seed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostD
       HoldRefused { detail: detail } =>
         gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: concat("the installed receipt could not be held in its slot, so no replacement receipt was published (fail-closed); ", detail))
       ReceiptMovedNotEstablished { slot: slot_name, detail: detail } =>
-        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: concat("this run issued the move of the current sibling receipt into the slot ", slot_name, "; what the slot holds now could not be established as that receipt, and no replacement receipt was published (fail-closed); ", detail))
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: concat("this run issued the move of the current sibling receipt into the slot ", slot_name, "; it stands in the slot and could not be established as that receipt, and no replacement receipt was published (fail-closed); ", detail))
       held => {
         let published = dashboard_publish_pair_receipt(
           instance: instance, build: build, built_sum: previous.artifact_digest as String,
@@ -859,7 +859,7 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
         held: ReceiptMovedNotEstablished { slot: slot_name, detail: detail },
         binary: pre_hold_binary,
         published: NothingWrittenAtLocus,
-        refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: concat("this run issued the move of the current sibling receipt into the slot ", slot_name, "; what the slot holds now could not be established as that receipt — no binary is replaced (fail-closed)") },
+        refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: concat("this run issued the move of the current sibling receipt into the slot ", slot_name, "; it stands in the slot and could not be established as that receipt — no binary is replaced (fail-closed)") },
       )
     held => {
       match dashboard_keep_previous_serve_binary(instance: instance, build: build) {
@@ -1061,7 +1061,7 @@ fn dashboard_slot_displaced_report(held: DashboardPairHold) -> String {
     )
     ReceiptMovedAside { displaced_slot_entry: NoSlotEntry, held: _ } => "nothing stood in the previous-receipt slot"
     ReceiptMovedAside { displaced_slot_entry: SlotAlreadyHeldThisReceipt, held: _ } => "the slot already held this same receipt — this run removed only its second name at the receipt locus"
-    ReceiptMovedNotEstablished { slot: slot_name, detail: detail } => concat("this run issued the move of the current sibling receipt into the slot ", slot_name, "; what the slot holds now could not be established as that receipt (fail-closed; ", detail, ")")
+    ReceiptMovedNotEstablished { slot: slot_name, detail: detail } => concat("this run issued the move of the current sibling receipt into the slot ", slot_name, "; it stands in the slot and could not be established as that receipt (fail-closed; ", detail, ")")
     NoReceiptAtDestination => "no sibling receipt stood at the destination, so this run moved nothing into the previous-receipt slot and the slot was not inspected"
     HoldRefused { detail: _ } => "this run moved nothing into the previous-receipt slot"
   }
@@ -1787,7 +1787,7 @@ fn dashboard_restore_previous_after_refused_install(
   let binary_detail = dashboard_binary_detail(fact: install_binary_fact)
   let moved_not_established_sentence = match held {
     ReceiptMovedNotEstablished { slot: slot_name, detail: detail } => std.optional.Present {
-      value: concat("; this run issued the move of the current sibling receipt into the slot ", slot_name, "; what the slot holds now could not be established as that receipt; this run restores nothing from it (fail-closed; ", detail, ")"),
+      value: concat("; this run issued the move of the current sibling receipt into the slot ", slot_name, "; it stands in the slot and could not be established as that receipt; this run restores nothing from it (fail-closed; ", detail, ")"),
     }
     _ => std.optional.Absent
   }
