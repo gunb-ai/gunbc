@@ -12264,7 +12264,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
         let resource_args = info.resource_requirements |> map(rr =>
           match v1.compiler.infer.established_resource_binding(scope: scope, required: rr, established: established) {
             Present { value: binding_name } => concat("&", v1.compiler.emit.emit_ident(name: binding_name, target: v1.compiler.artifact.Rust))
-            Absent => emit_rust_compile_error_expr(message: concat("call to ", func, " requires resource ", rr.binding_name, " that the calling declaration does not establish"))
+            Absent => v1.compiler.emit.emit_error_expr(message: concat(concat(concat("caller resource '", rr.binding_name), "' for call to '"), concat(func, "' was not established before Rust emission")), target: v1.compiler.artifact.Rust)
           }
         )
         let service_args = info.service_names |> map(sn => v1.compiler.emit_core_support.service_var_name(service_name: sn))
