@@ -99,16 +99,16 @@ fn shows_a_byte_offset(text: String) -> Bool {
   any(digits, d => contains(text, concat("byte ", d)) || contains(text, concat("bytes ", d)))
 }
 
-fn a_line_ending_with(lines: std.types.List<String>, suffix: String) -> Bool {
-  any(lines, l => ends_with(s: std.algebra.trim(s: l), suffix: suffix))
+fn has_line_equal(lines: std.types.List<String>, line: String) -> Bool {
+  any(lines, l => std.algebra.trim(s: l) == line)
 }
 
 fn refused_as_unlocated(result: WitnessOutcome, path: String) -> Bool {
   let text = unfiltered_output(result: result)
   result.exit_code == extdeps.process.posix_exit.exit_code_general_error
-    && a_line_ending_with(
+    && has_line_equal(
       lines: split(s: text, delimiter: "\n"),
-      suffix: join(["entry ", path, " has no `module` declaration, so a layout closure cannot start"], separator: ""))
+      line: join(["gunbc compile: demand-acquire: entry ", path, " has no `module` declaration, so a layout closure cannot start"], separator: ""))
     && !names_a_digit_after_file(text: text, file: "no_lexemes.dag")
     && !shows_a_byte_offset(text: text)
 }
@@ -231,7 +231,7 @@ fn instrument_gate(
 
 fn instrument_refusal(instrument: String, cause: String) -> std.process.ProcessExit {
   std.process.ExitFailure {
-    code: extdeps.process.posix_exit.exit_code_command_not_found,
+    code: gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {}),
     reason: join(["not evaluated: ", cause, " (instrument ", instrument, ")"], separator: "")
   }
 }
