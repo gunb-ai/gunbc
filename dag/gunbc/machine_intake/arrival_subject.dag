@@ -75,3 +75,20 @@ fn admit_arrival_subject(wire: String) -> ArrivalSubjectAdmission {
     wire: wire,
   )
 }
+
+type ArrivalSecuredControllerEvidence {
+  host: product.host_identity.HostIdentity
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding
+  secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding
+}
+
+data arrival_secured_controller_evidence: std.types.List<ArrivalSecuredControllerEvidence> = []
+
+fn arrival_secured_controller_evidence_for(host: product.host_identity.HostIdentity) -> ArrivalSecuredControllerEvidence? {
+  let none_yet: ArrivalSecuredControllerEvidence? = none
+  fold(arrival_secured_controller_evidence, init: none_yet, f: (acc, row) =>
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if (row.host as String) == (host as String) { std.optional.Present { value: row } } else { acc }
+    })
+}

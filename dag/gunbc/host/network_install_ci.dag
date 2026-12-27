@@ -470,9 +470,9 @@ fn network_install_ci_build(
   host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>,
   edge_context: std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext>,
 ) -> NetworkInstallCiResolution {
-  match network_install_ci_managed_row(host: host) {
-    std.optional.Absent => network_install_ci_vanished(input: "managed-host row")
-    std.optional.Present { value: managed_row } =>
+  match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_for(host: host) {
+    std.optional.Absent => network_install_ci_vanished(input: "the arrival's own secured-controller evidence")
+    std.optional.Present { value: evidence } =>
       match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host) {
         std.optional.Absent => network_install_ci_vanished(input: "write-controller row")
         std.optional.Present { value: controller_row } =>
@@ -538,8 +538,8 @@ fn network_install_ci_build(
                                                                       population: gunbc.machine_intake.arrival_subject.arrival_converge_population,
                                                                       managed: network_install_ci_managed_list(),
                                                                       intended_controller: controller_row.endpoint,
-                                                                      observed: managed_row.access,
-                                                                      secured: managed_row.secure,
+                                                                      observed: evidence.access,
+                                                                      secured: evidence.secure,
                                                                       board: controller_row.board,
                                                                       route: route,
                                                                       capability_row: capability_row,
