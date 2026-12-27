@@ -1,0 +1,154 @@
+module test.claim.fleet.host_and_controller_tailnet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data subject: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+data relay_a: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+data relay_b: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+data here: product.placement_supply.SiteIdentity = "site-here" as product.placement_supply.SiteIdentity
+data elsewhere: product.placement_supply.SiteIdentity = "site-elsewhere" as product.placement_supply.SiteIdentity
+data address: std.types.NonEmptyStr = "192.0.2.10"
+data other_address: std.types.NonEmptyStr = "192.0.2.11"
+
+fn at(host: product.host_identity.HostIdentity, site: product.placement_supply.SiteIdentity) -> gunbc.fleet.fleet_site_locale.HostSiteAssignment {
+  gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: host, site: site }
+}
+
+fn proved(machine: product.host_identity.HostIdentity, at_address: std.types.NonEmptyStr) -> gunbc.fleet.bmc_tailnet_route.BmcAddressProof {
+  gunbc.fleet.bmc_tailnet_route.BmcAddressProof { machine: machine, address: at_address, basis: gunbc.fleet.bmc_tailnet_route.HostReadItsOwnController }
+}
+
+fn facts(
+  proofs: std.types.List<gunbc.fleet.bmc_tailnet_route.BmcAddressProof>,
+  relays: std.types.List<product.host_identity.HostIdentity>,
+  sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
+) -> gunbc.fleet.bmc_tailnet_route.BmcRouteFacts {
+  gunbc.fleet.bmc_tailnet_route.BmcRouteFacts { endpoints: [], proofs: proofs, relays: relays, sites: sites, site_routers: [] }
+}
+
+fn all_here() -> std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment> {
+  [at(host: subject, site: here), at(host: relay_a, site: here), at(host: relay_b, site: here)]
+}
+
+fn complete_facts() -> gunbc.fleet.bmc_tailnet_route.BmcRouteFacts {
+  facts(proofs: [proved(machine: subject, at_address: address)], relays: [subject, relay_a, relay_b], sites: all_here())
+}
+
+fn route_with(given: gunbc.fleet.bmc_tailnet_route.BmcRouteFacts) -> gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute {
+  gunbc.fleet.bmc_tailnet_route.bmc_tailnet_route(machine: subject, address: address, facts: given)
+}
+
+fn gap_key(route: gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute) -> String {
+  match route {
+    gunbc.fleet.bmc_tailnet_route.BmcRouteOffered { machine: _, route: _, relays: _, basis: _ } => "offered"
+    gunbc.fleet.bmc_tailnet_route.BmcRouteInsideSiteRouterLan { machine: _, router: _, basis: _ } => "site router"
+    gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: _, gap: g } =>
+      match g {
+        gunbc.fleet.bmc_tailnet_route.BmcAddressIsNotIpv4 => "not ipv4"
+        gunbc.fleet.bmc_tailnet_route.BmcAddressUnproved => "unproved"
+        gunbc.fleet.bmc_tailnet_route.MachineSiteUnsettled => "no site"
+        gunbc.fleet.bmc_tailnet_route.NoOtherRelayAtItsSite { site: _ } => "no other relay"
+      }
+  }
+}
+
+test fn a_proved_controller_gets_one_address_through_the_other_hosts_at_its_site() -> Bool {
+  match route_with(given: complete_facts()) {
+    gunbc.fleet.bmc_tailnet_route.BmcRouteOffered { machine: m, route: r, relays: relays, basis: _ } =>
+      product.host_identity.host_identity_eq(a: m, b: subject) && (r as String) == "192.0.2.10/32"
+        && map(relays, h => h as String) == [relay_a as String, relay_b as String]
+    gunbc.fleet.bmc_tailnet_route.BmcRouteInsideSiteRouterLan { machine: _, router: _, basis: _ } => false
+    gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: _, gap: _ } => false
+  }
+}
+
+test fn a_controller_with_no_proof_or_a_proof_of_another_address_or_unit_gets_no_route() -> Bool {
+  let relays = [relay_a, relay_b]
+  gap_key(route: route_with(given: facts(proofs: [], relays: relays, sites: all_here()))) == "unproved"
+    && gap_key(route: route_with(given: facts(proofs: [proved(machine: subject, at_address: other_address)], relays: relays, sites: all_here()))) == "unproved"
+    && gap_key(route: route_with(given: facts(proofs: [proved(machine: relay_a, at_address: address)], relays: relays, sites: all_here()))) == "unproved"
+}
+
+test fn a_machine_with_no_site_or_two_sites_gets_no_route() -> Bool {
+  let proofs = [proved(machine: subject, at_address: address)]
+  gap_key(route: route_with(given: facts(proofs: proofs, relays: [relay_a], sites: [at(host: relay_a, site: here)]))) == "no site"
+    && gap_key(route: route_with(given: facts(proofs: proofs, relays: [relay_a], sites: concat(all_here(), [at(host: subject, site: elsewhere)])))) == "no site"
+}
+
+test fn a_machine_does_not_relay_its_own_controller_and_a_host_elsewhere_does_not_either() -> Bool {
+  let proofs = [proved(machine: subject, at_address: address)]
+  gap_key(route: route_with(given: facts(proofs: proofs, relays: [subject], sites: all_here()))) == "no other relay"
+    && gap_key(route: route_with(given: facts(proofs: proofs, relays: [relay_a], sites: [at(host: subject, site: here), at(host: relay_a, site: elsewhere)]))) == "no other relay"
+}
+
+test fn a_controller_on_a_site_routers_network_uses_that_routers_route() -> Bool {
+  let router = gunbc.fleet.site_router_site.SiteRouterSite {
+    router: "router-probe" as product.placement_supply.PhysicalAssetIdentity,
+    lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 0, octet3: 2, octet4: 1), prefix: 24 },
+  }
+  let route = route_with(given: gunbc.fleet.bmc_tailnet_route.BmcRouteFacts { endpoints: [], proofs: [proved(machine: subject, at_address: address)], relays: [relay_a], sites: all_here(), site_routers: [router] })
+  gap_key(route: route) == "site router" && count(gunbc.fleet.bmc_tailnet_route.bmc_route_approvers(routes: [route])) == 0
+}
+
+fn policy_text(routes: std.types.List<gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: gunbc.tailscale_acl_emit.tailscale_acl_policy_json(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy_of(bmc_routes: routes)))
+}
+
+test fn a_derived_route_is_approved_for_the_relay_tag_alone_and_an_admin_owns_that_tag() -> Bool {
+  let policy = policy_text(routes: [route_with(given: complete_facts())])
+  contains(policy, "\"192.0.2.10/32\": [\"tag:bmc-relay\"]") && contains(policy, "\"tag:bmc-relay\": [\"autogroup:admin\"]")
+}
+
+test fn a_controller_without_a_route_adds_nothing_to_the_policy() -> Bool {
+  let refused = route_with(given: facts(proofs: [], relays: [relay_a], sites: all_here()))
+  policy_text(routes: [refused]) == policy_text(routes: []) && !contains(policy_text(routes: [refused]), "tag:bmc-relay")
+}
+
+test fn every_recorded_controller_address_gets_one_verdict() -> Bool {
+  let rows = flat_map(filter(gunbc.fleet.fleet_intent_network.fleet_intent_network.endpoints, e => e.role == product.network_topology.BmcOutOfBand), e =>
+    match e.subject {
+      product.network_topology.EndpointHost { host: h } => [h as String]
+      product.network_topology.EndpointAsset { asset: _ } => []
+      product.network_topology.EndpointSubjectUnregistered => []
+    })
+  count(rows) > 0
+    && map(gunbc.fleet.bmc_tailnet_route.fleet_bmc_tailnet_routes(), r => gunbc.fleet.bmc_tailnet_route.bmc_route_machine(route: r) as String) == rows
+}
+
+data probe_view: gunbc.fleet.fleet_tailnet_standing.TailnetView = gunbc.fleet.fleet_tailnet_standing.TailnetView {
+  observer: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  read_at: "2026-01-01T00:00:00Z",
+  hosts: [subject],
+}
+
+fn by_hand(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: host,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: std.decl_ref.decl_ref(module_path: "probe.module", decl_name: "probe_row") },
+  }
+}
+
+fn standing_text(host: product.host_identity.HostIdentity, records: std.types.List<gunbc.fleet.fleet_tailnet_standing.HostJoinRecord>) -> String {
+  gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing(host: host, view: probe_view, records: records))
+}
+
+test fn a_join_record_says_how_and_never_that_a_host_is_there() -> Bool {
+  starts_with(standing_text(host: subject, records: [by_hand(host: subject)]), "joined by hand: ")
+    && standing_text(host: subject, records: []) == "joined; how is not recorded"
+    && standing_text(host: relay_a, records: [by_hand(host: relay_a)]) == "not joined: absent from the view"
+}
+
+test fn a_controller_with_no_recorded_address_stays_unread() -> Bool {
+  match gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing(host: subject, backing: none, routes: []) {
+    gunbc.fleet.fleet_tailnet_standing.ControllerAddressUnread => true
+    gunbc.fleet.fleet_tailnet_standing.NoControllerOfOurs => false
+    gunbc.fleet.fleet_tailnet_standing.ControllerRouteDerived { route: _ } => false
+  }
+}
+
+test fn every_registered_machine_we_still_have_stands_in_the_table_once() -> Bool {
+  let owned = filter(gunbc.hostname_allocation.operator_hosts, h => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h))
+  count(owned) > 0
+    && map(gunbc.fleet.fleet_tailnet_standing.fleet_tailnet_rows(), r => r.machine) == map(owned, h => gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h))
+}

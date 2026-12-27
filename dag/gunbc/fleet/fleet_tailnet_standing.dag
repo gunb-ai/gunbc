@@ -1,0 +1,183 @@
+module gunbc.fleet.fleet_tailnet_standing
+
+
+type TailnetView {
+  observer: product.host_identity.HostIdentity
+  read_at: std.types.NonEmptyStr
+  hosts: std.types.List<product.host_identity.HostIdentity>
+}
+
+data tailnet_view_from_srv2_2026_12_27: gunbc.fleet.fleet_tailnet_standing.TailnetView = gunbc.fleet.fleet_tailnet_standing.TailnetView {
+  observer: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  read_at: "2026-12-27T02:35:16Z",
+  hosts: [
+    gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    gunbc.fleet.fleet_host_identity.operator_host_021171,
+    gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+  ],
+}
+
+type HostJoinBasis
+  = JoinedByTheJoinRoute { run: extdeps.github.workflow_runs.GitHubWorkflowRunId }
+  | JoinedByHand { recorded: std.decl_ref.DeclarationRef }
+
+type HostJoinRecord {
+  host: product.host_identity.HostIdentity
+  basis: gunbc.fleet.fleet_tailnet_standing.HostJoinBasis
+}
+
+data host_join_records: std.types.List<gunbc.fleet.fleet_tailnet_standing.HostJoinRecord> = [
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByTheJoinRoute { run: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 44782572818 } },
+  },
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: gunbc.design_ruling.butch_tailnet_join_is_operator_handled_2026_11_21.reference },
+  },
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: gunbc.design_ruling.tailscale_fleet_key_untagged_join_causality_2026_11_18.reference },
+  },
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: gunbc.design_ruling.tailscale_fleet_key_untagged_join_causality_2026_11_18.reference },
+  },
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_keys", decl_name: "fleet_host_key_enrollments") },
+  },
+]
+
+type HostTailnetStanding
+  = HostJoined { basis: gunbc.fleet.fleet_tailnet_standing.HostJoinBasis }
+  | HostJoinedHowUnrecorded
+  | HostNotInTheView
+
+fn host_tailnet_standing(
+  host: product.host_identity.HostIdentity,
+  view: gunbc.fleet.fleet_tailnet_standing.TailnetView,
+  records: std.types.List<gunbc.fleet.fleet_tailnet_standing.HostJoinRecord>,
+) -> gunbc.fleet.fleet_tailnet_standing.HostTailnetStanding {
+  if !any(view.hosts, h => product.host_identity.host_identity_eq(a: h, b: host)) {
+    gunbc.fleet.fleet_tailnet_standing.HostNotInTheView
+  } else {
+    match filter(records, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+      std.optional.Present { value: r } => gunbc.fleet.fleet_tailnet_standing.HostJoined { basis: r.basis }
+      std.optional.Absent => gunbc.fleet.fleet_tailnet_standing.HostJoinedHowUnrecorded
+    }
+  }
+}
+
+type ControllerTailnetStanding
+  = ControllerRouteDerived { route: gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute }
+  | ControllerAddressUnread
+  | NoControllerOfOurs
+
+fn backing_has_no_controller(backing: gunbc.fleet.fleet_host_backing.HostBacking) -> Bool {
+  match backing {
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => true
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: p } =>
+      match gunbc.fleet.fleet_host_backing.owned_provisioning_control(provisioning: p) {
+        gunbc.fleet.fleet_host_backing.Bmc => false
+        gunbc.fleet.fleet_host_backing.NoOutOfBand => true
+      }
+  }
+}
+
+fn controller_tailnet_standing(
+  host: product.host_identity.HostIdentity,
+  backing: gunbc.fleet.fleet_host_backing.HostBacking?,
+  routes: std.types.List<gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute>,
+) -> gunbc.fleet.fleet_tailnet_standing.ControllerTailnetStanding {
+  let without = match backing {
+    std.optional.Present { value: b } => gunbc.fleet.fleet_tailnet_standing.backing_has_no_controller(backing: b)
+    std.optional.Absent => false
+  }
+  if without {
+    gunbc.fleet.fleet_tailnet_standing.NoControllerOfOurs
+  } else {
+    match filter(routes, r => product.host_identity.host_identity_eq(a: gunbc.fleet.bmc_tailnet_route.bmc_route_machine(route: r), b: host)).first() {
+      std.optional.Present { value: r } => gunbc.fleet.fleet_tailnet_standing.ControllerRouteDerived { route: r }
+      std.optional.Absent => gunbc.fleet.fleet_tailnet_standing.ControllerAddressUnread
+    }
+  }
+}
+
+fn machine_name_text(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
+    std.optional.Present { value: name } => name as String
+    std.optional.Absent => host as String
+  }
+}
+
+fn host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.HostTailnetStanding) -> String {
+  match standing {
+    gunbc.fleet.fleet_tailnet_standing.HostJoined { basis: gunbc.fleet.fleet_tailnet_standing.JoinedByTheJoinRoute { run: r } } => concat("joined by the join route, run ", to_string(r.value))
+    gunbc.fleet.fleet_tailnet_standing.HostJoined { basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: d } } => concat("joined by hand: ", std.decl_ref.declaration_ref_display_key(ref: d))
+    gunbc.fleet.fleet_tailnet_standing.HostJoinedHowUnrecorded => "joined; how is not recorded"
+    gunbc.fleet.fleet_tailnet_standing.HostNotInTheView => "not joined: absent from the view"
+  }
+}
+
+fn bmc_address_proof_basis_text(basis: gunbc.fleet.bmc_tailnet_route.BmcAddressProofBasis) -> String {
+  match basis {
+    gunbc.fleet.bmc_tailnet_route.HostReadItsOwnController => "the host's own reading"
+    gunbc.fleet.bmc_tailnet_route.ControllerPresentedItsUnitCertificate => "its unit certificate"
+  }
+}
+
+fn controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.ControllerTailnetStanding) -> String {
+  match standing {
+    gunbc.fleet.fleet_tailnet_standing.NoControllerOfOurs => "none of ours"
+    gunbc.fleet.fleet_tailnet_standing.ControllerAddressUnread => "unread: no address recorded"
+    gunbc.fleet.fleet_tailnet_standing.ControllerRouteDerived { route: r } =>
+      match r {
+        gunbc.fleet.bmc_tailnet_route.BmcRouteOffered { machine: _, route: _, relays: relays, basis: b } =>
+          join(["route derived through ", join(map(relays, h => gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h)), " and "), ", proved by ", gunbc.fleet.fleet_tailnet_standing.bmc_address_proof_basis_text(basis: b)], "")
+        gunbc.fleet.bmc_tailnet_route.BmcRouteInsideSiteRouterLan { machine: _, router: site_router, basis: b } =>
+          join(["inside the LAN route of ", site_router as String, ", proved by ", gunbc.fleet.fleet_tailnet_standing.bmc_address_proof_basis_text(basis: b)], "")
+        gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: _, gap: g } =>
+          match g {
+            gunbc.fleet.bmc_tailnet_route.BmcAddressIsNotIpv4 => "no route: its recorded address is not IPv4"
+            gunbc.fleet.bmc_tailnet_route.BmcAddressUnproved => "no route: its recorded address is not proved"
+            gunbc.fleet.bmc_tailnet_route.MachineSiteUnsettled => "no route: the machine's site is not recorded"
+            gunbc.fleet.bmc_tailnet_route.NoOtherRelayAtItsSite { site: _ } => "no route: no other machine at its site relays"
+          }
+      }
+  }
+}
+
+type MachineTailnetRow {
+  machine: String
+  host: String
+  controller: String
+}
+
+fn fleet_tailnet_rows() -> std.types.List<gunbc.fleet.fleet_tailnet_standing.MachineTailnetRow> {
+  let routes = gunbc.fleet.bmc_tailnet_route.fleet_bmc_tailnet_routes()
+  map(filter(gunbc.hostname_allocation.operator_hosts, h => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h)), h =>
+    gunbc.fleet.fleet_tailnet_standing.MachineTailnetRow {
+      machine: gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h),
+      host: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing(
+        host: h,
+        view: gunbc.fleet.fleet_tailnet_standing.tailnet_view_from_srv2_2026_12_27,
+        records: gunbc.fleet.fleet_tailnet_standing.host_join_records,
+      )),
+      controller: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing(
+        host: h,
+        backing: match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: h) {
+          std.optional.Present { value: e } => std.optional.Present { value: e.backing }
+          std.optional.Absent => none
+        },
+        routes: routes,
+      )),
+    })
+}

@@ -1,0 +1,172 @@
+module gunbc.fleet.bmc_tailnet_route
+
+
+data tag_bmc_relay: std.types.NonEmptyStr = "tag:bmc-relay"
+
+type BmcAddressProofBasis
+  = HostReadItsOwnController
+  | ControllerPresentedItsUnitCertificate
+
+type BmcAddressProof {
+  machine: product.host_identity.HostIdentity
+  address: std.types.NonEmptyStr
+  basis: gunbc.fleet.bmc_tailnet_route.BmcAddressProofBasis
+}
+
+data bmc_address_proofs: std.types.List<gunbc.fleet.bmc_tailnet_route.BmcAddressProof> = []
+
+data bmc_relay_hosts: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+]
+
+type BmcRouteGap
+  = BmcAddressIsNotIpv4
+  | BmcAddressUnproved
+  | MachineSiteUnsettled
+  | NoOtherRelayAtItsSite { site: product.placement_supply.SiteIdentity }
+
+type BmcTailnetRoute
+  = BmcRouteOffered {
+      machine: product.host_identity.HostIdentity
+      route: std.types.NonEmptyStr
+      relays: std.types.List<product.host_identity.HostIdentity>
+      basis: gunbc.fleet.bmc_tailnet_route.BmcAddressProofBasis
+    }
+  | BmcRouteInsideSiteRouterLan {
+      machine: product.host_identity.HostIdentity
+      router: product.placement_supply.PhysicalAssetIdentity
+      basis: gunbc.fleet.bmc_tailnet_route.BmcAddressProofBasis
+    }
+  | BmcRouteNotOffered { machine: product.host_identity.HostIdentity, gap: gunbc.fleet.bmc_tailnet_route.BmcRouteGap }
+
+type BmcRouteFacts {
+  endpoints: std.types.List<product.network_topology.NetworkEndpoint>
+  proofs: std.types.List<gunbc.fleet.bmc_tailnet_route.BmcAddressProof>
+  relays: std.types.List<product.host_identity.HostIdentity>
+  sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>
+  site_routers: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite>
+}
+
+data fleet_bmc_route_facts: gunbc.fleet.bmc_tailnet_route.BmcRouteFacts = gunbc.fleet.bmc_tailnet_route.BmcRouteFacts {
+  endpoints: gunbc.fleet.fleet_intent_network.fleet_intent_network.endpoints,
+  proofs: gunbc.fleet.bmc_tailnet_route.bmc_address_proofs,
+  relays: gunbc.fleet.bmc_tailnet_route.bmc_relay_hosts,
+  sites: gunbc.fleet.fleet_site_locale.fleet_host_site_assignments,
+  site_routers: gunbc.fleet.site_router_site.site_routers,
+}
+
+fn settled_site(host: product.host_identity.HostIdentity, sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>) -> product.placement_supply.SiteIdentity? {
+  let own = filter(sites, a => product.host_identity.host_identity_eq(a: a.host, b: host))
+  if std.algebra.length(xs: own) == 1 { map(own, a => a.site).first() } else { none }
+}
+
+fn other_relays_at_site(
+  machine: product.host_identity.HostIdentity,
+  site: product.placement_supply.SiteIdentity,
+  facts: gunbc.fleet.bmc_tailnet_route.BmcRouteFacts,
+) -> std.types.List<product.host_identity.HostIdentity> {
+  filter(facts.relays, r =>
+    !product.host_identity.host_identity_eq(a: r, b: machine)
+      && match gunbc.fleet.bmc_tailnet_route.settled_site(host: r, sites: facts.sites) {
+        std.optional.Present { value: s } => product.placement_supply.site_identity_eq(a: s, b: site)
+        std.optional.Absent => false
+      })
+}
+
+fn site_router_whose_lan_holds(
+  address: extdeps.network.ipv4.Ipv4Address,
+  site_routers: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite>,
+) -> gunbc.fleet.site_router_site.SiteRouterSite? {
+  filter(site_routers, r => gunbc.fleet.site_router_site.site_router_lan_admits_host_address(
+    site: r,
+    held: extdeps.network.ipv4.Ipv4InterfaceAddress { address: address, prefix: r.lan.prefix },
+  )).first()
+}
+
+fn bmc_address_proof(
+  machine: product.host_identity.HostIdentity,
+  address: std.types.NonEmptyStr,
+  proofs: std.types.List<gunbc.fleet.bmc_tailnet_route.BmcAddressProof>,
+) -> gunbc.fleet.bmc_tailnet_route.BmcAddressProof? {
+  filter(proofs, p => product.host_identity.host_identity_eq(a: p.machine, b: machine) && (p.address as String) == (address as String)).first()
+}
+
+fn relayed_bmc_route(
+  machine: product.host_identity.HostIdentity,
+  address: extdeps.network.ipv4.Ipv4Address,
+  basis: gunbc.fleet.bmc_tailnet_route.BmcAddressProofBasis,
+  facts: gunbc.fleet.bmc_tailnet_route.BmcRouteFacts,
+) -> gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute {
+  match gunbc.fleet.bmc_tailnet_route.settled_site(host: machine, sites: facts.sites) {
+    std.optional.Absent =>
+      gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: machine, gap: gunbc.fleet.bmc_tailnet_route.MachineSiteUnsettled }
+    std.optional.Present { value: site } => {
+      let relays = gunbc.fleet.bmc_tailnet_route.other_relays_at_site(machine: machine, site: site, facts: facts)
+      if std.algebra.length(xs: relays) == 0 {
+        gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: machine, gap: gunbc.fleet.bmc_tailnet_route.NoOtherRelayAtItsSite { site: site } }
+      } else {
+        gunbc.fleet.bmc_tailnet_route.BmcRouteOffered {
+          machine: machine,
+          route: extdeps.network.ipv4.render_ipv4_cidr(addr: address, prefix: 32),
+          relays: relays,
+          basis: basis,
+        }
+      }
+    }
+  }
+}
+
+fn bmc_tailnet_route(
+  machine: product.host_identity.HostIdentity,
+  address: std.types.NonEmptyStr,
+  facts: gunbc.fleet.bmc_tailnet_route.BmcRouteFacts,
+) -> gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute {
+  match extdeps.network.ipv4.parse_ipv4_address(text: address as String) {
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
+      gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: machine, gap: gunbc.fleet.bmc_tailnet_route.BmcAddressIsNotIpv4 }
+    extdeps.network.ipv4.Ipv4Parsed { address: parsed } =>
+      match gunbc.fleet.bmc_tailnet_route.bmc_address_proof(machine: machine, address: address, proofs: facts.proofs) {
+        std.optional.Absent =>
+          gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: machine, gap: gunbc.fleet.bmc_tailnet_route.BmcAddressUnproved }
+        std.optional.Present { value: proof } =>
+          match gunbc.fleet.bmc_tailnet_route.site_router_whose_lan_holds(address: parsed, site_routers: facts.site_routers) {
+            std.optional.Present { value: r } =>
+              gunbc.fleet.bmc_tailnet_route.BmcRouteInsideSiteRouterLan { machine: machine, router: r.router, basis: proof.basis }
+            std.optional.Absent =>
+              gunbc.fleet.bmc_tailnet_route.relayed_bmc_route(machine: machine, address: parsed, basis: proof.basis, facts: facts)
+          }
+      }
+  }
+}
+
+fn bmc_tailnet_routes(facts: gunbc.fleet.bmc_tailnet_route.BmcRouteFacts) -> std.types.List<gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute> {
+  flat_map(filter(facts.endpoints, e => e.role == product.network_topology.BmcOutOfBand), e =>
+    match e.subject {
+      product.network_topology.EndpointHost { host: h } => [gunbc.fleet.bmc_tailnet_route.bmc_tailnet_route(machine: h, address: e.address, facts: facts)]
+      product.network_topology.EndpointAsset { asset: _ } => []
+      product.network_topology.EndpointSubjectUnregistered => []
+    })
+}
+
+fn fleet_bmc_tailnet_routes() -> std.types.List<gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute> {
+  gunbc.fleet.bmc_tailnet_route.bmc_tailnet_routes(facts: gunbc.fleet.bmc_tailnet_route.fleet_bmc_route_facts)
+}
+
+fn bmc_route_machine(route: gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute) -> product.host_identity.HostIdentity {
+  match route {
+    gunbc.fleet.bmc_tailnet_route.BmcRouteOffered { machine: m, route: _, relays: _, basis: _ } => m
+    gunbc.fleet.bmc_tailnet_route.BmcRouteInsideSiteRouterLan { machine: m, router: _, basis: _ } => m
+    gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: m, gap: _ } => m
+  }
+}
+
+fn bmc_route_approvers(routes: std.types.List<gunbc.fleet.bmc_tailnet_route.BmcTailnetRoute>) -> std.types.List<extdeps.tailscale.acl.TailscaleRouteApprover> {
+  flat_map(routes, r =>
+    match r {
+      gunbc.fleet.bmc_tailnet_route.BmcRouteOffered { machine: _, route: p, relays: _, basis: _ } =>
+        [extdeps.tailscale.acl.TailscaleRouteApprover { route: p, approvers: [gunbc.fleet.bmc_tailnet_route.tag_bmc_relay] }]
+      gunbc.fleet.bmc_tailnet_route.BmcRouteInsideSiteRouterLan { machine: _, router: _, basis: _ } => []
+      gunbc.fleet.bmc_tailnet_route.BmcRouteNotOffered { machine: _, gap: _ } => []
+    })
+}

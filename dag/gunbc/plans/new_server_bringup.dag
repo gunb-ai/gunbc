@@ -1,6 +1,10 @@
 module gunbc.plans.new_server_bringup
 
 
+fn tailnet_standing_row(machine: String, host: String, controller: String) -> std.markdown.MarkdownTableRow {
+  gunbc.markdown_helpers.row(cells: [gunbc.markdown_helpers.cell(text: machine), gunbc.markdown_helpers.cell(text: host), gunbc.markdown_helpers.cell(text: controller)])
+}
+
 fn new_server_bringup_body() -> List<std.markdown.MarkdownBlock> {
   [
     gunbc.markdown_helpers.quote(blocks: [
@@ -120,6 +124,7 @@ fn new_server_bringup_body() -> List<std.markdown.MarkdownBlock> {
       gunbc.markdown_helpers.li(text: "**Management per failure state** (section 10.2). For each host failure state -- system failed, hung, powered off -- management availability is the declared one, read live. For a portable unit, supply standby power, a functioning controller, valid authority and site egress to available external dependencies. A remote operator can then obtain fresh authenticated controller state in all three cases. Establish a new session with the host already off. Demonstrate recovery to verified boot with separate grants for the actions it requires. A request from the wrong principal or outside its grant causes no privileged action. Loss of contact alone proves neither host failure nor permission to repeat an action."),
       gunbc.markdown_helpers.li(text: "**A portable unit on open Wi-Fi** (section 10.2). At a site outside fleet control with the declared connectivity, a seeded unit without an installed system reaches its verified role on open Wi-Fi with no site changes, wired uplink, fleet peer or local intervention after power-on. In controlled repeats with the same authorization, changing the gateway, resolver, relay or image supplier preserves the authorized result or leaves a recorded hold, refusal or loss of connectivity. Interrupt access with the host off, then restore it and observe management return without host assistance. Where a portal requires consent, first contact and expiry leave the affected paths closed, with the reason visible locally. An attended run cannot satisfy the unattended case."),
       gunbc.markdown_helpers.li(text: "**Retirement holds** (section 10). A unit whose authority is withdrawn is refused enrollment and any further fleet-authorized service."),
+      gunbc.markdown_helpers.li(text: "**Host and controller on the tailnet** (section 11). One install ends with both readbacks: the host at its tailnet name, and its controller through the tailnet from a reader at another site. With the host switched off the controller still answers, and with one relay down it still answers. Three planted cases are refused: a controller whose address is proved only by its MAC, a machine that relays its own controller, and a join with a stored key."),
     ]),
 
     gunbc.markdown_helpers.h2(text: "7. Decided: no required CI for the PXE witnesses"),
@@ -223,6 +228,37 @@ fn new_server_bringup_body() -> List<std.markdown.MarkdownBlock> {
       gunbc.markdown_helpers.li(text: "A unit providing network services to others -- gateway, address allocation, forwarding -- is a separate intention with no consumer yet. Serving authorized artifacts to a peer is inside this one, because bootstrap consumes it."),
       gunbc.markdown_helpers.li(text: "Surviving the loss of the site's internet connection is a redundancy choice made per service, not a condition of this intention."),
     ]),
+    gunbc.markdown_helpers.h2(text: "11. Host and controller come onto the tailnet as part of install (ruling of 2026-12-27)"),
+    gunbc.markdown_helpers.p(text: "**The intention.** A machine and its controller come onto the tailnet as part of install (gunbc.design_ruling::machines_and_their_controllers_join_the_tailnet_as_part_of_install_2026_12_27). An install is complete when the host answers at its tailnet name and its controller answers through the tailnet, both read back. Until then the run ends as not complete and names what is missing."),
+    gunbc.markdown_helpers.h3(text: "11.1 The host"),
+    gunbc.markdown_helpers.p(text: "gunbc.tailscale_join_converge installs Tailscale and joins the host. It uses one shared key, gunbc.tailscale_fleet_auth_key, which lapsed on 2026-12-19. Nothing reported that. lionel was joined by hand with a sign-in link, and john still waits for the operator to approve its link. The route also checks the key before it looks at the host, so a host that is already on the tailnet cannot be confirmed either."),
+    gunbc.markdown_helpers.ul(items: [
+      gunbc.markdown_helpers.li(text: "**One key per join.** The route creates a key at the moment of the join: usable once, short-lived, carrying the tags of that machine's role. It is never stored, so it cannot lapse unnoticed."),
+      gunbc.markdown_helpers.li(text: "**No key for a joined host.** The route looks at the host first. If the host is on the tailnet with the right name and tags, the run ends there."),
+      gunbc.markdown_helpers.li(text: "**The missing right.** Creating a key needs Tailscale's scope auth_keys. gunbc.tailscale_tailnet_admin_credential asks for policy_file and devices:core, and neither covers it. The proposal is a separate credential that holds only auth_keys and the tags it may give out. The operator decides."),
+      gunbc.markdown_helpers.li(text: "**Serving is not restarted.** On john, needrestart had to be suspended by hand, because installing the package could have restarted serving. The route has to carry that rule itself."),
+      gunbc.markdown_helpers.li(text: "**A host that runs from RAM joins once.** Its tailnet identity is saved and restored at each start. It does not join again."),
+    ]),
+    gunbc.markdown_helpers.h3(text: "11.2 The controller"),
+    gunbc.markdown_helpers.p(text: "A controller cannot run Tailscale. Another host at the same site offers the tailnet a route to that one address, and the tailnet policy approves the route by itself. gunbc.fleet.bmc_tailnet_route derives the route from the machine's own controller row, and gunbc.tailscale_operator_acl adds the approval next to the one for site routers."),
+    gunbc.markdown_helpers.ul(items: [
+      gunbc.markdown_helpers.li(text: "**The address must be proved first.** Either the host reads its own controller's address, or the controller presents a certificate that was issued to that unit. A MAC address proves nothing: behind a Wi-Fi repeater every device can show the same one. A factory certificate shared by a whole product line proves nothing either. A proof holds for one address; when the address changes, the route goes until there is a new proof."),
+      gunbc.markdown_helpers.li(text: "**Two relays per site.** A machine never relays its own controller, because it is down exactly when its controller is needed. With two relays, each covers the other's controller and any single one can be down. If both hang on one power feed they can still fail together. Tailscale needs both to offer exactly the same route."),
+      gunbc.markdown_helpers.li(text: "**Relays carry their own tag.** With tag:site-router a relay could also offer a router's whole network, and with tag:ci any CI host could claim a controller's address."),
+      gunbc.markdown_helpers.li(text: "**A site router already covers its own network.** A controller on that network needs no second route."),
+      gunbc.markdown_helpers.li(text: "**One machine at a site.** No other host can relay there. Either a site router does, or the unit brings its own path (section 10.2). Until one of them is in place, that install stays not complete and says so."),
+      gunbc.markdown_helpers.li(text: "**The same private address at two sites.** Tailscale would treat the two routes as one route with a spare, and could send traffic to the wrong site. Such a pair needs Tailscale's site-numbered IPv6 routes (4via6), or different addresses."),
+      gunbc.markdown_helpers.li(text: "**Automatic approval works only on a new offer.** A route that was offered earlier has to be withdrawn and offered again. That includes the one route set by hand, on srv2."),
+      gunbc.markdown_helpers.li(text: "**The readback has to come from elsewhere.** On the controller's own network an answer can arrive directly and proves nothing about the tailnet. The reader sits at another site, accepts tailnet routes and is allowed to reach controllers. No fleet reader has that permission today; the operator decides which one gets it."),
+    ]),
+    gunbc.markdown_helpers.h3(text: "11.3 Where every machine stands"),
+    gunbc.markdown_helpers.p(text: "Derived by gunbc.fleet.fleet_tailnet_standing from the machine registry, the recorded joins and srv2's view of the tailnet on 2026-12-27 at 02:35 UTC. A host is called not joined when srv2 does not see it; a host that joined without a fleet tag or under another account could be missed that way. How a host joined is given only where a record says so."),
+    std.markdown.TableBlock {
+      header: tailnet_standing_row(machine: "Machine", host: "Host", controller: "Controller"),
+      alignments: [std.markdown.AlignNone, std.markdown.AlignNone, std.markdown.AlignNone],
+      rows: map(gunbc.fleet.fleet_tailnet_standing.fleet_tailnet_rows(), r => tailnet_standing_row(machine: r.machine, host: r.host, controller: r.controller)),
+    },
+    gunbc.markdown_helpers.p(text: "Not visible in the table: lionel has no registry row yet. It was joined by hand, and srv2 offers a route to its controller that was set by hand and is approved. john has Tailscale installed and waits for the operator to approve its sign-in link. The recorded controller addresses of srv1 to srv4 are on the retired network, and butch's differs from the one its host reported in October."),
   ]
 }
 
