@@ -421,13 +421,21 @@ fn tailscale_join_required_tags(host: product.host_identity.HostIdentity) -> std
   )
 }
 
+fn tailscale_join_checked_key(
+  checked: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>,
+) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match checked {
+    Cons { head: row, tail: Empty } => std.optional.Present { value: row.public_key_base64 as std.types.NonEmptyStr }
+    _ => std.optional.Absent
+  }
+}
+
 fn tailscale_join_checked_key_fingerprint(
   checked: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>,
 ) -> std.optional.Optional<String> {
-  match checked {
-    Cons { head: row, tail: Empty } =>
-      extdeps.ssh.keys.ssh_key_blob_sha256_fingerprint(material: row.public_key_base64 as std.types.NonEmptyStr)
-    _ => std.optional.Absent
+  match gunbc.tailscale_join_converge.tailscale_join_checked_key(checked: checked) {
+    std.optional.Present { value: key } => extdeps.ssh.keys.ssh_key_blob_sha256_fingerprint(material: key)
+    std.optional.Absent => std.optional.Absent
   }
 }
 

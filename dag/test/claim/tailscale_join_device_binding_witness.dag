@@ -472,27 +472,39 @@ test fn a_refusal_that_read_no_device_says_so() -> Bool {
   std.algebra.string_contains(s: refusal_line(r: r), pattern: "outcome=refused device=not_read cause=device leg on the machine: status leg exit=1")
 }
 
-data enrolled_key: gunbc.fleet.fleet_host_keys.KnownHostKeyRow = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
-  host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
-  address: extdeps.network.endpoint.socket_address(
-    host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: ["lionel" as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified }),
-    port: extdeps.ssh.known_hosts.openssh_standard_port,
-  ),
-  key_type: "ssh-ed25519",
-  public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIMrtQR3hOhmZ1ujNoHUktXhDeJE9bbsVtpn4NfLyOKHi",
-  sha256_fingerprint: "SHA256:written-by-hand",
-  provenance: gunbc.fleet.fleet_host_keys.IndependentlyAnchored { authority: "a claim's fixture" },
+fn key_row(key: String) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    address: extdeps.network.endpoint.socket_address(
+      host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: ["lionel" as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified }),
+      port: extdeps.ssh.known_hosts.openssh_standard_port,
+    ),
+    key_type: "ssh-ed25519",
+    public_key_base64: key,
+    sha256_fingerprint: "SHA256:written-by-hand",
+    provenance: gunbc.fleet.fleet_host_keys.IndependentlyAnchored { authority: "a claim's fixture" },
+  }
 }
 
-test fn the_printed_fingerprint_is_the_checked_keys() -> Bool {
-  match gunbc.tailscale_join_converge.tailscale_join_checked_key_fingerprint(checked: [enrolled_key]) {
-    Present { value: printed } => printed == "SHA256:eiUHSnxcme0XsI98sMcZoQ7kk9HL+jOT94SZ52MHluM"
+data a_public_key: String = "AAAAC3NzaC1lZDI1NTE5AAAAIMrtQR3hOhmZ1ujNoHUktXhDeJE9bbsVtpn4NfLyOKHi"
+
+test fn the_key_that_is_printed_is_the_key_that_was_checked() -> Bool {
+  match gunbc.tailscale_join_converge.tailscale_join_checked_key(checked: [key_row(key: a_public_key)]) {
+    Present { value: checked } => (checked as String) == a_public_key
     Absent => false
   }
 }
 
+test fn a_written_fingerprint_is_not_printed_for_a_key_that_does_not_decode() -> Bool {
+  match gunbc.tailscale_join_converge.tailscale_join_checked_key_fingerprint(checked: [key_row(key: "not a key")]) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
 test fn an_address_without_exactly_one_key_prints_no_fingerprint() -> Bool {
-  match gunbc.tailscale_join_converge.tailscale_join_checked_key_fingerprint(checked: [enrolled_key, enrolled_key]) {
+  let row = key_row(key: a_public_key)
+  match gunbc.tailscale_join_converge.tailscale_join_checked_key(checked: [row, row]) {
     Present { value: _ } => false
     Absent => match gunbc.tailscale_join_converge.tailscale_join_checked_key_fingerprint(checked: []) {
       Present { value: _ } => false
