@@ -410,7 +410,7 @@ fn dashboard_install_built_serve_binary(instance: gunbc.roadmap.roadmap_dashboar
     if !made.success {
       made
     } else {
-      let staged = dashboard_target_exec(instance: instance, program: "/usr/bin/cp" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_stage_argv(build: build))
+      let staged = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(instance: instance, build: build)
       if !staged.success {
         staged
       } else {
@@ -421,6 +421,34 @@ fn dashboard_install_built_serve_binary(instance: gunbc.roadmap.roadmap_dashboar
           dashboard_keep_previous_and_rename(instance: instance, build: build)
         }
       }
+    }
+  }
+}
+
+type DashboardStagingDisposition
+  = StagingAbsent
+  | StagingRegularToReplace
+  | StagingRefused { detail: String }
+
+fn dashboard_stage_built_binary(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_staging_disposition(instance: instance, path: gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build) as std.types.FilePath) {
+    gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRefused { detail } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: detail)
+    _ => gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_target_exec(instance: instance, program: "/usr/bin/cp" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_stage_argv(build: build))
+  }
+}
+
+fn dashboard_staging_disposition(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: std.types.FilePath) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardStagingDisposition {
+  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_entry_presence(instance: instance, path: path) {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => gunbc.roadmap.roadmap_dashboard_instance_apply.StagingAbsent
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } => gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRefused { detail: join(["the staging path could not be observed (", reason, "); nothing was staged"], "") }
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_target_entry_identity(instance: instance, path: path) {
+      gunbc.roadmap.roadmap_dashboard_target_write.EntryAdmitted { identity: seen } =>
+        if gunbc.roadmap.roadmap_dashboard_target_write.dashboard_identity_is_regular(identity: seen) {
+          gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRegularToReplace
+        } else {
+          gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRefused { detail: join(["the staging path holds an entry of an unexpected kind (", gunbc.roadmap.roadmap_dashboard_target_write.dashboard_identity_kind(identity: seen), "); nothing was staged"], "") }
+        }
+      gunbc.roadmap.roadmap_dashboard_target_write.EntryIdentityUnreadable { detail: why } => gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRefused { detail: join(["the staging path could not be read as an entry (", why, "); nothing was staged"], "") }
     }
   }
 }
