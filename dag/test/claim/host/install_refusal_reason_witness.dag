@@ -163,9 +163,13 @@ fn gap_renders(gap: gunbc.provisioning.network_install_receipt.NetworkInstallGap
 
 fn refusal_renders(refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal, marker: std.types.NonEmptyStr) -> Bool {
   std.algebra.string_contains(
-    s: gunbc.host.network_install_store.network_install_store_release_refusal_text(refusal: refusal) as String,
+    s: std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: "hold", refusal: refusal) as String,
     pattern: marker as String
   )
+}
+
+fn hold_and_lease_wording(noun: std.types.NonEmptyStr, refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal) -> String {
+  std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: noun, refusal: refusal) as String
 }
 
 fn completed_outcome(evidence: String) -> gunbc.host.network_install.NetworkInstallRunOutcome {
@@ -276,7 +280,7 @@ test fn every_hold_store_refusal_names_its_own_fields() -> Bool {
         generation: 4,
         released_by: "gunbc.host.network_install_store" as std.durable_exclusive_hold.DurableHoldReleaseRef,
       }),
-      marker: "the hold slot is already free at generation 4, released by gunbc.host.network_install_store"
+      marker: "the hold is already free at generation 4, released by gunbc.host.network_install_store"
     )
     && refusal_renders(
       refusal: (std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner {
@@ -306,6 +310,23 @@ test fn every_hold_store_refusal_names_its_own_fields() -> Bool {
       }),
       marker: "the hold store could not be read: read refused: the store refused"
     )
+}
+
+test fn the_lease_wording_and_the_hold_wording_come_from_one_function() -> Bool {
+  hold_and_lease_wording(noun: "hold", refusal: std.durable_exclusive_hold.HoldReleaseSlotAbsent)
+    == "no hold was ever held in this store"
+    && hold_and_lease_wording(noun: "lease", refusal: std.durable_exclusive_hold.HoldReleaseSlotAbsent)
+      == "no lease was ever held in this store"
+    && hold_and_lease_wording(
+      noun: "hold",
+      refusal: std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: 7, observed: 8 }
+    )
+      == "the hold was acquired at generation 7 and the slot now stands at 8"
+    && hold_and_lease_wording(
+      noun: "lease",
+      refusal: std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: 7, observed: 8 }
+    )
+      == "the lease was acquired at generation 7 and the slot now stands at 8"
 }
 
 test fn a_refused_hold_release_carries_the_store_reason_into_the_run_verdict() -> Bool {

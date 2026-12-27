@@ -160,14 +160,12 @@ fn network_install_gap_text(gap: NetworkInstallGap) -> std.types.NonEmptyStr {
   }
 }
 
-fn network_install_gap_list_text(gaps: std.algebra.FreeSemigroup<NetworkInstallGap>) -> std.types.NonEmptyStr {
-  fold(
-    gaps.tail,
-    init: network_install_gap_text(gap: gaps.head),
-    f: fn(acc: std.types.NonEmptyStr, gap) {
-      concat([acc as String, "; ", network_install_gap_text(gap: gap) as String], "") as std.types.NonEmptyStr
-    }
-  ) as std.types.NonEmptyStr
+fn network_install_gap_text_list(gaps: std.algebra.FreeSemigroup<NetworkInstallGap>) -> List<String> {
+  fold(gaps, init: [], f: (acc, gap) => acc + [network_install_gap_text(gap: gap)])
+}
+
+fn network_install_gap_list_text(gaps: std.algebra.FreeSemigroup<NetworkInstallGap>) -> String {
+  join(network_install_gap_text_list(gaps: gaps), "; ")
 }
 
 fn network_install_root_device_text(device: InstalledRootDevice) -> std.types.NonEmptyStr {

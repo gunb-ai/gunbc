@@ -108,7 +108,7 @@ fn network_install_store_hold_release(
         reason: concat(
           [
             "the hold store refused the release: ",
-            network_install_store_release_refusal_text(refusal: refusal) as String
+            std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: "hold", refusal: refusal)
           ],
           ""
         ) as std.types.NonEmptyStr
@@ -157,55 +157,6 @@ fn network_install_store_release_fence(
   }
 }
 
-fn network_install_store_release_refusal_text(refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal) -> std.types.NonEmptyStr {
-  match refusal {
-    std.durable_exclusive_hold.HoldReleaseSlotAbsent => "the hold slot is absent"
-    std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: generation, released_by: released_by } => concat(
-      [
-        "the hold slot is already free at generation ",
-        generation as String,
-        ", released by ",
-        released_by as String
-      ],
-      ""
-    ) as std.types.NonEmptyStr
-    std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: generation, holder: holder } => concat(
-      [
-        "the hold at generation ",
-        generation as String,
-        " is held by ",
-        holder as String
-      ],
-      ""
-    ) as std.types.NonEmptyStr
-    std.durable_exclusive_hold.HoldReleasePresentedForAnotherHold { presented: presented, current: current } => concat(
-      [
-        "the presented fence ",
-        presented as String,
-        " belongs to another hold: ",
-        current as String
-      ],
-      ""
-    ) as std.types.NonEmptyStr
-    std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: acquired, observed: observed } => concat(
-      [
-        "the run acquired generation ",
-        acquired as String,
-        " and the slot is at generation ",
-        observed as String
-      ],
-      ""
-    ) as std.types.NonEmptyStr
-    std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: generation, detail: detail } => concat(
-      ["the hold slot at generation ", generation as String, " could not be read: ", detail as String],
-      ""
-    ) as std.types.NonEmptyStr
-    std.durable_exclusive_hold.HoldReleaseObservationUnavailable { cause: cause } => concat(
-      ["the hold store could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause)],
-      ""
-    ) as std.types.NonEmptyStr
-  }
-}
 
 fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
   join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as std.types.NonEmptyStr
