@@ -3536,6 +3536,18 @@ pub fn compile_frontend_with_options(
     frontend: Rc<FrontendResult>,
     options: Rc<CompilePipelineOptions>,
 ) -> Rc<ResolvedPipelineResult> {
+    compile_frontend_reusing(
+        frontend,
+        options,
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Node>>>>(),
+    )
+}
+
+pub fn compile_frontend_reusing(
+    frontend: Rc<FrontendResult>,
+    options: Rc<CompilePipelineOptions>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
+) -> Rc<ResolvedPipelineResult> {
     {
         let _ = v1_rt::trace_mark("compile.frontend.done".to_string());
         let newline_indices = frontend.newline_indices.clone();
@@ -3558,13 +3570,14 @@ pub fn compile_frontend_with_options(
                 );
                 let _ = v1_rt::trace_mark("compile.normalize.done".to_string());
                 let norm_diags = norm.diagnostics.clone();
-                let pass = crate::v1_compiler_infer::reconcile_scoped(
+                let pass = crate::v1_compiler_infer::reconcile_reusing(
                     norm.graph.clone(),
                     source_indices.clone(),
                     frontend.intern_table.clone(),
                     options.declaration_scope.clone(),
                     options.analyze_equality_key_census.clone(),
                     options.program_source_closure.clone(),
+                    retained,
                 );
                 let typed = pass.graph.clone();
                 let _ = v1_rt::trace_mark("compile.reconcile.done".to_string());

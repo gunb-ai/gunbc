@@ -1363,6 +1363,10 @@ fn compile_to_resolved_with_options(sources: List<SourceFile>, options: CompileP
 }
 
 fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipelineOptions) -> ResolvedPipelineResult {
+  compile_frontend_reusing(frontend: frontend, options: options, retained: empty_map())
+}
+
+fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOptions, retained: Map<String, Map<String, v1.std.core.Node>>) -> ResolvedPipelineResult {
   let _ = trace_mark("compile.frontend.done")
   let newline_indices = frontend.newline_indices
   match frontend.graph {
@@ -1382,7 +1386,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       let norm = v1.compiler.normalize.normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
-      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
+      let pass = v1.compiler.infer.reconcile_reusing(retained: retained, graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
       let typed = pass.graph
       let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics

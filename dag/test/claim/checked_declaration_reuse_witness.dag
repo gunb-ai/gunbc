@@ -1,0 +1,133 @@
+module test.claim.checked_declaration_reuse_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn probe_source(callee: String, expected: String) -> String {
+  concat(
+    "module probe_recheck.app\n",
+    "fn probe_recheck_first() -> std.process.ProcessExit {\n",
+    "  if probe_recheck.parts.shared() == 7 { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 41, reason: \"wrong first\" } }\n}\n",
+    "fn probe_recheck_second() -> std.process.ProcessExit {\n",
+    "  if probe_recheck.parts.", callee, "() == ", expected, " { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 42, reason: \"wrong second\" } }\n}\n"
+  )
+}
+
+type Edit {
+  callee: String
+  expected: String
+  extra: String
+  fails: Bool
+  resolve: std.types.List<String>
+  check: std.types.List<String>
+  order: std.types.List<String>
+}
+
+fn expected_steps(edit: test.claim.checked_declaration_reuse_witness.Edit) -> std.types.List<String> {
+  let resolving = map(edit.resolve, n => concat("[load-sequence] resolve ", n))
+  let resolved = map(edit.check, n => concat("[load-sequence] resolved ", n))
+  let checks = map(edit.order, n =>
+    if any(edit.check, name => name == n) { concat("[load-sequence] typed ", n) }
+    else { concat("[load-sequence] reuse ", n) })
+  std.algebra.list_append(left: resolving, right: std.algebra.list_append(left: resolved, right: checks))
+}
+
+fn stage_edit(dir: String, edit: test.claim.checked_declaration_reuse_witness.Edit, claims: Bool) -> Bool {
+  if claims {
+    let source = concat(
+      "module test.claim.probe_recheck\n",
+      "test fn probe_first() -> Bool { test.claim.probe_recheck.shared() == 7 }\n",
+      "test fn probe_second() -> Bool { test.claim.probe_recheck.", edit.callee, "() == ", edit.expected, " }\n",
+      "fn shared() -> Int { 7 }\nfn second() -> Int { ", edit.extra, " }\n"
+    )
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/test/claim/probe_recheck.dag"), content: source).success
+  } else {
+    let parts = concat("module probe_recheck.parts\nfn shared() -> Int { 7 }\nfn second() -> Int { ", edit.extra, " }\n")
+    let app = test.claim.checked_declaration_reuse_witness.probe_source(callee: edit.callee, expected: edit.expected)
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/parts.dag"), content: parts).success &&
+      extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/app.dag"), content: app).success
+  }
+}
+
+fn check_edit(bin: String, dir: String, edit: test.claim.checked_declaration_reuse_witness.Edit, claims: Bool, step: Int) -> std.process.ProcessExit {
+  if !test.claim.checked_declaration_reuse_witness.stage_edit(dir: dir, edit: edit, claims: claims) {
+    std.process.exit_failure(reason: "Cannot stage the edit")
+  } else {
+    let command = if claims {
+      [if step % 2 == 0 { "test" } else { "run" }, "--local", "--wet", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2",
+        "//test/claim/probe_recheck:all"]
+    } else {
+      ["run", "--dry-run", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2", "--entry", concat(dir, "/app.dag"),
+        "--function", "probe_recheck.app.probe_recheck_first", "--function", "probe_recheck.app.probe_recheck_second"]
+    }
+    let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+      bin_path: "env" as std.types.FilePath,
+      args: std.algebra.list_append(left: ["GUNBC_LOAD_SEQUENCE=1", bin], right: command),
+      stderr_capture: std.shell_stream_capture.Complete
+    )
+    let answer = if claims {
+      result.exit_code == (if edit.fails { 1 } else { 0 }) &&
+      std.algebra.string_contains(s: result.stdout, pattern: "//test/claim/probe_recheck:probe_first HELD outcome=Pass") &&
+      std.algebra.string_contains(s: result.stdout, pattern: concat("//test/claim/probe_recheck:probe_second ", if edit.fails { "DID-NOT-HOLD outcome=Fail" } else { "HELD outcome=Pass" }))
+    } else if edit.fails {
+      result.exit_code == 42 && std.algebra.string_contains(s: result.stderr, pattern: "wrong second")
+    } else { result.exit_code == 0 }
+    let prefix = concat("Edit ", to_string(step), " ")
+    if !answer || result.stderr_truncated {
+      std.process.exit_failure(reason: concat(prefix, "did not answer as expected"))
+    } else {
+      let actual = filter(xs: std.host_text.string_split_on(s: result.stderr, delimiter: "\n"), predicate: fn(line) {
+        any(["resolve", "resolved", "typed", "reuse"], action => starts_with(s: line, prefix: concat("[load-sequence] ", action, " ")))
+      })
+      let expected = test.claim.checked_declaration_reuse_witness.expected_steps(edit: edit)
+      match test.claim.entry_sequence_wet_witness.compare_visits(expected: expected, observed: actual, step: 1) {
+        std.process.ExitSuccess => std.process.ExitSuccess
+        std.process.ExitFailure { code: _, reason: reason } => std.process.exit_failure(reason: concat(prefix, reason))
+      }
+    }
+  }
+}
+
+fn check_series(claims: Bool) -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "edit")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "edit")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let ready = bin != "" && dir != "" && (!claims || extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/test/claim") as std.types.FilePath).success)
+  let p = "std.process.ProcessExit"
+  let a = if claims { "test.claim.probe_recheck.probe_first" } else { "probe_recheck.app.probe_recheck_first" }
+  let b = if claims { "test.claim.probe_recheck.probe_second" } else { "probe_recheck.app.probe_recheck_second" }
+  let s = if claims { "test.claim.probe_recheck.shared" } else { "probe_recheck.parts.shared" }
+  let x = if claims { "test.claim.probe_recheck.second" } else { "probe_recheck.parts.second" }
+  let order = if claims { [a,b,s] } else { [a,b,s,p] }
+  let more = if claims { [a,b,s,x] } else { [a,b,s,x,p] }
+  let cold = if claims { [a,b,s] } else { [p,a,b,s] }
+  let edits = [
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "8", fails: false, resolve: cold, check: order, order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "8", fails: false, resolve: [], check: [], order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "9", fails: false, resolve: [], check: [], order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "6", extra: "9", fails: true, resolve: [b], check: [b], order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "second", expected: "9", extra: "9", fails: false, resolve: [b,x], check: [b,x], order: more },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "second", expected: "9", extra: "8", fails: true, resolve: [b,x], check: [b,x], order: more },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "10", fails: false, resolve: [b], check: [b], order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "11", fails: false, resolve: [], check: [], order: order }
+  ]
+  let verdict = if !ready { std.process.exit_failure(reason: "Cannot stage the edit series") } else {
+    edits |> enumerate |> fold(init: std.process.ExitSuccess, f: (acc, pair) =>
+      match acc {
+        std.process.ExitFailure { code: _, reason: _ } => acc
+        std.process.ExitSuccess => test.claim.checked_declaration_reuse_witness.check_edit(bin: bin, dir: dir, edit: pair.second, claims: claims, step: pair.first + 1)
+      })
+  }
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if cleaned { verdict } else { std.process.exit_failure(reason: "Cannot remove the edit fixtures") }
+}
+
+test fn two_roots_recheck_only_the_changed_function_and_its_readers() -> std.process.ProcessExit {
+  test.claim.checked_declaration_reuse_witness.check_series(claims: false)
+}
+
+test fn run_and_test_share_checks_and_judge_both_claims_again_after_edits() -> std.process.ProcessExit {
+  test.claim.checked_declaration_reuse_witness.check_series(claims: true)
+}
