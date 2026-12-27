@@ -1406,6 +1406,32 @@ fn rt_hash_ops() -> String {
     "\}\n",
     "\n")
 }
+fn rt_type_lookup_receiver() -> String {
+  concat(
+    "type TypeLookupReceiver = Rc<dyn Fn(String, String, i64, String)>;\n",
+    "thread_local! \{\n",
+    "    static TYPE_LOOKUP_RECEIVER: RefCell<Option<TypeLookupReceiver>> = const \{ RefCell::new(None) };\n",
+    "}\n",
+    "\n",
+    "pub fn with_type_lookup_receiver<T>(receiver: TypeLookupReceiver, run: impl FnOnce() -> T) -> T \{\n",
+    "    struct Restore(Option<TypeLookupReceiver>);\n",
+    "    impl Drop for Restore \{\n",
+    "        fn drop(&mut self) \{\n",
+    "            TYPE_LOOKUP_RECEIVER.set(self.0.take());\n",
+    "        }\n",
+    "    }\n",
+    "    let _restore = Restore(TYPE_LOOKUP_RECEIVER.replace(Some(receiver)));\n",
+    "    run()\n",
+    "}\n",
+    "\n",
+    "pub fn resolution_type_lookup_miss(owner: String, name: String, start: i64, file: String) \{\n",
+    "    if let Some(receive) = TYPE_LOOKUP_RECEIVER.with_borrow(Clone::clone) \{\n",
+    "        receive(owner, name, start, file);\n",
+    "    }\n",
+    "}\n",
+    "\n")
+}
+
 fn rt_resolution_silent_pick_telemetry() -> String {
   concat(
     "/// Read-only silent-pick telemetry for resolution divergence census slice 2.\n",
@@ -1862,6 +1888,7 @@ fn rust_runtime_source() -> String {
   concat(
     rt_header(),
     rt_text_lookup_work_counter(),
+    rt_type_lookup_receiver(),
     rt_resolution_silent_pick_telemetry(),
     rt_concat_trait(),
     rt_string_ops(),
