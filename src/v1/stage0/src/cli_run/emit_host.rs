@@ -596,6 +596,7 @@ impl FixtureSources for HashMap<String, String> {
         let ws = process_workspace_root();
         if let Some(source) =
             demand_acquire::read_derived_roster_module_under(&ws, module, |_| true)?
+                .map(|held| held.source)
         {
             return Ok(Some(source));
         }

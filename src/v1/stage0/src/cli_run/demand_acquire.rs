@@ -30,7 +30,7 @@ use crate::v1_std_core::{
 use im::HashMap;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 // THE READ-SET RECEIPT: the one seed addition the operator admitted for the planning fast lane
@@ -87,29 +87,6 @@ pub(crate) type ReadFacts = Rc<AcquiredReads>;
 
 thread_local! {
     static READ_FACT_FRAMES: RefCell<Vec<AcquiredReads>> = const { RefCell::new(Vec::new()) };
-    /// THE PATH THE OPEN USED, captured at the one place a source file is opened. Selection
-    /// reports THIS, never a path rebuilt from the folded key: the fold loses a backslash, and
-    /// a fact recorded under the rebuilt path would let one file's program answer for another.
-    static OPENED_SINK: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-    /// The same ledger for the custom-root census: the module name mapped to the real path of
-    /// the file whose bytes it censused, taken as the census opens it.
-    static CENSUS_OPENED: RefCell<std::collections::HashMap<String, PathBuf>> =
-        const { RefCell::new(std::collections::HashMap::new()) };
-}
-
-fn with_opened_sink<T>(read: impl FnOnce() -> T) -> (T, Option<PathBuf>) {
-    OPENED_SINK.with(|sink| *sink.borrow_mut() = None);
-    let value = read();
-    let opened = OPENED_SINK.with(|sink| sink.borrow().clone());
-    (value, opened)
-}
-
-fn note_opened(path: &Path) {
-    OPENED_SINK.with(|sink| {
-        if sink.borrow().is_none() {
-            *sink.borrow_mut() = Some(path.to_path_buf());
-        }
-    });
 }
 
 struct ReadFactFrame;
@@ -261,7 +238,7 @@ fn read_set_record_chain_from(
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    let root = workspace_root();
+    let root = super::process_workspace_root();
     // The ONE rule, on the ORIGINAL path, at the entry every route passes: no form of the
     // recorder exists without the path beside the key, so a new caller cannot forget the guard.
     guard_lossless_key(at);
@@ -322,7 +299,7 @@ fn read_set_record_chain_from(
         let referent = super::module_index_path_key(&current);
         let (referent_kind, referent_consumed) = match kind {
             "contain"
-                if std::fs::metadata(workspace_root().join(&referent))
+                if std::fs::metadata(super::process_workspace_root().join(&referent))
                     .is_ok_and(|m| m.is_dir()) =>
             {
                 ("dir", None)
@@ -345,17 +322,20 @@ fn read_set_record_to(
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
-            &workspace_root(),
+            &super::process_workspace_root(),
             path,
         )),
         "file" if held => Some(super::resolved_program_store::file_observation(
-            &workspace_root(),
+            &super::process_workspace_root(),
             path,
             consumed,
         )),
         "contain" if held => Some(match decided {
             Some(observed) => observed.to_string(),
-            None => super::resolved_program_store::containment_observation(&workspace_root(), path),
+            None => super::resolved_program_store::containment_observation(
+                &super::process_workspace_root(),
+                path,
+            ),
         }),
         _ => None,
     };
@@ -588,9 +568,6 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
         }
     });
     read_set_record(if regular.is_ok() { "file" } else { "probe" }, path, rel);
-    if regular.is_ok() {
-        note_opened(path);
-    }
     regular?;
     std::fs::read_to_string(path).map(Some)
 }
@@ -628,7 +605,7 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
     if source_roots.is_empty() {
         return None;
     }
-    let ws = workspace_root();
+    let ws = super::process_workspace_root();
     let written = workspace_anchored(&ws, Path::new(entry_file));
     let spelled = normalize_spelling(&written);
     let anchored_roots: Vec<std::path::PathBuf> = source_roots
@@ -650,7 +627,7 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
-    let anchored = workspace_anchored(&workspace_root(), Path::new(path));
+    let anchored = workspace_anchored(&super::process_workspace_root(), Path::new(path));
     guard_lossless_key(&anchored);
     let rel = super::workspace_relative_entry_path(&anchored.to_string_lossy());
     let content = read_source_snapshot(&anchored, &rel)
@@ -759,12 +736,9 @@ pub(crate) struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
-    custom: std::collections::HashMap<String, Rc<SourceFile>>,
+    custom: std::collections::HashMap<String, AcquiredSource>,
     census_facts: ReadFacts,
-    reads:
-        RefCell<std::collections::HashMap<String, (LayoutReadAnswer, ReadFacts, Option<PathBuf>)>>,
-    /// The custom-root census's own ledger: module name to the real path the census opened.
-    census_at: RefCell<std::collections::HashMap<String, PathBuf>>,
+    reads: RefCell<std::collections::HashMap<String, (LayoutReadWithAt, ReadFacts)>>,
     frontend: RefCell<BatchFrontend>,
     /// The LAST layout acquisition's edge tables, kept for the running-program
     /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
@@ -785,13 +759,24 @@ pub(crate) struct DemandAcquisition {
 
 type LayoutReadAnswer = Result<Option<Rc<SourceFile>>, String>;
 
+/// A module's source WITH the real path its file was opened at. The path travels with the
+/// source, so no route can carry one file's bytes under another file's name: the key folds
+/// `\` into `/`, and a recorder shown only the key would let `we\ird.dag` publish where
+/// `we/ird.dag` is looked up.
+#[derive(Clone, Debug)]
+pub(crate) struct AcquiredSource {
+    pub(crate) source: Rc<SourceFile>,
+    pub(crate) at: PathBuf,
+}
+
+type LayoutReadWithAt = Result<Option<AcquiredSource>, String>;
+
 impl DemandAcquisition {
     fn new(
         source_roots: &[String],
         duplicates: CustomRootDuplicate,
         population: CustomRootPopulation,
     ) -> Result<Self, String> {
-        CENSUS_OPENED.with(|ledger| ledger.borrow_mut().clear());
         let (custom, census_facts) =
             with_read_facts(|| custom_root_census_walk(source_roots, duplicates, population));
         Ok(Self {
@@ -801,7 +786,6 @@ impl DemandAcquisition {
             custom: custom?,
             census_facts,
             reads: RefCell::default(),
-            census_at: RefCell::new(CENSUS_OPENED.with(|ledger| ledger.borrow().clone())),
             frontend: RefCell::default(),
             layout_reference_edges: RefCell::default(),
             layout_admitted: RefCell::default(),
@@ -825,20 +809,24 @@ impl DemandAcquisition {
     }
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
+        self.read_source(name)
+            .map(|held| held.map(|held| held.source))
+    }
+
+    /// THE SAME READ, with the path the open used: selection hands it to the recorder through
+    /// `ProgramEntry::Read`, where a folded key would hide an odd name from the one rule.
+    pub(crate) fn read_source(&self, name: &str) -> LayoutReadWithAt {
         let cached = self.reads.borrow().get(name).cloned();
-        if let Some((answer, facts, opened)) = cached {
+        if let Some((answer, facts)) = cached {
             read_set_replay(&facts);
-            OPENED_SINK.with(|sink| *sink.borrow_mut() = opened);
             return answer;
         }
-        let ((answer, facts), opened) = with_opened_sink(|| {
-            with_read_facts(|| {
-                read_layout_module(&self.source_roots, &self.custom, name, self.duplicates)
-            })
+        let (answer, facts) = with_read_facts(|| {
+            read_layout_module(&self.source_roots, &self.custom, name, self.duplicates)
         });
         self.reads
             .borrow_mut()
-            .insert(name.to_string(), (answer.clone(), facts, opened));
+            .insert(name.to_string(), (answer.clone(), facts));
         answer
     }
 
@@ -936,10 +924,9 @@ impl DemandAcquisition {
             && !source_root_is_governed_layout(&spelling);
         let mut seeds = Vec::new();
         if retained {
-            let ws = workspace_root();
-            for source in self.custom.values() {
-                if under_source_roots(std::slice::from_ref(&spelling), &ws.join(&source.path)) {
-                    seeds.push(source.clone());
+            for held in self.custom.values() {
+                if under_source_roots(std::slice::from_ref(&spelling), &held.at) {
+                    seeds.push(held.source.clone());
                 }
             }
         } else {
@@ -1225,10 +1212,8 @@ impl DemandAcquisition {
         for scope in scopes {
             let name = scope.module_segments.join(".");
             if !name.is_empty() {
-                if let Some(source) = self.read(&name)? {
-                    let opened = OPENED_SINK.with(|sink| sink.borrow().clone());
-                    let at = opened.unwrap_or_else(|| Path::new(&source.path).to_path_buf());
-                    admit_claim_candidate(&mut candidates, name.clone(), source, at)?;
+                if let Some(held) = self.read_source(&name)? {
+                    admit_claim_candidate(&mut candidates, name.clone(), held.source, held.at)?;
                 }
             }
             if scope.beneath {
@@ -1237,18 +1222,17 @@ impl DemandAcquisition {
                 }
             }
         }
-        for (module, source) in self
+        for (module, held) in self
             .custom
             .iter()
-            .filter(|(_, source)| under_source_roots(&self.source_roots, &source_absolute(source)))
+            .filter(|(_, held)| under_source_roots(&self.source_roots, &held.at))
         {
-            let at = self
-                .census_at
-                .borrow()
-                .get(module)
-                .cloned()
-                .unwrap_or_else(|| Path::new(&source.path).to_path_buf());
-            admit_claim_candidate(&mut candidates, module.clone(), source.clone(), at)?;
+            admit_claim_candidate(
+                &mut candidates,
+                module.clone(),
+                held.source.clone(),
+                held.at.clone(),
+            )?;
         }
         let selected = candidates
             .into_iter()
@@ -1256,15 +1240,6 @@ impl DemandAcquisition {
             .map(|(module, (source, at))| (module, source, at))
             .collect();
         Ok(selected)
-    }
-}
-
-fn source_absolute(source: &v1_compiler_compile::SourceFile) -> std::path::PathBuf {
-    let path = Path::new(&source.path);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        workspace_root().join(path)
     }
 }
 
@@ -1292,7 +1267,7 @@ fn admit_claim_candidate(
         }
         Some(_) => Ok(()),
         None => {
-            candidates.insert(module, source);
+            candidates.insert(module, (source, at));
             Ok(())
         }
     }
@@ -1319,7 +1294,7 @@ fn layout_modules_beneath(
         if !dir_rel.starts_with(&format!("{root_rel}/")) && dir_rel != root_rel {
             continue;
         }
-        let dir = workspace_root().join(&dir_rel);
+        let dir = super::process_workspace_root().join(&dir_rel);
         // A new descendant can change a subtree selection even if this directory is
         // absent today. A change list names the new file, not its parent directory.
         read_set_record("dir", &dir, &dir_rel);
@@ -1435,12 +1410,12 @@ pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
     let abs = if abs.is_absolute() {
         abs.to_path_buf()
     } else {
-        workspace_root().join(abs)
+        super::process_workspace_root().join(abs)
     };
     let Ok(canon) = abs.canonicalize() else {
         return false;
     };
-    let ws = workspace_root();
+    let ws = super::process_workspace_root();
     LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
         matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
     })
@@ -1460,14 +1435,14 @@ pub(crate) enum CustomRootDuplicate {
 
 pub(super) fn custom_root_module_census(
     source_roots: &[String],
-) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
+) -> Result<std::collections::HashMap<String, AcquiredSource>, String> {
     custom_root_module_census_under(source_roots, CustomRootDuplicate::Refuse)
 }
 
 fn custom_root_module_census_under(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
-) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
+) -> Result<std::collections::HashMap<String, AcquiredSource>, String> {
     custom_root_census_walk(source_roots, duplicates, CustomRootPopulation::Modules)
 }
 
@@ -1490,7 +1465,7 @@ fn recorded_candidate_under_walked_root(walked_identity: &Path, path: &Path) -> 
     let located = if path.is_absolute() {
         path.to_path_buf()
     } else {
-        workspace_anchored(&workspace_root(), path)
+        workspace_anchored(&super::process_workspace_root(), path)
     };
     recorded_containment_against(std::iter::once(walked_identity.to_path_buf()), &located)
 }
@@ -1502,7 +1477,7 @@ fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
     if super::same_canonical_file(existing, candidate) {
         return true;
     }
-    let ws = workspace_root();
+    let ws = super::process_workspace_root();
     let a = workspace_anchored(&ws, Path::new(existing));
     let b = workspace_anchored(&ws, Path::new(candidate));
     if a.file_name() != b.file_name()
@@ -1526,8 +1501,8 @@ fn custom_root_census_walk(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
-) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
-    let mut by_module: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>> =
+) -> Result<std::collections::HashMap<String, AcquiredSource>, String> {
+    let mut by_module: std::collections::HashMap<String, AcquiredSource> =
         std::collections::HashMap::new();
     for root in source_roots {
         if source_root_is_governed_layout(root) {
@@ -1572,28 +1547,32 @@ fn custom_root_census_walk(
                 continue;
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
-            CENSUS_OPENED
-                .with(|ledger| ledger.borrow_mut().insert(name.clone(), path.to_path_buf()));
             if let Some(existing) = by_module.get(&name) {
-                if same_custom_census_identity(&existing.path, &src.path) {
+                if same_custom_census_identity(&existing.source.path, &src.path) {
                     continue;
                 }
                 match duplicates {
                     CustomRootDuplicate::Refuse
                         if population == CustomRootPopulation::ClaimSources =>
                     {
-                        return Err(claim_source_collision(&existing.path, &src.path))
+                        return Err(claim_source_collision(&existing.source.path, &src.path))
                     }
                     CustomRootDuplicate::Refuse => {
                         return Err(format!(
                             "module {name} is declared in both {} and {}",
-                            existing.path, src.path
+                            existing.source.path, src.path
                         ))
                     }
                     CustomRootDuplicate::FirstRootWins => continue,
                 }
             }
-            by_module.insert(name, src);
+            by_module.insert(
+                name,
+                AcquiredSource {
+                    source: src,
+                    at: path.to_path_buf(),
+                },
+            );
         }
     }
     Ok(by_module)
@@ -1613,7 +1592,7 @@ pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std:
 }
 
 fn source_root_identity(root: &str) -> std::path::PathBuf {
-    canonical_under_workspace(&workspace_root(), Path::new(root))
+    canonical_under_workspace(&super::process_workspace_root(), Path::new(root))
 }
 
 /// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
@@ -1626,26 +1605,18 @@ fn source_root_identity(root: &str) -> std::path::PathBuf {
 /// won silently under either policy and either root order. `gunbc run` (Refuse) shares the rule.
 fn read_layout_module(
     source_roots: &[String],
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
+    custom: &std::collections::HashMap<String, AcquiredSource>,
     name: &str,
     duplicates: CustomRootDuplicate,
-) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
-    let mut owner: Option<Rc<v1_compiler_compile::SourceFile>> = None;
+) -> LayoutReadWithAt {
+    let mut owner: Option<AcquiredSource> = None;
     for root in source_roots {
         let held = if source_root_is_governed_layout(root) {
             read_governed_layout_module(std::slice::from_ref(root), name)?
         } else {
             custom
                 .get(name)
-                .filter(|src| {
-                    let path = Path::new(&src.path);
-                    let abs = if path.is_absolute() {
-                        path.to_path_buf()
-                    } else {
-                        workspace_root().join(path)
-                    };
-                    under_source_roots(std::slice::from_ref(root), &abs)
-                })
+                .filter(|held| under_source_roots(std::slice::from_ref(root), &held.at))
                 .cloned()
         };
         let Some(held) = held else { continue };
@@ -1656,11 +1627,11 @@ fn read_layout_module(
                 }
                 owner = Some(held);
             }
-            Some(first) if first.path == held.path => {}
+            Some(first) if first.source.path == held.source.path => {}
             Some(first) => {
                 return Err(format!(
                     "module {name} is declared in both {} and {}",
-                    first.path, held.path
+                    first.source.path, held.source.path
                 ))
             }
         }
@@ -1669,22 +1640,22 @@ fn read_layout_module(
 }
 
 /// The layout-path read of a governed module, admitted only when its file lies under one of `roots`.
-pub(super) fn read_governed_layout_module(
-    source_roots: &[String],
-    name: &str,
-) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
+pub(super) fn read_governed_layout_module(source_roots: &[String], name: &str) -> LayoutReadWithAt {
     if let Some(derived) = read_derived_roster_module(source_roots, name)? {
         return Ok(Some(derived));
     }
-    let Some((_, rel, content)) =
+    let Some((abs, rel, content)) =
         read_layout_file(name, |abs| under_source_roots(source_roots, abs))?
     else {
         return Ok(None);
     };
-    Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
-        path: workspace_relative_repo_path(&rel),
-        content,
-    })))
+    Ok(Some(AcquiredSource {
+        source: Rc::new(v1_compiler_compile::SourceFile {
+            path: workspace_relative_repo_path(&rel),
+            content,
+        }),
+        at: abs,
+    }))
 }
 
 /// THE ONE PATH-DERIVED READ of a layout module: `gunbc.source_layout` maps `name` to its file,
@@ -1700,7 +1671,7 @@ fn read_layout_file(
     let Ok(rel) = module_storage_relative(name) else {
         return Ok(None);
     };
-    let abs = workspace_root().join(&rel);
+    let abs = super::process_workspace_root().join(&rel);
     if !admit(&abs) {
         return Ok(None);
     }
@@ -1727,11 +1698,8 @@ fn read_layout_file(
 /// The `DERIVED_ROW_ROSTERS` modules (`gunbc.rung_drop.roster`, `gunbc.recurring_failure_mode.roster`,
 /// `gunbc.guarantee_stall.roster`) have no file;
 /// the tree walk mints them in memory (`derived_row_roster::acquire_dir_files`).
-fn read_derived_roster_module(
-    roots: &[String],
-    name: &str,
-) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
-    read_derived_roster_module_under(&workspace_root(), name, |dir| {
+fn read_derived_roster_module(roots: &[String], name: &str) -> LayoutReadWithAt {
+    read_derived_roster_module_under(&super::process_workspace_root(), name, |dir| {
         under_source_roots(roots, dir)
     })
 }
@@ -1740,7 +1708,7 @@ pub(super) fn read_derived_roster_module_under(
     workspace: &Path,
     name: &str,
     admit: impl FnOnce(&Path) -> bool,
-) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
+) -> LayoutReadWithAt {
     let Some(roster) = super::derived_row_roster::DERIVED_ROW_ROSTERS
         .iter()
         .copied()
@@ -1779,10 +1747,13 @@ pub(super) fn read_derived_roster_module_under(
         .read()
         .map_err(|e| format!("derived roster {name}: {e}"))?;
     let rel = format!("dag/{}/roster.dag", roster.row_dir_rel);
-    Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
-        path: workspace_relative_repo_path(&rel),
-        content,
-    })))
+    Ok(Some(AcquiredSource {
+        source: Rc::new(v1_compiler_compile::SourceFile {
+            path: workspace_relative_repo_path(&rel),
+            content,
+        }),
+        at: dir.join(super::derived_row_roster::ROSTER_BASENAME),
+    }))
 }
 
 /// THE ONE COMPARISON, with the fact that carries its answer: does a selected root hold the
@@ -1804,7 +1775,7 @@ fn recorded_containment_against(
     root_identities: impl Iterator<Item = std::path::PathBuf>,
     located: &Path,
 ) -> bool {
-    let ws = workspace_root();
+    let ws = super::process_workspace_root();
     let located_dir = located_directory_identity(located);
     let held = root_identities
         .into_iter()
@@ -1820,7 +1791,10 @@ fn recorded_containment_against(
 }
 
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
-    recorded_containment(source_roots, &workspace_anchored(&workspace_root(), abs))
+    recorded_containment(
+        source_roots,
+        &workspace_anchored(&super::process_workspace_root(), abs),
+    )
 }
 
 pub(crate) fn located_directory_identity(located: &Path) -> std::path::PathBuf {
@@ -1933,7 +1907,7 @@ mod tests {
 
     impl GovernedRootAlias {
         fn create(role: &str) -> Self {
-            let ws = crate::cli_run::process_workspace_root();
+            let ws = crate::cli_run::process_super::process_workspace_root();
             let dir = exclusive_dir_under(&ws, &format!("alias-{role}"));
             let link = dir.join("dag");
             std::os::unix::fs::symlink(ws.join("dag"), &link)
@@ -1954,7 +1928,7 @@ mod tests {
     }
 
     fn enter_nested_cwd(tag: &str) -> NestedCwd {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let dir = exclusive_dir_under(&ws, &format!("nested-{tag}"));
         let previous =
             std::env::current_dir().expect("the working directory before the nested leg");
@@ -2002,7 +1976,7 @@ mod tests {
                 return;
             }
         };
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let _nested = enter_nested_cwd(&tag);
         let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
         assert!(
@@ -2020,7 +1994,7 @@ mod tests {
     }
     fn one_provider_admitted_under_one_authority(roots: &[String], tag: &str) {
         use crate::cli_run::provider_acquire::tests::supplied;
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let pid = std::process::id();
         let entry_name = format!("test.fixture.pe_rootid_entry_{pid}_{tag}");
         let provider_name = format!("test.fixture.pe_rootid_provider_{pid}_{tag}");
@@ -2122,7 +2096,7 @@ mod tests {
     }
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_first_is_one_authority() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let alias = GovernedRootAlias::create("first");
         let roots = vec![
             alias.link.to_string_lossy().into_owned(),
@@ -2133,7 +2107,7 @@ mod tests {
 
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_second_is_one_authority() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let alias = GovernedRootAlias::create("second");
         let roots = vec![
             ws.join("dag").to_string_lossy().into_owned(),
@@ -2150,7 +2124,7 @@ mod tests {
 
     #[test]
     fn nested_leg_body_spoken_relative_and_absolute() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         run_nested_leg(vec![
             "dag".to_string(),
             ws.join("dag").to_string_lossy().into_owned(),
@@ -2173,7 +2147,7 @@ mod tests {
 
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_alone_is_one_authority() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let alias = GovernedRootAlias::create("alone");
         assert!(
             !alias.link.starts_with(ws.join("dag")),
@@ -2193,7 +2167,7 @@ mod tests {
 
     impl CarriedModule {
         fn create(role: &str) -> Self {
-            let ws = crate::cli_run::process_workspace_root();
+            let ws = crate::cli_run::process_super::process_workspace_root();
             let uniq = format!("gunbc_18368_{role}_{}", std::process::id());
             let module = format!("test.fixture.{uniq}");
             let located = format!("dag/test/fixture/{uniq}.dag");
@@ -2236,7 +2210,7 @@ mod tests {
             refused.is_none(),
             "the layout read admitted, by the root the link's BYTES landed in, a module whose layout path \
              lies in the other tree: {:?} -- {} lies under dag, {} is only where the bytes are",
-            refused.map(|s| s.path.clone()),
+            refused.map(|s| s.source.path.clone()),
             carried.located,
             carried.referent
         );
@@ -2256,7 +2230,7 @@ mod tests {
             .expect("the layout's own root reads cleanly")
             .expect("the root the layout names must admit the module it locates, link or no link");
         assert_eq!(
-            held.path, carried.located,
+            held.source.path, carried.located,
             "the module is accounted under the path the layout gave it, not under where its bytes resolve"
         );
         let both = super::read_governed_layout_module(
@@ -2266,7 +2240,7 @@ mod tests {
         .expect("both roots read cleanly")
         .expect("the located path is under one of the two roots, so the module is held");
         assert_eq!(
-            both.path, carried.located,
+            both.source.path, carried.located,
             "one name is one location: the pair of roots must not produce a second admission spelled at \
              the referent"
         );
@@ -2433,7 +2407,7 @@ mod tests {
     #[test]
     fn the_stored_program_scope_keys_each_root_by_its_directory_and_the_name_it_was_given() {
         use crate::cli_run::resolved_program_store::program_scope;
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let dir = ws.join("target").join(format!(
             "gunbc-demand-acquire-scope-{}-{}",
             std::process::id(),
@@ -2609,9 +2583,9 @@ mod tests {
         .expect("a run whose roots name the escaped directory is admitted")
         .expect("a root naming the directory the roster's bytes sit in acquires the roster");
         assert!(
-            admitted.path.ends_with("roster.dag"),
+            admitted.source.path.ends_with("roster.dag"),
             "the roster is accounted at its reserved identity, got {}",
-            admitted.path
+            admitted.source.path
         );
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::remove_dir_all(&escaped);
@@ -2770,8 +2744,8 @@ mod tests {
             .expect("the row directory's walk admits the derived roster");
         let walked = selected
             .iter()
-            .find(|(module, _)| module == roster)
-            .map(|(_, source)| source.clone())
+            .find(|(module, ..)| module == roster)
+            .map(|(_, source, _)| source.clone())
             .expect("the derived roster is acquired");
         let v2_only = &["src/v2".to_string()];
         assert!(
@@ -2784,8 +2758,8 @@ mod tests {
         let exact = read_derived_roster_module(&roots, roster)
             .expect("exact read")
             .expect("the roster exists");
-        assert_eq!(walked.path, exact.path);
-        assert_eq!(walked.content, exact.content);
+        assert_eq!(walked.path, exact.source.path);
+        assert_eq!(walked.content, exact.source.content);
         assert!(selected.len() > 1, "the row files are acquired beside it");
     }
 
@@ -3337,7 +3311,7 @@ mod tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn layout_provider_answer_keeps_unreadable_distinct_from_absent() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let roots = vec![ws.join("dag").to_string_lossy().to_string()];
         let custom = std::collections::HashMap::new();
         let name = format!("test.fixture.gp_layout_probe_{}", std::process::id());
@@ -3350,7 +3324,7 @@ mod tests {
             format!("module {name}\n\nfn probe() -> Int {{ 1 }}\n"),
         )
         .expect("probe file");
-        let holds = matches!(super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse), Ok(Some(src)) if src.content.contains("fn probe"));
+        let holds = matches!(super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse), Ok(Some(src)) if src.source.content.contains("fn probe"));
         std::fs::write(&file, [0xffu8, 0xfe, 0xfd]).expect("corrupt the probe");
         let unreadable =
             super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse)
@@ -3403,7 +3377,7 @@ mod tests {
         .expect("primary precedence admits the duplicate");
         assert!(
             kept.get("dup_probe")
-                .is_some_and(|src| src.content.contains("{ 1 }")),
+                .is_some_and(|src| src.source.content.contains("{ 1 }")),
             "primary precedence keeps the first root's declaration"
         );
     }
@@ -3414,7 +3388,7 @@ mod tests {
     /// RED: the census-first read picked custom in all four cells.
     #[test]
     fn a_governed_custom_duplicate_obeys_root_order_and_policy() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let pid = std::process::id();
         let name = format!("test.fixture.gc_dup_{pid}");
         let gfile = ws.join(format!("dag/test/fixture/gc_dup_{pid}.dag"));
@@ -3437,13 +3411,13 @@ mod tests {
         };
         let gov_first = vec![dag.clone(), cust.clone()];
         let cust_first = vec![cust, dag];
-        let which =
-            |r: Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String>| {
-                r.expect("admitted")
-                    .expect("held")
-                    .content
-                    .contains("{ 1 }")
-            };
+        let which = |r: Result<Option<super::AcquiredSource>, String>| {
+            r.expect("admitted")
+                .expect("held")
+                .source
+                .content
+                .contains("{ 1 }")
+        };
         let outcome = (
             which(read(&gov_first, super::CustomRootDuplicate::FirstRootWins)),
             !which(read(&cust_first, super::CustomRootDuplicate::FirstRootWins)),
@@ -3588,7 +3562,7 @@ mod tests {
     /// compile resolved over before it shared run's loop) is strictly smaller and lacks the route.
     #[test]
     fn an_entry_compile_acquires_the_generated_provider_a_crossing_demands() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let entry = ws
             .join("dag/test/fixture/host_text_crossing_only.dag")
             .to_string_lossy()
@@ -4012,7 +3986,7 @@ mod tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn a_derived_roster_reference_acquires_the_roster_from_its_authority() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let roster = "gunbc.layout_namespace_row.roster";
         let authority = super::read_derived_roster_module_under(&ws, roster, |_| true)
             .expect("roster authority reads")
@@ -4043,7 +4017,7 @@ mod tests {
             .get(roster)
             .expect("roster in the closure");
         assert_eq!(
-            held.content, authority.content,
+            held.content, authority.source.content,
             "the roster bytes come from its authority"
         );
         assert!(names.iter().any(|n| n == roster), "{names:?}");
@@ -4054,7 +4028,7 @@ mod tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn the_import_free_machine_width_range_loads_and_its_bare_red_refuses() {
-        let ws = crate::cli_run::process_workspace_root();
+        let ws = crate::cli_run::process_super::process_workspace_root();
         let source =
             fs::read_to_string(ws.join("dag/std/machine_width_range.dag")).expect("module");
         let qualified_call = "  std.integer_interval.integer_extent_admits(";
@@ -4299,10 +4273,10 @@ mod tests {
                  slice of the header text"
             );
             assert!(
-                held.path.ends_with("B/p.dag"),
+                held.source.path.ends_with("B/p.dag"),
                 "the retained spelling must be the one the containment route admits, whichever root \
                  is walked first; walking {roots:?} retained {}",
-                held.path
+                held.source.path
             );
         }
         let _ = fs::remove_dir_all(&base);
@@ -4504,7 +4478,7 @@ mod tests {
              answers {}",
             census
                 .get(&module)
-                .map(|source| source.path.clone())
+                .map(|held| held.source.path.clone())
                 .unwrap_or_default()
         );
         let acquisition =
@@ -4525,7 +4499,7 @@ mod tests {
             "discovery must refuse what the keyed read refused, got {:?}",
             selected
                 .iter()
-                .map(|(name, source)| (name.clone(), source.path.clone()))
+                .map(|(name, source, _)| (name.clone(), source.path.clone()))
                 .collect::<Vec<_>>()
         );
         let _ = fs::remove_dir_all(&corpus);
@@ -4584,7 +4558,7 @@ mod tests {
             };
             let actual = match super::custom_root_module_census_under(&roots, policy) {
                 Ok(census) => match census.get(&module) {
-                    Some(source) => format!("admitted {}", source.path),
+                    Some(held) => format!("admitted {}", held.source.path),
                     None => "absent".to_string(),
                 },
                 Err(refusal) => format!("refused {refusal}"),
@@ -4953,9 +4927,9 @@ mod tests {
              root that holds it",
         );
         assert!(
-            source.path.ends_with("p.dag"),
+            source.source.path.ends_with("p.dag"),
             "the module is accounted at the second root's own file, got {}",
-            source.path
+            source.source.path
         );
     }
 

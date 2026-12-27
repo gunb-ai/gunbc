@@ -3510,7 +3510,7 @@ fn fixture_imported_corpus_sources(
             };
             let file_content =
                 match demand_acquire::read_derived_roster_module_under(&ws, &module_path, |_| true)? {
-                    Some(derived) => derived.content.clone(),
+                    Some(derived) => derived.source.content.clone(),
                     None => std::fs::read_to_string(ws.join(&rel_path)).map_err(|e| {
                         format!("fixture closure: module {module_path} at {rel_path} could not be read: {e}")
                     })?,
@@ -3656,7 +3656,7 @@ mod fixture_demand_closure_tests {
         .unwrap_or_else(|e| panic!("the fixture closure closes: {e}"));
         let held: Vec<_> = sources
             .iter()
-            .filter(|s| s.content == authority.content)
+            .filter(|s| s.content == authority.source.content)
             .map(|s| s.path.clone())
             .collect();
         assert_eq!(
@@ -15139,7 +15139,7 @@ fn run_claims(
         floor_discovery_rows_over_sources(
             &discovery_ctx,
             acquisition,
-            selected.iter().map(|(_, sf)| sf),
+            selected.iter().map(|(_, sf, _)| sf),
         )
         .map_err(|refusal| refusal.rendered())?
     };
@@ -15157,7 +15157,7 @@ fn run_claims(
     // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
     // defect. In the normal case each identity is enrolled once, so this changes nothing.
     for row in rows {
-        let Some((module, source, at)) = selected_by_path.get(row.entry.as_str()) else {
+        let Some(&(module, source, at)) = selected_by_path.get(row.entry.as_str()) else {
             return Err(format!(
                 "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
              enrolled an entry the selected subject does not hold",

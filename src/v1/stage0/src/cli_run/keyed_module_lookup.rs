@@ -36,6 +36,7 @@
 
 use super::demand_acquire::{
     custom_root_module_census, read_governed_layout_module, source_root_is_governed_layout,
+    AcquiredSource,
 };
 use super::{anchor_source_root, refuse_module_index, ModuleIndexRefusal};
 use crate::module_path_index::{parse_module_binding, ModuleBindingOutcome};
@@ -45,7 +46,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-type CustomRootCensus = HashMap<String, Rc<SourceFile>>;
+type CustomRootCensus = HashMap<String, AcquiredSource>;
 
 thread_local! {
     /// One walk per custom root per process: its modules by declared name. A root's contents are
@@ -103,11 +104,11 @@ pub(crate) fn keyed_module_sources(pool_roots: &[String], module: &str) -> Vec<R
                     refuse_unreadable(root, cause);
                     unreachable!("refuse_module_index exits on a nonempty refusal set")
                 });
-            if let Some(source) = source {
-                push(source);
+            if let Some(held) = source {
+                push(held.source);
             }
-        } else if let Some(src) = custom_root_census_for(root).get(module) {
-            push(src.clone());
+        } else if let Some(held) = custom_root_census_for(root).get(module) {
+            push(held.source.clone());
         }
     }
     found
