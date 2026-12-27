@@ -146,6 +146,10 @@ test fn the_planning_result_const_block_is_composed_by_the_layout() -> Bool {
   exactly_one_roster_named(namespace: "gunbc.planning.result", check: const_block_of_roster_is_composed_by_the_layout)
 }
 
+test fn the_design_ruling_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.design_ruling", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
 test fn each_namespace_root_is_its_own_const_with_the_layouts_directory() -> Bool {
   all(
     gunbc.source_layout.layout_namespace_roots(),
@@ -228,7 +232,7 @@ test fn a_rosters_parts_are_its_namespace_composed_and_never_a_second_table() ->
         && gunbc.source_layout.layout_roster_declaration_of(row_namespace: roster.row_namespace)
           == concat(last_dot_segment(name: roster.row_namespace), "_roster")
   )
-    && std.algebra.length(xs: gunbc.source_layout.layout_derived_rosters()) == 7
+    && std.algebra.length(xs: gunbc.source_layout.layout_derived_rosters()) == 8
 }
 
 fn last_dot_segment(name: String) -> String {
@@ -247,6 +251,7 @@ test fn a_ledger_whose_directory_holds_rows_only_refuses_a_helper_beside_its_row
         || roster.row_namespace == "gunbc.layout_namespace_row"
         || roster.row_namespace == "gunbc.planning.piece"
         || roster.row_namespace == "gunbc.planning.result"
+        || roster.row_namespace == "gunbc.design_ruling"
   )
     && all(
       filter(gunbc.source_layout.layout_derived_rosters(), roster => !roster.rows_only),
@@ -255,7 +260,7 @@ test fn a_ledger_whose_directory_holds_rows_only_refuses_a_helper_beside_its_row
           || roster.row_namespace == "gunbc.guarantee_stall"
           || roster.row_namespace == "gunbc.integration_concern"
     )
-    && std.algebra.length(filter(gunbc.source_layout.layout_derived_rosters(), roster => roster.rows_only)) == 4
+    && std.algebra.length(filter(gunbc.source_layout.layout_derived_rosters(), roster => roster.rows_only)) == 5
     && std.algebra.length(filter(gunbc.source_layout.layout_derived_rosters(), roster => !roster.rows_only)) == 3
 }
 
