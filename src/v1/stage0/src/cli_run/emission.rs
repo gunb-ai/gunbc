@@ -178,7 +178,7 @@ pub(super) fn prepare(
             };
             match demand_acquire::demand_acquired_entry_resolved(
                 source_roots,
-                &entry_abs.to_string_lossy(),
+                &entry_abs,
                 duplicates,
                 options,
             ) {

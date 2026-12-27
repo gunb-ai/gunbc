@@ -12645,9 +12645,7 @@ pub(crate) fn load_program(
     let entry_identity = anchored
         .as_ref()
         .map_or_else(|| entry.spelling().to_string(), |a| a.identity.clone());
-    let entry_read = anchored
-        .as_ref()
-        .map(|a| a.read.to_string_lossy().into_owned());
+    let entry_read = anchored.as_ref().map(|a| a.read.clone());
     // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
     // the fold of the build slice this image was compiled from and the toolchain that compiled it,
     // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the

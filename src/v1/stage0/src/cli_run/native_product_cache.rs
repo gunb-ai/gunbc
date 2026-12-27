@@ -2104,6 +2104,45 @@ mod tests {
             );
             let _ = std::fs::remove_file(&twin_link);
             let _ = std::fs::remove_dir_all(&nested);
+            // A root the reader cannot name exactly admits nothing, rather than being followed under
+            // its lossy spelling: the odd root's text form IS the twin's name, so a route that names
+            // the path reaches the twin's file while admission had checked the odd one's.
+            use std::os::unix::ffi::OsStringExt;
+            let odd_root = fixture.join(std::ffi::OsString::from_vec(b"root\xff".to_vec()));
+            let twin_root = fixture.join("root\u{FFFD}");
+            for (root, module) in [(&odd_root, "odd"), (&twin_root, "twin")] {
+                std::fs::create_dir_all(root.join("src")).unwrap();
+                std::fs::write(
+                    root.join("src").join("entry.dag"),
+                    format!("module {module}\nfn main() -> Int {{ 1 }}\n"),
+                )
+                .unwrap();
+            }
+            assert_eq!(
+                odd_root.file_name().unwrap().to_string_lossy().as_ref(),
+                twin_root.file_name().unwrap().to_str().unwrap(),
+                "the two roots are one name once a path is named as text"
+            );
+            let named = std::path::Path::new(odd_root.to_string_lossy().as_ref())
+                .join("src")
+                .join("entry.dag");
+            assert_ne!(
+                std::fs::read(&named).unwrap(),
+                std::fs::read(odd_root.join("src").join("entry.dag")).unwrap(),
+                "the file the text form names is the twin's, not the one admitted"
+            );
+            let refusal = super::super::anchored_entry_path("src/entry.dag", &odd_root)
+                .expect_err("a root no reader can name admits nothing");
+            assert!(
+                refusal.text.contains("workspace root")
+                    && refusal.text.contains("src/entry.dag")
+                    && refusal.phase == "root-admission",
+                "the refusal names the root as the cause: {} ({})",
+                refusal.text,
+                refusal.phase
+            );
+            let _ = std::fs::remove_dir_all(&odd_root);
+            let _ = std::fs::remove_dir_all(&twin_root);
         }
         assert!(
             probe().is_some(),

@@ -4,12 +4,13 @@
 //! the names the spelling holds, so it does not move when one file is spelled two ways.
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 /// The entry as the reader reached it, and the identity every later lookup uses for it.
 pub struct AnchoredEntry {
-    /// The path the reader followed: always under `root`.
-    pub read: PathBuf,
+    /// The path the reader followed, as the text every later route names it by: always under `root`,
+    /// and nameable exactly -- a root the reader could not name is refused rather than followed.
+    pub read: String,
     /// The path relative to the workspace root, in `/` separators.
     pub identity: String,
 }
@@ -89,6 +90,24 @@ const EMPTY: &str = "no path was given for the entry";
 const BACKSLASH: &str = "the spelling holds a `\\`, and source files are recorded with `/`, so a \
                          file of that name can't be told apart from its `/` spelling";
 const IMPURE: &str = "a path component steps out of its folder (`..`), or is no name";
+// Only the root can be at fault below: the names under it come from the spelling, which the plain
+// rule already keeps to text. A root either of these holds makes the file unreachable BY NAME.
+const ROOT_NOT_TEXT: &str = "the workspace root is no UTF-8 text, so a route naming it with a \
+                            replacement opens another file than the one admitted here";
+const ROOT_BACKSLASH: &str =
+    "the workspace root holds a `\\`, which the keying rewrites to `/`, so a \
+                             route would follow another file than the one admitted here";
+
+fn root_unnameable(typed: &str, root: &Path, read: &Path, reason: &str) -> AnchoredEntryRefusal {
+    AnchoredEntryRefusal {
+        phase: "root-admission",
+        text: format!(
+            "the entry `{typed}` cannot be read under the workspace root {root:?}. cause: {reason}: \
+             the file admitted stands at {read:?}. remedy: run from a checkout whose path is UTF-8 \
+             text with no `\\` in it."
+        ),
+    }
+}
 
 /// The one plain-path rule every entry spelling answers, run route and source slice alike: the
 /// names the path holds, joined by `/` -- so `dag/./x.dag`, `dag//x.dag` and `./dag/x.dag` all come
@@ -169,6 +188,14 @@ pub fn anchored_entry_path(
         (identity, other.is_file().then_some(other))
     };
     let read = root.join(&identity);
+    // WHAT ADMISSION CHECKED is what every later route must open, and those routes name the file as
+    // text: a root they cannot name exactly is refused here, never followed by its lossy spelling.
+    let Some(read_text) = read.to_str() else {
+        return Err(root_unnameable(typed, root, &read, ROOT_NOT_TEXT));
+    };
+    if read_text.contains('\\') {
+        return Err(root_unnameable(typed, root, &read, ROOT_BACKSLASH));
+    }
     if !read.is_file() {
         return Err(missing(typed, &read, root, elsewhere.as_deref()));
     }
@@ -178,5 +205,8 @@ pub fn anchored_entry_path(
     if let Some(other) = clash {
         return Err(ambiguous(typed, &read, &other));
     }
-    Ok(AnchoredEntry { read, identity })
+    Ok(AnchoredEntry {
+        read: read_text.to_string(),
+        identity,
+    })
 }
