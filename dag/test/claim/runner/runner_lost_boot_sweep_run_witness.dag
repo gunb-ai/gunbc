@@ -481,7 +481,7 @@ test fn the_real_observer_route_mints_evidence_the_join_consumes() -> Bool {
     std.optional.Present { value: b } =>
       match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observed_over(bound: b, read: (gunbc.host.host_operation_exec.HostOperationObserved { stdout: concat(new_boot_id, "\n"), success: true, stderr: none })) {
         gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } =>
-          e.host == "mtcollins1"
+          e.host == "host-4a10df"
             && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e })) {
               gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot") && std.algebra.string_contains(s: c, pattern: (e.boot.boot_id as String))
               gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
@@ -496,8 +496,8 @@ test fn the_real_observer_route_reads_over_the_bound_transport_as_its_host() -> 
     std.optional.Absent => false
     std.optional.Present { value: b } =>
       match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: (std.optional.Present { value: b })) {
-        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "boot id read on mtcollins1")
-        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } => e.host == "mtcollins1"
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "boot id read on host-4a10df")
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } => e.host == "host-4a10df"
       }
   }
 }
