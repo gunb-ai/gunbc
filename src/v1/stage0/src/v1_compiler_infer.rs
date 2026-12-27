@@ -36624,10 +36624,7 @@ pub fn service_providers(
                 .fold(
                     acc,
                     |a: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>, item: Rc<Node>| {
-                        let name = crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            item.clone(),
-                        );
+                        let name = if item.name.is_empty() { crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()) } else { item.name.clone() };
                         if ((item.module_item_kind.clone()
                             != ParsedModuleItemKind::ModuleItemService)
                             || (name.clone() == "".to_string()))
@@ -36676,7 +36673,7 @@ pub fn service_name_diagnostics(
         } else {
             {
                 let owners = Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(p.module_path.clone()); } __result }).join(&", ".to_string());
-Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(inference_error(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("service '".to_string(), name.clone()), "' is declared by more than one module of this program: ".to_string()), owners.clone()), "; two services of one name cannot be loaded together yet".to_string()), p.span.clone(), p.module_path.clone())); } __result })
+Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(inference_error(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("service '".to_string(), name.clone()), "' is declared more than once in this program, by: ".to_string()), owners.clone()), "; two services of one name cannot be loaded together yet".to_string()), p.span.clone(), p.module_path.clone())); } __result })
 }
         },
 }).iter().cloned());
