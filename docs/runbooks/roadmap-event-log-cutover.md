@@ -1490,22 +1490,23 @@ visible. Its URL and port belong to the deployment model (the dashboard serve ma
 `gunbc.live_deploy.spec`), not to this runbook, so the observation is taken from there and recorded beside the
 export rather than being hardcoded here.
 
-Then the same three facts entered DIRECTLY. The data doors production opens for them —
-`roadmap_authority_carrier_render` (one read, whose retired half answers through `roadmap_retired_identities_of_read`
-and whose acceptance-history half answers through `roadmap_operator_acceptance_history_of_read`) and
-`roadmap_event_standing_report` — are what the reader reaches, and the runner cannot enter them at all: `gunbc run`
-takes a `ProcessExit` or a `CliWireResponse` and nothing else, and the refusal for any other shape comes from
-`exit_status_for_class` in `src/v1/stage0/src/cli_run.rs` ("function returned `X`, not `ProcessExit`"). Those doors
-return DATA — their return types are exactly what `gunbc.roadmap.roadmap_page`, `roadmap_forecast`,
-`roadmap_runtime_plan`, `roadmap_acceptance_inbox` and the instruments read. Narrowing a production authority to an
+Then the same three facts entered DIRECTLY. Two of them have one data door in production,
+`roadmap_authority_carrier_render` — one read, whose retired half answers through `roadmap_retired_identities_of_read`
+and whose acceptance-history half answers through `roadmap_operator_acceptance_history_of_read` — and that door is what
+the reader reaches; the runner cannot enter it at all. `gunbc run` takes a `ProcessExit` or a `CliWireResponse` and
+nothing else, and the refusal for any other shape comes from `exit_status_for_class` in `src/v1/stage0/src/cli_run.rs`
+("function returned `X`, not `ProcessExit`"). That door returns DATA — its return type, and the two halves it carries,
+are exactly what `gunbc.roadmap.roadmap_page`, `roadmap_forecast`, `roadmap_runtime_plan`,
+`roadmap_acceptance_inbox` and the instruments read. The third fact, one node's standing, has no production reader
+today: `roadmap_event_standing_report` is its shape and nobody calls it, which is why the entry below takes standings
+from `roadmap_event_standing_report_over_read`, over a read it already holds. Narrowing a production authority to an
 exit shape to make it runnable would bend the reader to the runner, so `gunbc.roadmap.roadmap_event_cli` stands three
-entries beside them that decide nothing and only report, and these are what the book runs:
-`roadmap_event_log_retired_report_cli` opens a carrier read of its own and answers through
-`roadmap_retired_identities_of_read`; `roadmap_event_log_acceptance_report_cli` opens a carrier read of its own and
-answers through `roadmap_operator_acceptance_history_of_read`, so those two read the carrier once each and twice
-between them; `roadmap_event_log_read_back_cli` opens the root it is given through
-`roadmap_acceptance_migration_snapshot`, takes its history and retired set from that snapshot, and its standings from
-`roadmap_event_standing_report_over_read` on that same read:
+entries beside that door that decide nothing and only report, and these are what the book runs:
+`roadmap_event_log_retired_report_cli` opens a read of its own and answers through
+`roadmap_retired_identities_of_read`; `roadmap_event_log_acceptance_report_cli` opens a read of its own and answers
+through `roadmap_operator_acceptance_history_of_read`; `roadmap_event_log_read_back_cli` opens the root it is given
+through `roadmap_acceptance_migration_snapshot`, takes its history and retired set from that snapshot, and its
+standings from `roadmap_event_standing_report_over_read` on that same read:
 
 ```bash
 # THE REPORT IS REBUILT OR ABSENT. The standing count at the end of this fence reads $D/read-back.after.out, which
