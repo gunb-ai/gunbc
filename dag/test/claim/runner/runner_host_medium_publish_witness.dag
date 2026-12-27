@@ -61,7 +61,7 @@ test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> B
       let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: p, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr } , receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) }
       gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: a)
         && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_build_receipt")
-        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "digest=0123456789abcdef")
+        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), concat("\ndigest=", digest as String))
         && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), concat("served_link_target=", "/srv/bmc/gunbc-runner-host.iso"))
         && !contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_receipt=absent")
     }
