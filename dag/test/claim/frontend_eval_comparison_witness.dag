@@ -1,0 +1,68 @@
+module test.claim.frontend_eval_comparison_witness
+
+
+data fixture_source: String = "module m\n\nfn pick<T>(a: T) -> T {\n  id(\n    x: a,\n  )\n}\n\nfn pick_all(a: Int) -> Int {\n  a\n}\n"
+
+fn repair_key(answer: String) -> String {
+  gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: fixture_source, name: "pick", answer: answer))
+}
+
+test fn a_restored_declaration_passes_in_any_layout() -> Bool {
+  repair_key(answer: "```\nfn pick<T>(a: T) -> T { id(x: a)\n}\n```") == "passed"
+}
+
+test fn a_different_declaration_is_not_a_pass() -> Bool {
+  repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(y: a)\n}\n```") == "needs_compile"
+}
+
+test fn a_missing_or_repeated_declaration_is_no_answer() -> Bool {
+  repair_key(answer: "I could not find it.") == "no_answer"
+    && repair_key(answer: "fn pick<T>(a: T) -> T {\n  a\n}\nfn pick<T>(a: T) -> T {\n  a\n}") == "no_answer"
+}
+
+fn principle_keys(answer: fn(String) -> String) -> std.types.List<String> {
+  map(gunbc.frontend_eval.principle_task.principle_tasks, t =>
+    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_principle(task: t, answer: answer(gunbc.frontend_eval.principle_task.principle_choice_key(choice: t.answer)))))
+}
+
+test fn the_expected_choice_passes_and_prose_alone_does_not() -> Bool {
+  all(principle_keys(answer: k => join(["Reasoning.\n**ANSWER: ", k, "**\n"], "")), g => g == "passed")
+    && all(principle_keys(answer: k => concat("The answer is ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: _ => "ANSWER: E"), g => g == "no_answer")
+}
+
+test fn one_constant_choice_cannot_pass_the_principle_tasks() -> Bool {
+  all(["A", "B", "C", "D"], k => count(filter(principle_keys(answer: _ => concat("ANSWER: ", k)), g => g == "passed")) == 5)
+}
+
+test fn every_planted_error_lands_in_its_declaration_and_is_gradable() -> Bool {
+  all(gunbc.frontend_eval.task.frontend_eval_tasks, t => {
+    let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: t.subject_path)
+    match gunbc.frontend_eval.comparison.declaration_text(source: source.content, name: t.subject.decl_name as String) {
+      std.optional.Absent => false
+      std.optional.Present { value: original } =>
+        gunbc.frontend_eval.control.mutation_site_occurrences(haystack: original, needle: t.mutation.old) == 1
+          && gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: source.content, name: t.subject.decl_name as String, answer: original)) == "passed"
+          && gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: source.content, name: t.subject.decl_name as String, answer: replace(original, t.mutation.old, t.mutation.new))) != "passed"
+    }
+  })
+}
+
+fn served_as_asked(headers: String) -> Bool {
+  match gunbc.frontend_eval.comparison.answering_server(asked: gunbc.frontend_eval.comparison.FlashNext, dump: extdeps.http.header_dump.HeaderDumpRead { text: headers }) {
+    gunbc.frontend_eval.comparison.ServedByAskedModel { identity: _ } => true
+    gunbc.frontend_eval.comparison.ServedByAnother { detail: _ } => false
+  }
+}
+
+test fn an_answer_from_another_model_is_refused() -> Bool {
+  served_as_asked(headers: "HTTP/1.1 200 OK\r\nX-Gunbc-Model: Qwen3.8-Flash-Next\r\nX-Gunbc-Quantization: nvfp4\r\nX-Gunbc-Upstream: a\r\n\r\n")
+    && !served_as_asked(headers: "HTTP/1.1 200 OK\r\nX-Gunbc-Model: Qwen3.8-Flash-Next\r\nX-Gunbc-Quantization: iq3_s\r\nX-Gunbc-Upstream: a\r\n\r\n")
+    && !served_as_asked(headers: "HTTP/1.1 200 OK\r\nX-Gunbc-Model: qwen4-35b-a3b-compact\r\nX-Gunbc-Quantization: q4_lite\r\nX-Gunbc-Upstream: b\r\n\r\n")
+    && !served_as_asked(headers: "HTTP/1.1 200 OK\r\n\r\n")
+}
+
+test fn each_report_names_its_weights() -> Bool {
+  contains(gunbc.frontend_eval.comparison.comparison_report(model: gunbc.frontend_eval.comparison.Qwen4Compact, rows: []), "q4_lite weights")
+    && contains(gunbc.frontend_eval.comparison.comparison_report(model: gunbc.frontend_eval.comparison.FlashNext, rows: []), "nvfp4 weights")
+}

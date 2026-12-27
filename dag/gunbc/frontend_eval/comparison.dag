@@ -1,0 +1,236 @@
+module gunbc.frontend_eval.comparison
+
+
+type ComparedModel = FlashNext | Qwen4Compact
+
+fn compared_model_id(model: ComparedModel) -> String {
+  match model {
+    FlashNext => "Qwen3.8-Flash-Next"
+    Qwen4Compact => "qwen4-35b-a3b-compact"
+  }
+}
+
+fn compared_model_weights(model: ComparedModel) -> String {
+  match model {
+    FlashNext => "nvfp4"
+    Qwen4Compact => "q4_lite"
+  }
+}
+
+fn compared_model_configured_kv_cache(model: ComparedModel) -> String {
+  match model {
+    FlashNext => "fp8"
+    Qwen4Compact => "int8"
+  }
+}
+
+type ComparisonTask
+  = RepairTask { task: gunbc.frontend_eval.task.EvalTask }
+  | PrincipleTaskBare { task: gunbc.frontend_eval.principle_task.PrincipleTask }
+  | PrincipleTaskWithClaims { task: gunbc.frontend_eval.principle_task.PrincipleTask }
+  | PrincipleTaskWithDesign { task: gunbc.frontend_eval.principle_task.PrincipleTask }
+
+type ComparisonFamily = RepairFamily | PrincipleBareFamily | PrincipleClaimsFamily | PrincipleDesignFamily
+
+data comparison_families: std.types.List<ComparisonFamily> = [RepairFamily, PrincipleBareFamily, PrincipleClaimsFamily, PrincipleDesignFamily]
+
+fn family_key(family: ComparisonFamily) -> String {
+  match family {
+    RepairFamily => "repair"
+    PrincipleBareFamily => "principle_bare"
+    PrincipleClaimsFamily => "principle_with_claims"
+    PrincipleDesignFamily => "principle_with_design"
+  }
+}
+
+fn task_family(task: ComparisonTask) -> ComparisonFamily {
+  match task {
+    RepairTask { task: _ } => RepairFamily
+    PrincipleTaskBare { task: _ } => PrincipleBareFamily
+    PrincipleTaskWithClaims { task: _ } => PrincipleClaimsFamily
+    PrincipleTaskWithDesign { task: _ } => PrincipleDesignFamily
+  }
+}
+
+fn task_id(task: ComparisonTask) -> String {
+  match task {
+    RepairTask { task: t } => t.id as String
+    PrincipleTaskBare { task: t } => t.id as String
+    PrincipleTaskWithClaims { task: t } => t.id as String
+    PrincipleTaskWithDesign { task: t } => t.id as String
+  }
+}
+
+fn comparison_tasks() -> std.types.List<ComparisonTask> {
+  let repairs = map(gunbc.frontend_eval.task.frontend_eval_tasks, t => RepairTask { task: t })
+  let bare = map(gunbc.frontend_eval.principle_task.principle_tasks, t => PrincipleTaskBare { task: t })
+  let designed = map(gunbc.frontend_eval.principle_task.principle_tasks, t => PrincipleTaskWithDesign { task: t })
+  let claimed = map(gunbc.frontend_eval.principle_task.principle_tasks, t => PrincipleTaskWithClaims { task: t })
+  concat(repairs, concat(bare, concat(claimed, designed)))
+}
+
+type Grade
+  = Passed
+  | Failed { detail: String }
+  | NeedsCompile
+  | NoAnswer { detail: String }
+  | NotRun { detail: String }
+
+fn grade_key(grade: Grade) -> String {
+  match grade {
+    Passed => "passed"
+    Failed { detail: _ } => "failed"
+    NeedsCompile => "needs_compile"
+    NoAnswer { detail: _ } => "no_answer"
+    NotRun { detail: _ } => "not_run"
+  }
+}
+
+fn grade_detail(grade: Grade) -> String {
+  match grade {
+    Passed => ""
+    Failed { detail: d } => d
+    NeedsCompile => "the answer differs from the original declaration and has not been compiled"
+    NoAnswer { detail: d } => d
+    NotRun { detail: d } => d
+  }
+}
+
+fn text_after(source: String, marker: String) -> String? {
+  let parts = split(s: source, delimiter: marker)
+  if count(parts) == 2 { parts |> last } else { none }
+}
+
+fn declaration_from(source: String, head: String) -> String? {
+  match text_after(source: source, marker: concat("\n", head)) {
+    std.optional.Absent => none
+    std.optional.Present { value: rest } =>
+      match split(s: rest, delimiter: "\n}") |> first {
+        std.optional.Absent => none
+        std.optional.Present { value: body } => std.optional.Present { value: join([head, body, "\n}"], "") }
+      }
+  }
+}
+
+fn declaration_text(source: String, name: String) -> String? {
+  match declaration_from(source: source, head: join(["fn ", name, "("], "")) {
+    std.optional.Present { value: found } => std.optional.Present { value: found }
+    std.optional.Absent => declaration_from(source: source, head: join(["fn ", name, "<"], ""))
+  }
+}
+
+fn layout_free(text: String) -> String {
+  let packed = join(split(s: join(split(s: join(split(s: text, delimiter: " "), ""), delimiter: "\n"), ""), delimiter: "\t"), "")
+  join(split(s: join(split(s: packed, delimiter: ",}"), "}"), delimiter: ",)"), ")")
+}
+
+fn grade_repair(original: String, name: String, answer: String) -> Grade {
+  match declaration_text(source: original, name: name) {
+    std.optional.Absent => NotRun { detail: concat("the source carries no single declaration named ", name) }
+    std.optional.Present { value: expected } =>
+      match declaration_text(source: concat("\n", answer), name: name) {
+        std.optional.Absent => NoAnswer { detail: concat("the answer carries no single declaration named ", name) }
+        std.optional.Present { value: given } =>
+          if layout_free(text: given) == layout_free(text: expected) { Passed } else { NeedsCompile }
+      }
+  }
+}
+
+fn grade_principle(task: gunbc.frontend_eval.principle_task.PrincipleTask, answer: String) -> Grade {
+  let parts = split(s: answer, delimiter: "ANSWER:")
+  if count(parts) < 2 {
+    NoAnswer { detail: "the answer carries no ANSWER line" }
+  } else {
+    match parts |> last {
+      std.optional.Absent => NoAnswer { detail: "the answer carries no ANSWER line" }
+      std.optional.Present { value: tail } => {
+        let given = std.algebra.trim(s: join(split(s: tail, delimiter: "*"), ""))
+        let expected = gunbc.frontend_eval.principle_task.principle_choice_key(choice: task.answer)
+        if given == expected { Passed }
+        else if any(["A", "B", "C", "D"], k => k == given) { Failed { detail: join(["answered ", given, ", expected ", expected], "") } }
+        else { NoAnswer { detail: concat("the ANSWER line names no choice: ", given) } }
+      }
+    }
+  }
+}
+
+fn grade_answer(task: ComparisonTask, original: String, answer: String) -> Grade {
+  match task {
+    RepairTask { task: t } => grade_repair(original: original, name: t.subject.decl_name as String, answer: answer)
+    PrincipleTaskBare { task: t } => grade_principle(task: t, answer: answer)
+    PrincipleTaskWithClaims { task: t } => grade_principle(task: t, answer: answer)
+    PrincipleTaskWithDesign { task: t } => grade_principle(task: t, answer: answer)
+  }
+}
+
+type ComparisonRow {
+  task: ComparisonTask
+  grade: Grade
+  output_tokens: Int
+  answer: String
+  answered_by: String
+}
+
+type AnsweringServer
+  = ServedByAskedModel { identity: String }
+  | ServedByAnother { detail: String }
+
+fn header_or_unreported(dump: extdeps.http.header_dump.HttpHeaderDump, name: String) -> String {
+  match extdeps.http.header_dump.http_header_dump_field(dump: dump, name: name) {
+    std.optional.Present { value: v } => std.algebra.trim(s: v)
+    std.optional.Absent => "unreported"
+  }
+}
+
+fn answering_server(asked: ComparedModel, dump: extdeps.http.header_dump.HttpHeaderDump) -> AnsweringServer {
+  let served = header_or_unreported(dump: dump, name: "X-Gunbc-Model")
+  let weights = header_or_unreported(dump: dump, name: "X-Gunbc-Quantization")
+  if served == compared_model_id(model: asked) && weights == compared_model_weights(model: asked) {
+    ServedByAskedModel { identity: join([
+      header_or_unreported(dump: dump, name: "X-Gunbc-Upstream"),
+      " quantization=", weights,
+      " effort=", header_or_unreported(dump: dump, name: "X-Gunbc-Reasoning-Effort"),
+    ], "") }
+  } else {
+    ServedByAnother { detail: join(["asked for ", compared_model_id(model: asked), " with ", compared_model_weights(model: asked), " weights and the router reports ", served, " with ", weights], "") }
+  }
+}
+
+fn row_not_run(task: ComparisonTask, detail: String) -> ComparisonRow {
+  ComparisonRow { task: task, grade: NotRun { detail: detail }, output_tokens: 0, answer: "", answered_by: "" }
+}
+
+fn count_grade(rows: std.types.List<ComparisonRow>, key: String) -> Int {
+  count(filter(rows, r => grade_key(grade: r.grade) == key))
+}
+
+fn family_line(rows: std.types.List<ComparisonRow>, family: ComparisonFamily) -> String {
+  let own = filter(rows, r => family_key(family: task_family(task: r.task)) == family_key(family: family))
+  join([
+    "| ", family_key(family: family),
+    " | ", to_string(count_grade(rows: own, key: "passed")), "/", to_string(count(own)),
+    " | ", to_string(count_grade(rows: own, key: "failed")),
+    " | ", to_string(count_grade(rows: own, key: "needs_compile")),
+    " | ", to_string(count_grade(rows: own, key: "no_answer")),
+    " | ", to_string(count_grade(rows: own, key: "not_run")),
+    " | ", to_string(fold(own, init: 0, f: (acc, r) => acc + r.output_tokens)), " |",
+  ], "")
+}
+
+fn row_line(row: ComparisonRow) -> String {
+  join([
+    "- ", family_key(family: task_family(task: row.task)), " ", task_id(task: row.task), ": ", grade_key(grade: row.grade),
+    if grade_detail(grade: row.grade) == "" { "" } else { concat(" -- ", grade_detail(grade: row.grade)) },
+    if row.answered_by == "" { "" } else { join([" [", row.answered_by, "]"], "") },
+  ], "")
+}
+
+fn comparison_report(model: ComparedModel, rows: std.types.List<ComparisonRow>) -> String {
+  join(concat(
+    concat([join(["# ", compared_model_id(model: model), " (", compared_model_weights(model: model), " weights)"], ""), "", join(["Weights: ", compared_model_weights(model: model), ", the router's label for this model name and not read from the serving engine. KV cache: ", compared_model_configured_kv_cache(model: model), ", from the serving configuration and not reported by the router."], ""), "", "| tasks | passed | failed | needs compile | no answer | not run | output tokens |", "| --- | --- | --- | --- | --- | --- | --- |"], map(comparison_families, f => family_line(rows: rows, family: f))),
+    concat([""], map(rows, r => row_line(row: r)))), "\n")
+}
+
+fn answers_text(rows: std.types.List<ComparisonRow>) -> String {
+  join(map(rows, r => join(["## ", family_key(family: task_family(task: r.task)), " ", task_id(task: r.task), "\n\n", r.answer, "\n"], "")), "\n")
+}
