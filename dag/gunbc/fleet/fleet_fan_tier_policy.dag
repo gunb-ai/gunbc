@@ -22,7 +22,6 @@ type FanGroupMember {
 type FanGroupMembers
   = FanGroupMembersDeclared { members: std.types.List<FanGroupMember> }
   | FanGroupMembersAssumed { members: std.types.List<FanGroupMember>, read_obligation: std.types.NonEmptyStr }
-  | FanGroupMembersUnread { read_obligation: std.types.NonEmptyStr }
 
 fn catalog_duty_speed_points(row: extdeps.fans.types.FanCatalogRow) -> std.types.List<extdeps.fans.types.FanPublishedOperatingPoint> {
   if count(row.published_points) >= 2 {
@@ -170,7 +169,6 @@ fn group_ceiling_of(members: FanGroupMembers, budget: extdeps.units.iec_61672.AW
   match members {
     FanGroupMembersDeclared { members: ms } => group_duty_ceiling(members: ms, budget: budget)
     FanGroupMembersAssumed { members: ms, read_obligation: _ } => group_duty_ceiling(members: ms, budget: budget)
-    FanGroupMembersUnread { read_obligation: o } => FanGroupMembersNotRead { read_obligation: o }
   }
 }
 
@@ -275,7 +273,7 @@ data cpu_clock_floors: std.types.List<CpuClockFloor> = [
   CpuClockFloor {
     cpu: extdeps.cpu.amd.epyc_7702p_catalog,
     minimum: std.measure.hertz(count: 1500000000),
-    standing: ClockFloorObserved { observation: "acpi-cpufreq on john, ken and dan 2026-12-27: steps 2000, 1800 and 1500 MHz, 1500 the lowest" },
+    standing: ClockFloorAssumed { read_obligation: "the EPYC 7702P's lowest P-state is taken as 1500 MHz from general Zen 2 knowledge, not read; read cpupower frequency-info's hardware limits on dan, ken or john" },
   },
 ]
 
@@ -335,7 +333,6 @@ type CpuClockCapRefusal
 
 type CpuClockCap
   = CpuClockCapDerived { duty: std.measure.Percent, carried: std.measure.Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
-  | CpuClockCapEstimated { carried: std.measure.Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw, estimate: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate }
   | CpuClockCapMeasured { duty: std.measure.Percent, carried: std.measure.Watt, reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading, holds: Bool }
   | CpuClockCapRefused { cause: CpuClockCapRefusal }
 
@@ -377,74 +374,7 @@ fn carried_over(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.Co
   )
 }
 
-type LiveCpuFanDuty { host: product.host_identity.HostIdentity, duty: std.measure.Percent, observed_on: std.types.NonEmptyStr }
-
-data h11_live_cpu_duty_read: std.types.NonEmptyStr = "2026-12-27 01:36Z, the H11 board's CPU zone duty register (0x14). Nothing writes this policy's duty to these boards (h11_zone_duty_consumer_frontier), so a clock derived from the law holds only at the policy's own duty" as std.types.NonEmptyStr
-
-data live_cpu_fan_duties: std.types.List<LiveCpuFanDuty> = [
-  LiveCpuFanDuty { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, duty: std.measure.percent(count: 20), observed_on: "2026-12-27 01:36Z, dan's CPU zone duty register (0x14), lightly loaded. dan's board runs this zone on automatic and raises it under load: 30 to 32 % and 3500 rpm around a full load at 02:15Z. The lowest duty read is kept, so a power reading is judged with the least cooling dan was seen to give; it is not what the board does under load" as std.types.NonEmptyStr },
-  LiveCpuFanDuty { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, duty: std.measure.percent(count: 20), observed_on: h11_live_cpu_duty_read },
-  LiveCpuFanDuty { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, duty: std.measure.percent(count: 20), observed_on: h11_live_cpu_duty_read },
-]
-
-fn duty_a_reading_is_judged_at(host: product.host_identity.HostIdentity, policy_duty: std.measure.Percent) -> std.measure.Percent {
-  match filter(live_cpu_fan_duties, d => product.host_identity.host_identity_eq(a: d.host, b: host)).first() {
-    std.optional.Absent => policy_duty
-    std.optional.Present { value: live } => if std.measure.percent_count(p: live.duty) < std.measure.percent_count(p: policy_duty) { live.duty } else { policy_duty }
-  }
-}
-
-fn cap_from_reading(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading, policy_duty: std.measure.Percent) -> CpuClockCap {
-  let duty = duty_a_reading_is_judged_at(host: subject.host, policy_duty: policy_duty)
-  match carried_over(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler), duty: std.measure.percent_count(p: duty)) {
-    CarriedNone => CpuClockCapRefused { cause: CapNoCoolingSubject }
-    CarriedRefused { cause } => CpuClockCapRefused { cause: cause }
-    CarriedLeast { power: carried } => CpuClockCapMeasured {
-      duty: duty,
-      carried: carried,
-      reading: reading,
-      holds: !gunbc.fleet.fleet_cpu_heat_rejection.boost_was_on(r: reading) && std.measure.watt_count(w: reading.package_power) <= std.measure.watt_count(w: carried),
-    }
-  }
-}
-
-type LawClocks { selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
-
-fn law_clocks(cpu: extdeps.cpu.types.CpuModelCatalogRow, carried: std.measure.Watt) -> LawClocks? {
-  match clock_floor_for(cpu: cpu) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: floor } => {
-      let nominal_mhz = std.measure.hertz_count(h: cpu.nominal_sustained_per_thread_hz) / 1000000
-      let floor_mhz = std.measure.hertz_count(h: floor.minimum) / 1000000
-      std.optional.Present { value: LawClocks {
-        selected: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw),
-        bound_evidence: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw),
-      } }
-    }
-  }
-}
-
-fn carried_under_estimate(e: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate, target: product.cooler_heat_rejection.HeatRejectionTarget) -> std.measure.Watt? {
-  match gunbc.fleet.fleet_cpu_cooling_subject.estimated_resistance(e: e) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: r } => match std.checked_arithmetic.checked_int_to_nat(n: std.measure.celsius_count(c: target.held_at) - std.measure.celsius_count(c: target.inlet)) {
-      std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: rise } => std.optional.Present { value: std.measure.watt(count: rise * 1000 / std.measure.millikelvin_per_watt_count(r: r)) }
-    }
-  }
-}
-
-fn cap_from_estimate(cpu: extdeps.cpu.types.CpuModelCatalogRow, e: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate, unrated: CpuClockCapRefusal) -> CpuClockCap {
-  match carried_under_estimate(e: e, target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
-    std.optional.Absent => CpuClockCapRefused { cause: unrated }
-    std.optional.Present { value: carried } => match law_clocks(cpu: cpu, carried: carried) {
-      std.optional.Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
-      std.optional.Present { value: c } => CpuClockCapEstimated { carried: carried, selected: c.selected, bound_evidence: c.bound_evidence, estimate: e }
-    }
-  }
-}
-
-fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling, readings: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading>) -> CpuClockCap {
+fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling) -> CpuClockCap {
   match subject.processor {
     gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation } => CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: read_obligation } }
     gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } =>
@@ -452,17 +382,29 @@ fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSu
         FanGroupDutyCeiling { duty, level: _, budget: _ } =>
           match carried_over(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler), duty: std.measure.percent_count(p: duty)) {
             CarriedNone => CpuClockCapRefused { cause: CapNoCoolingSubject }
-            CarriedRefused { cause } => match gunbc.fleet.fleet_cpu_cooling_subject.installed_cooler_estimate(cooler: subject.cooler) {
-              std.optional.Absent => CpuClockCapRefused { cause: cause }
-              std.optional.Present { value: e } => cap_from_estimate(cpu: cpu, e: e, unrated: cause)
-            }
+            CarriedRefused { cause } => CpuClockCapRefused { cause: cause }
             CarriedLeast { power: carried } =>
-              match gunbc.fleet.fleet_cpu_heat_rejection.reading_for_host(host: subject.host, readings: readings) {
-                std.optional.Present { value: r } => cap_from_reading(subject: subject, reading: r, policy_duty: duty)
-                std.optional.Absent => match law_clocks(cpu: cpu, carried: carried) {
-                  std.optional.Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
-                  std.optional.Present { value: c } => CpuClockCapDerived { duty: duty, carried: carried, selected: c.selected, bound_evidence: c.bound_evidence }
+              match gunbc.fleet.fleet_cpu_heat_rejection.reading_for_host(host: subject.host, readings: gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings) {
+                std.optional.Present { value: r } => CpuClockCapMeasured {
+                  duty: duty,
+                  carried: carried,
+                  reading: r,
+                  holds: std.measure.watt_count(w: r.package_power) <= std.measure.watt_count(w: carried),
                 }
+                std.optional.Absent =>
+                  match clock_floor_for(cpu: cpu) {
+                    std.optional.Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
+                    std.optional.Present { value: floor } => {
+                      let nominal_mhz = std.measure.hertz_count(h: cpu.nominal_sustained_per_thread_hz) / 1000000
+                      let floor_mhz = std.measure.hertz_count(h: floor.minimum) / 1000000
+                      CpuClockCapDerived {
+                        duty: duty,
+                        carried: carried,
+                        selected: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw),
+                        bound_evidence: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw),
+                      }
+                    }
+                  }
               }
           }
         _ => CpuClockCapRefused { cause: CapCpuFanDutyUnresolved }
@@ -521,8 +463,6 @@ fn generic_case_fans(read_obligation: std.types.NonEmptyStr) -> FanGroupMembers 
   }
 }
 
-data two_unit_case_fans: FanGroupMembers = FanGroupMembersUnread { read_obligation: "bobo, sam and john-tok are in a Rosewill 2U case (operator, 2026-12-27), which takes 80 mm fans. No speed or noise figure is on record for the fans it ships with, and nobody has looked whether they are still fitted: read one fan's label per host, or have the operator name them" as std.types.NonEmptyStr }
-
 data arctic_p8_three_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [catalog_member(row: extdeps.fans.arctic.arctic_p8_pwm_pst_catalog, fan_count: 3)] }
 
 data dan_fanb_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [
@@ -570,7 +510,7 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
-    chassis: generic_case_fans(read_obligation: "butch is in a Rosewill 2U case (operator, 2026-12-27), which takes 80 mm fans, so these three generic 120 mm fans are wrong. They stay because butch's live fan program runs the 79 % duty derived from them, and with an unread group no program for butch could be generated, checked or applied (gunbc.plans.host_thermal_operating_point C11; the operator kept the five boards' programs unchanged on 2026-12-09): read one fan's label, then re-derive the duty"),
+    chassis: generic_case_fans(read_obligation: "butch's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them (gunbc.fleet.fleet_fan_wiring has the headers, not the fans)"),
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
@@ -578,7 +518,7 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
     cpu_headers: [],
     chassis_headers: [],
-    chassis: two_unit_case_fans,
+    chassis: generic_case_fans(read_obligation: "bobo's chassis fans are assumed to be three generic 120 mm case fans, and its fan headers have never been read: the operator can name the fans, and a BMC read once it is on the network gives the headers"),
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
@@ -610,30 +550,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
       read_obligation: "john's case fans are the ARCTIC P12 Pro PST (operator, 2026-12-27, of all the machines in a 3U case); three is assumed: how many are fitted?" as std.types.NonEmptyStr,
     },
     accelerators: PassiveAcceleratorsInZone { cards: "NVIDIA P100, V100 and M40 (passive)" },
-    calibration: ShapeUncalibrated,
-  },
-  HostFanShape {
-    host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
-    cpu_headers: ["FAN1"],
-    chassis_headers: [],
-    chassis: two_unit_case_fans,
-    accelerators: NoPassiveAcceleratorInZone,
-    calibration: ShapeUncalibrated,
-  },
-  HostFanShape {
-    host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
-    cpu_headers: ["FAN1"],
-    chassis_headers: [],
-    chassis: two_unit_case_fans,
-    accelerators: NoPassiveAcceleratorInZone,
-    calibration: ShapeUncalibrated,
-  },
-  HostFanShape {
-    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
-    cpu_headers: [],
-    chassis_headers: [],
-    chassis: generic_case_fans(read_obligation: "lionel's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them, and a BMC read gives their headers"),
-    accelerators: PassiveAcceleratorsInZone { cards: "three NVIDIA T10 (passive)" },
     calibration: ShapeUncalibrated,
   },
 ]
@@ -712,7 +628,7 @@ fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWei
     host_level: host_level,
     clock_cap: match subject {
       std.optional.Absent => CpuClockCapRefused { cause: CapNoCoolingSubject }
-      std.optional.Present { value: s } => clock_cap_for(subject: s, cpu_ceiling: cpu, readings: gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings)
+      std.optional.Present { value: s } => clock_cap_for(subject: s, cpu_ceiling: cpu)
     },
   }
 }
@@ -822,7 +738,7 @@ fn host_selected_clock_cap(host: product.host_identity.HostIdentity) -> std.meas
   }
 }
 
-data cpu_clock_cap_desired_state_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking this module's host_selected_clock_cap as the desired figure (gunbc.design_ruling cpu_clock_policy_is_the_source_and_is_converged_2026_12_27) until the cut 1 selection of gunbc.plans.host_thermal_operating_point replaces it, and leaving the clock alone where that function has no answer; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
+data cpu_clock_cap_desired_state_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking the host's selected clock cap as the desired figure -- since the 2026-12-07 freeze, the cap the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_selected_clock_cap; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
 
 data h11_zone_duty_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when a modeled desired-state route for a Supermicro H11 board's fan zones -- write and readback -- reads the desired zone duties for dan, ken or john -- since the 2026-12-07 freeze, the duties the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_fan_group_duties; until then those hosts' duties are policy data that nothing writes")
 

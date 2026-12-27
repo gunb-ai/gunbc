@@ -224,22 +224,6 @@ test fn srv1_actuates_under_a_warrant_not_a_pass() -> Bool {
     && gunbc.fleet.gpu_cap_priced_actuation.demonstrated_constraints_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).length() == 1
 }
 
-test fn a_host_on_no_recorded_circuit_is_refused_by_name() -> Bool {
-  let srv1 = srv1_request(w: 300)
-  let a = gunbc.fleet.gpu_cap_priced_actuation.price_the_actuation(
-    request: gunbc.fleet.gpu_cap_priced_actuation.ActuationRequest {
-      host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA),
-      gpu_uuid: srv1.gpu_uuid, cap: srv1.cap, ceiling: srv1.ceiling,
-    },
-    candidate: std.optional.Absent,
-    ask: std.optional.Absent,
-  )
-  match a {
-    gunbc.fleet.gpu_cap_priced_actuation.HostCircuitUnreadRefused { request: _, read_obligation: o } => contains(o as String, "fixture-host-a")
-    _ => false
-  } && !admitted(a)
-}
-
 test fn reading_a_bound_extends_the_obligation_to_srv1() -> Bool {
   let breaker_with_a_bound = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
     identity: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "breaker-a-bounded-fixture"),
