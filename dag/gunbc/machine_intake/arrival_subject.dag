@@ -112,18 +112,27 @@ fn arrival_secured_controller_evidence_host_binds_serial(admission: gunbc.fleet.
   any(admission.bound, b => (b.machine as String) == (host as String) && gunbc.machine_intake.subject.unit_key_equal(a: b.unit, b: unit))
 }
 
-fn arrival_secured_controller_evidence_other_holder(admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, host: product.host_identity.HostIdentity, unit: gunbc.machine_intake.subject.UnitKey) -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitBinding? {
-  std.list.first_where(admission.bound, b => (b.machine as String) != (host as String) && gunbc.machine_intake.subject.unit_key_equal(a: b.unit, b: unit))
-}
-
-fn arrival_secured_controller_evidence_host_held_by_another(admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fleet.fleet_machine_unit_binding.MachineUnitStanding> {
+fn arrival_secured_controller_evidence_serial_claimant_standing(admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, host: product.host_identity.HostIdentity, unit: gunbc.machine_intake.subject.UnitKey) -> std.optional.Optional<gunbc.fleet.fleet_machine_unit_binding.MachineUnitStanding> {
   std.list.first_where(admission.standings, s => match s {
-    gunbc.fleet.fleet_machine_unit_binding.MachineUnitUnitHeldByAnother { machine: machine, holder: _, unit: _ } => (machine as String) == (host as String)
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitUnitHeldByAnother { machine: machine, holder: holder, unit: held_unit } =>
+      (machine as String) == (host as String)
+        || ((holder as String) == (host as String) && gunbc.machine_intake.subject.unit_key_equal(a: held_unit, b: unit))
     gunbc.fleet.fleet_machine_unit_binding.MachineUnitBound { machine: _, unit: _ } => false
     gunbc.fleet.fleet_machine_unit_binding.MachineUnitRefused { machine: _, cause: _ } => false
     gunbc.fleet.fleet_machine_unit_binding.MachineEvidenceRepeated { machine: _ } => false
     gunbc.fleet.fleet_machine_unit_binding.MachineUnitCaptureRefused { machine: _, standing: _ } => false
   })
+}
+
+fn arrival_secured_controller_evidence_other_claimant(standing: gunbc.fleet.fleet_machine_unit_binding.MachineUnitStanding, host: product.host_identity.HostIdentity) -> product.host_identity.HostIdentity {
+  match standing {
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitUnitHeldByAnother { machine: machine, holder: holder, unit: _ } =>
+      if (machine as String) == (host as String) { holder } else { machine }
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitBound { machine: machine, unit: _ } => machine
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitRefused { machine: machine, cause: _ } => machine
+    gunbc.fleet.fleet_machine_unit_binding.MachineEvidenceRepeated { machine: machine } => machine
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitCaptureRefused { machine: machine, standing: _ } => machine
+  }
 }
 
 fn arrival_secured_controller_evidence_bound_lookup(evidence: ArrivalSecuredControllerEvidence, host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, unit: gunbc.machine_intake.subject.UnitKey) -> ArrivalSecuredControllerEvidenceLookup {
@@ -133,20 +142,16 @@ fn arrival_secured_controller_evidence_bound_lookup(evidence: ArrivalSecuredCont
       if !arrival_secured_controller_evidence_host_binds_serial(admission: admission, host: host, unit: unit) {
         ArrivalSecuredControllerEvidenceSerialDiffers { host: host, standing: unit, bound: bound_for_host.unit }
       } else {
-        match arrival_secured_controller_evidence_other_holder(admission: admission, host: host, unit: unit) {
-          std.optional.Absent => ArrivalSecuredControllerEvidenceFound { evidence: evidence }
-          std.optional.Present { value: other } => ArrivalSecuredControllerEvidenceSerialHeldByAnother { host: host, holder: other.machine, unit: unit }
-        }
+        ArrivalSecuredControllerEvidenceFound { evidence: evidence }
       }
   }
 }
 
 fn arrival_secured_controller_evidence_standings_admit(evidence: ArrivalSecuredControllerEvidence, host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission) -> ArrivalSecuredControllerEvidenceLookup {
   let unit = evidence.secure.subject.subject.unit_key
-  match arrival_secured_controller_evidence_host_held_by_another(admission: admission, host: host) {
-    std.optional.Present { value: gunbc.fleet.fleet_machine_unit_binding.MachineUnitUnitHeldByAnother { machine: _, holder: holder, unit: held_unit } } =>
-      ArrivalSecuredControllerEvidenceSerialHeldByAnother { host: host, holder: holder, unit: held_unit }
-    std.optional.Present { value: _ } => arrival_secured_controller_evidence_bound_lookup(evidence: evidence, host: host, admission: admission, unit: unit)
+  match arrival_secured_controller_evidence_serial_claimant_standing(admission: admission, host: host, unit: unit) {
+    std.optional.Present { value: standing } =>
+      ArrivalSecuredControllerEvidenceSerialHeldByAnother { host: host, holder: arrival_secured_controller_evidence_other_claimant(standing: standing, host: host), unit: unit }
     std.optional.Absent => arrival_secured_controller_evidence_bound_lookup(evidence: evidence, host: host, admission: admission, unit: unit)
   }
 }
