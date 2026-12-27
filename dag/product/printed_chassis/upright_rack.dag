@@ -55,8 +55,12 @@ fn shoe(z:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
 data supply_depth:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.depth)
 data supply_height:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.width)
 data supply_width:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.height)
+fn supply_center_z() -> Int {rear+supply_depth/2+20000}
+fn harness_x(b:Bay) -> Int {b.power_x+3*pitch/2}
+fn guide_x(b:Bay,k:Int,offset:Int) -> Int {harness_x(b:b)+if k==4 {offset} else {0}}
+fn guide_z(b:Bay,k:Int) -> Int {b.channel_z-k*pitch}
 fn power(x:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
- let z=rear+supply_depth/2+20000
+ let z=supply_center_z()
  let d=supply_depth+10000
  let slots=[-60000,60000]
  let feet=flat_map([-45000,45000],s=>[pin(x:0,z:s),pin(x:3*pitch,z:s)])
@@ -119,8 +123,8 @@ fn foundation(b:Bay) -> std.types.List<product.printed_chassis.assembly_geometry
  let rails=map(b.shoes,z=>shoe(z:z))
  concat(base,concat(rails,flat_map(xs,i=>duct(i:i,z:b.channel_z))))
 }
-fn prototype(b:Bay) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
- let guides=map([2,4],k=>guide(x:b.power_x+3*pitch/2,z:b.channel_z-k*pitch))
+fn prototype(b:Bay,offset:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let guides=map([2,4],k=>guide(x:guide_x(b:b,k:k,offset:offset),z:guide_z(b:b,k:k)))
  let cooling=[fan(x:rail_x+3*pitch,z:pitch/2)]
  concat(foundation(b:b),concat(power(x:b.power_x),concat(guides,cooling)))
 }
@@ -146,9 +150,10 @@ fn compute(layout:product.printed_chassis.cassette_layout.CassetteLayout) -> std
  x:rail_x,y:0,z:rear+depth/2,ex:0,ey:0,ez:60000,plane:product.printed_chassis.assembly_geometry.LayOnYZ,notes:"PCIe up. Lower edge section only. Check handle, posts, seam tabs, rear attachments and installed hardware separately.")
  [ref,stop(z:rear-pitch/2,face:pitch/2-play),stop(z:front,face:end+play-front)]
 }
-fn review() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
- concat(prototype(b:altra()),compute(layout:product.printed_chassis.cassette.printed_configuration_layout))
+fn adjusted_review(offset:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ concat(prototype(b:altra(),offset:offset),compute(layout:product.printed_chassis.cassette.printed_configuration_layout))
 }
+fn review() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {adjusted_review(offset:0)}
 fn render(items:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> gunbc.cli_wire.CliWireResponse {
  let parts=extdeps.languages.json.emit.json_array(elements:map(items,p=>product.printed_chassis.printable_assembly.part_json(p:p)))
  gunbc.cli_wire.CliWirePrintable {bytes:extdeps.languages.json.emit.serialize_json(v:parts),exit:std.process.ExitSuccess}
