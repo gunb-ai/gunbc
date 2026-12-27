@@ -1348,6 +1348,13 @@ data cpu_clock_policy_is_the_source_and_is_converged_2026_12_27: DesignRuling = 
   provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, typos included: \"i think we have a policy calculating cpu clocks btw? so i'd use that and make sure its actually applied/converged - ok, understood on the t10\". RULED, in those words: the existing policy that calculates CPU clocks is the one to use, and it must really be applied and converged. INTERPRETATION, NOT OPERATOR WORDS: the policy is gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap, so a convergence leg takes its answer as the desired clock today instead of waiting for the selection of gunbc.plans.host_thermal_operating_point; this changes what the 2026-12-07 freeze text said about that one function and nothing else in that module. The figure stays derived, never copied into the leg. Where the policy gives no answer the leg leaves the host's clock as it is and reports the refusal; it neither picks a default nor lifts a ceiling. gunbc.fleet.cpu_freq_cap_boot_state stays a record of what was read. RELAYED ACT, NOT OPERATOR WORDS: the coordinating session then capped john, ken and dan by hand at 1.5 GHz, the figure the policy gave while their cooler was recorded as either of two models. WHAT THIS DOES NOT DECIDE: a fan duty, the cooler and clock-law figures the policy rests on, or a clock for srv1, srv2 and lionel, where the policy has no answer. The last clause of the quote is about T10 card clocks, not CPU clocks.",
 }
 
+data an_unrated_cooler_may_carry_a_labelled_estimate_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "an_unrated_cooler_may_carry_a_labelled_estimate_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_cpu_cooling_subject", decl_name: "nh_d9_amp_4926_resistance_estimate"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, typos included: \"i can get you whatever info you need - let me know, and for noctua, we can probably estimate as long asi ts clearly labeled an estimate\". RULED, in those words: the Noctua cooler on srv1 and srv2, which has no published rating, may be estimated if the estimate is clearly labelled as one. INTERPRETATION, NOT OPERATOR WORDS: the estimate has its own arm in the cooler and clock types, and gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap gives no clock from it, so nothing that applies clocks can act on it; srv1 and srv2 keep the clock they hold until the operator decides otherwise.",
+}
+
 data fleet_operating_envelope_intent_2026_12_07: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "fleet_operating_envelope_intent_2026_12_07"),
   decided: "2026-12-07",
@@ -1947,6 +1954,7 @@ fn design_rulings() -> List<DesignRuling> {
     dag_invocation_is_one_conformance_pattern,
     operator_applied_fan_tier_clock_caps_2026_12_07,
     cpu_clock_policy_is_the_source_and_is_converged_2026_12_27,
+    an_unrated_cooler_may_carry_a_labelled_estimate_2026_12_27,
     fleet_operating_envelope_intent_2026_12_07,
     fan_control_loss_leaves_a_known_safe_state_2026_12_07,
     thermal_allowance_draw_is_rare_and_an_error_2026_12_07,
