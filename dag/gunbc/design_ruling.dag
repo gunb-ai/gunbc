@@ -1488,6 +1488,27 @@ data breaker_circuit_members_and_john_power_facts_2026_11_28: DesignRuling = Des
   provenance: "Operator, 2026-11-28, three statements relayed verbatim to the session authoring gunb-ai/gunbc#17203 by its manager session, in answer to the question of john's (host-ba61f9) supply, non-GPU draw and circuit. FIRST, verbatim: \"1000w psu, the non gpu draw - i would estimate it at 200w max for now, the circuit is 1800w 15a circuit, with srv1 and srv2 on it\". SECOND, on whether ken is on that circuit, verbatim: \"yes ken is on it, and butch i think (butch with no a2's in it, ken with three t10)\". THIRD, verbatim: \"yeah i would keep things as they are from now - i will take butch off now.\" RULED, in those words: john's supply is 1000 W; john's non-GPU draw is at most 200 W, an estimate for now; the circuit is 1800 W, 15 A, and carries srv1, srv2, john and ken; butch, which the second statement placed on it with a hedge, is taken off it by the operator on 2026-11-28. INTERPRETATION, NOT OPERATOR WORDS, each a choice the operator may overturn: (1) the 1000 W is the supply's RATED DC OUTPUT, the figure a supply is conventionally sold by; its model and 80 PLUS level were not given, so its efficiency floor stays unread; (2) the 200 W is a DECLARED POLICY BUDGET for john's non-GPU draw (gunbc.design_argument::fail_closed admits an explicit policy budget), not a measurement, and it is taken as DC at the supply's output -- the conservative reading, since the same figure as AC would leave more DC for the cards; (3) the 1800 W is an operator-stated SITE FACT and is carried in watts as the operator gave it -- the model performs no volts-times-amps fold and assumes no power factor (gunbc.fleet.fleet_power_circuit's rule), and the 15 A is recorded here only; (4) this is the circuit the corpus called breaker_srv1_ken since 2026-11-24 -- that row named srv1 and ken, which these statements keep and extend, so the identity is kept rather than renamed; (5) butch is NOT a member: the hedge of the second statement is superseded by the third, which removes it. WHAT THIS DOES NOT STATE: srv1's, srv2's or ken's non-GPU ceilings; srv2's or ken's supply; any supply's efficiency floor; and whether the circuit's breaker is listed for 100-percent continuous operation -- the continuous fraction stays extdeps.standards.nfpa_70's transcribed 80 percent until cited or ruled.",
 }
 
+data power_settings_fit_the_circuit_goal_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "power_settings_fit_the_circuit_goal_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.circuit_power_plan", decl_name: "plan_circuit_with"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, in order, typos included: (1) \"yeah i think our power settings need to account for all of that in their calculations - like limiting core clock speed on cpu/gpu - let me know what you see\" (2) \"yeah lets do the power stuff now - do we have any policy? basically my goal is to get ideal performance at 80% of the circuit cap\". RULED, in those words: power settings are calculated with the circuit in view, core clocks on CPU and GPU are among the settings, and the goal is the best performance at 80 % of what the circuit may carry. INTERPRETATION, NOT OPERATOR WORDS: \"all of that\" was the shared circuit, the supplies and every machine on the breaker, which the session had just laid out. The 80 % is of the breaker rating and is a hard limit on what the machines draw at the wall; the supply is a second hard limit. Card work and CPU work are not traded against each other, because no ruling prices one in the other: cards run first and CPU work is admitted against the watts left. This starts the policy that operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28 was waiting for. WHAT THIS DOES NOT DECIDE: no live card limit moves until the operator approves the printed table; fleet_gpu_cap_default_sixty_percent_2026_11_27 still prices each card on its own; the CPU clock still comes from cpu_clock_policy_is_the_source_and_is_converged_2026_12_27.",
+}
+
+data breaker_loads_and_supplies_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "breaker_loads_and_supplies_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_operating_facts", decl_name: "lowest_supply_bought"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering what else is on the two 20 A breakers, what tripped on 2026-12-23, and which supply each machine has. OPERATOR WORDS, VERBATIM, typos included: \"1. nothing, i would assume nothing for now 2. it was the surge protector, not the breaker - 3. regarding PSUs, it would be pretty hard to get all of them\" and \"some cases are constrained, i would focus on those first - i.e. sfx psu\". RULED, in those words: assume no other load on the breakers for now; the 2026-12-23 outage was the surge protector and not the breaker; work on the machines whose supply constrains them first. The operator also pasted purchases, by product name: FSP FlexGURU Pro 500 W, two Corsair SF1000 (2024), Lian Li SP750 V2 750 W, Rosewill VMG 850 W, two Rosewill VMG 1000 W, ASRock PG-1600G. INTERPRETATION, NOT OPERATOR WORDS: \"nothing\" is an assumption and not a reading. The smallest supply bought is 500 W, so srv3, srv4, butch, bobo, sam and john-tok, whose estimated draw is well under that, are checked against 500 W until their labels are read; ken and dan are not, because they may exceed it, and ken_and_dan_supplies_2026_12_27 names theirs. WHAT THIS DOES NOT STATE: which machine holds which supply, beyond srv1, srv2 and lionel.",
+}
+
+data ken_and_dan_supplies_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "ken_and_dan_supplies_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_constraints", decl_name: "host_power_constraint_rows"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering which supply ken has and whether dan has a Corsair SF1000. OPERATOR WORDS, VERBATIM: \"ken is in the case that requires the lian li - 2. yes it does\". STATED, in those words: ken holds the Lian Li and dan the Corsair SF1000. INTERPRETATION, NOT OPERATOR WORDS: one Lian Li supply was bought, the SP750 V2 750 W, and the SF1000 bought is the 2024 model, so those are the products. Ken's is identified by its case; no label was read on either.",
+}
+
 data breaker_b_members_2026_12_27: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "breaker_b_members_2026_12_27"),
   decided: "2026-12-27",
@@ -1907,6 +1928,9 @@ fn design_rulings() -> List<DesignRuling> {
     centering_is_a_periodic_check_not_a_planning_input,
     fleet_gpu_cap_default_sixty_percent_2026_11_27,
     breaker_circuit_members_and_john_power_facts_2026_11_28,
+    power_settings_fit_the_circuit_goal_2026_12_27,
+    breaker_loads_and_supplies_2026_12_27,
+    ken_and_dan_supplies_2026_12_27,
     breaker_b_members_2026_12_27,
     breaker_a_members_and_rating_2026_12_27,
     dan_breaker_at_remote_location_1_2026_12_27,
