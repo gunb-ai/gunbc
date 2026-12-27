@@ -1805,11 +1805,6 @@ fn roadmap_history_unordered_reason(envs: std.types.List<RoadmapEventEnvelope>) 
   }
 }
 
-fn roadmap_acceptance_receipt_is_the_same(a: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, b: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
-  a.identity == b.identity
-    && std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: a.criteria_digest)) == std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: b.criteria_digest))
-}
-
 fn roadmap_event_causal_chain(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope>? {
   let tips = roadmap_event_tips(envs: envs)
   if count(tips) == 0 {
@@ -1934,7 +1929,7 @@ fn roadmap_retired_identities_step(
 
 fn roadmap_revocation_names_live_acceptance(envs: std.types.List<RoadmapEventEnvelope>, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
   match roadmap_node_standing(envs: envs) {
-    NodeAccepted { by: _, receipt: live } => roadmap_acceptance_receipt_is_the_same(a: live, b: receipt)
+    NodeAccepted { by: _, receipt: live } => gunbc.roadmap.roadmap_model.acceptance_receipt_eq(a: live, b: receipt)
     NodeRetired { by: _, reason: _ } => false
     NodeOpen => false
     NodeClaimed { by: _, since: _ } => false

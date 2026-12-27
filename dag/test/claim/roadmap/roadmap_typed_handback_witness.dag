@@ -170,7 +170,7 @@ test fn a_typed_handback_line_round_trips_through_the_one_reader() -> Bool {
   e1 && e2
 }
 
-test fn the_free_text_entrances_still_take_their_own_form_of_handback() -> Bool {
+test fn the_reader_takes_each_form_of_handback_and_no_other() -> Bool {
   let legacy = match gunbc.roadmap.roadmap_event_log.roadmap_handback_decode(handback: test.claim.roadmap.roadmap_typed_handback_witness.handback_json(variant: "handback_delivered"), variant: "handback_delivered") {
     std.optional.Present { value: h } => (
         match h {
@@ -206,4 +206,128 @@ test fn the_free_text_entrances_still_take_their_own_form_of_handback() -> Bool 
     std.optional.Present { value: _ } => false
   }
   legacy && typed && unknown && missing_head && missing_url
+}
+
+data other_pr_url: std.types.NonEmptyStr = "https://github.com/gunb-ai/gunbc/pull/14190"
+data other_head_sha: std.types.NonEmptyStr = "8f7e6d5c4b3a29180716f5e4d3c2b1a09f8e7d6c"
+
+fn typed_handback() -> gunbc.roadmap.roadmap_status.HandbackEvidence {
+  gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head }
+}
+
+fn evidence_of(pr_url: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
+  gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: pr_url, head_sha: head_sha }
+}
+
+fn receipt_accepted_on(day: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  let r = test.claim.roadmap.roadmap_typed_handback_witness.handback_receipt(h: test.claim.roadmap.roadmap_typed_handback_witness.typed_handback())
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: r.identity, criteria_digest: r.criteria_digest, red_control: r.red_control, handback: r.handback,
+    accepted_by: r.accepted_by, accepted_on: day,
+  }
+}
+
+fn history_author() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: "operator@example.invalid" as std.types.NonEmptyStr, authentication_unestablished: true }
+}
+
+fn acceptance_envelope(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: receipt.identity, author: test.claim.roadmap.roadmap_typed_handback_witness.history_author(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: receipt, evidence: test.claim.roadmap.roadmap_typed_handback_witness.evidence_of(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head) },
+    recorded_at: "2026-12-27T00:00:00Z",
+  })
+}
+
+fn revocation_event(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: receipt.identity, author: test.claim.roadmap.roadmap_typed_handback_witness.history_author(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent {
+      receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
+      revoked_by: "operator" as std.types.NonEmptyStr, revoked_on: "2026-12-27" as std.types.NonEmptyStr,
+      reason: "the work the acceptance named was undone" as std.types.NonEmptyStr,
+    },
+    recorded_at: "2026-12-27T01:00:00Z",
+  }
+}
+
+fn revocation_history_events(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
+  [
+    gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt() },
+    gunbc.roadmap.roadmap_model.AcceptanceRevoked {
+      exact_prior_receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
+      reason: "the work the acceptance named was undone" as std.types.NonEmptyStr,
+      revoked_by: "operator" as std.types.NonEmptyStr, revoked_on: "2026-12-27" as std.types.NonEmptyStr,
+    },
+  ]
+}
+
+fn live_acceptance_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  test.claim.roadmap.roadmap_typed_handback_witness.handback_receipt(h: test.claim.roadmap.roadmap_typed_handback_witness.typed_handback())
+}
+
+fn acceptance_line_replays(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
+  match gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_fold(events: [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: receipt }]) {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFolded { replay: replay } =>
+      count(replay.replayed.live) == 1 && count(replay.replayed.revoked) == 0
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFoldRefused { event: _, state: _ } => false
+  }
+}
+
+fn earned_evidence(pr_url: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
+  gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
+    pr_url: pr_url, merged_at: test.claim.roadmap.roadmap_typed_handback_witness.handback_merged_at, head_sha: head_sha,
+  }
+}
+
+fn law_admits(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence) -> Bool {
+  match gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(receipt: receipt, evidence: evidence) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn the_law_admits_a_typed_handback_and_evidence_that_name_one_pull_request() -> Bool {
+  test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt(), evidence: test.claim.roadmap.roadmap_typed_handback_witness.evidence_of(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head))
+}
+
+test fn the_law_refuses_evidence_that_names_another_pull_request_or_head() -> Bool {
+  let other_pr = !test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt(), evidence: test.claim.roadmap.roadmap_typed_handback_witness.evidence_of(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.other_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head))
+  let other_head = !test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt(), evidence: test.claim.roadmap.roadmap_typed_handback_witness.evidence_of(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.other_head_sha))
+  other_pr && other_head
+}
+
+test fn the_law_refuses_a_typed_handback_whose_evidence_is_not_a_head() -> Bool {
+  let earned = test.claim.roadmap.roadmap_typed_handback_witness.earned_evidence(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head)
+  let earned_other_head = test.claim.roadmap.roadmap_typed_handback_witness.earned_evidence(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.other_head_sha)
+  !test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt(), evidence: earned)
+    && !test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt(), evidence: earned_other_head)
+}
+
+test fn a_revocation_that_repeats_the_live_acceptance_is_admitted_and_the_history_replays() -> Bool {
+  let live = test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt()
+  let admitted = gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: [test.claim.roadmap.roadmap_typed_handback_witness.acceptance_envelope(receipt: live)], event: test.claim.roadmap.roadmap_typed_handback_witness.revocation_event(receipt: live))
+  match gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_fold(events: test.claim.roadmap.roadmap_typed_handback_witness.revocation_history_events(receipt: live)) {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFolded { replay: replay } =>
+      admitted
+        && count(replay.replayed.live) == 0
+        && count(replay.replayed.revoked) == 1
+        && count(replay.replayed.ever_recorded) == 1
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFoldRefused { event: _, state: _ } => false
+  }
+}
+
+test fn a_revocation_with_another_handback_is_refused_at_admission() -> Bool {
+  let live = test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt()
+  let other = test.claim.roadmap.roadmap_typed_handback_witness.handback_receipt(h: test.claim.roadmap.roadmap_typed_handback_witness.handback_text_arm())
+  !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: [test.claim.roadmap.roadmap_typed_handback_witness.acceptance_envelope(receipt: live)], event: test.claim.roadmap.roadmap_typed_handback_witness.revocation_event(receipt: other))
+    && other.identity == live.identity
+    && test.claim.roadmap.roadmap_typed_handback_witness.acceptance_line_replays(receipt: live)
+}
+
+test fn a_revocation_with_another_accepted_on_is_refused_at_admission() -> Bool {
+  let live = test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt()
+  let later = test.claim.roadmap.roadmap_typed_handback_witness.receipt_accepted_on(day: "2026-12-28" as std.types.NonEmptyStr)
+  !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: [test.claim.roadmap.roadmap_typed_handback_witness.acceptance_envelope(receipt: live)], event: test.claim.roadmap.roadmap_typed_handback_witness.revocation_event(receipt: later))
+    && later.identity == live.identity
 }

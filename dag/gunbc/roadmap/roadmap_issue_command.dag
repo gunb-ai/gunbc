@@ -56,7 +56,20 @@ fn issue_command_acceptance_evidence_law(receipt: gunbc.roadmap.roadmap_model.Ro
   match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: receipt.accepted_on as String) {
     Absent => Present { value: join(["accepted_on '", receipt.accepted_on as String,
       "' is not a calendar day in the form YYYY-MM-DD: a four-digit year, a month the one day-in-month rule admits, and a day inside that month. A receipt that states no day is refused rather than folded"], "") }
-    Present { value: _ } => match evidence {
+    std.optional.Present { value: _ } => match receipt.handback {
+      gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: handed_pr, head_sha: handed_head } => match evidence {
+        gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: proved_pr, head_sha: proved_head } =>
+          if (handed_pr as String) == (proved_pr as String) && (handed_head as String) == (proved_head as String) { none }
+          else {
+            std.optional.Present { value: join(["the handback names pull request '", handed_pr as String, "' at head '", handed_head as String,
+              "', the evidence names pull request '", proved_pr as String, "' at head '", proved_head as String,
+              "': one acceptance names one pull request and its head in both hands"], "") }
+          }
+        _ =>
+          std.optional.Present { value: join(["the handback names pull request '", handed_pr as String, "' at head '", handed_head as String,
+            "' and the evidence names no pull request head: an acceptance that hands back a pull request head proves the same one"], "") }
+      }
+      _ => match evidence {
       gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: _, head_sha: _ } => none
       gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: _, merged_at: _, head_sha: _ } => none
       gunbc.roadmap.roadmap_event_log.NoPullRequest =>
@@ -69,6 +82,7 @@ fn issue_command_acceptance_evidence_law(receipt: gunbc.roadmap.roadmap_model.Ro
             "A live acceptance names the pull request it was earned by — an absent field may only mean this fact never carried ",
             "one, never that nobody looked"], "") }
         }
+      }
     }
   }
 }
