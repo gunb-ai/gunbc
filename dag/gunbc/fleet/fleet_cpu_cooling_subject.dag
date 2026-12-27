@@ -3,7 +3,56 @@ module gunbc.fleet.fleet_cpu_cooling_subject
 type CoolerLawSource
   = FromPublishedCurve { curve: extdeps.cooling.types.CoolerPublishedResistanceCurve, fan_count: Int }
   | FromRatedPowerOnly { cooler: extdeps.cooling.types.CpuCoolerCatalogRow, fan: extdeps.fans.types.FanCatalogRow, fan_count: Int }
-  | CoolerRatingUnpublished { cooler_model: std.types.NonEmptyStr, fan: extdeps.fans.types.FanCatalogRow, fan_count: Int, read_obligation: std.types.NonEmptyStr }
+  | CoolerResistanceEstimated { cooler_model: std.types.NonEmptyStr, fan: extdeps.fans.types.FanCatalogRow, fan_count: Int, estimate: CoolerResistanceEstimate, read_obligation: std.types.NonEmptyStr }
+
+type CoolerTemperatureWindow {
+  host: product.host_identity.HostIdentity
+  mean_package_power: std.measure.Milliwatt
+  mean_chip_tenths_celsius: std.nat.Nat
+  fan_speed: std.measure.RevolutionsPerMinute
+  observed_on: std.types.NonEmptyStr
+}
+
+type CoolerResistanceEstimate {
+  assumed_inlet: std.measure.Celsius
+  windows: std.types.List<CoolerTemperatureWindow>
+  basis: std.types.NonEmptyStr
+}
+
+fn window_resistance(w: CoolerTemperatureWindow, inlet: std.measure.Celsius) -> std.measure.MillikelvinPerWatt? {
+  let milliwatts = std.measure.milliwatt_count(w: w.mean_package_power)
+  match std.checked_arithmetic.checked_int_to_nat(n: std.measure.celsius_count(c: inlet)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: inlet_celsius } =>
+      if milliwatts == 0 || w.mean_chip_tenths_celsius <= inlet_celsius * 10 {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: std.measure.millikelvin_per_watt(count: std.nat.nat_ceil_div_by_succ(
+          a: std.nat.nat_saturating_sub(a: w.mean_chip_tenths_celsius, b: inlet_celsius * 10) * 100000,
+          divisor_prev: std.nat.nat_saturating_sub(a: milliwatts, b: 1),
+        )) }
+      }
+  }
+}
+
+fn estimated_resistance(e: CoolerResistanceEstimate) -> std.measure.MillikelvinPerWatt? {
+  let read = flat_map(e.windows, w => match window_resistance(w: w, inlet: e.assumed_inlet) {
+    std.optional.Absent => [] as std.types.List<std.measure.MillikelvinPerWatt>
+    std.optional.Present { value: r } => [r]
+  })
+  if count(read) != count(e.windows) {
+    std.optional.Absent
+  } else {
+    fold(
+      read,
+      init: std.optional.Absent,
+      f: (acc, r) => match acc {
+        std.optional.Absent => std.optional.Present { value: r }
+        std.optional.Present { value: held } => if std.measure.millikelvin_per_watt_count(r: r) > std.measure.millikelvin_per_watt_count(r: held) { std.optional.Present { value: r } } else { acc }
+      },
+    )
+  }
+}
 
 type HostCoolerCandidates
   = CoolerInstalled { source: CoolerLawSource }
@@ -23,10 +72,22 @@ type HostCpuCoolingSubject {
 
 data w1_law_source: CoolerLawSource = FromRatedPowerOnly { cooler: extdeps.cooling.dynatron.dynatron_w1_catalog, fan: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog, fan_count: 1 }
 
-data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerRatingUnpublished {
+data noctua_windows_2026_12_27: std.types.NonEmptyStr = "120 samples over 22 minutes to 2026-12-27 01:59Z, 2000 MHz ceiling, normal work, no test load; artifacts/host-observations/circuit-power-2026-12-27/noctua-srv1.csv and noctua-srv2.csv" as std.types.NonEmptyStr
+
+data nh_d9_amp_4926_resistance_estimate: CoolerResistanceEstimate = CoolerResistanceEstimate {
+  assumed_inlet: std.measure.celsius(count: 20),
+  windows: [
+    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mean_package_power: std.measure.milliwatt(count: 38300), mean_chip_tenths_celsius: 434, fan_speed: std.measure.rpm(2400), observed_on: noctua_windows_2026_12_27 },
+    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, mean_package_power: std.measure.milliwatt(count: 35200), mean_chip_tenths_celsius: 375, fan_speed: std.measure.rpm(800), observed_on: noctua_windows_2026_12_27 },
+  ],
+  basis: "an estimate, not a rating: the whole chip-over-inlet rise divided by package power, with an inlet assumed cool because none is read (a warmer inlet would make the cooler better than this), the worse of the two hosts used for both. The slope inside each window is not used: the load moved too little to give one" as std.types.NonEmptyStr,
+}
+
+data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerResistanceEstimated {
   cooler_model: "Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr,
   fan: extdeps.fans.noctua.noctua_nf_a9_hs_pwm_catalog,
   fan_count: 2,
+  estimate: nh_d9_amp_4926_resistance_estimate,
   read_obligation: "Noctua rates coolers by its NSPR index, not in watts, and prints no thermal-resistance curve; a host reading on srv1 or srv2 grounds a law for this cooler. No ALTRAD8UD board reads inlet (sdr on all five BMCs, 2026-12-08), so the reading is two points at one read-back duty on both NF-A9 HS-PWM fans, minutes apart, where inlet cancels: the change in TEMP_SOC over the change in package power (PWR_Core_VRD + PWR_SOC_VRD), both from gunbc.bmc.altrad8ud_rail_power -- the run gunbc.plans.host_thermal_operating_point section 7a designs" as std.types.NonEmptyStr,
 }
 
@@ -81,4 +142,11 @@ fn candidate_sources(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSo
 
 fn cooling_subject_for(host: product.host_identity.HostIdentity) -> HostCpuCoolingSubject? {
   filter(fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: host)).first()
+}
+
+fn installed_cooler_estimate(cooler: HostCoolerCandidates) -> CoolerResistanceEstimate? {
+  match cooler {
+    CoolerInstalled { source: CoolerResistanceEstimated { cooler_model: _, fan: _, fan_count: _, estimate: e, read_obligation: _ } } => std.optional.Present { value: e }
+    _ => std.optional.Absent
+  }
 }
