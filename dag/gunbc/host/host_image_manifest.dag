@@ -120,3 +120,12 @@ fn render_host_image_build_receipt(receipt: HostImageBuildReceipt) -> std.types.
     concat(host_image_receipt_digest_prefix as String, receipt.digest as String),
   ], "\n") as std.types.NonEmptyStr
 }
+
+data host_image_receipt_absent_line: String = "host_image_receipt=absent\n"
+
+fn render_host_image_receipt_line(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: HostImageBuildReceipt?) -> String {
+  match receipt {
+    std.optional.Present { value: r } => concat(render_host_image_build_receipt(receipt: r) as String, "\n")
+    std.optional.Absent => if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) { host_image_receipt_absent_line } else { "" }
+  }
+}

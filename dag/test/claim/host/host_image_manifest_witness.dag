@@ -145,3 +145,39 @@ test fn the_manifest_takes_a_kernel_option_and_a_driver_row() -> Bool {
   }
 }
 
+
+test fn the_receipt_line_names_the_digest_for_a_holding_publication() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: a, input: i } => {
+      let held = holding_publication(input: i)
+      let line = gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: held, receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: a, input: i }, publication: held))
+      std.algebra.string_contains(s: line, pattern: concat("digest=", fixture_digest as String))
+        && std.algebra.string_contains(s: line, pattern: "host_image_build_receipt")
+        && !std.algebra.string_contains(s: line, pattern: "host_image_receipt=absent")
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+  }
+}
+
+test fn the_receipt_line_is_empty_for_a_refused_publication() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: a, input: i } => {
+      let refused = gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "the build was refused", work: gunbc.host_command_binding.CreationNotRequested }
+      gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: refused, receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: a, input: i }, publication: refused)) == ""
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+  }
+}
+
+test fn the_receipt_line_names_absence_when_the_publication_holds_without_a_matching_build() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: a, input: i } => match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_of(architecture: john_architecture, image_stem: "gunbc-host-ubuntu-24.04.3-x86_64", console_arg: john_console_arg(), kernel_options: [extdeps.firmware.kernel_cmdline.KernelFlag { name: "nomodeset" }], seed_artifacts: [])) {
+      gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: _, input: other } => {
+        let held = holding_publication(input: other)
+        gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: held, receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: a, input: i }, publication: held)) == "host_image_receipt=absent\n"
+      }
+      gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+  }
+}
