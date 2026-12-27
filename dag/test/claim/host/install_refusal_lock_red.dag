@@ -1,0 +1,15 @@
+module test.claim.host.install_refusal_lock_red
+
+data slot_owner: std.types.NonEmptyStr = "arrival/run-1"
+
+data unreadable_lock_detail: String = "the hold store answered EIO on the unit slot"
+
+test fn a_run_whose_lock_answer_was_unreadable_is_not_told_it_never_held_the_unit() -> Bool {
+  match gunbc.host.network_install.network_install_run_observed_hold_carrying(
+    hold: gunbc.host.network_install.HoldUnreadable { detail: unreadable_lock_detail },
+    dispatch_owner: slot_owner
+  ) {
+    gunbc.host.network_install.RunHoldNeverHeld => false
+    _ => true
+  }
+}
