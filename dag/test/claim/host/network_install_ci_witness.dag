@@ -60,7 +60,7 @@ test fn w_the_admitted_binding_carries_bobo_s_bound_mac_from_his_nic_row() -> Bo
 test fn w_the_chain_resolver_reports_the_pin_ledger_and_never_a_chain_of_its_own() -> Bool {
   all(xs: pinned_architectures(), where: architecture =>
     match gunbc.host.network_install_ci.network_install_ci_chain(architecture: architecture) {
-      std.optional.Absent => ! any(xs: edge_pinned_chains(), where: c => c.architecture == architecture && edge_boots_an_install(chain: c))
+      std.optional.Absent => ! any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_chains(pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins), where: c => c.architecture == architecture && edge_boots_an_install(chain: c))
       std.optional.Present { value: chain } =>
         chain.architecture == architecture
           && edge_boots_an_install(chain: chain)
@@ -76,7 +76,7 @@ test fn w_an_x86_64_unit_gets_the_chain_the_edge_boots_its_install_from() -> Boo
         && the_ledger_holds(chain: chain)
         && (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_chain(
               architecture: extdeps.toolchain.types.X86_64,
-              chains: edge_pinned_chains(),
+              chains: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_chains(pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins),
             ) {
               std.optional.Absent => false
               std.optional.Present { value: install } =>
@@ -96,13 +96,6 @@ test fn w_the_aarch64_answer_stays_the_install_bound_pin() -> Bool {
         && the_ledger_holds(chain: chain)
         && edge_boots_an_install(chain: chain)
   }
-}
-
-fn edge_pinned_chains() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain> {
-  flat_map(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, pin => match pin {
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } => [chain]
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => []
-  })
 }
 
 fn pinned_architectures() -> std.types.List<extdeps.toolchain.types.Architecture> {
@@ -142,7 +135,7 @@ fn member_agrees(m: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember, 
 }
 
 fn the_ledger_holds(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
-  any(xs: edge_pinned_chains(), where: c =>
+  any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_chains(pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins), where: c =>
     c.architecture == chain.architecture
       && (c.citation as String) == (chain.citation as String)
       && members_agree(left: c, right: chain))
