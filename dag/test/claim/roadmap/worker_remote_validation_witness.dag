@@ -1,0 +1,56 @@
+module test.claim.roadmap.worker_remote_validation_witness
+
+
+fn checkout_receipt() -> String {
+  "README.md"
+}
+
+fn receipt_head() -> String {
+  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: checkout_receipt())
+  if receipt.success { receipt.content.substring(start: 0, end: 512) } else { "" }
+}
+
+fn worker_exit(exit: std.process.ProcessExit) -> Int {
+  match gunbc.harness.harness_tool.harness_validation_outcome(exit: exit, receipt_path: checkout_receipt()) {
+    gunbc.harness.harness_tool.ToolCompleted { text: _, exit_code, standing: _ } => exit_code
+    gunbc.harness.harness_tool.ToolJob { id: _, text: _ } => -1
+    gunbc.harness.harness_tool.ToolReport { text: _, standing: _ } => -1
+    gunbc.harness.harness_tool.ToolRefused { disposition: _ } => -1
+  }
+}
+
+fn worker_text(exit: std.process.ProcessExit) -> String {
+  match gunbc.harness.harness_tool.harness_validation_outcome(exit: exit, receipt_path: checkout_receipt()) {
+    gunbc.harness.harness_tool.ToolCompleted { text, exit_code: _, standing: _ } => text
+    gunbc.harness.harness_tool.ToolJob { id: _, text: t } => t
+    gunbc.harness.harness_tool.ToolReport { text: t, standing: _ } => t
+    gunbc.harness.harness_tool.ToolRefused { disposition: _ } => ""
+  }
+}
+
+test fn a_client_exit_of_zero_reaches_the_worker_as_zero_with_the_receipt() -> Bool {
+  let head = receipt_head()
+  head != ""
+    && worker_exit(exit: std.process.ExitSuccess) == extdeps.process.posix_exit.exit_code_success
+    && worker_text(exit: std.process.ExitSuccess).starts_with(head)
+}
+
+test fn a_client_exit_of_one_reaches_the_worker_as_one_and_is_not_read_as_success() -> Bool {
+  let did_not_hold = std.process.ExitFailure {
+    code: extdeps.process.posix_exit.exit_code_general_error,
+    reason: "1 claims: 0 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED",
+  }
+  worker_exit(exit: did_not_hold) == extdeps.process.posix_exit.exit_code_general_error
+    && worker_exit(exit: did_not_hold) != extdeps.process.posix_exit.exit_code_success
+    && worker_text(exit: did_not_hold).contains("1 DID-NOT-HOLD")
+}
+
+test fn a_client_exit_of_two_reaches_the_worker_as_two_and_keeps_the_reason() -> Bool {
+  let ran_nothing = std.process.ExitFailure {
+    code: 2,
+    reason: "gunbc test: no claim was observed and nothing was run",
+  }
+  worker_exit(exit: ran_nothing) == 2
+    && worker_exit(exit: ran_nothing) != extdeps.process.posix_exit.exit_code_general_error
+    && worker_text(exit: ran_nothing).contains("no claim was observed and nothing was run")
+}
