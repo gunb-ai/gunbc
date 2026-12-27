@@ -327,6 +327,27 @@ test fn a_piece_with_needs_still_requires_a_check() -> Bool {
 
 test fn the_whole_plan_is_admitted() -> Bool { gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.plan.plan) }
 
+test fn a_piece_that_names_one_check_twice_refuses() -> Bool {
+  let doubled = gunbc.planning.piece.native_tests(module_path: "v2.test.claim.body_lowering.map_literal", anchor: "ml_a_duplicate_key_refuses_holds")
+  let refusals = gunbc.planning.piece.plan_refusals(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [doubled, doubled] }] })
+  count(refusals) == 2 && count(filter(refusals, r => match r {
+    gunbc.planning.piece.DuplicateCheck { piece, check } => (piece as String) == "a" && (check as String) == "native v2.test.claim.body_lowering.map_literal::ml_a_duplicate_key_refuses_holds"
+    _ => false
+  })) == 2
+}
+
+test fn a_piece_with_two_different_checks_is_admitted() -> Bool {
+  gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [gunbc.planning.piece.native_tests(module_path: "v2.test.claim.body_lowering.map_literal", anchor: "ml_a_duplicate_key_refuses_holds"), gunbc.planning.piece.native_tests(module_path: "v2.test.claim.body_lowering.map_literal", anchor: "ml_distinct_keys_are_accepted_holds")] }] })
+}
+
+test fn check_text_writes_every_form_the_acceptance_compares() -> Bool {
+  gunbc.planning.piece.check_text(check: gunbc.planning.piece.seed_tests(module_path: "m.seed", anchor: "one_row")) == "seed m.seed::one_row"
+    && gunbc.planning.piece.check_text(check: gunbc.planning.piece.native_tests(module_path: "m.native", anchor: "one_row")) == "native m.native::one_row"
+    && gunbc.planning.piece.check_text(check: owed(module_path: "m.owed")) == "seed owed m.owed"
+    && gunbc.planning.piece.check_text(check: owed(module_path: "v2.test.m")) == "native owed v2.test.m"
+    && gunbc.planning.piece.check_text(check: gunbc.planning.piece.approval(module_path: "m.owner", decl_name: "the_principal")) == "approval m.owner::the_principal"
+}
+
 test fn the_roots_are_the_pieces_nothing_needs() -> Bool {
   let roots = gunbc.planning.piece.plan_roots(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: []), small(id: "c", name: "C", needs: [])] })
   count(roots) == 2 && count(filter(roots, r => (r as String) == "b")) == 0
@@ -396,7 +417,7 @@ test fn a_goals_pace_counts_the_last_30_days_and_eight_weeks_ending_today() -> B
 }
 
 fn factory_stages() -> std.types.List<gunbc.planning.piece.Piece> {
-  [gunbc.planning.piece.automatic_dispatch_admitted_by_a_lab_rehearsal.automatic_dispatch_admitted_by_a_lab_rehearsal, gunbc.planning.piece.factory_places_workers_through_fabric_selection.factory_places_workers_through_fabric_selection, gunbc.planning.piece.every_machine_admits_workers_under_one_declared_shape.every_machine_admits_workers_under_one_declared_shape, gunbc.planning.piece.ci_runners_are_a_declared_reservation_until_ci_is_removed.ci_runners_are_a_declared_reservation_until_ci_is_removed, gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass, gunbc.planning.piece.legacy_starts_are_frozen_before_the_factory_owns_starts.legacy_starts_are_frozen_before_the_factory_owns_starts, gunbc.planning.piece.roadmap_belt_chooses_the_leaf.roadmap_belt_chooses_the_leaf, gunbc.planning.piece.attempt_workspace_keyed_and_fenced.attempt_workspace_keyed_and_fenced, gunbc.planning.piece.lab_workers_validate_on_the_remote_compile_route.lab_workers_validate_on_the_remote_compile_route, gunbc.planning.piece.lab_belt_redelivers_request_pending_attempts_on_a_timer.lab_belt_redelivers_request_pending_attempts_on_a_timer, gunbc.planning.piece.the_belt_refuses_an_unknown_outcome_word.the_belt_refuses_an_unknown_outcome_word, gunbc.planning.piece.fabric_worker_event_log.fabric_worker_event_log]
+  [gunbc.planning.piece.automatic_dispatch_admitted_by_a_lab_rehearsal.automatic_dispatch_admitted_by_a_lab_rehearsal, gunbc.planning.piece.factory_places_workers_through_fabric_selection.factory_places_workers_through_fabric_selection, gunbc.planning.piece.every_machine_admits_workers_under_one_declared_shape.every_machine_admits_workers_under_one_declared_shape, gunbc.planning.piece.ci_runners_are_a_declared_reservation_until_ci_is_removed.ci_runners_are_a_declared_reservation_until_ci_is_removed, gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass, gunbc.planning.piece.legacy_starts_are_frozen_before_the_factory_owns_starts.legacy_starts_are_frozen_before_the_factory_owns_starts, gunbc.planning.piece.roadmap_belt_chooses_the_leaf.roadmap_belt_chooses_the_leaf, gunbc.planning.piece.attempt_workspace_keyed_and_fenced.attempt_workspace_keyed_and_fenced, gunbc.planning.piece.lab_workers_validate_on_the_remote_compile_route.lab_workers_validate_on_the_remote_compile_route, gunbc.planning.piece.lab_belt_redelivers_request_pending_attempts_on_a_timer.lab_belt_redelivers_request_pending_attempts_on_a_timer, gunbc.planning.piece.the_belt_refuses_an_unknown_outcome_word.the_belt_refuses_an_unknown_outcome_word, gunbc.planning.piece.fabric_worker_event_log.fabric_worker_event_log, gunbc.planning.piece.a_start_with_nothing_to_start_is_not_a_failure.a_start_with_nothing_to_start_is_not_a_failure]
 }
 
 fn missing_factory_stages(given: gunbc.planning.piece.Plan) -> std.types.List<gunbc.planning.piece.Piece> {
