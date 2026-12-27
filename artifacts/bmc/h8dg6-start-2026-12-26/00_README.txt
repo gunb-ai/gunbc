@@ -36,7 +36,8 @@ LIMITS
   39, 3a and 46, but the order seen here is not the order it lists, so those are not read as the manual's checkpoints.
 - Which part stops the sixteen-module starts is not known: modules, slots, processor memory controllers or supply.
   The two groups of starts differ in both the modules and the slots used.
-- One of six starts sent text with sixteen modules and six of six with eight. The count is small and no part was swapped back.
+- One of six starts sent text with sixteen modules and six of six with eight. The count is small. All sixteen
+  went back in later and started: see artifacts/bmc/h8dg6-start-2026-12-27.
 - The module serials were read during the second eight-module start only. No beep or board LED was recorded.
 - In the 20:53:50 start the image download was seen to stop at 2024 of 3303 MB. No capture of that was kept, so it is not
   in the records. Its cause is not known. The kernel had no working serial console in that start (bios-remote-access.txt:

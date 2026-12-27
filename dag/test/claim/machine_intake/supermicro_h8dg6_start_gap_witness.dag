@@ -209,3 +209,48 @@ test fn w_every_checkpoint_code_is_listed_once_and_every_fault_code_is_listed() 
     && all(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_fault_checkpoints, f => any(codes, c => c == f))
     && !any(codes, c => (c == 210) || (c == 1) || (c == 63) || (c == 62) || (c == 198))
 }
+
+test fn w_the_first_stopped_start_with_every_module_passes_memory_and_misses_the_network_boot() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.refitted_first_stopped_start, holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted))
+}
+
+test fn w_the_second_stopped_start_with_every_module_passes_memory_and_misses_the_network_boot() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.refitted_second_stopped_start, holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted))
+}
+
+fn shows_code(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, code: Int) -> Bool {
+  match start.startup_codes {
+    std.optional.Present { value: codes } => any(gunbc.machine_intake.supermicro_h8dg6_start_gap.attempts_in(codes: codes), a => any(a, c => c == code))
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_code_both_stopped_starts_end_on_is_unlisted_and_in_no_good_start() -> Bool {
+  let stopped = gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts
+  let good = concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts, gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts_with_flag_and_key)
+  all(stopped, s => match gunbc.machine_intake.supermicro_h8dg6_start_gap.last_startup_code(start: s.start) { std.optional.Present { value: c } => c == 86  std.optional.Absent => false })
+    && !any(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_runtime_checkpoints, r => r.first == 86)
+    && !any(good, s => shows_code(start: s.start, code: 86))
+}
+
+test fn w_no_single_recorded_condition_explains_the_two_stopped_starts() -> Bool {
+  let stopped = gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts
+  let refitted_only = gunbc.machine_intake.supermicro_h8dg6_start_gap.conditions_only_stopped_starts_share(stopped: stopped, others: gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts)
+  let with_eight = gunbc.machine_intake.supermicro_h8dg6_start_gap.conditions_only_stopped_starts_share(stopped: stopped, others: concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts, gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts_with_flag_and_key))
+  (refitted_only == [gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootFlagSet, gunbc.machine_intake.supermicro_h8dg6_start_gap.F12Pressed]) && (count(with_eight) == 0)
+}
+
+test fn w_every_recorded_start_since_the_refit_sent_text_with_all_slots_fitted() -> Bool {
+  let full = concat(map(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts, d => d.start), map(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts, d => d.start))
+  let starts = concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_starts_cut_at_the_memory_count, full)
+  (count(starts) == 7) && all(starts, s => gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_sent_text(start: s) && (count(s.fitted_slots) == 16))
+}
+
+test fn w_a_start_cut_at_the_memory_count_names_no_stop() -> Bool {
+  all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_starts_cut_at_the_memory_count.take(n: 1), s => only_attempt(start: s, holds: r => match r.gap {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: u } => (l == [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived]) && any(u, x => x == gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted)
+    _ => false
+  }))
+}
