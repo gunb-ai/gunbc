@@ -5,7 +5,7 @@ data map_index_ok_source: String = "module probe.typed_map_index\nfn at(m: Map<S
 
 data map_int_key_source: String = "module probe.typed_map_int_key\nfn at(m: Map<String, Int>) -> Optional<Int> \{\n  m[1]\n}\n"
 
-data map_get_wrong_value_source: String = "module probe.typed_map_get_wrong\nfn at(m: Map<String, Int>) -> String \{\n  m.get(\"k\")\n}\n"
+data map_get_wrong_value_source: String = "module probe.typed_map_get_wrong\nfn at(m: Map<String, Int>) -> Int \{\n  m.get(\"k\")\n}\n"
 
 data list_str_index_source: String = "module probe.typed_list_str_index\nfn at(xs: List<Int>) -> Optional<Int> \{\n  xs[\"k\"]\n}\n"
 
@@ -225,7 +225,7 @@ test fn an_unknown_type_name_refuses_once_as_unresolved() -> gunbc.instruments.m
   ])
 }
 
-test fn a_qualified_std_types_List_means_the_bare_container() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_qualified_std_types_List_is_accepted_and_emitted_as_a_vector() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.qual_list_index_source),
@@ -236,7 +236,7 @@ test fn a_qualified_std_types_List_means_the_bare_container() -> gunbc.instrumen
   ])
 }
 
-test fn a_qualified_std_types_Map_means_the_bare_keyed_collection() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_qualified_std_types_Map_is_accepted_and_emitted_as_a_hash_map() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.qual_map_get_source),
@@ -260,16 +260,15 @@ test fn the_under_parameterized_bare_and_the_qualified_container_are_different_f
       k: 1,
       measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
       fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.pair_bare_and_qual_source),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
-      class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(),
-      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("std.types.Map"),
+      selector_a: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("ArityMismatch"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is("List"),
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 0,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+      selector_b: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking()
     )
   ])
 }
@@ -310,6 +309,15 @@ test fn a_user_generic_with_its_argument_compiles_clean() -> gunbc.instruments.m
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
       measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: test.claim.infer_witness_type_resolution.positive_control_manifest(module_path: "probe/typed_user_generic_ok.dag", content: test.claim.infer_witness_type_resolution.user_generic_ok_source)
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.infer_witness_type_resolution.positive_control_manifest(module_path: "probe/typed_user_generic_ok.dag", content: test.claim.infer_witness_type_resolution.user_generic_ok_source),
+      emitted_file: "src/probe_typed_user_generic_ok.rs",
+      includes: ["pub fn f(b: Rc<TaBoxed<i64>>) -> i64"],
+      excludes: ["compile_error!", "unreachable!"]
     )
   ])
 }
