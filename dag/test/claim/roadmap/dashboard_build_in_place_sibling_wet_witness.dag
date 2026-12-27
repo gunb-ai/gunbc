@@ -2848,3 +2848,143 @@ test fn a_refused_link_probe_at_the_receipt_locus_is_reported_as_not_observed() 
   setup && refused_reported && absent_reported && nothing_there && removed.success
   }
 }
+
+test fn a_hard_link_at_the_staging_path_is_replaced_and_never_written_through() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-stg-a.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let serve = instance.serve_binary as String
+  let built = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let new_bytes = "#!/bin/sh\necho built-candidate\n"
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance, root, build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve, content: old_bytes).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: serve)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: new_bytes).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: built)
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok2(script: "rm -f \"$2\" && ln \"$1\" \"$2\"", arg: serve, arg2: staged)
+  let serve_inode = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_text(script: "stat -c %i \"$1\"", arg: serve)
+  let staged_inode_before = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_text(script: "stat -c %i \"$1\"", arg: staged)
+  let staged_result = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(instance: instance, build: build)
+  let staged_inode_after = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_text(script: "stat -c %i \"$1\"", arg: staged)
+  let checks = staged_result.success
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == old_bytes
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: staged).content == new_bytes
+    && staged_inode_before == serve_inode
+    && staged_inode_after != serve_inode
+    && staged_inode_after != ""
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && serve_inode != "" && checks && removed.success
+  }
+}
+
+test fn a_fifo_at_the_staging_path_is_refused_in_seconds_and_stands_untouched() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-stg-b.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let built = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance, root, build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: "#!/bin/sh\necho built-candidate\n").success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: built)
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "rm -f \"$1\" && mkfifo \"$1\"", arg: staged)
+  let verdict = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(instance: instance, build: build)
+  let checks = !verdict.success
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "unexpected kind")
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test -p \"$1\"", arg: staged)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
+  }
+}
+
+test fn a_symlink_at_the_staging_path_is_refused_and_its_referent_stands() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-stg-c.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let built = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let referent = join([root, "/referent-bytes"], "")
+  let referent_bytes = "the-referent-stands\n"
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance, root, build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: "#!/bin/sh\necho built-candidate\n").success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: built)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: referent, content: referent_bytes).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok2(script: "rm -f \"$2\" && ln -s \"$1\" \"$2\"", arg: referent, arg2: staged)
+  let verdict = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(instance: instance, build: build)
+  let checks = !verdict.success
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "symbolic link")
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: referent).content == referent_bytes
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test -L \"$1\"", arg: staged)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
+  }
+}
+
+test fn an_ordinary_staging_leftover_is_replaced_by_the_staged_bytes() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-stg-d.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let built = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let new_bytes = "#!/bin/sh\necho built-candidate\n"
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance, root, build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: new_bytes).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: built)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: "a-stale-leftover\n").success
+  let staged_result = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(instance: instance, build: build)
+  let checks = staged_result.success
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: staged).content == new_bytes
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
+  }
+}
+
+test fn a_silent_presence_probe_failure_at_the_staging_path_is_refused_not_read_as_absence() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-stg-e.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let built = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let probe = join([root, "/silent-path-test"], "")
+  let probe_body = "#!/bin/sh\nif [ \"$1\" = -e ]; then exit 2; fi\nexec /usr/bin/test \"$@\"\n"
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance, root, build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: "#!/bin/sh\necho built-candidate\n").success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: built)
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "rm -f \"$1\" && mkfifo \"$1\"", arg: staged)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: probe, content: probe_body).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: probe)
+  let verdict = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(
+    instance: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.instance_with_path_test(i: instance, path_test: probe),
+    build: build,
+  )
+  let checks = !verdict.success
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "path observation could not run for ")
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "exit 2")
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "the staging path could not be observed")
+    && !(std.algebra.string_contains(s: verdict.stderr, pattern: "unexpected kind"))
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test -p \"$1\"", arg: staged)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
+  }
+}

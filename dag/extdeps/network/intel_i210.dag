@@ -1,0 +1,17 @@
+module extdeps.network.intel_i210
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "cdrdv2-public.intel.com/333016/333016%20-%20I210_Datasheet_v_3_7.pdf"
+  }
+}
+
+data intel_i210_keep_phy_link_up: extdeps.network.management_link.ManagementLinkHold = extdeps.network.management_link.ManagementLinkHold {
+  register: "MANC.KEEP_PHY_LINK_UP",
+  enabled_by: "the flash bit Keep_PHY_Link_Up_En",
+  holds_through: [extdeps.network.management_link.HostPcieReset, extdeps.network.management_link.HostPowerStateChange],
+  does_not_hold_through: [extdeps.network.management_link.MainPowerLoss, extdeps.network.management_link.PhyResetBySoftware, extdeps.network.management_link.AuxiliaryPowerLoss],
+  citation: "I210 datasheet 3.7, PDF page 142: PE_RST#, PCIe resets and D-state changes do not reach the PHY while the bit is set; removing main power, LAN_POWER_GOOD and a software PHY reset do",
+}
