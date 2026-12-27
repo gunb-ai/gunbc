@@ -56,6 +56,7 @@ type BaseboardCatalogRow {
   vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   bmc_firmware: extdeps.bmc.endpoint.BmcFirmwareFamily
   onboard_ethernet_ports: OnboardEthernetPortRows
+  rear_panel: RearPanel
 }
 
 type ServerBaseboard {
@@ -144,7 +145,10 @@ type BoardFunction
   | PcieErrorFirmwareFirstHandling
   | OnboardEthernetPort { port: OnboardEthernetPortRow }
 
-type OnboardEthernetBmcSharing = BmcSharingStated | BmcSharingNotStated
+type OnboardEthernetBmcSharing
+  = BmcSharingStated
+  | BmcSharingStatedForVendorFamily { citation: std.types.NonEmptyStr }
+  | BmcSharingNotStated
 
 type OnboardEthernetPortRow {
   designator: std.types.NonEmptyStr
@@ -152,11 +156,71 @@ type OnboardEthernetPortRow {
   bmc_sharing: OnboardEthernetBmcSharing
   switch: BoardFunctionSwitch
   citation: std.types.NonEmptyStr
+  management_hold: extdeps.network.management_link.ManagementLinkHold?
 }
 
 type OnboardEthernetPortRows
   = PortRowsStated { rows: std.types.List<OnboardEthernetPortRow> }
   | PortRowsNotRead { obligation: std.types.NonEmptyStr }
+
+type RearConnector
+  = RearHostLan { designator: std.types.NonEmptyStr }
+  | RearBmcLan { label: std.types.NonEmptyStr }
+  | RearVga
+  | RearSerial
+  | RearUsb
+  | RearPs2
+  | RearButton { label: std.types.NonEmptyStr }
+
+type RearConnectorColumn {
+  top_to_bottom: std.types.List<RearConnector>
+}
+
+type RearPanel
+  = RearPanelRead { left_to_right: std.types.List<RearConnectorColumn>, citation: std.types.NonEmptyStr }
+  | RearPanelNotRead { obligation: std.types.NonEmptyStr }
+
+type RearConnectorPosition {
+  connector: RearConnector
+  column: Int
+  columns: Int
+  row: Int
+  rows: Int
+}
+
+type RearRowScan { row: Int, positions: std.types.List<RearConnectorPosition> }
+
+type RearColumnScan { column: Int, positions: std.types.List<RearConnectorPosition> }
+
+fn rear_column_positions(c: RearConnectorColumn, column: Int, columns: Int) -> std.types.List<RearConnectorPosition> {
+  let rows = length(c.top_to_bottom)
+  fold(c.top_to_bottom, init: RearRowScan { row: 1, positions: [] }, f: (acc, k) => RearRowScan {
+    row: acc.row + 1,
+    positions: concat(acc.positions, [RearConnectorPosition { connector: k, column: column, columns: columns, row: acc.row, rows: rows }]),
+  }).positions
+}
+
+fn rear_positions(columns: std.types.List<RearConnectorColumn>) -> std.types.List<RearConnectorPosition> {
+  let total = length(columns)
+  fold(columns, init: RearColumnScan { column: 1, positions: [] }, f: (acc, c) => RearColumnScan {
+    column: acc.column + 1,
+    positions: concat(acc.positions, rear_column_positions(c: c, column: acc.column, columns: total)),
+  }).positions
+}
+
+fn rear_connector_is_bmc_lan(c: RearConnector) -> Bool {
+  match c {
+    RearBmcLan { label: _ } => true
+    _ => false
+  }
+}
+
+fn rear_connector_is_host_lan(c: RearConnector, designator: std.types.NonEmptyStr) -> Bool {
+  match c {
+    RearHostLan { designator: d } => (d as String) == (designator as String)
+    _ => false
+  }
+}
 
 type BoardFunctionSwitch
   = JumperSwitch { designator: std.types.NonEmptyStr, off_position: std.types.NonEmptyStr, citation: std.types.NonEmptyStr }

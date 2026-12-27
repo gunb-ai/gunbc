@@ -142,3 +142,10 @@ fn ip_default_route4_record(words: std.types.List<String>) -> IpDefaultRoute4Rec
       }
   }
 }
+
+fn ip_default_route4_interpretable(words: std.types.List<String>) -> Bool {
+  (match ip_default_route4_record(words: words) { Present { value: _ } => true  Absent => false })
+    && length(filter(words, w => w == "via")) == 1
+    && length(filter(words, w => w == "dev")) == 1
+    && !any(words, w => std.algebra.string_contains(s: w, pattern: "nexthop"))
+}
