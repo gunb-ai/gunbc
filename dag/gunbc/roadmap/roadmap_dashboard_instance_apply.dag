@@ -770,7 +770,10 @@ fn dashboard_binary_install_renamed(
 
 fn dashboard_entry_presence(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: std.types.FilePath) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardPathObservation {
   match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-e", path: path) {
-    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: path)
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: path) {
+      gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: _ } => gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent
+      observed => observed
+    }
     observed => observed
   }
 }
