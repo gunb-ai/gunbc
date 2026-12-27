@@ -327,12 +327,25 @@ test fn a_piece_with_needs_still_requires_a_check() -> Bool {
 
 test fn the_whole_plan_is_admitted() -> Bool { gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.plan.plan) }
 
+test fn a_piece_that_names_one_check_twice_refuses() -> Bool {
+  let doubled = gunbc.planning.piece.native_tests(module_path: "v2.test.claim.body_lowering.map_literal", anchor: "ml_a_duplicate_key_refuses_holds")
+  let refusals = gunbc.planning.piece.plan_refusals(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [doubled, doubled] }] })
+  count(refusals) == 2 && count(filter(refusals, r => match r {
+    gunbc.planning.piece.DuplicateCheck { piece, check } => (piece as String) == "a" && (check as String) == "native v2.test.claim.body_lowering.map_literal::ml_a_duplicate_key_refuses_holds"
+    _ => false
+  })) == 2
+}
+
+test fn a_piece_with_two_different_checks_is_admitted() -> Bool {
+  gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [gunbc.planning.piece.native_tests(module_path: "v2.test.claim.body_lowering.map_literal", anchor: "ml_a_duplicate_key_refuses_holds"), gunbc.planning.piece.native_tests(module_path: "v2.test.claim.body_lowering.map_literal", anchor: "ml_distinct_keys_are_accepted_holds")] }] })
+}
+
 test fn check_text_writes_every_form_the_acceptance_compares() -> Bool {
-  gunbc.roadmap.roadmap_status.ticket_check(check: gunbc.planning.piece.seed_tests(module_path: "m.seed", anchor: "one_row")) == "seed m.seed::one_row"
-    && gunbc.roadmap.roadmap_status.ticket_check(check: gunbc.planning.piece.native_tests(module_path: "m.native", anchor: "one_row")) == "native m.native::one_row"
-    && gunbc.roadmap.roadmap_status.ticket_check(check: owed(module_path: "m.owed")) == "seed owed m.owed"
-    && gunbc.roadmap.roadmap_status.ticket_check(check: owed(module_path: "v2.test.m")) == "native owed v2.test.m"
-    && gunbc.roadmap.roadmap_status.ticket_check(check: gunbc.planning.piece.approval(module_path: "m.owner", decl_name: "the_principal")) == "approval m.owner::the_principal"
+  gunbc.planning.piece.check_text(check: gunbc.planning.piece.seed_tests(module_path: "m.seed", anchor: "one_row")) == "seed m.seed::one_row"
+    && gunbc.planning.piece.check_text(check: gunbc.planning.piece.native_tests(module_path: "m.native", anchor: "one_row")) == "native m.native::one_row"
+    && gunbc.planning.piece.check_text(check: owed(module_path: "m.owed")) == "seed owed m.owed"
+    && gunbc.planning.piece.check_text(check: owed(module_path: "v2.test.m")) == "native owed v2.test.m"
+    && gunbc.planning.piece.check_text(check: gunbc.planning.piece.approval(module_path: "m.owner", decl_name: "the_principal")) == "approval m.owner::the_principal"
 }
 
 test fn the_roots_are_the_pieces_nothing_needs() -> Bool {
