@@ -255,6 +255,8 @@ type RemoteBuildDeliveryRecord {
   payload_bytes: Int
   staging_cleanup: String?
   answer_by: std.types.EpochSecs?
+  unenforced_layers: std.types.List<gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing>
+  enforced_layers: std.types.List<gunbc.compute.placement_limit_layer.EnforcedLayerCrossing>
 }
 
 fn remote_build_probe_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, candidate: gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
@@ -278,7 +280,7 @@ fn remote_build_probe_host_with(context: gunbc.fleet.fleet_known_hosts_anchor.Fl
 fn remote_build_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
   match remote_build_probe_host(context: context, candidate: candidate) {
     gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => RemoteBuildHostTry { answer: attempt.answer, delivery: none }
-    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
+    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, crossings: gunbc.compute.remote_build_placement.remote_build_layer_crossings(layers: gunbc.compute.placement_limit_layer.fleet_limit_layers(), host: candidate.host))
   }
 }
 
@@ -306,7 +308,7 @@ fn remote_build_reattach_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.
             std.optional.Absent => ReattachReadyUnclocked
             std.optional.Present { value: now } =>
               if remote_build_resend_admitted(now: now, deadline: bound.at) {
-                ReattachTried { tried: remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: std.optional.optional_present(value: bound)) }
+                ReattachTried { tried: remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: std.optional.optional_present(value: bound), crossings: gunbc.compute.remote_build_placement.remote_build_layer_crossings(layers: gunbc.compute.placement_limit_layer.fleet_limit_layers(), host: candidate.host)) }
               } else {
                 ReattachReadyWithoutResendTime { bound: bound }
               }
@@ -328,7 +330,7 @@ fn remote_build_probe_admitted(now: std.types.EpochSecs, deadline: std.types.Epo
   now + (remote_build_reattach_probe_seconds() as Int) <= deadline
 }
 
-fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
+fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, crossings: gunbc.compute.remote_build_placement.RemoteBuildLayerCrossings) -> RemoteBuildHostTry {
   match remote_build_host_leg_ceiling(host: candidate.host) {
     HostLegCeilingRefused { reason } => RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostRouteDoesNotServe { detail: remote_build_leg_ceiling_refusal(host: candidate.host, reason: reason) }, delivery: none }
     HostLegCeilingDerived { ceiling } =>
@@ -350,6 +352,8 @@ fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.Fleet
               payload_bytes: payload.size,
               staging_cleanup: cleanup,
               answer_by: answer_by,
+              unenforced_layers: crossings.unenforced,
+              enforced_layers: crossings.enforced,
             } },
           }
         }
@@ -641,7 +645,7 @@ fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecu
     },
     probe: c => remote_build_probe_host(context: context, candidate: c),
   )
-  let placement = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
+  let placement = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed, layers: gunbc.compute.placement_limit_layer.fleet_limit_layers(), sources: gunbc.compute.placement_limit_layer.fleet_load_sources())
   let state = fold(placement.order, init: RemoteBuildDriveState { attempts: [], deliveries: [], stop: none }, f: fn(acc, round) {
     match gunbc.compute.remote_build.remote_build_next_step(candidates: placement.order, attempts: acc.attempts) {
       gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => remote_build_walk_round(
@@ -649,7 +653,7 @@ fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecu
         candidate: candidate,
         deadline: deadline,
         now: remote_build_client_clock_secs(),
-        send: c => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: c, deadline: deadline),
+        send: c => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: c, deadline: deadline, crossings: gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placement, host: c.host)),
       )
       gunbc.compute.remote_build.RemoteBuildAnswered { host: _, answer: _ } => acc
       gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => acc
@@ -725,13 +729,18 @@ fn remote_build_capacity_round(attempts: std.types.List<gunbc.compute.remote_bui
               std.optional.Absent => RemoteBuildCapacityRound { full: acc.full + 1, waiting: acc.waiting, excluded: concat(acc.excluded, [RemoteBuildHostExclusion { host: a.host, cause: ExcludedHintUnreadable { detail: "the allowance could not be placed on the clock" } }]) }
             }
         }
+      gunbc.compute.remote_build.HostEnclosingLayerFull { layer: _, detail: _ } =>
+        match remote_build_host_not_before(retry: std.retry_law.retry_no_hint(), at: at) {
+          std.optional.Present { value: t } => RemoteBuildCapacityRound { full: acc.full + 1, waiting: concat(acc.waiting, [RemoteBuildHostNotBefore { host: a.host, not_before: t }]), excluded: acc.excluded }
+          std.optional.Absent => RemoteBuildCapacityRound { full: acc.full + 1, waiting: acc.waiting, excluded: concat(acc.excluded, [RemoteBuildHostExclusion { host: a.host, cause: ExcludedHintUnreadable { detail: "the allowance could not be placed on the clock" } }]) }
+        }
       _ => RemoteBuildCapacityRound { full: acc.full, waiting: acc.waiting, excluded: concat(acc.excluded, [RemoteBuildHostExclusion { host: a.host, cause: ExcludedNotCapacityLimited { answer: remote_build_answer_word(a: a.answer) } }]) }
     }
   })
 }
 
 fn remote_build_capacity_full_count(attempts: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> std.nat.Nat {
-  fold(attempts, init: 0, f: fn(n, a) { match a.answer { gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => n + 1  _ => n } })
+  fold(attempts, init: 0, f: fn(n, a) { match a.answer { gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => n + 1  gunbc.compute.remote_build.HostEnclosingLayerFull { layer: _, detail: _ } => n + 1  _ => n } })
 }
 
 fn remote_build_hosts_eligible_at(waiting: std.types.List<RemoteBuildHostNotBefore>, at: std.types.EpochSecs) -> std.types.List<product.host_identity.HostIdentity> {
@@ -1372,6 +1381,7 @@ fn remote_build_answer_word(a: gunbc.compute.remote_build.RemoteBuildHostAnswer)
     gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => "work-failed"
     gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => "work-in-flight"
     gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => "capacity-full"
+    gunbc.compute.remote_build.HostEnclosingLayerFull { layer: _, detail: _ } => "layer-full"
     gunbc.compute.remote_build.HostCannotServe { detail: _ } => "cannot-serve"
     gunbc.compute.remote_build.HostUnreachable { detail: _ } => "unreachable"
     gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => "probe-unanswered"
@@ -1392,6 +1402,7 @@ fn remote_build_answer_text(a: gunbc.compute.remote_build.RemoteBuildHostAnswer)
     gunbc.compute.remote_build.HostWorkFailed { receipt } => receipt
     gunbc.compute.remote_build.HostWorkInFlight { receipt } => receipt
     gunbc.compute.remote_build.HostCapacityFull { detail, retry: _ } => detail
+    gunbc.compute.remote_build.HostEnclosingLayerFull { layer: _, detail } => detail
     gunbc.compute.remote_build.HostCannotServe { detail } => detail
     gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail } => detail
     gunbc.compute.remote_build.HostRouteDoesNotServe { detail } => detail
@@ -1438,6 +1449,7 @@ fn remote_build_attempt_json(a: gunbc.compute.remote_build.RemoteBuildAttempt) -
     }
     gunbc.compute.remote_build.HostCapacityFull { retry, detail: _ } => concat(base, [extdeps.languages.json.emit.json_kv(key: "retry", value: extdeps.languages.json.emit.json_string(s: remote_build_retry_hint_word(h: retry)))])
     gunbc.compute.remote_build.HostNameUnresolved { name, detail: _ } => concat(base, [extdeps.languages.json.emit.json_kv(key: "unresolved_name", value: extdeps.languages.json.emit.json_string(s: name))])
+    gunbc.compute.remote_build.HostEnclosingLayerFull { layer, detail: _ } => concat(base, [extdeps.languages.json.emit.json_kv(key: "layer", value: extdeps.languages.json.emit.json_string(s: std.decl_ref.declaration_ref_display_key(ref: layer) as String))])
     _ => base
   }
   extdeps.languages.json.emit.json_object(members: members)
@@ -1554,6 +1566,22 @@ fn remote_build_delivery_json(d: RemoteBuildDeliveryRecord) -> extdeps.languages
     extdeps.languages.json.emit.json_kv(key: "delivery", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.remote_build_wire.remote_build_delivery_bundle_word as String)),
     extdeps.languages.json.emit.json_kv(key: "staging_cleanup", value: extdeps.languages.json.emit.json_string(s: match d.staging_cleanup { std.optional.Absent => ""  std.optional.Present { value: detail } => detail })),
     extdeps.languages.json.emit.json_kv(key: "payload_bytes", value: extdeps.languages.json.emit.json_string(s: to_string(value: d.payload_bytes))),
+    extdeps.languages.json.emit.json_kv(key: "unenforced_layers", value: extdeps.languages.json.emit.json_array(elements: d.unenforced_layers |> map(u => remote_build_unenforced_layer_json(u: u)))),
+    extdeps.languages.json.emit.json_kv(key: "enforced_layers", value: extdeps.languages.json.emit.json_array(elements: d.enforced_layers |> map(e => remote_build_enforced_layer_json(e: e)))),
+  ])
+}
+
+fn remote_build_enforced_layer_json(e: gunbc.compute.placement_limit_layer.EnforcedLayerCrossing) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "layer", value: extdeps.languages.json.emit.json_string(s: std.decl_ref.declaration_ref_display_key(ref: e.layer))),
+    extdeps.languages.json.emit.json_kv(key: "assumes", value: extdeps.languages.json.emit.json_array(elements: e.assumes |> map(a => extdeps.languages.json.emit.json_string(s: a as String)))),
+  ])
+}
+
+fn remote_build_unenforced_layer_json(u: gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "layer", value: extdeps.languages.json.emit.json_string(s: std.decl_ref.declaration_ref_display_key(ref: u.layer))),
+    extdeps.languages.json.emit.json_kv(key: "read_obligation", value: extdeps.languages.json.emit.json_string(s: u.read_obligation as String)),
   ])
 }
 

@@ -447,6 +447,7 @@ type RemoteBuildHostAnswer
   | HostWorkFailed { receipt: String }
   | HostWorkInFlight { receipt: String }
   | HostCapacityFull { detail: String, retry: std.retry_law.RetryHint }
+  | HostEnclosingLayerFull { layer: std.decl_ref.DeclarationRef, detail: String }
   | HostCannotServe { detail: String }
   | HostUnreachable { detail: String }
   | HostUnknown { exit_code: Int, detail: String }
@@ -478,6 +479,7 @@ fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
     HostWorkInFlight { receipt: _ } => std.delivery.answered_running(answer: a)
     HostOutcomeUnknown { detail } => std.delivery.uncertain(cause: detail)
     HostCapacityFull { detail: detail, retry: _ } => std.delivery.proven_not_sent(cause: detail)
+    HostEnclosingLayerFull { layer: _, detail: detail } => std.delivery.proven_not_sent(cause: detail)
     HostCannotServe { detail: detail } => std.delivery.proven_not_sent(cause: detail)
     HostUnreachable { detail: detail } => std.delivery.proven_not_sent(cause: detail)
     HostUnknown { exit_code: _, detail: detail } => std.delivery.proven_not_sent(cause: detail)
@@ -530,6 +532,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> std.delivery.Readback<R
     HostUnknown { exit_code: _, detail } => std.delivery.ReadbackUnavailable { cause: detail }
     HostLegOverran { deadline: _ } => std.delivery.ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
     HostCapacityFull { detail, retry: _ } => std.delivery.ReadbackUnavailable { cause: concat(["a capacity answer reports the pool, not this identity's standing: ", detail]) }
+    HostEnclosingLayerFull { layer: _, detail } => std.delivery.ReadbackUnavailable { cause: concat(["a layer answer reports the enclosing layer, not this identity's standing: ", detail]) }
     HostExecutionClassRefused { admission: _, detail } => std.delivery.ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
     HostRouteDoesNotServe { detail } => std.delivery.ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
     HostNameUnresolved { name: _, detail } => std.delivery.ReadbackUnavailable { cause: concat(["the client could not resolve the host's name, so no leg reached it: ", detail]) }
@@ -540,6 +543,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> std.delivery.Readback<R
 fn remote_build_reattach_reading(open: RemoteBuildDelivery, a: RemoteBuildHostAnswer) -> RemoteBuildReattachStep {
   match a {
     HostCapacityFull { detail: _, retry: _ } => RemoteBuildReattachStep { reading: ReattachBehindCapacity, open_next: open }
+    HostEnclosingLayerFull { layer: _, detail: _ } => RemoteBuildReattachStep { reading: ReattachBehindCapacity, open_next: open }
     _ => {
       let after = std.delivery.settle_by_readback(d: open, rb: remote_build_readback_of(a))
       if std.delivery.is_settled(d: after) {

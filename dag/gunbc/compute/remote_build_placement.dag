@@ -6,6 +6,12 @@ type RemoteBuildReadyHost {
   reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading
 }
 
+type RemoteBuildLayeredHost {
+  ready: RemoteBuildReadyHost
+  fits: std.types.List<gunbc.compute.placement_limit_layer.LayerFit>
+  seat_watts: gunbc.compute.placement_limit_layer.UnitWatts
+}
+
 type RemoteBuildSurveyed
   = SurveyedReady { ready: RemoteBuildReadyHost }
   | SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt }
@@ -59,21 +65,26 @@ data remote_build_placement_readings_parameter: std.decl_ref.DeclarationRef = re
 data remote_build_placement_free_seat: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_free_seat")
 data remote_build_placement_unique_policy: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_unique_policy")
 data remote_build_placement_least_held_policy: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_least_held_policy")
+data remote_build_placement_enclosing_layers_fit: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_enclosing_layers_fit")
+data remote_build_placement_cheapest_watts_policy: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_cheapest_watts_policy")
 
 data remote_build_placement_constraint_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_serve_front_door_admission")
 
 data ax_remote_build_free_seats: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_free_seats")
 data ax_remote_build_held_seats: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_held_seats")
+data ax_remote_build_enclosing_layers_fit: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_enclosing_layers_fit")
 
 data remote_build_placement_axes: std.types.List<std.pareto.SelectionAxis> = [
   std.pareto.SelectionAxis { identity: ax_remote_build_free_seats, goal: std.pareto.HigherIsBetter },
   std.pareto.SelectionAxis { identity: ax_remote_build_held_seats, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_remote_build_enclosing_layers_fit, goal: std.pareto.HigherIsBetter },
 ]
 
 data remote_build_placement_seat_micro: Int = 1000000
 
 data remote_build_placement_constraints: std.types.List<std.decision.HardConstraint> = [
   std.decision.HardConstraint { identity: remote_build_placement_free_seat, axis: ax_remote_build_free_seats, bound_micro: remote_build_placement_seat_micro, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: remote_build_placement_enclosing_layers_fit, axis: ax_remote_build_enclosing_layers_fit, bound_micro: remote_build_placement_seat_micro, denomination: std.decision.NonMoneyConstraint },
 ]
 
 fn remote_build_free_seats(reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading) -> std.nat.Nat {
@@ -88,25 +99,36 @@ fn remote_build_ready_reading_text(ready: RemoteBuildReadyHost) -> String {
   join([ready.candidate.host as String, " ", gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: ready.reading)], "")
 }
 
-fn remote_build_placement_entry(ready: RemoteBuildReadyHost) -> std.pareto.ParetoEntry {
+fn remote_build_layers_fit_micro(fits: std.types.List<gunbc.compute.placement_limit_layer.LayerFit>) -> Int {
+  if gunbc.compute.placement_limit_layer.layer_fits_admit(fits: fits) { remote_build_placement_seat_micro } else { 0 }
+}
+
+fn remote_build_placement_entry(layered: RemoteBuildLayeredHost) -> std.pareto.ParetoEntry {
+  let ready = layered.ready
   std.pareto.ParetoEntry {
     identity: remote_build_placement_host_identity(candidate: ready.candidate),
     display_label: join([ready.candidate.host as String, " (", std.nat.nat_to_decimal_string(value: ready.reading.held), " of ", std.nat.nat_to_decimal_string(value: ready.reading.seats), " seats held)"], "") as std.types.NonEmptyStr,
     readings: [
       std.pareto.axis_point_reading(axis: ax_remote_build_free_seats, point_micro: std.integer.nat_to_int(n: remote_build_free_seats(reading: ready.reading)) * remote_build_placement_seat_micro),
       std.pareto.axis_point_reading(axis: ax_remote_build_held_seats, point_micro: std.integer.nat_to_int(n: ready.reading.held) * remote_build_placement_seat_micro),
+      std.pareto.axis_point_reading(axis: ax_remote_build_enclosing_layers_fit, point_micro: remote_build_layers_fit_micro(fits: layered.fits)),
     ],
     missing_inputs: [],
   }
 }
 
-fn remote_build_placement_assessment(ready: std.types.List<RemoteBuildReadyHost>) -> std.decision.DecisionAssessment {
+fn remote_build_layered_text(layered: RemoteBuildLayeredHost) -> String {
+  join([layered.ready.candidate.host as String, ": ", if count(layered.fits) == 0 { "no enclosing layer" } else { join(layered.fits |> map(f => gunbc.compute.placement_limit_layer.layer_fit_text(f: f)), ", ") }], "")
+}
+
+fn remote_build_placement_assessment(layered: std.types.List<RemoteBuildLayeredHost>) -> std.decision.DecisionAssessment {
+  let ready = layered |> map(l => l.ready)
   std.decision.DecisionAssessment {
     subject: std.decision.DecisionSubject {
       identity: remote_build_placement_subject,
       question: "which admitted remote-build host takes this request, judged on each host's own seat reading" as std.types.NonEmptyStr,
       parameters: [std.decision.ContextParameter { identity: remote_build_placement_readings_parameter }],
-      constraints: [std.decision.DecisionConstraint { identity: remote_build_placement_free_seat }],
+      constraints: [std.decision.DecisionConstraint { identity: remote_build_placement_free_seat }, std.decision.DecisionConstraint { identity: remote_build_placement_enclosing_layers_fit }],
       objective: std.decision.ObjectiveMeasure {
         identity: remote_build_placement_objective,
         goal: std.pareto.LowerIsBetter,
@@ -125,6 +147,7 @@ fn remote_build_placement_assessment(ready: std.types.List<RemoteBuildReadyHost>
     ],
     constraints: [
       std.decision.ConstraintSatisfied { constraint: remote_build_placement_free_seat, evidence: "a free seat is the door's own admission rule, applied to every host's probe reading before dominance" as std.types.NonEmptyStr },
+      std.decision.ConstraintSatisfied { constraint: remote_build_placement_enclosing_layers_fit, evidence: join(["one more seat must fit every enforced layer enclosing its host, read before dominance: ", join(layered |> map(l => remote_build_layered_text(layered: l)), "; ")], "") as std.types.NonEmptyStr },
     ],
     parameters: [
       std.decision.ParameterBound { parameter: remote_build_placement_readings_parameter, evidence: join(["the seat readings the hosts answered their probes with: ", join(ready |> map(r => remote_build_ready_reading_text(ready: r)), "; ")], "") as std.types.NonEmptyStr },
@@ -138,34 +161,59 @@ fn remote_build_placement_assessment(ready: std.types.List<RemoteBuildReadyHost>
   }
 }
 
-fn remote_build_select_host(ready: std.types.List<RemoteBuildReadyHost>, policy: std.decision.SelectionPolicy) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+fn remote_build_select_host(layered: std.types.List<RemoteBuildLayeredHost>, policy: std.decision.SelectionPolicy) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  let ready = layered |> map(l => l.ready)
   std.decision.select_realization(
-    assessment: remote_build_placement_assessment(ready: ready),
+    assessment: remote_build_placement_assessment(layered: layered),
     candidate_field_identity: remote_build_placement_ref(name: concat("field-", join(ready |> map(r => r.candidate.host as String), "+"))),
-    field: ready |> map(r => remote_build_placement_entry(ready: r)),
+    field: layered |> map(l => remote_build_placement_entry(layered: l)),
     axes: remote_build_placement_axes,
     constraints: remote_build_placement_constraints,
     constraint_authority: remote_build_placement_constraint_authority,
     policy: policy,
-    evidence_snapshot: remote_build_placement_ref(name: concat("readings-", join(ready |> map(r => remote_build_ready_reading_text(ready: r)), "+"))),
+    evidence_snapshot: remote_build_placement_ref(name: concat("readings-", join(layered |> map(l => concat(remote_build_ready_reading_text(ready: l.ready), concat(" ", remote_build_layered_text(layered: l)))), "+"))),
   )
 }
 
-fn remote_build_least_held_survivor(ready: std.types.List<RemoteBuildReadyHost>, survivors: std.types.List<std.decl_ref.DeclarationRef>) -> RemoteBuildReadyHost? {
-  let field = ready |> filter(r => survivors |> any(s => std.decl_ref.declaration_ref_eq(a: s, b: remote_build_placement_host_identity(candidate: r.candidate))))
-  match field |> first {
-    std.optional.Absent => none
-    std.optional.Present { value: head } => std.optional.Present { value: fold(field, init: head, f: fn(best, r) { if r.reading.held < best.reading.held { r } else { best } }) }
+fn remote_build_likely_seat_watts(layered: RemoteBuildLayeredHost) -> std.nat.Nat? {
+  match layered.seat_watts {
+    gunbc.compute.placement_limit_layer.UnitWattsStated { likely, at_most: _, estimates: _ } => std.optional.Present { value: std.measure.watt_count(w: likely) }
+    gunbc.compute.placement_limit_layer.UnitWattsUnread { read_obligation: _ } => none
   }
 }
 
-fn remote_build_placement_pick(ready: std.types.List<RemoteBuildReadyHost>) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
-  match remote_build_select_host(ready: ready, policy: (std.decision.UniqueSurvivorRequired { identity: remote_build_placement_unique_policy })) {
+fn remote_build_cheaper_or_less_held(a: RemoteBuildLayeredHost, b: RemoteBuildLayeredHost) -> Bool {
+  match remote_build_likely_seat_watts(layered: a) {
+    std.optional.Present { value: wa } => match remote_build_likely_seat_watts(layered: b) {
+      std.optional.Present { value: wb } => wa < wb || (wa == wb && a.ready.reading.held < b.ready.reading.held)
+      std.optional.Absent => a.ready.reading.held < b.ready.reading.held
+    }
+    std.optional.Absent => a.ready.reading.held < b.ready.reading.held
+  }
+}
+
+fn remote_build_preferred_survivor(layered: std.types.List<RemoteBuildLayeredHost>, survivors: std.types.List<std.decl_ref.DeclarationRef>) -> RemoteBuildLayeredHost? {
+  let field = layered |> filter(l => survivors |> any(s => std.decl_ref.declaration_ref_eq(a: s, b: remote_build_placement_host_identity(candidate: l.ready.candidate))))
+  match field |> first {
+    std.optional.Absent => none
+    std.optional.Present { value: head } => std.optional.Present { value: fold(field, init: head, f: fn(best, l) { if remote_build_cheaper_or_less_held(a: l, b: best) { l } else { best } }) }
+  }
+}
+
+fn remote_build_survivors_state_watts(field: std.types.List<RemoteBuildLayeredHost>) -> Bool {
+  all(field, l => match remote_build_likely_seat_watts(layered: l) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+}
+
+fn remote_build_placement_pick(layered: std.types.List<RemoteBuildLayeredHost>) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  match remote_build_select_host(layered: layered, policy: (std.decision.UniqueSurvivorRequired { identity: remote_build_placement_unique_policy })) {
     std.decision.SelectionNeedsPolicy { survivors } =>
-      match remote_build_least_held_survivor(ready: ready, survivors: survivors) {
+      match remote_build_preferred_survivor(layered: layered, survivors: survivors) {
         std.optional.Absent => std.decision.SelectionNeedsPolicy { survivors: survivors }
-        std.optional.Present { value: least } =>
-          remote_build_select_host(ready: ready, policy: std.decision.UniqueSurvivorElsePrefer { identity: remote_build_placement_least_held_policy, preferred: remote_build_placement_host_identity(candidate: least.candidate) })
+        std.optional.Present { value: preferred } =>
+          remote_build_select_host(layered: layered, policy: std.decision.UniqueSurvivorElsePrefer {
+            identity: if remote_build_survivors_state_watts(field: layered |> filter(l => survivors |> any(s => std.decl_ref.declaration_ref_eq(a: s, b: remote_build_placement_host_identity(candidate: l.ready.candidate))))) { remote_build_placement_cheapest_watts_policy } else { remote_build_placement_least_held_policy },
+            preferred: remote_build_placement_host_identity(candidate: preferred.ready.candidate),
+          })
       }
     settled => settled
   }
@@ -182,22 +230,57 @@ fn remote_build_placement_refusal_text(result: std.decision.RealizationSelection
   }
 }
 
+type RemoteBuildLayerCrossings {
+  host: product.host_identity.HostIdentity
+  unenforced: std.types.List<gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing>
+  enforced: std.types.List<gunbc.compute.placement_limit_layer.EnforcedLayerCrossing>
+}
+
+fn remote_build_layer_crossings(layers: std.types.List<gunbc.compute.placement_limit_layer.LimitLayer>, host: product.host_identity.HostIdentity) -> RemoteBuildLayerCrossings {
+  RemoteBuildLayerCrossings {
+    host: host,
+    unenforced: gunbc.compute.placement_limit_layer.unenforced_layers_enclosing(layers: layers, host: host),
+    enforced: gunbc.compute.placement_limit_layer.enforced_layers_enclosing(layers: layers, host: host),
+  }
+}
+
 type RemoteBuildPlacementOrder {
   order: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>
   set_aside: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>
+  crossings: std.types.List<RemoteBuildLayerCrossings>
+}
+
+fn remote_build_placed_crossings(placement: RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> RemoteBuildLayerCrossings {
+  let mine = placement.crossings |> filter(c => product.host_identity.host_identity_eq(a: c.host, b: host))
+  RemoteBuildLayerCrossings { host: host, unenforced: mine |> flat_map(c => c.unenforced), enforced: mine |> flat_map(c => c.enforced) }
+}
+
+fn remote_build_placed_unenforced(placement: RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> std.types.List<gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing> {
+  remote_build_placed_crossings(placement: placement, host: host).unenforced
 }
 
 type RemoteBuildPlacementRound {
-  remaining: std.types.List<RemoteBuildReadyHost>
+  remaining: std.types.List<RemoteBuildLayeredHost>
   order: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>
   set_aside: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>
 }
 
-fn remote_build_placement_set_aside(acc: RemoteBuildPlacementRound, answer: fn(RemoteBuildReadyHost) -> gunbc.compute.remote_build.RemoteBuildHostAnswer) -> RemoteBuildPlacementRound {
+fn remote_build_placement_set_aside(acc: RemoteBuildPlacementRound, answer: fn(RemoteBuildLayeredHost) -> gunbc.compute.remote_build.RemoteBuildHostAnswer) -> RemoteBuildPlacementRound {
   RemoteBuildPlacementRound {
     remaining: [],
     order: acc.order,
-    set_aside: concat(acc.set_aside, acc.remaining |> map(r => gunbc.compute.remote_build.RemoteBuildAttempt { host: r.candidate.host, answer: answer(r) })),
+    set_aside: concat(acc.set_aside, acc.remaining |> map(l => gunbc.compute.remote_build.RemoteBuildAttempt { host: l.ready.candidate.host, answer: answer(l) })),
+  }
+}
+
+fn remote_build_infeasible_answer(layered: RemoteBuildLayeredHost) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  if remote_build_free_seats(reading: layered.ready.reading) == 0 {
+    gunbc.compute.remote_build.HostCapacityFull { detail: concat("the probe answered ready with no free seat: ", gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: layered.ready.reading)), retry: std.retry_law.retry_no_hint() }
+  } else {
+    match gunbc.compute.placement_limit_layer.first_full_layer(fits: layered.fits) {
+      std.optional.Present { value: layer } => gunbc.compute.remote_build.HostEnclosingLayerFull { layer: layer.identity, detail: concat("one more seat does not fit a layer enclosing this host: ", remote_build_layered_text(layered: layered)) }
+      std.optional.Absent => gunbc.compute.remote_build.HostCannotServe { detail: concat("a layer enclosing this host refused its budget, so no seat is placed against it: ", remote_build_layered_text(layered: layered)) }
+    }
   }
 }
 
@@ -205,30 +288,57 @@ fn remote_build_placement_round(acc: RemoteBuildPlacementRound) -> RemoteBuildPl
   match acc.remaining |> first {
     std.optional.Absent => acc
     std.optional.Present { value: _ } => {
-      let picked = remote_build_placement_pick(ready: acc.remaining)
+      let picked = remote_build_placement_pick(layered: acc.remaining)
       match picked {
         std.decision.SelectedWithin { candidate: entry, receipt: _ } =>
-          match acc.remaining |> filter(r => std.decl_ref.declaration_ref_eq(a: remote_build_placement_host_identity(candidate: r.candidate), b: entry.identity)) |> first {
+          match acc.remaining |> filter(l => std.decl_ref.declaration_ref_eq(a: remote_build_placement_host_identity(candidate: l.ready.candidate), b: entry.identity)) |> first {
             std.optional.Present { value: chosen } => RemoteBuildPlacementRound {
-              remaining: acc.remaining |> filter(r => !std.decl_ref.declaration_ref_eq(a: remote_build_placement_host_identity(candidate: r.candidate), b: entry.identity)),
-              order: concat(acc.order, [chosen.candidate]),
+              remaining: acc.remaining |> filter(l => !std.decl_ref.declaration_ref_eq(a: remote_build_placement_host_identity(candidate: l.ready.candidate), b: entry.identity)),
+              order: concat(acc.order, [chosen.ready.candidate]),
               set_aside: acc.set_aside,
             }
             std.optional.Absent => remote_build_placement_set_aside(acc: acc, answer: _ => gunbc.compute.remote_build.HostCannotServe { detail: concat("remote-build placement: ", remote_build_placement_refusal_text(result: picked)) })
           }
         std.decision.NoFeasibleRealization { causes: _, scope: _ } =>
-          remote_build_placement_set_aside(acc: acc, answer: r => gunbc.compute.remote_build.HostCapacityFull { detail: concat("the probe answered ready with no free seat: ", gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: r.reading)), retry: std.retry_law.retry_no_hint() })
+          remote_build_placement_set_aside(acc: acc, answer: l => remote_build_infeasible_answer(layered: l))
         _ => remote_build_placement_set_aside(acc: acc, answer: _ => gunbc.compute.remote_build.HostCannotServe { detail: concat("remote-build placement: ", remote_build_placement_refusal_text(result: picked)) })
       }
     }
   }
 }
 
-fn remote_build_placement_order(surveyed: std.types.List<RemoteBuildSurveyed>) -> RemoteBuildPlacementOrder {
+fn remote_build_member_loads(surveyed: std.types.List<RemoteBuildSurveyed>, layers: std.types.List<gunbc.compute.placement_limit_layer.LimitLayer>) -> std.types.List<gunbc.compute.placement_limit_layer.MemberLoad> {
+  layers |> flat_map(l => l.members) |> map(m => match surveyed |> flat_map(s => match s { SurveyedReady { ready } => if product.host_identity.host_identity_eq(a: ready.candidate.host, b: m) { [ready] } else { [] }  SurveyedAnswered { attempt: _ } => [] }) |> first {
+    std.optional.Present { value: ready } => gunbc.compute.placement_limit_layer.MemberLoadRead { host: m, build_seats: ready.reading.held }
+    std.optional.Absent =>
+      if gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: m) {
+        gunbc.compute.placement_limit_layer.MemberLoadRead { host: m, build_seats: gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: m) }
+      } else {
+        gunbc.compute.placement_limit_layer.MemberLoadRead { host: m, build_seats: 0 }
+      }
+  })
+}
+
+fn remote_build_placement_order(surveyed: std.types.List<RemoteBuildSurveyed>, layers: std.types.List<gunbc.compute.placement_limit_layer.LimitLayer>, sources: gunbc.compute.placement_limit_layer.LayerLoadSources) -> RemoteBuildPlacementOrder {
+  let loads = remote_build_member_loads(surveyed: surveyed, layers: layers)
   let ready = surveyed |> flat_map(s => match s { SurveyedReady { ready } => [ready]  SurveyedAnswered { attempt: _ } => [] })
   let answered = surveyed |> flat_map(s => match s { SurveyedAnswered { attempt } => [attempt]  SurveyedReady { ready: _ } => [] })
-  let ranked = fold(ready, init: RemoteBuildPlacementRound { remaining: ready, order: [], set_aside: [] }, f: fn(acc, round) { remote_build_placement_round(acc: acc) })
-  RemoteBuildPlacementOrder { order: ranked.order, set_aside: concat(answered, ranked.set_aside) }
+  let layered = ready |> map(r => RemoteBuildLayeredHost {
+    ready: r,
+    fits: gunbc.compute.placement_limit_layer.enclosing_layer_fits(layers: layers, loads: loads, sources: sources, host: r.candidate.host),
+    seat_watts: sources.seat_watts(r.candidate.host),
+  })
+  let read = layered |> filter(l => count(gunbc.compute.placement_limit_layer.layer_fits_unread_obligations(fits: l.fits)) == 0)
+  let unread = layered |> filter(l => count(gunbc.compute.placement_limit_layer.layer_fits_unread_obligations(fits: l.fits)) > 0) |> map(l => gunbc.compute.remote_build.RemoteBuildAttempt {
+    host: l.ready.candidate.host,
+    answer: gunbc.compute.remote_build.HostCannotServe { detail: concat("the load on a layer enclosing this host is unread, so one more seat cannot be admitted against it: ", remote_build_layered_text(layered: l)) },
+  })
+  let ranked = fold(read, init: RemoteBuildPlacementRound { remaining: read, order: [], set_aside: [] }, f: fn(acc, round) { remote_build_placement_round(acc: acc) })
+  RemoteBuildPlacementOrder {
+    order: ranked.order,
+    set_aside: concat(answered, concat(unread, ranked.set_aside)),
+    crossings: ranked.order |> map(c => remote_build_layer_crossings(layers: layers, host: c.host)),
+  }
 }
 
 fn remote_build_placed_step(placement: RemoteBuildPlacementOrder, sends: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> gunbc.compute.remote_build.RemoteBuildStep {

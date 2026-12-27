@@ -1,0 +1,656 @@
+module gunbc.fleet.circuit_power_plan
+
+
+type PlanInputs {
+  circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>
+  facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts>
+  refused_facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFactsRefusal>
+  constraints: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>
+  assumed_supplies: std.types.List<gunbc.fleet.host_power_operating_facts.AssumedSupply>
+  seat_busy_cores: std.types.List<gunbc.fleet.host_power_operating_facts.BuildSeatBusyCores>
+  clock_ceilings: std.types.List<HostClockCeiling>
+  goal_share: std.measure.Percent
+}
+
+type ClockCeiling
+  = CeilingFromPolicy { ceiling: std.measure.Hertz }
+  | CeilingHeldWithoutPolicy { ceiling: std.measure.Hertz }
+  | NoClockCeiling
+
+type HostClockCeiling { host: product.host_identity.HostIdentity, ceiling: ClockCeiling }
+
+fn clock_ceiling_of(host: product.host_identity.HostIdentity) -> ClockCeiling {
+  match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: host) {
+    std.optional.Present { value: c } => CeilingFromPolicy { ceiling: c }
+    std.optional.Absent => match gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host) {
+      std.optional.Present { value: c } => CeilingHeldWithoutPolicy { ceiling: c }
+      std.optional.Absent => NoClockCeiling
+    }
+  }
+}
+
+fn fleet_plan_inputs() -> PlanInputs {
+  let facts = gunbc.fleet.host_power_operating_facts.host_power_facts
+  PlanInputs {
+    circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits(),
+    facts: facts,
+    refused_facts: gunbc.fleet.host_power_operating_facts.host_power_facts_refusals,
+    constraints: gunbc.fleet.host_power_constraints.host_power_constraint_rows,
+    assumed_supplies: gunbc.fleet.host_power_operating_facts.assumed_supplies,
+    seat_busy_cores: gunbc.fleet.host_power_operating_facts.build_seat_busy_cores,
+    clock_ceilings: map(facts, f => HostClockCeiling { host: f.host, ceiling: clock_ceiling_of(host: f.host) }),
+    goal_share: gunbc.fleet.host_power_operating_facts.circuit_goal_share,
+  }
+}
+
+fn facts_of(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> gunbc.fleet.host_power_operating_facts.HostPowerFacts? {
+  filter(inputs.facts, f => product.host_identity.host_identity_eq(a: f.host, b: host)).first()
+}
+
+fn missing_facts_cause(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> String {
+  match filter(inputs.refused_facts, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Present { value: r } => join(["has no power facts: ", r.cause as String], "")
+    std.optional.Absent => "has no power facts"
+  }
+}
+
+fn ceiling_in(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> ClockCeiling {
+  match filter(inputs.clock_ceilings, c => product.host_identity.host_identity_eq(a: c.host, b: host)).first() {
+    std.optional.Present { value: c } => c.ceiling
+    std.optional.Absent => NoClockCeiling
+  }
+}
+
+fn admitted_cpu_points(facts: gunbc.fleet.host_power_operating_facts.HostPowerFacts, ceiling: ClockCeiling) -> std.types.List<gunbc.fleet.host_power_operating_facts.CpuPoint> {
+  match ceiling {
+    CeilingFromPolicy { ceiling: c } => filter(facts.cpu_points, p => std.measure.hertz_count(h: p.clock) <= std.measure.hertz_count(h: c) && match p.boost {
+      gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn => false
+      gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff => true
+      gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => true
+    })
+    CeilingHeldWithoutPolicy { ceiling: c } => filter(facts.cpu_points, p => std.measure.hertz_count(h: p.clock) <= std.measure.hertz_count(h: c))
+    NoClockCeiling => facts.cpu_points
+  }
+}
+
+type HostPoint {
+  facts: gunbc.fleet.host_power_operating_facts.HostPowerFacts
+  cpu: gunbc.fleet.host_power_operating_facts.CpuPoint
+  cards: gunbc.fleet.host_power_operating_facts.CardsPoint
+}
+
+fn mw(f: gunbc.fleet.host_power_operating_facts.PowerFigure) -> std.nat.Nat { std.measure.milliwatt_count(w: f.draw) }
+
+fn cards_working_mw(cards: gunbc.fleet.host_power_operating_facts.CardsPoint) -> std.nat.Nat {
+  fold(cards.cards, init: 0, f: (acc, c) => acc + mw(f: c.working))
+}
+
+fn cards_limit_mw(cards: gunbc.fleet.host_power_operating_facts.CardsPoint) -> std.nat.Nat {
+  fold(cards.cards, init: 0, f: (acc, c) => acc + std.nat.nat_max(a: std.measure.watt_count(w: c.cap) * 1000, b: mw(f: c.working)))
+}
+
+fn steady_dc_mw(p: HostPoint) -> std.nat.Nat {
+  cards_working_mw(cards: p.cards) + mw(f: p.facts.board_and_memory) + std.nat.nat_min(a: mw(f: p.facts.cpu_idle) + mw(f: p.facts.cpu_other_work), b: mw(f: p.cpu.every_core_busy))
+}
+
+fn likely_full_dc_mw(p: HostPoint) -> std.nat.Nat { cards_working_mw(cards: p.cards) + mw(f: p.facts.board_and_memory) + mw(f: p.cpu.every_core_busy) }
+
+fn worst_dc_mw(p: HostPoint) -> std.nat.Nat {
+  cards_limit_mw(cards: p.cards) + mw(f: p.facts.board_and_memory) + std.nat.nat_max(a: mw(f: p.cpu.at_most), b: mw(f: p.cpu.every_core_busy))
+}
+
+type SupplyRating
+  = SupplyRated { rated: std.measure.Watt }
+  | SupplyAssumed { at_least: std.measure.Watt, assumption: std.types.NonEmptyStr }
+  | SupplyUnread
+
+type HostSupply { rating: SupplyRating, efficiency: std.measure.Percent, efficiency_is_assumed: Bool }
+
+fn supply_of(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> HostSupply {
+  let assumed = gunbc.fleet.host_power_operating_facts.assumed_supply_efficiency
+  let unread_rating = match filter(inputs.assumed_supplies, a => product.host_identity.host_identity_eq(a: a.host, b: host)).first() {
+    std.optional.Present { value: a } => SupplyAssumed { at_least: a.at_least, assumption: a.assumption }
+    std.optional.Absent => SupplyUnread
+  }
+  let unread = HostSupply { rating: unread_rating, efficiency: assumed, efficiency_is_assumed: true }
+  match filter(inputs.constraints, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Absent => unread
+    std.optional.Present { value: row } => match gunbc.fleet.gpu_cap_policy_derivation.psu_figures(psu: row.psu) {
+      std.optional.Absent => unread
+      std.optional.Present { value: p } => match gunbc.fleet.gpu_cap_policy_derivation.floor_percent(f: p.floor) {
+        std.optional.Present { value: e } => HostSupply { rating: SupplyRated { rated: p.rated }, efficiency: e, efficiency_is_assumed: false }
+        std.optional.Absent => HostSupply { rating: SupplyRated { rated: p.rated }, efficiency: assumed, efficiency_is_assumed: true }
+      }
+    }
+  }
+}
+
+fn wall_watts(dc_mw: std.nat.Nat, supply: HostSupply) -> std.nat.Nat {
+  std.nat.nat_ceil_div_by_succ(a: dc_mw * 100, divisor_prev: std.nat.nat_saturating_sub(a: std.measure.percent_count(p: supply.efficiency) * 1000, b: 1))
+}
+
+fn dc_watts_up(dc_mw: std.nat.Nat) -> std.nat.Nat { std.nat.nat_ceil_div_by_succ(a: dc_mw, divisor_prev: 999) }
+
+type LeverLoss
+  = LossRead { permille: std.nat.Nat }
+  | LossUnread { read_obligation: std.types.NonEmptyStr }
+
+type CardLever {
+  host: product.host_identity.HostIdentity
+  host_name: std.types.NonEmptyStr
+  to: gunbc.fleet.host_power_operating_facts.CardsPoint
+  saved_mw: std.nat.Nat
+  loss: LeverLoss
+}
+
+fn permille_lost(before: std.nat.Nat, after: std.nat.Nat) -> std.nat.Nat {
+  if before == 0 { 0 } else { std.nat.nat_saturating_sub(a: before, b: after) * 1000 / before }
+}
+
+fn card_loss(from: gunbc.fleet.host_power_operating_facts.CardWork, to: gunbc.fleet.host_power_operating_facts.CardWork) -> LeverLoss {
+  match from {
+    gunbc.fleet.host_power_operating_facts.CardWorkUnread { read_obligation: r } => LossUnread { read_obligation: r }
+    gunbc.fleet.host_power_operating_facts.CardWorkRead { prompt: p0, output: o0 } => match to {
+      gunbc.fleet.host_power_operating_facts.CardWorkUnread { read_obligation: r } => LossUnread { read_obligation: r }
+      gunbc.fleet.host_power_operating_facts.CardWorkRead { prompt: p1, output: o1 } => LossRead {
+        permille: (permille_lost(before: std.measure.milli_tokens_per_second_count(r: p0), after: std.measure.milli_tokens_per_second_count(r: p1))
+          + permille_lost(before: std.measure.milli_tokens_per_second_count(r: o0), after: std.measure.milli_tokens_per_second_count(r: o1))) / 2,
+      }
+    }
+  }
+}
+
+fn card_levers_of(f: gunbc.fleet.host_power_operating_facts.HostPowerFacts) -> std.types.List<CardLever> {
+  match f.cards_points.first() {
+    std.optional.Absent => [] as std.types.List<CardLever>
+    std.optional.Present { value: top } => {
+      let full = cards_working_mw(cards: top)
+      map(filter(f.cards_points, p => cards_working_mw(cards: p) < full), p => CardLever {
+        host: f.host, host_name: f.name, to: p,
+        saved_mw: std.nat.nat_saturating_sub(a: full, b: cards_working_mw(cards: p)),
+        loss: card_loss(from: top.work, to: p.work),
+      })
+    }
+  }
+}
+
+data unread_loss_rank: std.nat.Nat = 1000000000000
+
+fn lever_rank(l: CardLever) -> std.nat.Nat {
+  match l.loss {
+    LossRead { permille: p } => if l.saved_mw == 0 { unread_loss_rank } else { p * 1000000 / l.saved_mw }
+    LossUnread { read_obligation: _ } => std.nat.nat_saturating_sub(a: unread_loss_rank * 2, b: l.saved_mw)
+  }
+}
+
+fn pull(points: std.types.List<HostPoint>, l: CardLever) -> std.types.List<HostPoint> {
+  map(points, p => if product.host_identity.host_identity_eq(a: p.facts.host, b: l.host) && cards_working_mw(cards: l.to) < cards_working_mw(cards: p.cards) {
+    HostPoint { facts: p.facts, cpu: p.cpu, cards: l.to }
+  } else { p })
+}
+
+fn steady_wall_sum(inputs: PlanInputs, points: std.types.List<HostPoint>) -> std.nat.Nat {
+  fold(points, init: 0, f: (acc, p) => acc + wall_watts(dc_mw: steady_dc_mw(p: p), supply: supply_of(inputs: inputs, host: p.facts.host)))
+}
+
+fn fitted(inputs: PlanInputs, points: std.types.List<HostPoint>, allowance: std.nat.Nat) -> std.types.List<HostPoint> {
+  let levers = sort_by(flat_map(points, p => card_levers_of(f: p.facts)), fn(l) { lever_rank(l: l) })
+  fold(levers, init: points, f: (acc, l) => if steady_wall_sum(inputs: inputs, points: acc) <= allowance { acc } else { pull(points: acc, l: l) })
+}
+
+type PlannedHost {
+  point: HostPoint
+  ceiling: ClockCeiling
+  supply: HostSupply
+  steady: std.measure.Watt
+  likely_full: std.measure.Watt
+  worst: std.measure.Watt
+  lowered: std.types.List<std.types.NonEmptyStr>
+  receipt: std.decision.SelectionReceipt
+}
+
+type HostPlan = HostPlanned { host: PlannedHost } | HostPlanRefused { host: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+
+type CircuitPlan
+  = CircuitPlanned {
+      circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit
+      allowance: std.measure.Watt
+      steady: std.measure.Watt
+      likely_full: std.measure.Watt
+      worst: std.measure.Watt
+      hosts: std.types.List<PlannedHost>
+    }
+  | CircuitBudgetUnread { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, read_obligation: std.types.NonEmptyStr }
+  | CircuitPlanRefused { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, causes: std.types.List<std.types.NonEmptyStr> }
+
+fn own_ref(decl_name: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "gunbc.fleet.circuit_power_plan", decl_name: decl_name) }
+
+data ax_cpu_clock: std.decl_ref.DeclarationRef = own_ref(decl_name: "ax_cpu_clock")
+data ax_card_watts_at_work: std.decl_ref.DeclarationRef = own_ref(decl_name: "ax_card_watts_at_work")
+data ax_steady_wall_watts: std.decl_ref.DeclarationRef = own_ref(decl_name: "ax_steady_wall_watts")
+data ax_worst_supply_watts: std.decl_ref.DeclarationRef = own_ref(decl_name: "ax_worst_supply_watts")
+data id_circuit_share: std.decl_ref.DeclarationRef = own_ref(decl_name: "constraint_circuit_share")
+data id_supply_rating: std.decl_ref.DeclarationRef = own_ref(decl_name: "constraint_supply_rating")
+data id_term_work: std.decl_ref.DeclarationRef = own_ref(decl_name: "term_useful_work")
+data id_var_cpu: std.decl_ref.DeclarationRef = own_ref(decl_name: "var_cpu_clock")
+data id_var_cards: std.decl_ref.DeclarationRef = own_ref(decl_name: "var_card_setting")
+data id_param_ceiling: std.decl_ref.DeclarationRef = own_ref(decl_name: "param_cpu_clock_ceiling")
+
+data card_authority: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.system_management_interface.extdeps_external_authority_anchor }
+
+fn point_identity(p: HostPoint) -> std.decl_ref.DeclarationRef {
+  own_ref(decl_name: join([p.facts.host as String, " at ", p.cpu.label as String, ", ", p.cards.label as String], ""))
+}
+
+fn micro(n: std.nat.Nat) -> Int { std.integer.nat_to_int(n: n) * 1000000 }
+
+fn point_entry(p: HostPoint, supply: HostSupply) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
+    identity: point_identity(p: p),
+    display_label: join([p.facts.name as String, ": ", p.cpu.label as String, ", ", p.cards.label as String], "") as std.types.NonEmptyStr,
+    readings: [
+      std.pareto.axis_point_reading(axis: ax_cpu_clock, point_micro: std.integer.nat_to_int(n: std.measure.hertz_count(h: p.cpu.clock))),
+      std.pareto.axis_point_reading(axis: ax_card_watts_at_work, point_micro: std.integer.nat_to_int(n: cards_working_mw(cards: p.cards)) * 1000),
+      std.pareto.axis_point_reading(axis: ax_steady_wall_watts, point_micro: micro(n: wall_watts(dc_mw: steady_dc_mw(p: p), supply: supply))),
+      std.pareto.axis_point_reading(axis: ax_worst_supply_watts, point_micro: micro(n: dc_watts_up(dc_mw: worst_dc_mw(p: p)))),
+    ],
+    missing_inputs: [],
+  }
+}
+
+fn hard(identity: std.decl_ref.DeclarationRef, axis: std.decl_ref.DeclarationRef, bound: std.nat.Nat) -> std.decision.HardConstraint {
+  std.decision.HardConstraint { identity: identity, axis: axis, bound_micro: micro(n: bound), denomination: std.decision.NonMoneyConstraint }
+}
+
+fn host_constraints(share: std.nat.Nat, supply: HostSupply) -> std.types.List<std.decision.HardConstraint> {
+  let circuit = hard(identity: id_circuit_share, axis: ax_steady_wall_watts, bound: share)
+  match supply.rating {
+    SupplyUnread => [circuit]
+    SupplyAssumed { at_least: r, assumption: _ } => [circuit, hard(identity: id_supply_rating, axis: ax_worst_supply_watts, bound: std.measure.watt_count(w: r))]
+    SupplyRated { rated: r } => [circuit, hard(identity: id_supply_rating, axis: ax_worst_supply_watts, bound: std.measure.watt_count(w: r))]
+  }
+}
+
+fn host_assessment(f: gunbc.fleet.host_power_operating_facts.HostPowerFacts, constraints: std.types.List<std.decision.HardConstraint>, ceiling: ClockCeiling) -> std.decision.DecisionAssessment {
+  let subject_id = own_ref(decl_name: join(["operating-point-of-", f.host as String], ""))
+  let clock_standing = extdeps.external_authority.CitedToAuthority { authority: f.clock_authority }
+  let cards_vary = f.cards_points.length() > 1
+  let region = std.decision.DecisionRegion { identity: own_ref(decl_name: "region_settable_points") }
+  let cpu_link = std.decision.VariesAlong { term: id_term_work, variable: id_var_cpu, region: region, relation: std.decision.MonotoneIncreasing, coupling: clock_standing }
+  let card_link = std.decision.VariesAlong { term: id_term_work, variable: id_var_cards, region: region, relation: std.decision.MonotoneIncreasing, coupling: card_authority }
+  let cpu_cause = std.decision.VendorDocumentedCoupling { authority: f.clock_authority, term: id_term_work, variable: id_var_cpu, subject: subject_id }
+  let card_cause = std.decision.VendorDocumentedCoupling { authority: extdeps.nvidia.system_management_interface.extdeps_external_authority_anchor, term: id_term_work, variable: id_var_cards, subject: subject_id }
+  std.decision.DecisionAssessment {
+    subject: std.decision.DecisionSubject {
+      identity: subject_id,
+      question: join(["which CPU clock and card setting ", f.name as String, " runs at within its circuit share and its supply"], "") as std.types.NonEmptyStr,
+      parameters: [std.decision.ContextParameter { identity: id_param_ceiling }],
+      constraints: map(constraints, c => std.decision.DecisionConstraint { identity: c.identity }),
+      objective: std.decision.ObjectiveMeasure {
+        identity: own_ref(decl_name: "objective_useful_work"),
+        goal: std.pareto.HigherIsBetter,
+        terms: [std.decision.ObjectiveTerm { identity: id_term_work, ground: clock_standing }],
+      },
+      choice_domain: std.decision.ChoiceDomain {
+        identity: own_ref(decl_name: "domain_recorded_points"),
+        variables: if cards_vary { [std.decision.DecisionVariable { identity: id_var_cpu }, std.decision.DecisionVariable { identity: id_var_cards }] } else { [std.decision.DecisionVariable { identity: id_var_cpu }] },
+      },
+    },
+    sensitivities: if cards_vary { [cpu_link, card_link] } else { [cpu_link] },
+    constraints: map(constraints, c => std.decision.ConstraintSatisfied { constraint: c.identity, evidence: "applied to every candidate before dominance" as std.types.NonEmptyStr }),
+    parameters: [std.decision.ParameterBound { parameter: id_param_ceiling, evidence: ceiling_text(c: ceiling) as std.types.NonEmptyStr }],
+    selected_candidate: std.optional.Absent,
+    term_drops: [],
+    physical_model: std.decision.PhysicalModelEstablished { terms: [id_term_work] },
+    causal_model: std.decision.CausalModelEstablished { couplings: if cards_vary { [cpu_cause, card_cause] } else { [cpu_cause] } },
+  }
+}
+
+fn result_cause(r: std.decision.RealizationSelectionResult<std.pareto.ParetoEntry>) -> String {
+  match r {
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => "selected"
+    std.decision.CandidateFieldUnestablished { causes: c } => join(map(c, x => x as String), "; ")
+    std.decision.NoFeasibleRealization { causes: c, scope: _ } => join(["no point fits its circuit share and its supply: ", join(map(c, x => x as String), "; ")], "")
+    std.decision.SelectionNeedsEvidence { needs: n } => join(map(n, x => std.decision.selection_evidence_need_cause(n: x) as String), "; ")
+    std.decision.SelectionNeedsPolicy { survivors: s } => join(["no policy between ", join(map(s, x => std.decl_ref.declaration_ref_display_key(ref: x)), " and ")], "")
+    std.decision.RealizationSelectionRefused { defects: d } => join(map(d, x => x as String), "; ")
+  }
+}
+
+fn plan_host(inputs: PlanInputs, pick: HostPoint, share: std.nat.Nat) -> HostPlan {
+  let f = pick.facts
+  let supply = supply_of(inputs: inputs, host: f.host)
+  let ceiling = ceiling_in(inputs: inputs, host: f.host)
+  let constraints = host_constraints(share: share, supply: supply)
+  let field = points_cards_first(f: f, ceiling: ceiling)
+  let chosen = std.decision.select_realization(
+    assessment: host_assessment(f: f, constraints: constraints, ceiling: ceiling),
+    candidate_field_identity: own_ref(decl_name: join(["recorded-points-of-", f.host as String], "")),
+    field: map(field, p => point_entry(p: p, supply: supply)),
+    axes: [
+      std.pareto.SelectionAxis { identity: ax_cpu_clock, goal: std.pareto.HigherIsBetter },
+      std.pareto.SelectionAxis { identity: ax_card_watts_at_work, goal: std.pareto.HigherIsBetter },
+      std.pareto.SelectionAxis { identity: ax_steady_wall_watts, goal: std.pareto.LowerIsBetter },
+      std.pareto.SelectionAxis { identity: ax_worst_supply_watts, goal: std.pareto.LowerIsBetter },
+    ],
+    constraints: constraints,
+    constraint_authority: gunbc.design_ruling.power_settings_fit_the_circuit_goal_2026_12_27.reference,
+    policy: std.decision.UniqueSurvivorElsePrefer { identity: own_ref(decl_name: "policy_fastest_point_that_fits"), preferred: point_identity(p: pick) },
+    evidence_snapshot: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_operating_facts", decl_name: "host_power_facts"),
+  )
+  match chosen {
+    std.decision.SelectedWithin { candidate: c, receipt: r } =>
+      match filter(field, p => std.decl_ref.declaration_ref_eq(a: point_identity(p: p), b: c.identity)).first() {
+        std.optional.Absent => HostPlanRefused { host: f.name, cause: "the selected point is not one of this host's points" as std.types.NonEmptyStr }
+        std.optional.Present { value: p } => HostPlanned { host: PlannedHost {
+          point: p, ceiling: ceiling, supply: supply,
+          steady: std.measure.watt(count: wall_watts(dc_mw: steady_dc_mw(p: p), supply: supply)),
+          likely_full: std.measure.watt(count: wall_watts(dc_mw: likely_full_dc_mw(p: p), supply: supply)),
+          worst: std.measure.watt(count: wall_watts(dc_mw: worst_dc_mw(p: p), supply: supply)),
+          lowered: lowered_notes(inputs: inputs, p: p),
+          receipt: r,
+        } }
+      }
+    other => HostPlanRefused { host: f.name, cause: result_cause(r: other) as std.types.NonEmptyStr }
+  }
+}
+
+fn supply_carries(supply: HostSupply, p: HostPoint) -> Bool {
+  match supply.rating {
+    SupplyRated { rated: r } => dc_watts_up(dc_mw: worst_dc_mw(p: p)) <= std.measure.watt_count(w: r)
+    SupplyAssumed { at_least: r, assumption: _ } => dc_watts_up(dc_mw: worst_dc_mw(p: p)) <= std.measure.watt_count(w: r)
+    SupplyUnread => true
+  }
+}
+
+fn points_cards_first(f: gunbc.fleet.host_power_operating_facts.HostPowerFacts, ceiling: ClockCeiling) -> std.types.List<HostPoint> {
+  let cpus = admitted_cpu_points(facts: f, ceiling: ceiling)
+  flat_map(f.cards_points, k => map(cpus, c => HostPoint { facts: f, cpu: c, cards: k }))
+}
+
+fn starting_point(inputs: PlanInputs, f: gunbc.fleet.host_power_operating_facts.HostPowerFacts) -> std.optional.Optional<HostPoint> {
+  let points = points_cards_first(f: f, ceiling: ceiling_in(inputs: inputs, host: f.host))
+  let supply = supply_of(inputs: inputs, host: f.host)
+  match filter(points, p => supply_carries(supply: supply, p: p)).first() {
+    std.optional.Present { value: p } => std.optional.Present { value: p }
+    std.optional.Absent => points.first()
+  }
+}
+
+fn lowered_note(lower: Bool, note: String) -> std.types.List<std.types.NonEmptyStr> {
+  if lower { [note as std.types.NonEmptyStr] } else { [] as std.types.List<std.types.NonEmptyStr> }
+}
+
+fn lowered_notes(inputs: PlanInputs, p: HostPoint) -> std.types.List<std.types.NonEmptyStr> {
+  match starting_point(inputs: inputs, f: p.facts) {
+    std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
+    std.optional.Present { value: start } => match points_cards_first(f: p.facts, ceiling: ceiling_in(inputs: inputs, host: p.facts.host)).first() {
+      std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
+      std.optional.Present { value: top } => flat_map([
+        lowered_note(lower: cards_working_mw(cards: p.cards) < cards_working_mw(cards: start.cards), note: "cards lowered to fit the circuit"),
+        lowered_note(lower: cards_working_mw(cards: start.cards) < cards_working_mw(cards: top.cards), note: "cards lowered to fit the supply"),
+        lowered_note(lower: mw(f: p.cpu.every_core_busy) < mw(f: top.cpu.every_core_busy), note: "CPU clock lowered to fit the supply"),
+      ], x => x)
+    }
+  }
+}
+
+fn sum_watts(hosts: std.types.List<PlannedHost>, of: fn(PlannedHost) -> std.measure.Watt) -> std.measure.Watt {
+  std.measure.watt(count: fold(hosts, init: 0, f: (acc, h) => acc + std.measure.watt_count(w: of(h))))
+}
+
+fn w_text(w: std.nat.Nat) -> String { join([std.nat.nat_to_decimal_string(value: w), " W"], "") }
+
+fn member_gaps(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(c.members, m => match facts_of(inputs: inputs, host: m) {
+    std.optional.Absent => [join([m as String, " is on this circuit and ", missing_facts_cause(inputs: inputs, host: m)], "") as std.types.NonEmptyStr]
+    std.optional.Present { value: f } => match starting_point(inputs: inputs, f: f) {
+      std.optional.Absent => [join([f.name as String, " has no recorded operating point at or below its clock ceiling"], "") as std.types.NonEmptyStr]
+      std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }
+  })
+}
+
+fn plan_circuit_with(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitPlan {
+  match c.rating {
+    gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: o } => CircuitBudgetUnread { circuit: c, read_obligation: o }
+    gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: w, standing: _ } => plan_circuit_within(inputs: inputs, c: c, limit: w)
+    gunbc.fleet.fleet_power_circuit.RatingOperatorStated { carry_limit: w, stated_by: _ } => plan_circuit_within(inputs: inputs, c: c, limit: w)
+  }
+}
+
+fn plan_circuit_within(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, limit: std.measure.Watt) -> CircuitPlan {
+  let gaps = member_gaps(inputs: inputs, c: c)
+  if gaps.length() > 0 {
+    CircuitPlanRefused { circuit: c, causes: gaps }
+  } else {
+    let allowance = std.measure.watt_count(w: limit) * std.measure.percent_count(p: inputs.goal_share) / 100
+    let start = flat_map(c.members, m => match facts_of(inputs: inputs, host: m) {
+      std.optional.Absent => [] as std.types.List<HostPoint>
+      std.optional.Present { value: f } => match starting_point(inputs: inputs, f: f) {
+        std.optional.Absent => [] as std.types.List<HostPoint>
+        std.optional.Present { value: p } => [p]
+      }
+    })
+    let picks = fitted(inputs: inputs, points: start, allowance: allowance)
+    let need = steady_wall_sum(inputs: inputs, points: picks)
+    if need > allowance {
+      CircuitPlanRefused { circuit: c, causes: [join(["its machines need ", w_text(w: need), " with every card at its slowest recorded setting, over the ", w_text(w: allowance), " allowed"], "") as std.types.NonEmptyStr] }
+    } else {
+      let plans = map(picks, p => plan_host(inputs: inputs, pick: p, share: std.nat.nat_saturating_sub(a: allowance, b: std.nat.nat_saturating_sub(a: need, b: wall_watts(dc_mw: steady_dc_mw(p: p), supply: supply_of(inputs: inputs, host: p.facts.host))))))
+      let refused = flat_map(plans, p => match p {
+        HostPlanRefused { host: h, cause: x } => [join([h as String, ": ", x as String], "") as std.types.NonEmptyStr]
+        HostPlanned { host: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      })
+      let hosts = flat_map(plans, p => match p { HostPlanned { host: h } => [h]  HostPlanRefused { host: _, cause: _ } => [] as std.types.List<PlannedHost> })
+      if refused.length() > 0 {
+        CircuitPlanRefused { circuit: c, causes: refused }
+      } else {
+        CircuitPlanned {
+          circuit: c, allowance: std.measure.watt(count: allowance),
+          steady: sum_watts(hosts: hosts, of: h => h.steady), likely_full: sum_watts(hosts: hosts, of: h => h.likely_full), worst: sum_watts(hosts: hosts, of: h => h.worst),
+          hosts: hosts,
+        }
+      }
+    }
+  }
+}
+
+type BuildWattsLeft
+  = BuildWattsLeftDerived { circuit: std.decl_ref.DeclarationRef, left: std.measure.Watt, assumes: std.types.List<std.types.NonEmptyStr> }
+  | BuildWattsLeftBudgetUnread { circuit: std.decl_ref.DeclarationRef, read_obligation: std.types.NonEmptyStr }
+  | BuildWattsLeftRefused { circuit: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr }
+
+fn assumptions_on(circuit: std.decl_ref.DeclarationRef) -> std.types.List<std.types.NonEmptyStr> {
+  let a = gunbc.fleet.fleet_power_circuit.nothing_else_on_the_breakers
+  if any(a.about, c => std.decl_ref.declaration_ref_eq(a: c, b: circuit)) {
+    [join([a.assumed as String, " (", a.read_obligation as String, ")"], "") as std.types.NonEmptyStr]
+  } else {
+    [] as std.types.List<std.types.NonEmptyStr>
+  }
+}
+
+fn watts_left_for_builds_with(inputs: PlanInputs, circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> BuildWattsLeft {
+  match plan_circuit_with(inputs: inputs, c: circuit) {
+    CircuitPlanned { circuit: c, allowance: a, steady: s, likely_full: _, worst: _, hosts: _ } =>
+      BuildWattsLeftDerived { circuit: c.identity, left: std.measure.watt(count: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: a), b: std.measure.watt_count(w: s))), assumes: assumptions_on(circuit: c.identity) }
+    CircuitBudgetUnread { circuit: c, read_obligation: o } => BuildWattsLeftBudgetUnread { circuit: c.identity, read_obligation: o }
+    CircuitPlanRefused { circuit: c, causes: x } => BuildWattsLeftRefused { circuit: c.identity, cause: join(map(x, t => t as String), "; ") as std.types.NonEmptyStr }
+  }
+}
+
+fn watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> BuildWattsLeft {
+  watts_left_for_builds_with(inputs: fleet_plan_inputs(), circuit: circuit)
+}
+
+type BuildSeatWatts
+  = BuildSeatWattsDerived { host: product.host_identity.HostIdentity, likely: std.measure.Watt, at_most: std.measure.Watt, estimates: std.types.List<std.types.NonEmptyStr> }
+  | BuildSeatWattsRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+
+fn estimate_note(what: String, f: gunbc.fleet.host_power_operating_facts.PowerFigure) -> std.types.List<std.types.NonEmptyStr> {
+  match f.basis {
+    gunbc.fleet.host_power_operating_facts.FigureEstimated { basis: _, replaced_by: r } => [join([what, " (to read: ", r as String, ")"], "") as std.types.NonEmptyStr]
+    _ => [] as std.types.List<std.types.NonEmptyStr>
+  }
+}
+
+type SeatBusyCores { centi: std.nat.Nat, borrowed: std.types.List<std.types.NonEmptyStr> }
+
+fn seat_busy_cores_on(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> SeatBusyCores {
+  match filter(inputs.seat_busy_cores, b => product.host_identity.host_identity_eq(a: b.host, b: host)).first() {
+    std.optional.Present { value: b } => SeatBusyCores { centi: b.centi, borrowed: [] }
+    std.optional.Absent => SeatBusyCores {
+      centi: fold(inputs.seat_busy_cores, init: 0, f: (acc, b) => std.nat.nat_max(a: acc, b: b.centi)),
+      borrowed: ["busy cores per build (none read here; the highest read elsewhere is used)" as std.types.NonEmptyStr],
+    }
+  }
+}
+
+fn most_one_core_mw(f: gunbc.fleet.host_power_operating_facts.HostPowerFacts, cpu: gunbc.fleet.host_power_operating_facts.CpuPoint) -> std.nat.Nat {
+  let spread = std.nat.nat_ceil_div_by_succ(a: std.nat.nat_saturating_sub(a: mw(f: cpu.at_most), b: mw(f: f.cpu_idle)), divisor_prev: std.nat.nat_saturating_sub(a: f.cores, b: 1))
+  std.nat.nat_max(a: spread, b: mw(f: cpu.one_busy_core))
+}
+
+fn build_seat_watts_with(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> BuildSeatWatts {
+  match facts_of(inputs: inputs, host: host) {
+    std.optional.Absent => BuildSeatWattsRefused { host: host, cause: join(["this host ", missing_facts_cause(inputs: inputs, host: host)], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: f } => match admitted_cpu_points(facts: f, ceiling: ceiling_in(inputs: inputs, host: host)).first() {
+      std.optional.Absent => BuildSeatWattsRefused { host: host, cause: "no recorded CPU point at or below this host's clock ceiling" as std.types.NonEmptyStr }
+      std.optional.Present { value: cpu } => match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits_for_host(host: host) {
+        std.optional.Absent => BuildSeatWattsRefused { host: host, cause: "no approved build limits, so the threads one build may use are unknown" as std.types.NonEmptyStr }
+        std.optional.Present { value: limits } => {
+          let supply = supply_of(inputs: inputs, host: host)
+          let busy = seat_busy_cores_on(inputs: inputs, host: host)
+          let threads = std.measure.hardware_thread_count_value(t: limits.cpu)
+          BuildSeatWattsDerived {
+            host: host,
+            likely: std.measure.watt(count: wall_watts(dc_mw: mw(f: cpu.one_busy_core) * busy.centi / 100, supply: supply)),
+            at_most: std.measure.watt(count: wall_watts(dc_mw: most_one_core_mw(f: f, cpu: cpu) * threads, supply: supply)),
+            estimates: concat(
+              concat(busy.borrowed, concat(estimate_note(what: "watts per busy core", f: cpu.one_busy_core), estimate_note(what: "CPU at most", f: cpu.at_most))),
+              if supply.efficiency_is_assumed { ["supply efficiency (90 % assumed)" as std.types.NonEmptyStr] } else { [] as std.types.List<std.types.NonEmptyStr> },
+            ),
+          }
+        }
+      }
+    }
+  }
+}
+
+fn build_seat_watts(host: product.host_identity.HostIdentity) -> BuildSeatWatts {
+  build_seat_watts_with(inputs: fleet_plan_inputs(), host: host)
+}
+
+fn mhz(h: std.measure.Hertz) -> String { join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h) / 1000000), " MHz"], "") }
+
+fn ceiling_text(c: ClockCeiling) -> String {
+  match c {
+    CeilingFromPolicy { ceiling: h } => join(["CPU clock policy (", mhz(h: h), ")"], "")
+    CeilingHeldWithoutPolicy { ceiling: h } => join(["CPU clock held by hand (", mhz(h: h), "); the policy has no answer"], "")
+    NoClockCeiling => "no CPU clock ceiling on record, and the policy has no answer"
+  }
+}
+
+fn sm_clock_text(c: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting) -> String {
+  match c {
+    gunbc.serving.gpu_power_cap_pricing.CappedWithin { maximum: h } => join(["at most ", mhz(h: h)], "")
+    gunbc.serving.gpu_power_cap_pricing.Unlocked => "normal"
+    gunbc.serving.gpu_power_cap_pricing.CeilingUnread { read_obligation: _ } => "unread"
+  }
+}
+
+fn or_dash(xs: std.types.List<String>) -> String { if xs.length() == 0 { "-" } else { join(xs, ", ") } }
+
+fn estimate_names(h: PlannedHost) -> std.types.List<String> {
+  let p = h.point
+  let named = [
+    (if estimate_note(what: "x", f: p.facts.cpu_idle).length() > 0 { ["CPU idle"] } else { [] as std.types.List<String> }),
+    (if estimate_note(what: "x", f: p.cpu.every_core_busy).length() > 0 { ["CPU flat out"] } else { [] as std.types.List<String> }),
+    (if estimate_note(what: "x", f: p.cpu.at_most).length() > 0 { ["CPU at most"] } else { [] as std.types.List<String> }),
+    (if estimate_note(what: "x", f: p.facts.board_and_memory).length() > 0 { ["board and memory"] } else { [] as std.types.List<String> }),
+    (if any(p.cards.cards, c => estimate_note(what: "x", f: c.working).length() > 0) { ["card watts"] } else { [] as std.types.List<String> }),
+    (if h.supply.efficiency_is_assumed { ["supply efficiency"] } else { [] as std.types.List<String> }),
+  ]
+  flat_map(named, x => x)
+}
+
+fn supply_note(h: PlannedHost) -> std.types.List<String> {
+  match h.supply.rating {
+    SupplyRated { rated: r } => [join(["at worst ", std.nat.nat_to_decimal_string(value: std.nat.nat_ceil_div_by_succ(a: worst_dc_mw(p: h.point), divisor_prev: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: r) * 10, b: 1))), " % of its ", w_text(w: std.measure.watt_count(w: r)), " supply"], "")]
+    SupplyAssumed { at_least: _, assumption: a } => [a as String]
+    SupplyUnread => [join(["supply unread, it must give at least ", w_text(w: dc_watts_up(dc_mw: worst_dc_mw(p: h.point)))], "")]
+  }
+}
+
+fn host_line(h: PlannedHost) -> String {
+  let p = h.point
+  let limits = concat(concat([ceiling_text(c: h.ceiling)], map(p.facts.held_by, x => x as String)), concat(map(h.lowered, x => x as String), supply_note(h: h)))
+  join([
+    "| ", join([
+      p.facts.name as String,
+      p.cpu.label as String,
+      or_dash(xs: std.list.distinct_by_key(map(p.cards.cards, c => sm_clock_text(c: c.clock)), x => x)),
+      or_dash(xs: map(p.cards.cards, c => w_text(w: std.measure.watt_count(w: c.cap)))),
+      w_text(w: std.measure.watt_count(w: h.steady)),
+      w_text(w: std.measure.watt_count(w: h.likely_full)),
+      w_text(w: std.measure.watt_count(w: h.worst)),
+      join(limits, "; "),
+      or_dash(xs: estimate_names(h: h)),
+    ], " | "), " |",
+  ], "")
+}
+
+fn seat_line(name: String, s: BuildSeatWatts) -> String {
+  match s {
+    BuildSeatWattsDerived { host: _, likely: l, at_most: m, estimates: _ } => join(["| ", name, " | ", w_text(w: std.measure.watt_count(w: l)), " | ", w_text(w: std.measure.watt_count(w: m)), " |"], "")
+    BuildSeatWattsRefused { host: _, cause: c } => join(["| ", name, " | refused: ", c as String, " | - |"], "")
+  }
+}
+
+fn loss_text(l: LeverLoss) -> String {
+  match l {
+    LossRead { permille: p } => join([std.nat.nat_to_decimal_string(value: p / 10), " % of its speed, by a short test"], "")
+    LossUnread { read_obligation: r } => join(["unread; to read: ", r as String], "")
+  }
+}
+
+fn lever_line(l: CardLever) -> String {
+  join(["| ", l.host_name as String, " | ", l.to.label as String, " | ", w_text(w: l.saved_mw / 1000), " | ", loss_text(l: l.loss), " |"], "")
+}
+
+fn circuit_section(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<String> {
+  match plan_circuit_with(inputs: inputs, c: c) {
+    CircuitBudgetUnread { circuit: _, read_obligation: o } => [join(["## ", c.label as String], ""), "", join(["NOT CHECKED, its rating is unread: ", o as String], "")]
+    CircuitPlanRefused { circuit: _, causes: x } => concat([join(["## ", c.label as String], ""), "", "REFUSED:"], map(x, t => join(["- ", t as String], "")))
+    CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: l, worst: w, hosts: hosts } => {
+      let left = std.nat.nat_saturating_sub(a: std.measure.watt_count(w: a), b: std.measure.watt_count(w: s))
+      concat(concat([
+        join(["## ", c.label as String], ""), "",
+        join([
+          "Allowed ", w_text(w: std.measure.watt_count(w: a)), ". Cards working and CPUs near idle: ", w_text(w: std.measure.watt_count(w: s)),
+          ", which leaves ", w_text(w: left), " for CPU work. Every core busy too: ", w_text(w: std.measure.watt_count(w: l)), " likely, ", w_text(w: std.measure.watt_count(w: w)), " at worst",
+          if std.measure.watt_count(w: w) <= std.measure.watt_count(w: a) { ", which fits." } else { ", so CPU work must be admitted against the watts left." },
+        ], ""),
+        join(["Assumes: ", or_dash(xs: map(assumptions_on(circuit: c.identity), x => x as String)), "."], ""), "",
+        "| Host | CPU clock | GPU clock | GPU limit | Cards working | Every core busy | At worst | Limited by | Estimated inputs |",
+        "|---|---|---|---|---|---|---|---|---|",
+      ], map(hosts, h => host_line(h: h))), [""])
+    }
+  }
+}
+
+fn circuit_power_table_with(inputs: PlanInputs) -> String {
+  let sections = flat_map(inputs.circuits, c => circuit_section(inputs: inputs, c: c))
+  let seats = map(inputs.facts, f => seat_line(name: f.name as String, s: build_seat_watts_with(inputs: inputs, host: f.host)))
+  let levers = map(sort_by(flat_map(inputs.facts, f => card_levers_of(f: f)), fn(l) { lever_rank(l: l) }), l => lever_line(l: l))
+  join(flat_map([
+    ["All watts are at the wall.", ""],
+    sections,
+    ["## What one build adds", "", join(["Likely uses the busy cores read per build: ", gunbc.fleet.host_power_operating_facts.build_seat_busy_cores_read as String, "."], ""), "", "| Host | Likely | At most |", "|---|---|---|"], seats,
+    ["", "## Card settings that would save watts, cheapest first", "", "| Host | Setting | Saves in its cards | Costs |", "|---|---|---|---|"], levers,
+  ], x => x), "\n")
+}
+
+fn circuit_power_table() -> String {
+  circuit_power_table_with(inputs: fleet_plan_inputs())
+}

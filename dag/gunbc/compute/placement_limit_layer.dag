@@ -1,0 +1,219 @@
+module gunbc.compute.placement_limit_layer
+
+
+type UnitWatts
+  = UnitWattsStated { likely: std.measure.Watt, at_most: std.measure.Watt, estimates: std.types.List<std.types.NonEmptyStr> }
+  | UnitWattsUnread { read_obligation: std.types.NonEmptyStr }
+
+type LayerBudget
+  = LayerWattBudget { left: std.measure.Watt, assumes: std.types.List<std.types.NonEmptyStr> }
+  | LayerBudgetUnread { read_obligation: std.types.NonEmptyStr }
+  | LayerBudgetRefused { cause: std.types.NonEmptyStr }
+
+type LimitLayer {
+  identity: std.decl_ref.DeclarationRef
+  label: std.types.NonEmptyStr
+  members: std.types.List<product.host_identity.HostIdentity>
+  budget: LayerBudget
+}
+
+type MemberLoad
+  = MemberLoadRead { host: product.host_identity.HostIdentity, build_seats: std.nat.Nat }
+  | MemberLoadUnread { host: product.host_identity.HostIdentity, read_obligation: std.types.NonEmptyStr }
+
+type LayerUse
+  = LayerUseRead { amount: Int }
+  | LayerUseUnread { obligations: std.types.List<std.types.NonEmptyStr> }
+
+type LayerFit
+  = LayerFits { layer: LimitLayer, headroom: Int }
+  | LayerFull { layer: LimitLayer, headroom: Int }
+  | LayerLoadUnread { layer: LimitLayer, obligations: std.types.List<std.types.NonEmptyStr> }
+  | LayerNotEnforced { layer: LimitLayer, read_obligation: std.types.NonEmptyStr }
+  | LayerRefused { layer: LimitLayer, cause: std.types.NonEmptyStr }
+
+type LayerLoadSources {
+  seat_watts: fn(product.host_identity.HostIdentity) -> UnitWatts
+}
+
+fn layer_encloses(layer: LimitLayer, host: product.host_identity.HostIdentity) -> Bool {
+  any(layer.members, m => product.host_identity.host_identity_eq(a: m, b: host))
+}
+
+fn member_load_host(l: MemberLoad) -> product.host_identity.HostIdentity {
+  match l {
+    MemberLoadRead { host, build_seats: _ } => host
+    MemberLoadUnread { host, read_obligation: _ } => host
+  }
+}
+
+fn member_load_for(loads: std.types.List<MemberLoad>, host: product.host_identity.HostIdentity) -> MemberLoad {
+  match std.list.first_where(loads, l => product.host_identity.host_identity_eq(a: member_load_host(l: l), b: host)) {
+    std.optional.Present { value: l } => l
+    std.optional.Absent => MemberLoadUnread { host: host, read_obligation: join(["no load reading was supplied for ", host as String, ", a member of this layer"], "") as std.types.NonEmptyStr }
+  }
+}
+
+fn layer_use_add(a: LayerUse, b: LayerUse) -> LayerUse {
+  match a {
+    LayerUseRead { amount: x } => match b {
+      LayerUseRead { amount: y } => LayerUseRead { amount: x + y }
+      LayerUseUnread { obligations: o } => LayerUseUnread { obligations: o }
+    }
+    LayerUseUnread { obligations: o } => match b {
+      LayerUseRead { amount: _ } => LayerUseUnread { obligations: o }
+      LayerUseUnread { obligations: p } => LayerUseUnread { obligations: concat(o, p) }
+    }
+  }
+}
+
+fn seat_cost(sources: LayerLoadSources, host: product.host_identity.HostIdentity) -> LayerUse {
+  match sources.seat_watts(host) {
+    UnitWattsStated { likely: _, at_most, estimates: _ } => LayerUseRead { amount: std.integer.nat_to_int(n: std.measure.watt_count(w: at_most)) }
+    UnitWattsUnread { read_obligation } => LayerUseUnread { obligations: [read_obligation] }
+  }
+}
+
+fn seats_cost(sources: LayerLoadSources, host: product.host_identity.HostIdentity, count: std.nat.Nat) -> LayerUse {
+  if count == 0 {
+    LayerUseRead { amount: 0 }
+  } else {
+    match seat_cost(sources: sources, host: host) {
+      LayerUseRead { amount } => LayerUseRead { amount: amount * std.integer.nat_to_int(n: count) }
+      LayerUseUnread { obligations } => LayerUseUnread { obligations: obligations }
+    }
+  }
+}
+
+fn layer_use(layer: LimitLayer, loads: std.types.List<MemberLoad>, sources: LayerLoadSources) -> LayerUse {
+  fold(layer.members, init: LayerUseRead { amount: 0 }, f: fn(acc, m) {
+    match member_load_for(loads: loads, host: m) {
+      MemberLoadUnread { host: _, read_obligation } => layer_use_add(a: acc, b: LayerUseUnread { obligations: [read_obligation] })
+      MemberLoadRead { host: _, build_seats } => layer_use_add(a: acc, b: seats_cost(sources: sources, host: m, count: build_seats))
+    }
+  })
+}
+
+fn layer_fit(layer: LimitLayer, loads: std.types.List<MemberLoad>, sources: LayerLoadSources, host: product.host_identity.HostIdentity) -> LayerFit {
+  match layer.budget {
+    LayerBudgetUnread { read_obligation } => LayerNotEnforced { layer: layer, read_obligation: read_obligation }
+    LayerBudgetRefused { cause } => LayerRefused { layer: layer, cause: cause }
+    LayerWattBudget { left, assumes: _ } => {
+      let seat = if layer_encloses(layer: layer, host: host) { seat_cost(sources: sources, host: host) } else { LayerUseRead { amount: 0 } }
+      match layer_use_add(a: layer_use(layer: layer, loads: loads, sources: sources), b: seat) {
+        LayerUseUnread { obligations } => LayerLoadUnread { layer: layer, obligations: obligations }
+        LayerUseRead { amount: used } => {
+          let headroom = std.integer.nat_to_int(n: std.measure.watt_count(w: left)) - used
+          if headroom >= 0 { LayerFits { layer: layer, headroom: headroom } } else { LayerFull { layer: layer, headroom: headroom } }
+        }
+      }
+    }
+  }
+}
+
+fn enclosing_layer_fits(layers: std.types.List<LimitLayer>, loads: std.types.List<MemberLoad>, sources: LayerLoadSources, host: product.host_identity.HostIdentity) -> std.types.List<LayerFit> {
+  layers |> filter(l => layer_encloses(layer: l, host: host)) |> map(l => layer_fit(layer: l, loads: loads, sources: sources, host: host))
+}
+
+type UnenforcedLayerCrossing {
+  layer: std.decl_ref.DeclarationRef
+  read_obligation: std.types.NonEmptyStr
+}
+
+fn unenforced_layers_enclosing(layers: std.types.List<LimitLayer>, host: product.host_identity.HostIdentity) -> std.types.List<UnenforcedLayerCrossing> {
+  layers |> filter(l => layer_encloses(layer: l, host: host)) |> flat_map(l => match l.budget {
+    LayerBudgetUnread { read_obligation } => [UnenforcedLayerCrossing { layer: l.identity, read_obligation: read_obligation }]
+    LayerWattBudget { left: _, assumes: _ } => []
+    LayerBudgetRefused { cause: _ } => []
+  })
+}
+
+type EnforcedLayerCrossing {
+  layer: std.decl_ref.DeclarationRef
+  assumes: std.types.List<std.types.NonEmptyStr>
+}
+
+fn enforced_layers_enclosing(layers: std.types.List<LimitLayer>, host: product.host_identity.HostIdentity) -> std.types.List<EnforcedLayerCrossing> {
+  layers |> filter(l => layer_encloses(layer: l, host: host)) |> flat_map(l => match l.budget {
+    LayerWattBudget { left: _, assumes } => [EnforcedLayerCrossing { layer: l.identity, assumes: assumes }]
+    LayerBudgetUnread { read_obligation: _ } => []
+    LayerBudgetRefused { cause: _ } => []
+  })
+}
+
+fn first_full_layer(fits: std.types.List<LayerFit>) -> LimitLayer? {
+  fits |> flat_map(f => match f { LayerFull { layer, headroom: _ } => [layer]  _ => [] }) |> first
+}
+
+fn layer_fits_unread_obligations(fits: std.types.List<LayerFit>) -> std.types.List<std.types.NonEmptyStr> {
+  fits |> flat_map(f => match f { LayerLoadUnread { layer: _, obligations } => obligations  _ => [] })
+}
+
+fn layer_fits_admit(fits: std.types.List<LayerFit>) -> Bool {
+  all(fits, f => match f {
+    LayerFits { layer: _, headroom: _ } => true
+    LayerNotEnforced { layer: _, read_obligation: _ } => true
+    LayerFull { layer: _, headroom: _ } => false
+    LayerLoadUnread { layer: _, obligations: _ } => false
+    LayerRefused { layer: _, cause: _ } => false
+  })
+}
+
+fn layer_fit_text(f: LayerFit) -> String {
+  match f {
+    LayerFits { layer, headroom } => join([layer.label as String, " fits (headroom ", to_string(value: headroom), ")"], "")
+    LayerFull { layer, headroom } => join([layer.label as String, " is full (headroom ", to_string(value: headroom), " after this seat)"], "")
+    LayerLoadUnread { layer, obligations } => join([layer.label as String, " load is unread: ", join(obligations |> map(o => o as String), "; ")], "")
+    LayerNotEnforced { layer, read_obligation } => join([layer.label as String, " is not enforced, its budget is unread: ", read_obligation as String], "")
+    LayerRefused { layer, cause } => join([layer.label as String, " refused its budget: ", cause as String], "")
+  }
+}
+
+type CircuitWattsLeft
+  = CircuitWattsLeftStated { left: std.measure.Watt, assumes: std.types.List<std.types.NonEmptyStr> }
+  | CircuitWattsLeftUnread { read_obligation: std.types.NonEmptyStr }
+  | CircuitWattsLeftRefused { cause: std.types.NonEmptyStr }
+
+fn power_circuit_layer(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, watts_left: fn(gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft) -> LimitLayer {
+  LimitLayer {
+    identity: gunbc.fleet.fleet_power_circuit.circuit_identity(c: circuit),
+    label: gunbc.fleet.fleet_power_circuit.circuit_label(c: circuit),
+    members: gunbc.fleet.fleet_power_circuit.circuit_members(c: circuit),
+    budget: match watts_left(circuit) {
+      CircuitWattsLeftStated { left, assumes } => LayerWattBudget { left: left, assumes: assumes }
+      CircuitWattsLeftUnread { read_obligation } => LayerBudgetUnread { read_obligation: read_obligation }
+      CircuitWattsLeftRefused { cause } => LayerBudgetRefused { cause: cause }
+    },
+  }
+}
+
+fn fleet_power_enclosures() -> std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> {
+  concat(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), gunbc.fleet.fleet_power_circuit.strips_beneath_breakers |> map(s => s.strip))
+}
+
+fn power_circuit_layers(watts_left: fn(gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft) -> std.types.List<LimitLayer> {
+  fleet_power_enclosures() |> map(c => power_circuit_layer(circuit: c, watts_left: watts_left))
+}
+
+fn circuit_watts_left_of_plan(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft {
+  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left, assumes } => CircuitWattsLeftStated { left: left, assumes: assumes }
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftBudgetUnread { circuit: _, read_obligation } => CircuitWattsLeftUnread { read_obligation: join(["the circuit's rating is unread, so its budget is not enforced (declared drop gunbc.rung_drop placement_limit_layer_power_budgets_unenforced): ", read_obligation as String], "") as std.types.NonEmptyStr }
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause } => CircuitWattsLeftRefused { cause: cause }
+  }
+}
+
+fn seat_watts_of_plan(host: product.host_identity.HostIdentity) -> UnitWatts {
+  match gunbc.fleet.circuit_power_plan.build_seat_watts(host: host) {
+    gunbc.fleet.circuit_power_plan.BuildSeatWattsDerived { host: _, likely, at_most, estimates } => UnitWattsStated { likely: likely, at_most: at_most, estimates: estimates }
+    gunbc.fleet.circuit_power_plan.BuildSeatWattsRefused { host: _, cause } => UnitWattsUnread { read_obligation: cause }
+  }
+}
+
+fn fleet_load_sources() -> LayerLoadSources {
+  LayerLoadSources { seat_watts: h => seat_watts_of_plan(host: h) }
+}
+
+fn fleet_limit_layers() -> std.types.List<LimitLayer> {
+  power_circuit_layers(watts_left: c => circuit_watts_left_of_plan(circuit: c))
+}

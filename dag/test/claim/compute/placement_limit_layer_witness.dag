@@ -1,0 +1,286 @@
+module test.claim.compute.placement_limit_layer_witness
+
+
+data w_bobo: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_021171
+data w_sam: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_33d28b
+data w_srv3: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+
+data w_fixture_circuit: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.compute.placement_limit_layer_witness", decl_name: "w_fixture_circuit")
+
+data w_assumes: std.types.NonEmptyStr = "fixture: nothing else on this circuit" as std.types.NonEmptyStr
+
+fn w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudget) -> gunbc.compute.placement_limit_layer.LimitLayer {
+  gunbc.compute.placement_limit_layer.LimitLayer {
+    identity: w_fixture_circuit,
+    label: "fixture circuit carrying bobo and sam" as std.types.NonEmptyStr,
+    members: [w_bobo, w_sam],
+    budget: budget,
+  }
+}
+
+fn w_watts(left: std.nat.Nat) -> gunbc.compute.placement_limit_layer.LimitLayer {
+  w_layer(budget: gunbc.compute.placement_limit_layer.LayerWattBudget { left: std.measure.watt(count: left), assumes: [w_assumes] })
+}
+
+fn w_seat_watts(likely: std.nat.Nat, at_most: std.nat.Nat) -> gunbc.compute.placement_limit_layer.UnitWatts {
+  gunbc.compute.placement_limit_layer.UnitWattsStated { likely: std.measure.watt(count: likely), at_most: std.measure.watt(count: at_most), estimates: ["fixture figure" as std.types.NonEmptyStr] }
+}
+
+fn w_host_seat_watts(host: product.host_identity.HostIdentity, bobo_likely: std.nat.Nat, sam_likely: std.nat.Nat, sam_unread: Bool) -> gunbc.compute.placement_limit_layer.UnitWatts {
+  if host == w_bobo { w_seat_watts(likely: bobo_likely, at_most: 4) }
+  else if host == w_sam { if sam_unread { gunbc.compute.placement_limit_layer.UnitWattsUnread { read_obligation: "fixture: sam's seat watts refused" as std.types.NonEmptyStr } } else { w_seat_watts(likely: sam_likely, at_most: 4) } }
+  else { w_seat_watts(likely: 9, at_most: 9) }
+}
+
+fn w_sources(bobo_likely: std.nat.Nat, sam_likely: std.nat.Nat, sam_unread: Bool) -> gunbc.compute.placement_limit_layer.LayerLoadSources {
+  gunbc.compute.placement_limit_layer.LayerLoadSources {
+    seat_watts: h => w_host_seat_watts(host: h, bobo_likely: bobo_likely, sam_likely: sam_likely, sam_unread: sam_unread),
+  }
+}
+
+fn w_plain() -> gunbc.compute.placement_limit_layer.LayerLoadSources {
+  w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: false)
+}
+
+fn w_ready(host: product.host_identity.HostIdentity, held: Int, seats: Int) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
+  gunbc.compute.remote_build_placement.remote_build_survey_probe(
+    candidate: gunbc.compute.remote_build.RemoteBuildCandidate { host: host, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host) },
+    exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeReady),
+    stdout: join([gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeReady), "remote-build: the front door is ready", gunbc.compute.remote_build_wire.remote_build_raw_payload_capability(), join(["seats ", to_string(value: held), " ", to_string(value: seats)], "")], "\n"),
+    stderr: "",
+  )
+}
+
+data w_survey: std.types.List<gunbc.compute.remote_build_placement.RemoteBuildSurveyed> = [w_ready(host: w_bobo, held: 1, seats: 8), w_ready(host: w_sam, held: 1, seats: 8), w_ready(host: w_srv3, held: 1, seats: 8)]
+
+fn w_place(layer: gunbc.compute.placement_limit_layer.LimitLayer, sources: gunbc.compute.placement_limit_layer.LayerLoadSources) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
+  gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey, layers: [layer], sources: sources)
+}
+
+fn w_ordered(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  any(p.order, c => c.host == host)
+}
+
+fn w_layer_full(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  any(p.set_aside, a => a.host == host && match a.answer {
+    gunbc.compute.remote_build.HostEnclosingLayerFull { layer, detail: _ } => std.decl_ref.declaration_ref_eq(a: layer, b: w_fixture_circuit)
+    _ => false
+  })
+}
+
+fn w_cannot_serve_unread(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  any(p.set_aside, a => a.host == host && match a.answer {
+    gunbc.compute.remote_build.HostCannotServe { detail } => std.algebra.string_contains(s: detail, pattern: "fixture: sam's seat watts refused")
+    _ => false
+  })
+}
+
+fn w_first(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder) -> String {
+  match p.order |> first {
+    std.optional.Present { value: c } => c.host as String
+    std.optional.Absent => ""
+  }
+}
+
+test fn the_next_seat_over_the_circuit_budget_is_refused_naming_the_circuit() -> Bool {
+  let placed = w_place(layer: w_watts(left: 11), sources: w_plain())
+  w_layer_full(p: placed, host: w_bobo)
+    && w_layer_full(p: placed, host: w_sam)
+    && !w_ordered(p: placed, host: w_bobo)
+    && !w_ordered(p: placed, host: w_sam)
+    && w_ordered(p: placed, host: w_srv3)
+}
+
+test fn a_seat_that_fills_the_circuit_exactly_is_admitted() -> Bool {
+  let placed = w_place(layer: w_watts(left: 12), sources: w_plain())
+  w_ordered(p: placed, host: w_bobo)
+    && w_ordered(p: placed, host: w_sam)
+    && w_ordered(p: placed, host: w_srv3)
+    && !w_layer_full(p: placed, host: w_bobo)
+    && !w_layer_full(p: placed, host: w_sam)
+}
+
+test fn a_refused_member_seat_figure_refuses_the_layer_and_never_reads_as_zero() -> Bool {
+  let placed = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: true))
+  w_cannot_serve_unread(p: placed, host: w_bobo)
+    && w_cannot_serve_unread(p: placed, host: w_sam)
+    && w_ordered(p: placed, host: w_srv3)
+}
+
+data w_unread_budget: std.types.NonEmptyStr = "fixture: no budget" as std.types.NonEmptyStr
+
+fn w_names_unenforced(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  let crossed = gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: p, host: host)
+  count(crossed) == 1 && all(crossed, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: w_fixture_circuit) && (u.read_obligation as String) == (w_unread_budget as String))
+}
+
+test fn an_unread_circuit_budget_is_not_enforced_and_every_placement_across_it_reports_it() -> Bool {
+  let placed = w_place(layer: w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: w_unread_budget }), sources: w_plain())
+  w_ordered(p: placed, host: w_bobo) && w_ordered(p: placed, host: w_sam) && w_ordered(p: placed, host: w_srv3)
+    && w_names_unenforced(p: placed, host: w_bobo)
+    && w_names_unenforced(p: placed, host: w_sam)
+    && count(gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: placed, host: w_srv3)) == 0
+}
+
+test fn an_enforced_layer_is_not_reported_as_unenforced() -> Bool {
+  let placed = w_place(layer: w_watts(left: 12), sources: w_plain())
+  count(gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: placed, host: w_bobo)) == 0
+}
+
+test fn the_delivery_receipt_counts_the_unenforced_layers_it_crossed() -> Bool {
+  let placed = w_place(layer: w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: w_unread_budget }), sources: w_plain())
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    std.optional.Absent => false
+    std.optional.Present { value: commit } => {
+      let record = gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+        host: w_bobo,
+        commit: commit,
+        payload_bytes: 12,
+        staging_cleanup: none,
+        answer_by: none,
+        unenforced_layers: gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: placed, host: w_bobo),
+        enforced_layers: gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_bobo).enforced,
+      }
+      let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: record))
+      std.algebra.string_contains(s: receipt, pattern: "\"unenforced_layers\"")
+        && std.algebra.string_contains(s: receipt, pattern: "w_fixture_circuit")
+        && std.algebra.string_contains(s: receipt, pattern: "fixture: no budget")
+    }
+  }
+}
+
+test fn within_the_layers_the_cheapest_watts_fill_first() -> Bool {
+  let bobo_cheaper = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 2, sam_likely: 3, sam_unread: false))
+  let sam_cheaper = w_place(layer: w_watts(left: 100), sources: w_sources(bobo_likely: 3, sam_likely: 2, sam_unread: false))
+  w_first(p: bobo_cheaper) == (w_bobo as String) && w_first(p: sam_cheaper) == (w_sam as String)
+}
+
+test fn a_layer_full_answer_waits_like_a_full_host_and_names_its_layer_on_the_wire() -> Bool {
+  let a = gunbc.compute.remote_build.HostEnclosingLayerFull { layer: w_fixture_circuit, detail: "fixture" }
+  gunbc.compute.remote_build_client.remote_build_answer_word(a: a) == "layer-full"
+    && gunbc.compute.remote_build.remote_build_answer_moves_on(a: a)
+    && gunbc.compute.remote_build_client.remote_build_capacity_full_count(attempts: [gunbc.compute.remote_build.RemoteBuildAttempt { host: w_bobo, answer: a }]) == 1
+}
+
+test fn the_fleet_layers_are_the_power_circuit_rows_with_the_plans_budget() -> Bool {
+  let circuits = concat(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), gunbc.fleet.fleet_power_circuit.strips_beneath_breakers |> map(s => s.strip))
+  let layers = gunbc.compute.placement_limit_layer.fleet_limit_layers()
+  count(layers) == count(circuits)
+    && all(circuits, c => any(layers, l =>
+      std.decl_ref.declaration_ref_eq(a: l.identity, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: c))
+        && count(l.members) == count(gunbc.fleet.fleet_power_circuit.circuit_members(c: c))
+        && all(gunbc.fleet.fleet_power_circuit.circuit_members(c: c), m => gunbc.compute.placement_limit_layer.layer_encloses(layer: l, host: m))
+        && match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: c) {
+          gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left, assumes } => match l.budget {
+            gunbc.compute.placement_limit_layer.LayerWattBudget { left: w, assumes: a } => std.measure.watt_count(w: w) == std.measure.watt_count(w: left) && count(a) == count(assumes)
+            _ => false
+          }
+          gunbc.fleet.circuit_power_plan.BuildWattsLeftBudgetUnread { circuit: _, read_obligation: _ } => match l.budget {
+            gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: _ } => true
+            _ => false
+          }
+          gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: _ } => match l.budget {
+            gunbc.compute.placement_limit_layer.LayerBudgetRefused { cause: _ } => true
+            _ => false
+          }
+        }))
+}
+
+data w_fixture_strip: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.compute.placement_limit_layer_witness", decl_name: "w_fixture_strip")
+
+fn w_strip(budget: gunbc.compute.placement_limit_layer.LayerBudget) -> gunbc.compute.placement_limit_layer.LimitLayer {
+  gunbc.compute.placement_limit_layer.LimitLayer {
+    identity: w_fixture_strip,
+    label: "fixture strip carrying bobo, beneath the fixture circuit" as std.types.NonEmptyStr,
+    members: [w_bobo],
+    budget: budget,
+  }
+}
+
+fn w_place_nested(strip: gunbc.compute.placement_limit_layer.LimitLayer, breaker: gunbc.compute.placement_limit_layer.LimitLayer) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
+  gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey, layers: [breaker, strip], sources: w_plain())
+}
+
+fn w_layer_full_at(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity, layer: std.decl_ref.DeclarationRef) -> Bool {
+  any(p.set_aside, a => a.host == host && match a.answer {
+    gunbc.compute.remote_build.HostEnclosingLayerFull { layer: l, detail: _ } => std.decl_ref.declaration_ref_eq(a: l, b: layer)
+    _ => false
+  })
+}
+
+test fn a_seat_beneath_an_unrated_strip_reports_the_strip_as_unenforced_and_its_breaker_as_enforced() -> Bool {
+  let placed = w_place_nested(strip: w_strip(budget: gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: w_unread_budget }), breaker: w_watts(left: 12))
+  let bobo = gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_bobo)
+  let sam = gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_sam)
+  w_ordered(p: placed, host: w_bobo) && w_ordered(p: placed, host: w_sam)
+    && count(bobo.unenforced) == 1 && all(bobo.unenforced, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: w_fixture_strip) && (u.read_obligation as String) == (w_unread_budget as String))
+    && count(bobo.enforced) == 1 && all(bobo.enforced, e => std.decl_ref.declaration_ref_eq(a: e.layer, b: w_fixture_circuit))
+    && count(sam.unenforced) == 0 && count(sam.enforced) == 1
+    && w_receipt_names(host: w_bobo, crossed: bobo, pattern: std.decl_ref.declaration_ref_display_key(ref: w_fixture_strip))
+}
+
+test fn a_seat_that_fits_the_breaker_but_not_the_strip_beneath_it_is_refused_naming_the_strip() -> Bool {
+  let tight = w_place_nested(strip: w_strip(budget: gunbc.compute.placement_limit_layer.LayerWattBudget { left: std.measure.watt(count: 7), assumes: [w_assumes] }), breaker: w_watts(left: 12))
+  let room = w_place_nested(strip: w_strip(budget: gunbc.compute.placement_limit_layer.LayerWattBudget { left: std.measure.watt(count: 8), assumes: [w_assumes] }), breaker: w_watts(left: 12))
+  w_layer_full_at(p: tight, host: w_bobo, layer: w_fixture_strip)
+    && !w_ordered(p: tight, host: w_bobo)
+    && w_ordered(p: tight, host: w_sam)
+    && w_ordered(p: room, host: w_bobo)
+    && w_ordered(p: room, host: w_sam)
+}
+
+test fn every_strip_member_crosses_its_strip_and_the_breaker_above_it() -> Bool {
+  let layers = gunbc.compute.placement_limit_layer.fleet_limit_layers()
+  count(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers) > 0
+    && all(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, s => all(gunbc.fleet.fleet_power_circuit.circuit_members(c: s.strip), m => {
+      let crossed = gunbc.compute.remote_build_placement.remote_build_layer_crossings(layers: layers, host: m)
+      let names = concat(crossed.unenforced |> map(u => u.layer), crossed.enforced |> map(e => e.layer))
+      any(names, l => std.decl_ref.declaration_ref_eq(a: l, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
+        && any(names, l => std.decl_ref.declaration_ref_eq(a: l, b: s.breaker))
+    }))
+}
+
+fn w_receipt_names(host: product.host_identity.HostIdentity, crossed: gunbc.compute.remote_build_placement.RemoteBuildLayerCrossings, pattern: String) -> Bool {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    std.optional.Absent => false
+    std.optional.Present { value: commit } => {
+      let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+        host: host, commit: commit, payload_bytes: 12, staging_cleanup: none, answer_by: none,
+        unenforced_layers: crossed.unenforced, enforced_layers: crossed.enforced,
+      }))
+      std.algebra.string_contains(s: receipt, pattern: "\"unenforced_layers\"") && std.algebra.string_contains(s: receipt, pattern: pattern)
+    }
+  }
+}
+
+test fn an_enforced_layer_carries_its_assumptions_into_the_delivery_receipt() -> Bool {
+  let placed = w_place(layer: w_watts(left: 12), sources: w_plain())
+  let crossed = gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_bobo)
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    std.optional.Absent => false
+    std.optional.Present { value: commit } => {
+      let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+        host: w_bobo, commit: commit, payload_bytes: 12, staging_cleanup: none, answer_by: none,
+        unenforced_layers: crossed.unenforced, enforced_layers: crossed.enforced,
+      }))
+      count(crossed.enforced) == 1 && count(crossed.unenforced) == 0
+        && std.algebra.string_contains(s: receipt, pattern: "\"enforced_layers\"")
+        && std.algebra.string_contains(s: receipt, pattern: "fixture: nothing else on this circuit")
+    }
+  }
+}
+
+fn w_refused_by_plan(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  any(p.set_aside, a => a.host == host && match a.answer {
+    gunbc.compute.remote_build.HostCannotServe { detail } => std.algebra.string_contains(s: detail, pattern: "fixture: the plan refused this circuit")
+    _ => false
+  })
+}
+
+test fn a_refused_circuit_budget_refuses_placement_on_its_members_and_is_not_reported_as_unenforced() -> Bool {
+  let placed = w_place(layer: w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetRefused { cause: "fixture: the plan refused this circuit" as std.types.NonEmptyStr }), sources: w_plain())
+  w_refused_by_plan(p: placed, host: w_bobo) && w_refused_by_plan(p: placed, host: w_sam)
+    && !w_ordered(p: placed, host: w_bobo) && !w_ordered(p: placed, host: w_sam)
+    && w_ordered(p: placed, host: w_srv3)
+    && count(gunbc.compute.placement_limit_layer.unenforced_layers_enclosing(layers: [w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetRefused { cause: "fixture: the plan refused this circuit" as std.types.NonEmptyStr })], host: w_bobo)) == 0
+}
