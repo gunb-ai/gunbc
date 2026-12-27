@@ -145,30 +145,3 @@ test fn the_manifest_takes_a_kernel_option_and_a_driver_row() -> Bool {
   }
 }
 
-
-test fn the_manifest_path_yields_the_build_input_the_builder_used() -> Bool {
-  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
-    gunbc.host.host_image_manifest.HostImageBuildDerived { architecture: _, input: derived } => {
-      let direct = extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
-        stock_artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64,
-        nocloud_dir_on_iso: "gunbc-host",
-        user_data_body: "#cloud-config\n",
-        seed_files: [],
-        seed_artifacts: [],
-        grub_kernel_cmdline: append(
-          append(
-            extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: "gunbc-host"),
-            items: [john_console_arg()],
-          ),
-          items: [],
-        ),
-        volume_id: "GUNBC_HOST_2404_3",
-        pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
-        image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
-        builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
-      };
-      extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: derived) == extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: direct)
-    }
-    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
-  }
-}

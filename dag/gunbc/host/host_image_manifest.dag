@@ -2,23 +2,27 @@ module gunbc.host.host_image_manifest
 
 
 type HostImageBaseMediaRow {
-  architecture: extdeps.toolchain.types.Architecture
   stock_media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow
 }
 
 data host_image_base_media_rows: std.types.List<HostImageBaseMediaRow> = [
   HostImageBaseMediaRow {
-    architecture: extdeps.toolchain.types.X86_64,
     stock_media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64,
   },
   HostImageBaseMediaRow {
-    architecture: extdeps.toolchain.types.Aarch64,
     stock_media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64,
   },
 ]
 
+fn host_image_arch_of_media(arch: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArchitecture) -> extdeps.toolchain.types.Architecture {
+  match arch {
+    extdeps.provisioning.ubuntu_install_media.Amd64 => extdeps.toolchain.types.X86_64
+    extdeps.provisioning.ubuntu_install_media.Aarch64 => extdeps.toolchain.types.Aarch64
+  }
+}
+
 fn host_image_base_media_for_arch(architecture: extdeps.toolchain.types.Architecture) -> HostImageBaseMediaRow? {
-  first(filter(host_image_base_media_rows, row => row.architecture == architecture))
+  first(filter(host_image_base_media_rows, row => host_image_arch_of_media(arch: row.stock_media.architecture) == architecture))
 }
 
 type HostImageManifest {
@@ -67,7 +71,7 @@ fn host_image_build(manifest: HostImageManifest) -> HostImageBuild {
   }
 }
 
-type HostImageBuildReceipt {
+type HostImageBuildReceipt sole_constructor {
   architecture: extdeps.toolchain.types.Architecture
   build_key: std.types.NonEmptyStr
   digest: std.types.NonEmptyStr
