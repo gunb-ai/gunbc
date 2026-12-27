@@ -198,8 +198,9 @@ fn queue_admission_admits(v: QueueAdmissionVerdict) -> Bool {
 }
 
 type QueueNonexclusiveCause
-  = AlwaysBypassActorObserved { actor_type: String, actor_id: Int }
-  | PullRequestBypassActorObserved { actor_type: String, actor_id: Int }
+  = AlwaysBypassActorObserved { actor_type: String, actor_id: Int? }
+  | PullRequestBypassActorObserved { actor_type: String, actor_id: Int? }
+  | BypassModeNotReported { actor_type: String, actor_id: Int? }
   | BypassRosterNotObserved { reader: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type MergeQueueTerminal
@@ -212,10 +213,14 @@ fn floor_workflow_admits_merge_group() -> Bool {
 }
 
 fn bypass_actor_cause(actor: extdeps.github.rulesets.RulesetBypassActor) -> QueueNonexclusiveCause {
-  if actor.bypass_mode == "pull_request" {
-    PullRequestBypassActorObserved { actor_type: actor.actor_type, actor_id: actor.actor_id }
-  } else {
-    AlwaysBypassActorObserved { actor_type: actor.actor_type, actor_id: actor.actor_id }
+  match actor.bypass_mode {
+    std.optional.Absent => BypassModeNotReported { actor_type: actor.actor_type, actor_id: actor.actor_id }
+    std.optional.Present { value: mode } =>
+      if mode == "pull_request" {
+        PullRequestBypassActorObserved { actor_type: actor.actor_type, actor_id: actor.actor_id }
+      } else {
+        AlwaysBypassActorObserved { actor_type: actor.actor_type, actor_id: actor.actor_id }
+      }
   }
 }
 
@@ -268,12 +273,21 @@ fn merge_queue_terminal(
   }
 }
 
+fn bypass_actor_label(actor_type: String, actor_id: Int?) -> String {
+  match actor_id {
+    std.optional.Absent => actor_type
+    std.optional.Present { value: id } => join([actor_type, " ", to_string(id)], "")
+  }
+}
+
 fn nonexclusive_cause_label(c: QueueNonexclusiveCause) -> String {
   match c {
     AlwaysBypassActorObserved { actor_type: t, actor_id: i } =>
-      join([t, " ", to_string(i), " may always bypass the ruleset"], "")
+      join([bypass_actor_label(actor_type: t, actor_id: i), " may always bypass the ruleset"], "")
     PullRequestBypassActorObserved { actor_type: t, actor_id: i } =>
-      join([t, " ", to_string(i), " may bypass the ruleset for pull requests"], "")
+      join([bypass_actor_label(actor_type: t, actor_id: i), " may bypass the ruleset for pull requests"], "")
+    BypassModeNotReported { actor_type: t, actor_id: i } =>
+      concat(bypass_actor_label(actor_type: t, actor_id: i), " has a bypass with no mode reported")
     BypassRosterNotObserved { reader: rd, cause: c2 } =>
       join(["the bypass roster is not established for ", rd, ": ", c2], "")
   }
