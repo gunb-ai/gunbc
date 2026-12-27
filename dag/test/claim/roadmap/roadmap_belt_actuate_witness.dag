@@ -194,13 +194,13 @@ test fn witness_named_exec_steps_locate_the_first_failure() -> Bool {
 
 test fn witness_spawn_member_refuses_observed_shape() -> Bool {
   let m = gunbc.roadmap.roadmap_belt.ObservedMember { node_id: "z", session: live_session(node_id: "z", verdict: std.upsert_decision.Converged) }
-  is_spawn_failed(o: gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()))
+  is_spawn_failed(o: gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar(), answer: gunbc.roadmap.roadmap_belt_actuate.StartWithheld { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: "witness: an ObservedMember never reaches a start" } }))
 }
 
 test fn witness_identity_survives_actuation_failure() -> Bool {
   let m = gunbc.roadmap.roadmap_belt.ObservedMember { node_id: "z", session: live_session(node_id: "z", verdict: std.upsert_decision.Converged) }
   let id = gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()
-  match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: id) {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: id, answer: gunbc.roadmap.roadmap_belt_actuate.StartWithheld { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: "witness: an ObservedMember never reaches a start" } }) {
     gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step, detail: _, provider: _, launch } =>
       step == "member-shape"
         && launch.node_id == id.node_id

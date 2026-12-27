@@ -92,7 +92,7 @@ test fn witness_blocked_child_fold_reaches_no_actuation() -> Bool {
     graph: graph_child_contracted(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
-    claim_reads: [],
+    answers: answers_start_initial(nodes: [child_with_contract()]),
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -172,7 +172,7 @@ test fn witness_timer_fold_in_manual_ready_starts_nothing() -> Bool {
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
-    claim_reads: [],
+    answers: answers_start_initial(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent()]),
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -209,7 +209,7 @@ test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> 
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
-    claim_reads: [],
+    answers: answers_start_initial(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent()]),
   )
   match action_of(a: ui) {
     Absent => false
@@ -487,16 +487,27 @@ fn rlm_three_candidates() -> std.types.List<gunbc.roadmap.roadmap_belt.DesiredMe
 
 fn decision_admits_node(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision, id: String) -> Bool {
   match d {
-    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: launch) == id
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch, answer: _ } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: launch) == id
     gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal: _ } => false
   }
 }
 
 fn decision_withheld_as(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision, id: String, label: String) -> Bool {
   match d {
-    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _, answer: _ } => false
     gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id, refusal } => node_id == id && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: refusal) == label
   }
+}
+
+fn answers_start_initial(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem> {
+  map(nodes, n => gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem {
+    node_id: n.node as String,
+    answer: gunbc.roadmap.roadmap_belt_actuate.StartPermitted {
+      decision: gunbc.roadmap.roadmap_attempt_continuation.StartInitial {
+        reason: "witness: the tick asked this item, and no attempt or claim stands for it",
+      },
+    },
+  })
 }
 
 fn nth(ds: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision>, n: Int) -> gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision? {
@@ -509,7 +520,7 @@ test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
-    claim_reads: [],
+    answers: answers_start_initial(nodes: rlm_three_ready()),
   )
   count(ds) == 3
     && (match nth(ds: ds, n: 0) { Present { value: d } => decision_admits_node(d: d, id: parent_key()) Absent => false })
@@ -530,7 +541,7 @@ test fn witness_three_candidates_manual_ready_all_reach_cause_gate() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
-    claim_reads: [],
+    answers: answers_start_initial(nodes: rlm_three_ready()),
   )
   count(ds) == 3
     && all(ds, d => match d {
@@ -557,7 +568,7 @@ fn page_label_and_reason_match(standing: gunbc.roadmap.roadmap_launch_admission.
           gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal } =>
             gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: refusal) == action.detail
               && gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: parent_id(), refusal: refusal }) == action.label
-          gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _ } => false
+          gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _, answer: _ } => false
         })
   }
 }
@@ -572,7 +583,7 @@ fn timer_pass_over_canary(standing: gunbc.roadmap.roadmap_launch_admission.Launc
     graph: graph(),
     merged: [],
     tmux_live: [],
-    claim_reads: [],
+    answers: answers_start_initial(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent(), test.claim.roadmap.roadmap_launch_canary_witness.canary_child()]),
   )
 }
 
@@ -671,9 +682,9 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
     standing: standing,
     graph: graph(),
     merged: [],
-    claim_reads: [],
+    answers: answers_start_initial(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent()]),
   )).first() {
-    Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } } => Present { value: launch }
+    Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch, answer: _ } } => Present { value: launch }
     _ => none
   }
   match page {
