@@ -106,7 +106,7 @@ test fn a_circuit_that_fits_keeps_the_fastest_point_and_says_what_is_left() -> B
         && all(hs, h => (h.point.cards.label as String) == "full" && (h.point.cpu.label as String) == "2000 MHz at 140 W")
     _ => false
   } && match gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: inputs(facts: one_host(), ceiling_mhz: 2000, supply: 1000), circuit: circuit(carry: 1000, members: [host_a()])) {
-    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: w } => std.measure.watt_count(w: w) == 400
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: w, assumes: xs } => std.measure.watt_count(w: w) == 400 && xs.length() == 0
     _ => false
   }
 }
@@ -195,4 +195,12 @@ test fn every_host_that_takes_remote_builds_has_a_seat_figure() -> Bool {
     gunbc.fleet.circuit_power_plan.BuildSeatWattsDerived { host: _, likely: l, at_most: m, estimates: _ } => std.measure.watt_count(w: l) > 0 && std.measure.watt_count(w: l) <= std.measure.watt_count(w: m)
     _ => false
   })
+}
+
+test fn the_watts_left_on_a_real_breaker_carry_the_operators_assumption() -> Bool {
+  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: xs } =>
+      any(xs, x => contains(x as String, "assumption, not a reading"))
+    _ => false
+  }
 }

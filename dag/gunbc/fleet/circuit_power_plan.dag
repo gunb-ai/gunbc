@@ -444,13 +444,22 @@ fn plan_circuit_with(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.Shar
 }
 
 type BuildWattsLeft
-  = BuildWattsLeftDerived { circuit: std.decl_ref.DeclarationRef, left: std.measure.Watt }
+  = BuildWattsLeftDerived { circuit: std.decl_ref.DeclarationRef, left: std.measure.Watt, assumes: std.types.List<std.types.NonEmptyStr> }
   | BuildWattsLeftRefused { circuit: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr }
+
+fn assumptions_on(circuit: std.decl_ref.DeclarationRef) -> std.types.List<std.types.NonEmptyStr> {
+  let a = gunbc.fleet.fleet_power_circuit.nothing_else_on_the_breakers
+  if any(a.about, c => std.decl_ref.declaration_ref_eq(a: c, b: circuit)) {
+    [join([a.assumed as String, " (", a.read_obligation as String, ")"], "") as std.types.NonEmptyStr]
+  } else {
+    [] as std.types.List<std.types.NonEmptyStr>
+  }
+}
 
 fn watts_left_for_builds_with(inputs: PlanInputs, circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> BuildWattsLeft {
   match plan_circuit_with(inputs: inputs, c: circuit) {
     CircuitPlanned { circuit: c, allowance: a, steady: s, likely_full: _, worst: _, hosts: _ } =>
-      BuildWattsLeftDerived { circuit: c.identity, left: std.measure.watt(count: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: a), b: std.measure.watt_count(w: s))) }
+      BuildWattsLeftDerived { circuit: c.identity, left: std.measure.watt(count: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: a), b: std.measure.watt_count(w: s))), assumes: assumptions_on(circuit: c.identity) }
     CircuitPlanRefused { circuit: c, causes: x } => BuildWattsLeftRefused { circuit: c.identity, cause: join(map(x, t => t as String), "; ") as std.types.NonEmptyStr }
   }
 }
@@ -605,7 +614,8 @@ fn circuit_section(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.Shared
           "Allowed ", w_text(w: std.measure.watt_count(w: a)), ". Cards working and CPUs near idle: ", w_text(w: std.measure.watt_count(w: s)),
           ", which leaves ", w_text(w: left), " for CPU work. Every core busy too: ", w_text(w: std.measure.watt_count(w: l)), " likely, ", w_text(w: std.measure.watt_count(w: w)), " at worst",
           if std.measure.watt_count(w: w) <= std.measure.watt_count(w: a) { ", which fits." } else { ", so CPU work must be admitted against the watts left." },
-        ], ""), "",
+        ], ""),
+        join(["Assumes: ", or_dash(xs: map(assumptions_on(circuit: c.identity), x => x as String)), "."], ""), "",
         "| Host | CPU clock | GPU clock | GPU limit | Cards working | Every core busy | At worst | Limited by | Estimated inputs |",
         "|---|---|---|---|---|---|---|---|---|",
       ], map(hosts, h => host_line(h: h))), [""])
