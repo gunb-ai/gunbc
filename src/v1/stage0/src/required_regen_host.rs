@@ -339,9 +339,11 @@ fn emitted_tree_packages(
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
     use crate::v1_interpreter::{self, str_value, ExecutionMode};
-    const SHELL_NAME: &str = "generated_host_shell_package_name";
-    const SHELL_DEPS: &str = "generated_host_shell_partition_dependencies";
-    const DECLARED_PACKAGES: &str = "stage0_emitted_tree_packages_as_declared";
+    const SHELL_NAME: &str =
+        "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name";
+    const SHELL_DEPS: &str = "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies";
+    const DECLARED_PACKAGES: &str =
+        "gunbc.stage0.stage0_crate_partition_emit.stage0_emitted_tree_packages_as_declared";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()

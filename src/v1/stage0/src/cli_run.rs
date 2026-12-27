@@ -4614,24 +4614,59 @@ pub(crate) fn qualified_reference_module_paths(
     refs: &entry_resolve::ParsedFileReferences,
     holds: impl Fn(&str) -> bool,
 ) -> BTreeSet<String> {
-    let dotted_names = refs
+    let mut modules = BTreeSet::new();
+    for_each_reference_target(refs, &refs.module_declared, holds, |owner, _| {
+        modules.extend(owner);
+    });
+    modules
+}
+
+/// Keep the suffix until the consumer decides whether it needs the module or
+/// its members. Both widths probe exactly the same candidates for a reference.
+fn for_each_reference_target(
+    refs: &entry_resolve::ParsedFileReferences,
+    declared: &BTreeSet<String>,
+    holds: impl Fn(&str) -> bool,
+    mut visit: impl FnMut(Option<String>, &[String]),
+) {
+    let dotted_local = declared.iter().any(|name| name.contains('.'));
+    // `holds` may read the source layout. Order the set-derived names before
+    // the first probe, since collecting the answers in order is too late.
+    let mut dotted_names: Vec<_> = refs
         .bare
         .iter()
         .chain(refs.authored_types.iter())
         .chain(refs.positions.undotted.iter())
         .filter(|name| name.contains('.'))
+        .collect();
+    dotted_names.sort_unstable();
+    dotted_names.dedup();
+    let dotted_names = dotted_names
+        .into_iter()
         .map(|name| name.split('.').map(str::to_string).collect::<Vec<_>>());
     // The walk records only maximal field chains (`collect_node_refs_inner`), so no recorded
     // chain is a receiver prefix naming a parent module the file never referenced.
     refs.positions
         .free_chains
         .iter()
-        .filter(|chain| !refs.module_declared.contains(&chain[0]))
+        .filter(|chain| !declared.contains(&chain[0]))
         .cloned()
         .chain(dotted_names)
         .chain(refs.declared_key_chains.iter().cloned())
-        .filter_map(|chain| longest_module_prefix(&chain, &holds))
-        .collect()
+        .for_each(|chain| {
+            // A service name can itself have several segments. Keep the
+            // longest declared prefix together before considering files.
+            if dotted_local {
+                if let Some(name) = longest_module_prefix(&chain, &|s| declared.contains(s)) {
+                    visit(None, &chain[..name.split('.').count()]);
+                    return;
+                }
+            }
+            if let Some(owner) = longest_module_prefix(&chain, &holds) {
+                let prefix = owner.split('.').count();
+                visit(Some(owner), &chain[prefix..]);
+            }
+        });
 }
 
 fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Option<String> {
@@ -11357,12 +11392,20 @@ mod panic_payload_kind_tests {
 }
 
 pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOutcome {
+    run_claim_at(ctx, function, function)
+}
+
+fn run_claim_at(
+    ctx: &v1_interpreter::InterpContext,
+    function: &str,
+    designation: &str,
+) -> ClaimOutcome {
     // ProcessExit is the wet-gate return convention (ExitSuccess => Pass, ExitFailure =>
     // ExitFailure carrying its typed reason). NotProcessExit stays NotBool — fail-closed
     // preserved for genuine type errors. Reuses pre-existing classify_exit.
     // A path left by an error some earlier evaluation absorbed must not be read as this one's.
     let _ = v1_interpreter::take_raise_path();
-    let evaluated = match run_claim_evaluation(ctx, function) {
+    let evaluated = match run_claim_evaluation(ctx, designation) {
         Ok(result) => result,
         Err((payload, payload_kind)) => {
             return ClaimOutcome::Panicked {
@@ -12367,11 +12410,9 @@ pub fn resolved_program_store_beside_running_binary(
 /// bootstrap operation row (`run_bootstrap_dag_operation`) reach evaluation through here and
 /// nowhere else, so there is one resolve for executing a function, not one per verb.
 ///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
+/// Discovered claims arrive fully qualified. A bare command name is relative to the
+/// entry file in the store key. Acquisition qualifies it when it reads that module,
+/// so a store hit needs no separate source read to discover the module name.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
@@ -12817,11 +12858,37 @@ fn main() -> String {{ pc.{owner}.read_value() }}
             );
             std::fs::write(&entry, source).unwrap();
             let roots = [root.to_string_lossy().into_owned()];
+            let functions = [
+                "pc.m.main".to_owned(),
+                "pc.m.name".to_owned(),
+                "pc.m.segment".to_owned(),
+                "pc.m.physical".to_owned(),
+                "pc.m.read_snapshot".to_owned(),
+                "pc.m.read_occupancy".to_owned(),
+                "pc.m.external".to_owned(),
+                "pc.m.explicit".to_owned(),
+                format!("pc.{owner}.through_alias"),
+                format!("pc.{owner}.ticket"),
+            ];
+            let mut requested = functions.to_vec();
+            if wide {
+                for name in [
+                    "Secret",
+                    "Ticket",
+                    "NonEmptyStr",
+                    "PathSegment",
+                    "PhysicalMachineObservationIdentity",
+                    "SelSnapshotReading",
+                    "FlexOccupancySum",
+                ] {
+                    requested.push(format!("pc.{other}.{name}"));
+                }
+            }
             for stored in [false, true] {
                 let loaded = load_program(
                     &EntrySession::per_entry(&roots),
                     ProgramEntry::Path(entry.to_str().unwrap()),
-                    &[],
+                    &requested,
                     Some(&store),
                     &workspace,
                 )
@@ -12840,19 +12907,8 @@ fn main() -> String {{ pc.{owner}.read_value() }}
                     .map(|m| m.type_env.module_path.as_str())
                     .collect();
                 assert_eq!(owners.len(), if wide { 2 } else { 1 });
-                for function in [
-                    "pc.m.main".to_owned(),
-                    "pc.m.name".to_owned(),
-                    "pc.m.segment".to_owned(),
-                    "pc.m.physical".to_owned(),
-                    "pc.m.read_snapshot".to_owned(),
-                    "pc.m.read_occupancy".to_owned(),
-                    "pc.m.external".to_owned(),
-                    "pc.m.explicit".to_owned(),
-                    format!("pc.{owner}.through_alias"),
-                    format!("pc.{owner}.ticket"),
-                ] {
-                    let result = run_named_function(&ctx, &function, &[]);
+                for function in &functions {
+                    let result = run_named_function(&ctx, function, &[]);
                     if !matches!(&result, Ok(v1_interpreter::Value::Str(v)) if v.as_str() == "abc")
                     {
                         differences
@@ -12879,12 +12935,13 @@ fn enter_loaded_program(
     v1_interpreter::InterpContext,
 ) {
     let started = std::time::Instant::now();
-    let ctx = make_eval_context_with_fixture_store(
+    let mut ctx = make_eval_context_with_fixture_store(
         loaded.graph.as_ref(),
         loaded.source_indices.clone(),
         execution_mode,
         fixture_store,
     );
+    ctx.omitted = loaded.omitted;
     match loaded.route {
         LoadRoute::Stored { lookup, .. } => report_reuse_pre_entry_phases(
             lookup,
@@ -12997,6 +13054,7 @@ pub(crate) enum LoadRoute {
 }
 
 pub(crate) struct LoadedProgram {
+    pub(crate) omitted: v1_interpreter::OmittedDeclarations,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
@@ -13007,11 +13065,9 @@ pub(crate) struct LoadedProgram {
 /// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
 /// SCOPED to the requested functions, which the store then holds.
 ///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
+/// Discovered claims arrive fully qualified. A bare command name is relative to the
+/// entry file in the store key. Acquisition qualifies it when it reads that module,
+/// so a store hit needs no separate source read to discover the module name.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
@@ -13023,6 +13079,13 @@ pub(crate) fn load_program(
     resolved_program_store_root: Option<&std::path::Path>,
     workspace_root: &std::path::Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
+    if functions.is_empty() || functions.iter().any(|name| name.is_empty()) {
+        return Err(LoadEntryRefusal::Resolve(
+            EntryResolveRefusal::ResolveInfrastructure {
+                message: "a run requires at least one named declaration".to_owned(),
+            },
+        ));
+    }
     let resolve_started = std::time::Instant::now();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
     // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
@@ -13069,10 +13132,13 @@ pub(crate) fn load_program(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
+                #[cfg(feature = "interp_test_witness")]
+                demand_acquire::observe_graph("reuse", &record.graph);
                 return Ok(LoadedProgram {
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
+                    omitted: record.omitted,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -13117,9 +13183,12 @@ pub(crate) fn load_program(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
+        omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
+    #[cfg(feature = "interp_test_witness")]
+    demand_acquire::observe_graph("retain", &record.graph);
     let resolve = resolve_started.elapsed();
     // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
     // published create-new, then its manifest, then the family budget is held. A commit that cannot
@@ -13135,6 +13204,7 @@ pub(crate) fn load_program(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
+        omitted: record.omitted,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -13261,6 +13331,7 @@ fn load_entry_from_binary_slice(
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
+                    omitted: record.omitted,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -13407,6 +13478,7 @@ fn resolve_and_commit_binary_slice(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
+        omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
@@ -13422,6 +13494,7 @@ fn resolve_and_commit_binary_slice(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
+        omitted: record.omitted,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -13625,7 +13698,7 @@ pub fn run_named_function(
     }
     let bound = bind_run_args_for_entry(ctx, function, text_args)
         .map_err(NamedFunctionRefusal::ArgumentRefused)?;
-    v1_interpreter::evaluate_entry(ctx, function, &bound)
+    v1_interpreter::evaluate_selected_entry(ctx, function, &bound)
         .map_err(NamedFunctionRefusal::EvaluationFailed)
 }
 
@@ -15689,19 +15762,34 @@ fn run_claims(
     if selected.is_empty() {
         return Ok(Vec::new());
     }
-    let selected_by_path: std::collections::HashMap<_, _> = selected
-        .iter()
-        .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
-        .collect();
+    // Markers come from the same parse the selected program will consume.
+    // Only a source with policy inputs demands the policy program. Keep its
+    // validation ahead of every evaluation, including for an unmatched label.
     let session = EntrySession::shared(acquisition);
-    let rows = {
+    let mut policy_sources = Vec::new();
+    let mut entries = std::collections::HashMap::<String, Vec<String>>::new();
+    for (_, source) in &selected {
+        let path = source.path.replace('\\', "/");
+        if acquisition.needs_source_policy(source) {
+            policy_sources.push(source);
+        } else {
+            let marked = acquisition.marked_decls(source, &path)?;
+            let names = marked.into_iter().map(|d| d.name).collect();
+            entries.insert(path, names);
+        }
+    }
+    let rows = if policy_sources.is_empty() {
+        Vec::new()
+    } else {
         let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&process_workspace_root());
         let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
             &session,
             ProgramEntry::Path(&anchored),
             &FLOOR_DISCOVERY_FUNCTIONS,
             v1_interpreter::ExecutionMode::Wet,
-            None,
+            // Reuse the discovery program under its own entry and roots.
+            // The fold below still judges the current selected sources.
+            resolved_program_store_root,
             None,
         )
         .map_err(|refusal| {
@@ -15713,36 +15801,27 @@ fn run_claims(
             };
             format!("floor discovery authority resolve: {cause}")
         })?;
-        floor_discovery_rows_over_sources(
-            &discovery_ctx,
-            acquisition,
-            selected.iter().map(|(_, sf)| sf),
-        )
-        .map_err(|refusal| refusal.rendered())?
+        floor_discovery_rows_over_sources(&discovery_ctx, acquisition, policy_sources)
+            .map_err(|refusal| refusal.rendered())?
     };
-    let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
-    // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
-    // Every selected discovery row is enrolled as-is; if discovery names one claim under two entries,
-    // BOTH reach `claim_route_fold`, which drops the duplicate and fails the run closed as
-    // `SubjectUnreached` (fail_closed: a silent drop here would be an uncounted degradation, and a
-    // second outcome for A can never stand in for a missing B). The route owes exactly one outcome per
-    // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
-    // defect. In the normal case each identity is enrolled once, so this changes nothing.
     for row in rows {
-        let Some(&(module, source)) = selected_by_path.get(row.entry.as_str()) else {
-            return Err(format!(
-                "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
-             enrolled an entry the selected subject does not hold",
-                row.entry
-            ));
-        };
-        if !claim_selected(module, &row.function) {
+        entries.entry(row.entry).or_default().push(row.function);
+    }
+    let mut groups = Vec::new();
+    for (module, source) in &selected {
+        let path = source.path.replace('\\', "/");
+        let Some(mut functions) = entries.remove(&path) else {
             continue;
+        };
+        functions.retain(|name| claim_selected(module, name));
+        if !functions.is_empty() {
+            groups.push((module, source, functions));
         }
-        match groups.last_mut() {
-            Some((previous, _, functions)) if *previous == module => functions.push(row.function),
-            _ => groups.push((module, source, vec![row.function])),
-        }
+    }
+    if let Some(path) = entries.keys().min() {
+        return Err(format!(
+            "cause=FloorDiscoveryEntryOutsideSubject entry={path} — the discovery authority enrolled an entry the selected subject does not hold"
+        ));
     }
     let mut members = Vec::new();
     for (module_path, entry_source, functions) in groups {
@@ -15756,13 +15835,19 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
+        // Keep the public label for budgets and reporting. Loading and evaluation
+        // must agree on the declaration, including when two entries share a name.
+        let designations: Vec<_> = functions
+            .iter()
+            .map(|function| format!("{module_path}.{function}"))
+            .collect();
         let loaded = load_entry_for_functions(
             &session,
             ProgramEntry::Read {
                 module: module_path,
                 source: entry_source,
             },
-            &functions,
+            &designations,
             execution_mode,
             resolved_program_store_root,
             fixture_store.clone(),
@@ -15788,8 +15873,8 @@ fn run_claims(
                 }
             }
             Ok((_, ctx, _subject)) => {
-                for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &function);
+                for (function, designation) in functions.into_iter().zip(designations) {
+                    let (outcome, receipt) = run_claim_measured_at(&ctx, &function, &designation);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,

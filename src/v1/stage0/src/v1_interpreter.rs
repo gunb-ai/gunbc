@@ -8705,7 +8705,26 @@ impl PreparedScopeIndexes {
     }
 }
 
+/// Negative evidence only. These headers can explain a failed consultation,
+/// never supply a binding, a body, or a verdict. Keep the two namespaces separate.
+pub(crate) type OmittedNames = std::collections::BTreeMap<
+    String,
+    std::collections::BTreeMap<String, Rc<crate::std_types::SourceSpan>>,
+>;
+
+#[derive(Default, Clone)]
+pub(crate) struct OmittedDeclarations {
+    pub(crate) wire:
+        std::collections::BTreeMap<(String, Option<String>), Rc<crate::std_types::SourceSpan>>,
+    pub(crate) operations: OmittedNames,
+    /// None for contexts constructed without an acquisition. In a named
+    /// program only an observed negative layout answer can prove absence
+    /// outside the files in source_indices.
+    pub(crate) absent_operation_files: Option<std::collections::BTreeSet<String>>,
+}
+
 pub struct InterpContext {
+    pub(crate) omitted: OmittedDeclarations,
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
     /// handle because BUILDING them is not.
@@ -8893,6 +8912,27 @@ pub fn selected_module_path(
         .map(|(module, _)| module.clone())
         .collect();
     (suffix.len() == 1).then(|| suffix.into_iter().next().expect("one suffix"))
+}
+
+impl OmittedDeclarations {
+    /// The only evidence of an omitted dependency is an exact identity in
+    /// the parsed headers. Neither leaf equality nor file order is evidence.
+    fn check_consultation(
+        index: &OmittedNames,
+        owner: &str,
+        name: &str,
+        site: &Rc<Node>,
+        si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ) -> Result<(), String> {
+        if let Some(span) = index.get(owner).and_then(|members| members.get(name)) {
+            let declared = crate::v1_std_core::render_span_location(span.clone(), si.clone());
+            let used = crate::v1_std_core::render_span_location(site.span.clone(), si.clone());
+            return Err(format!(
+                "{owner}::{name} (excluded declaration at {declared}, consulted at {used})"
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl InterpContext {
@@ -9241,6 +9281,7 @@ impl InterpContext {
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     ) -> Self {
         InterpContext {
+            omitted: Default::default(),
             modules: indexes.modules.clone(),
             item_registry: indexes.item_registry.clone(),
             source_indices: indexes.source_indices.clone(),
@@ -9610,6 +9651,64 @@ impl InterpContext {
                 && self.indexes.ambiguous_bare_function_names.contains(name),
         })
     }
+}
+
+#[cfg(feature = "interp_test_witness")]
+mod entry_sequence {
+    use super::{census_answer_identity, InterpContext, Node, Rc};
+    use std::cell::Cell;
+
+    thread_local! {
+        static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    // Only the evaluation of the requested entry, including nested calls. Restore
+    // the previous scope on early returns and when the claim runner catches a panic.
+    pub(super) struct Scope(bool);
+
+    impl Scope {
+        pub(super) fn enter() -> Self {
+            let enabled = std::env::var("GUNBC_EVAL_SEQUENCE").as_deref() == Ok("1");
+            Self(ACTIVE.replace(enabled))
+        }
+    }
+
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            ACTIVE.set(self.0);
+        }
+    }
+
+    pub(super) fn declaration(ctx: &InterpContext, node: &Rc<Node>, event: &str) {
+        if ACTIVE.get() {
+            eprintln!(
+                "[eval-sequence] {event} {}",
+                census_answer_identity(ctx, node)
+            );
+        }
+    }
+
+    pub(super) fn expression(node: &Node) {
+        if ACTIVE.get() {
+            let site = &node.span;
+            eprintln!(
+                "[eval-sequence] visit {}@{}..{}",
+                site.file, site.start, site.end
+            );
+        }
+    }
+}
+
+/// Command evaluation starts here, after argument binding or test discovery.
+/// The discovery authority itself runs through evaluate_entry on a separate graph.
+pub(crate) fn evaluate_selected_entry(
+    ctx: &InterpContext,
+    entry_fn: &str,
+    args: &[(Option<String>, Value)],
+) -> InterpResult<Value> {
+    #[cfg(feature = "interp_test_witness")]
+    let _sequence = entry_sequence::Scope::enter();
+    evaluate_entry(ctx, entry_fn, args)
 }
 
 pub fn evaluate_entry(
@@ -10397,6 +10496,8 @@ fn call_function_inner(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "call");
     if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
         return result;
     }
@@ -10415,9 +10516,13 @@ fn call_function_inner(
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
 
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "enter");
     demand_share_note_body_entry(ctx, fn_node);
     // The fn body's final expression is a tail position (TAIL FRAME REUSE).
     let body_result = eval_tail_expr(body, &call_env, ctx);
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "leave");
     match body_result {
         Err(InterpError::EarlyReturn { value }) => Ok(value.0),
         other => other,
@@ -10839,6 +10944,8 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     // THE DETERMINISTIC WORK MEASURE, counted before anything below can return early: a step is
     // an ENTRY to this function, so the count is the same whether the budget poll fires, whether
     // a clock is armed at all, and whether profiling is on.
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::expression(node);
     record_eval_step();
     // TAIL FRAME REUSE: consume the position arm for THIS node; the dispatch below (notably
     // `eval_call_unshared` and `apply_closure`) reads the consumed value from CALL_TAIL_HERE.
@@ -12162,7 +12269,7 @@ impl Drop for WitnessFramePop {
     }
 }
 
-const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
+pub(crate) const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
 
 fn witness_evaluation_diagnostic_value(
     ctx: &InterpContext,
@@ -12361,6 +12468,7 @@ fn variant_value(
 /// never be answered by a model), a realization binding one identity twice, and a binding whose
 /// identity resolves to no declared operation.
 fn admit_modeled_realization(
+    site: &Rc<Node>,
     frame: &Value,
     env: &Rc<Env>,
     ctx: &InterpContext,
@@ -12481,6 +12589,27 @@ fn admit_modeled_realization(
             // path, but which the run did not realize, is no observation that the binding is
             // invalid: it leaves the frame as the unloaded-declaration error, never as the
             // `WitnessRefused` value a claim can map to false.
+            OmittedDeclarations::check_consultation(
+                &ctx.omitted.operations,
+                &path,
+                &format!("{service}.{operation}"),
+                site,
+                &ctx.source_indices,
+            )
+            .map_err(|name| InterpError::NoSuchFunction { name })?;
+            if ctx
+                .omitted
+                .absent_operation_files
+                .as_ref()
+                .is_some_and(|absent| {
+                    !ctx.source_indices.contains_key(path.as_str()) && !absent.contains(&path)
+                })
+            {
+                let at = crate::v1_std_core::render_span_location(site.span.clone(), ctx.si());
+                return Err(InterpError::NoSuchFunction {
+                    name: format!("{service}.{operation} (unexamined operation file {path}, consulted at {at})"),
+                });
+            }
             if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
                 return Err(InterpError::NoSuchFunction {
                     name: format!("{service}.{operation} (declared at {path})"),
@@ -13139,7 +13268,7 @@ fn try_witness_evaluation_dispatch(
             let absent_state = || variant_value(ctx, "Optional", "Absent", vec![]);
             // A route gap, or a declaration the run did not load, is no observation of the subject:
             // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
-            let admitted = match admit_modeled_realization(&frame, env, ctx) {
+            let admitted = match admit_modeled_realization(call_node, &frame, env, ctx) {
                 Ok(slot) => slot,
                 Err(error) if error.escapes_witness_frame() => return Some(Err(error)),
                 Err(error) => {
@@ -25902,6 +26031,17 @@ pub(crate) fn wire_declared_coproduct_policy(
     let key = format!("{declaring_module}::{coproduct_name}");
     if let Some(found) = ctx.wire_policy_index.borrow().get(&key) {
         return found.clone();
+    }
+    // A potential row excluded from checking is not evidence that the
+    // default encoding applies. Never use the raw row to choose an encoding.
+    for name in [Some(coproduct_name.to_owned()), None] {
+        if let Some(span) = ctx.omitted.wire.get(&(declaring_module.to_owned(), name)) {
+            let at = crate::v1_std_core::render_span_location(span.clone(), ctx.si());
+            let used = crate::v1_std_core::render_span_location(coproduct.span.clone(), ctx.si());
+            return Some(crate::v1_compiler_emit_rust::rust_serde_policy_error(
+                format!("{key} needs an excluded wire candidate at {at}, consulted at {used}"),
+            ));
+        }
     }
     let si = ctx.si();
     let cached = ctx.wire_contract_rows.borrow().clone();

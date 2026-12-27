@@ -416,9 +416,23 @@ test fn a_factory_stage_dropped_from_the_result_is_named() -> Bool {
   map(missing_factory_stages(given: dropped), s => s.id as String) == [gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass.id as String]
 }
 
-test fn the_active_results_are_four_declared_results_with_the_factory_first() -> Bool {
-  map(gunbc.planning.plan.active_results, r => r as String) == [gunbc.planning.result.factory_takes_a_ranked_piece_to_accepted.factory_takes_a_ranked_piece_to_accepted.id as String, gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id as String, gunbc.planning.result.native_seven_typed.native_seven_typed.id as String, gunbc.planning.result.a_new_machine_reaches_its_role_with_no_hand_step.a_new_machine_reaches_its_role_with_no_hand_step.id as String]
-    && count(gunbc.planning.plan.active_roots()) == 4 && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.native_seven.native_seven.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String))
+test fn the_factory_stays_first_and_the_active_results_reach_full_path_selection() -> Bool {
+  let roots = gunbc.planning.plan.active_roots()
+  let demand = gunbc.planning.piece.test_cost_follows_reach.test_cost_follows_reach.id
+  map(gunbc.planning.plan.active_results, r => r as String) == [
+    gunbc.planning.result.factory_takes_a_ranked_piece_to_accepted.factory_takes_a_ranked_piece_to_accepted.id as String,
+    gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id as String,
+    gunbc.planning.result.native_seven_typed.native_seven_typed.id as String,
+    gunbc.planning.result.a_new_machine_reaches_its_role_with_no_hand_step.a_new_machine_reaches_its_role_with_no_hand_step.id as String,
+    gunbc.planning.result.a_test_costs_only_what_it_reaches.a_test_costs_only_what_it_reaches.id as String,
+  ]
+    && count(roots) == count(gunbc.planning.plan.active_results)
+    && any(roots, root => root == (gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step.id as String))
+    && any(roots, root => root == (gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end.id as String))
+    && any(roots, root => root == (gunbc.planning.piece.native_seven.native_seven.id as String))
+    && any(roots, root => root == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String))
+    && any(roots, root => root == (demand as String))
+    && set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: demand), gunbc.planning.piece.reached_declarations_are_decided_by_full_path.reached_declarations_are_decided_by_full_path.id)
 }
 
 fn disk_only_pieces_reached(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
