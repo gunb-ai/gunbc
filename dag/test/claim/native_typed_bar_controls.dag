@@ -112,6 +112,7 @@ fn ntb_correction_is_reference_to(
 fn ntb_diagnostic_is_not_a_callee_finding(d: v2.std.diagnostic.Diagnostic) -> Bool {
   d.reason != ^infer_reason_caller_admission_callee_unreadable
     && d.reason != ^infer_reason_caller_admission_callee_unresolved
+    && d.reason != ^infer_reason_caller_admission_callee_data_value
 }
 
 fn ntb_no_callee_finding(dd: v2.std.diagnostic.Diagnostics) -> Bool {
@@ -183,4 +184,115 @@ test fn a_right_call_of_a_declared_function_is_accepted() -> Bool {
           test.claim.native_typed_bar_controls.ntb_no_callee_finding(dd: dd)
       }
   }
+}
+
+fn ntb_data_call_source() -> String {
+  "module p\n\ndata counter: Int = 3\n\nfn read_counter() -> Int {\n  counter()\n}\n"
+}
+
+fn ntb_rows_call_source() -> String {
+  "module p\n\ntype Box<T> { value: T }\n\ndata box: Box<Int> = Box { value: 3 }\n\nfn get_box() -> Box<Int> {\n  box()\n}\n"
+}
+
+fn ntb_plain_read_source() -> String {
+  "module p\n\ndata counter: Int = 3\n\nfn read_value() -> Int {\n  counter\n}\n"
+}
+
+fn ntb_zero_fn_source() -> String {
+  "module p\n\nfn zero() -> Int {\n  0\n}\n\nfn call_zero() -> Int {\n  zero()\n}\n"
+}
+
+fn ntb_direct_callable_source() -> String {
+  "module p\n\ndata double: fn(Int) -> Int = fn(x) { x * 2 }\n\nfn call_double() -> Int {\n  double(21)\n}\n"
+}
+
+fn ntb_alias_callable_source() -> String {
+  "module p\n\ntype Handler = fn(Int) -> Int\n\ndata h: Handler = fn(x) { x + 1 }\n\nfn call_handler() -> Int {\n  h(1)\n}\n"
+}
+
+fn ntb_alias_of_alias_source() -> String {
+  "module p\n\ntype Base = fn(Int) -> Int\n\ntype Alias = Base\n\ndata a: Alias = fn(x) { x }\n\nfn call_alias() -> Int {\n  a(5)\n}\n"
+}
+
+fn ntb_data_call_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_data_call_source()))
+}
+
+fn ntb_rows_call_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_rows_call_source()))
+}
+
+fn ntb_plain_read_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_plain_read_source()))
+}
+
+fn ntb_zero_fn_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_zero_fn_source()))
+}
+
+fn ntb_direct_callable_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_direct_callable_source()))
+}
+
+fn ntb_alias_callable_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_alias_callable_source()))
+}
+
+fn ntb_alias_of_alias_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_alias_of_alias_source()))
+}
+
+fn ntb_fatal_reason_is_data_value(d: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
+  v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^infer_reason_caller_admission_callee_data_value
+}
+
+fn ntb_data_value_refusal_at(name: v2.std.node.Symbol, o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>>) -> Bool {
+  match o {
+    std.optional.Absent => false
+    std.optional.Present { value: outer } =>
+      match test.claim.native_typed_bar_controls.ntb_fatal_of(o: outer) {
+        std.optional.Absent => false
+        std.optional.Present { value: d } =>
+          test.claim.native_typed_bar_controls.ntb_fatal_reason_is_data_value(d: d)
+            && test.claim.native_typed_bar_controls.ntb_fatal_stands_at_call_to(d: d, name: name)
+            && test.claim.native_typed_bar_controls.ntb_correction_is_reference_to(d: d, name: name)
+      }
+  }
+}
+
+fn ntb_no_callee_finding_in(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>>) -> Bool {
+  match o {
+    std.optional.Absent => false
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: dd } } =>
+      test.claim.native_typed_bar_controls.ntb_no_callee_finding(dd: dd)
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: _ } } => false
+  }
+}
+
+test fn a_call_of_a_data_value_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(name: ^counter, o: test.claim.native_typed_bar_controls.ntb_data_call_inferred())
+}
+
+test fn a_call_of_a_data_of_a_generic_type_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(name: ^box, o: test.claim.native_typed_bar_controls.ntb_rows_call_inferred())
+}
+
+test fn a_plain_read_of_a_data_value_is_accepted_by_typing() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_plain_read_inferred())
+}
+
+test fn a_call_of_a_parameterless_function_is_accepted_by_typing() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_zero_fn_inferred())
+}
+
+test fn a_call_of_a_direct_callable_data_is_accepted_by_typing() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_direct_callable_inferred())
+}
+
+test fn a_call_of_an_alias_typed_callable_data_is_accepted_by_typing() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_alias_callable_inferred())
+}
+
+test fn a_call_of_an_alias_of_alias_callable_data_is_accepted_by_typing() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_alias_of_alias_inferred())
 }
