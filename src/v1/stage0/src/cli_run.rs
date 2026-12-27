@@ -12514,6 +12514,11 @@ pub enum ProgramEntry<'a> {
     Read {
         module: &'a str,
         source: &'a Rc<v1_compiler_compile::SourceFile>,
+        /// THE PATH THE OPEN USED for `source`, carried from the selection that read the file.
+        /// `source.path` is a key -- it folds `\` into `/` -- so the recorder must never see it
+        /// as the path: a claim file `we\ird.dag` read under the key `we/ird.dag` would publish
+        /// its program where the OTHER file's loads look it up.
+        at: &'a std::path::Path,
     },
 }
 
@@ -12640,10 +12645,10 @@ pub(crate) fn load_program(
         acquisition.replay_admission_facts();
         match entry {
             ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
-            ProgramEntry::Read { module, source } => {
+            ProgramEntry::Read { module, source, at } => {
                 demand_acquire::read_set_record(
                     "file",
-                    Path::new(&source.path),
+                    at,
                     &workspace_relative_entry_path(&source.path),
                 );
                 acquisition.resolve(module, source, functions)
@@ -15109,7 +15114,7 @@ fn run_claims(
     }
     let selected_by_path: std::collections::HashMap<_, _> = selected
         .iter()
-        .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
+        .map(|(module, source, at)| (source.path.replace('\\', "/"), (module, source, at)))
         .collect();
     let session = EntrySession::shared(acquisition);
     let rows = {
@@ -15138,7 +15143,12 @@ fn run_claims(
         )
         .map_err(|refusal| refusal.rendered())?
     };
-    let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
+    let mut groups: Vec<(
+        &String,
+        &Rc<v1_compiler_compile::SourceFile>,
+        PathBuf,
+        Vec<String>,
+    )> = Vec::new();
     // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
     // Every selected discovery row is enrolled as-is; if discovery names one claim under two entries,
     // BOTH reach `claim_route_fold`, which drops the duplicate and fails the run closed as
@@ -15147,7 +15157,7 @@ fn run_claims(
     // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
     // defect. In the normal case each identity is enrolled once, so this changes nothing.
     for row in rows {
-        let Some(&(module, source)) = selected_by_path.get(row.entry.as_str()) else {
+        let Some((module, source, at)) = selected_by_path.get(row.entry.as_str()) else {
             return Err(format!(
                 "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
              enrolled an entry the selected subject does not hold",
@@ -15158,12 +15168,14 @@ fn run_claims(
             continue;
         }
         match groups.last_mut() {
-            Some((previous, _, functions)) if *previous == module => functions.push(row.function),
-            _ => groups.push((module, source, vec![row.function])),
+            Some((previous, _, _, functions)) if *previous == module => {
+                functions.push(row.function)
+            }
+            _ => groups.push((module, source, at.clone(), vec![row.function])),
         }
     }
     let mut members = Vec::new();
-    for (module_path, entry_source, functions) in groups {
+    for (module_path, entry_source, entry_at, functions) in groups {
         // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
         // failure for ONE entry is a LOCATED outcome, not a fatal error: the claims discovery
         // enrolled under it are known identities (from discovery's own rows, never invented here),
@@ -15179,6 +15191,7 @@ fn run_claims(
             ProgramEntry::Read {
                 module: module_path,
                 source: entry_source,
+                at: entry_at.as_path(),
             },
             &functions,
             execution_mode,

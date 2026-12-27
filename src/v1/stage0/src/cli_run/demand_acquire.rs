@@ -87,6 +87,29 @@ pub(crate) type ReadFacts = Rc<AcquiredReads>;
 
 thread_local! {
     static READ_FACT_FRAMES: RefCell<Vec<AcquiredReads>> = const { RefCell::new(Vec::new()) };
+    /// THE PATH THE OPEN USED, captured at the one place a source file is opened. Selection
+    /// reports THIS, never a path rebuilt from the folded key: the fold loses a backslash, and
+    /// a fact recorded under the rebuilt path would let one file's program answer for another.
+    static OPENED_SINK: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// The same ledger for the custom-root census: the module name mapped to the real path of
+    /// the file whose bytes it censused, taken as the census opens it.
+    static CENSUS_OPENED: RefCell<std::collections::HashMap<String, PathBuf>> =
+        const { RefCell::new(std::collections::HashMap::new()) };
+}
+
+fn with_opened_sink<T>(read: impl FnOnce() -> T) -> (T, Option<PathBuf>) {
+    OPENED_SINK.with(|sink| *sink.borrow_mut() = None);
+    let value = read();
+    let opened = OPENED_SINK.with(|sink| sink.borrow().clone());
+    (value, opened)
+}
+
+fn note_opened(path: &Path) {
+    OPENED_SINK.with(|sink| {
+        if sink.borrow().is_none() {
+            *sink.borrow_mut() = Some(path.to_path_buf());
+        }
+    });
 }
 
 struct ReadFactFrame;
@@ -565,6 +588,9 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
         }
     });
     read_set_record(if regular.is_ok() { "file" } else { "probe" }, path, rel);
+    if regular.is_ok() {
+        note_opened(path);
+    }
     regular?;
     std::fs::read_to_string(path).map(Some)
 }
@@ -735,7 +761,10 @@ pub(crate) struct DemandAcquisition {
     population: CustomRootPopulation,
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
     census_facts: ReadFacts,
-    reads: RefCell<std::collections::HashMap<String, (LayoutReadAnswer, ReadFacts)>>,
+    reads:
+        RefCell<std::collections::HashMap<String, (LayoutReadAnswer, ReadFacts, Option<PathBuf>)>>,
+    /// The custom-root census's own ledger: module name to the real path the census opened.
+    census_at: RefCell<std::collections::HashMap<String, PathBuf>>,
     frontend: RefCell<BatchFrontend>,
     /// The LAST layout acquisition's edge tables, kept for the running-program
     /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
@@ -762,6 +791,7 @@ impl DemandAcquisition {
         duplicates: CustomRootDuplicate,
         population: CustomRootPopulation,
     ) -> Result<Self, String> {
+        CENSUS_OPENED.with(|ledger| ledger.borrow_mut().clear());
         let (custom, census_facts) =
             with_read_facts(|| custom_root_census_walk(source_roots, duplicates, population));
         Ok(Self {
@@ -771,6 +801,7 @@ impl DemandAcquisition {
             custom: custom?,
             census_facts,
             reads: RefCell::default(),
+            census_at: RefCell::new(CENSUS_OPENED.with(|ledger| ledger.borrow().clone())),
             frontend: RefCell::default(),
             layout_reference_edges: RefCell::default(),
             layout_admitted: RefCell::default(),
@@ -795,16 +826,19 @@ impl DemandAcquisition {
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
         let cached = self.reads.borrow().get(name).cloned();
-        if let Some((answer, facts)) = cached {
+        if let Some((answer, facts, opened)) = cached {
             read_set_replay(&facts);
+            OPENED_SINK.with(|sink| *sink.borrow_mut() = opened);
             return answer;
         }
-        let (answer, facts) = with_read_facts(|| {
-            read_layout_module(&self.source_roots, &self.custom, name, self.duplicates)
+        let ((answer, facts), opened) = with_opened_sink(|| {
+            with_read_facts(|| {
+                read_layout_module(&self.source_roots, &self.custom, name, self.duplicates)
+            })
         });
         self.reads
             .borrow_mut()
-            .insert(name.to_string(), (answer.clone(), facts));
+            .insert(name.to_string(), (answer.clone(), facts, opened));
         answer
     }
 
@@ -1180,21 +1214,26 @@ impl DemandAcquisition {
         &self,
         scopes: &[super::ClaimSelectionScope],
         module_selected: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<(String, Rc<SourceFile>)>, String> {
+    ) -> Result<Vec<(String, Rc<SourceFile>, PathBuf)>, String> {
+        // Each selection carries the REAL path of the file its source was read from -- the path
+        // the open used, not one rebuilt from the folded key. `ProgramEntry::Read` hands that
+        // path to the recorder, so a name the key folds marks its read set and publishes nothing.
         let mut candidates: std::collections::BTreeMap<
             String,
-            Rc<v1_compiler_compile::SourceFile>,
+            (Rc<v1_compiler_compile::SourceFile>, PathBuf),
         > = std::collections::BTreeMap::new();
         for scope in scopes {
             let name = scope.module_segments.join(".");
             if !name.is_empty() {
                 if let Some(source) = self.read(&name)? {
-                    admit_claim_candidate(&mut candidates, name.clone(), source)?;
+                    let opened = OPENED_SINK.with(|sink| sink.borrow().clone());
+                    let at = opened.unwrap_or_else(|| Path::new(&source.path).to_path_buf());
+                    admit_claim_candidate(&mut candidates, name.clone(), source, at)?;
                 }
             }
             if scope.beneath {
-                for (module, source) in layout_modules_beneath(&self.source_roots, &name)? {
-                    admit_claim_candidate(&mut candidates, module, source)?;
+                for (module, source, at) in layout_modules_beneath(&self.source_roots, &name)? {
+                    admit_claim_candidate(&mut candidates, module, source, at)?;
                 }
             }
         }
@@ -1203,11 +1242,18 @@ impl DemandAcquisition {
             .iter()
             .filter(|(_, source)| under_source_roots(&self.source_roots, &source_absolute(source)))
         {
-            admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
+            let at = self
+                .census_at
+                .borrow()
+                .get(module)
+                .cloned()
+                .unwrap_or_else(|| Path::new(&source.path).to_path_buf());
+            admit_claim_candidate(&mut candidates, module.clone(), source.clone(), at)?;
         }
         let selected = candidates
             .into_iter()
             .filter(|(module, _)| module_selected(module))
+            .map(|(module, (source, at))| (module, source, at))
             .collect();
         Ok(selected)
     }
@@ -1232,12 +1278,16 @@ fn claim_source_collision(first: &str, second: &str) -> String {
 }
 
 fn admit_claim_candidate(
-    candidates: &mut std::collections::BTreeMap<String, Rc<v1_compiler_compile::SourceFile>>,
+    candidates: &mut std::collections::BTreeMap<
+        String,
+        (Rc<v1_compiler_compile::SourceFile>, PathBuf),
+    >,
     module: String,
     source: Rc<v1_compiler_compile::SourceFile>,
+    at: PathBuf,
 ) -> Result<(), String> {
     match candidates.get(&module) {
-        Some(first) if first.path != source.path => {
+        Some((first, _)) if first.path != source.path => {
             Err(claim_source_collision(&first.path, &source.path))
         }
         Some(_) => Ok(()),
@@ -1251,7 +1301,7 @@ fn admit_claim_candidate(
 fn layout_modules_beneath(
     source_roots: &[String],
     module: &str,
-) -> Result<Vec<(String, Rc<v1_compiler_compile::SourceFile>)>, String> {
+) -> Result<Vec<(String, Rc<v1_compiler_compile::SourceFile>, PathBuf)>, String> {
     let mut found = Vec::new();
     for root in source_roots {
         if !source_root_is_governed_layout(root) {
@@ -1306,6 +1356,7 @@ fn layout_modules_beneath(
                 found.push((
                     declared,
                     Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
+                    path.to_path_buf(),
                 ));
                 continue;
             }
@@ -1319,6 +1370,7 @@ fn layout_modules_beneath(
             found.push((
                 declared,
                 Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
+                path.to_path_buf(),
             ));
         }
     }
@@ -1520,6 +1572,8 @@ fn custom_root_census_walk(
                 continue;
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
+            CENSUS_OPENED
+                .with(|ledger| ledger.borrow_mut().insert(name.clone(), path.to_path_buf()));
             if let Some(existing) = by_module.get(&name) {
                 if same_custom_census_identity(&existing.path, &src.path) {
                     continue;
@@ -2685,7 +2739,7 @@ mod tests {
                 "a stray roster declaration must refuse, not be acquired: {:?}",
                 selected
                     .iter()
-                    .map(|(m, s)| (m, &s.path))
+                    .map(|(m, s, _)| (m, &s.path))
                     .collect::<Vec<_>>()
             ),
             Err(refused) => refused,
@@ -3146,7 +3200,7 @@ mod tests {
         let selected = acquisition
             .select(&[], &|m| m == "test.scoped_identity.entry")
             .unwrap();
-        let (module, source) = &selected[0];
+        let (module, source, _) = &selected[0];
         let outcome = acquisition.resolve(module, source, &[] as &[String]);
         fs::remove_dir_all(dir).unwrap();
         match outcome {
@@ -4467,7 +4521,7 @@ mod tests {
             .select(&[], &|candidate: &str| candidate == module)
             .expect("discovery over the same root");
         assert!(
-            selected.iter().all(|(name, _)| name != &module),
+            selected.iter().all(|(name, ..)| name != &module),
             "discovery must refuse what the keyed read refused, got {:?}",
             selected
                 .iter()
