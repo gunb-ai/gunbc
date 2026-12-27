@@ -441,12 +441,7 @@ fn dashboard_staging_disposition(instance: gunbc.roadmap.roadmap_dashboard_insta
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => gunbc.roadmap.roadmap_dashboard_instance_apply.StagingAdmitted
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } => gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRefused { detail: join(["the staging path could not be observed (", reason, "); nothing was staged"], "") }
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_target_entry_identity(instance: instance, path: path) {
-      gunbc.roadmap.roadmap_dashboard_target_write.EntryAdmitted { identity: seen } =>
-        if gunbc.roadmap.roadmap_dashboard_target_write.dashboard_identity_is_regular(identity: seen) {
-          gunbc.roadmap.roadmap_dashboard_instance_apply.StagingAdmitted
-        } else {
-          gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRefused { detail: join(["the staging path holds an entry of an unexpected kind (", gunbc.roadmap.roadmap_dashboard_target_write.dashboard_identity_kind(identity: seen), "); nothing was staged"], "") }
-        }
+      gunbc.roadmap.roadmap_dashboard_target_write.EntryAdmitted { identity: _ } => gunbc.roadmap.roadmap_dashboard_instance_apply.StagingAdmitted
       gunbc.roadmap.roadmap_dashboard_target_write.EntryIdentityUnreadable { detail: why } => gunbc.roadmap.roadmap_dashboard_instance_apply.StagingRefused { detail: join(["the staging path could not be read as an entry (", why, "); nothing was staged"], "") }
     }
   }
