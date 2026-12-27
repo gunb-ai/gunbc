@@ -155,3 +155,67 @@ test fn w_five_hosts_hold_their_cooler_and_case_fans_and_a_removed_one_is_named(
     && missing.length() == 1
     && missing.all(p => product.placement_supply.physical_asset_identity_eq(a: p.part, b: gunbc.fleet.fleet_host_assembly.cooler_ken))
 }
+
+fn evidence_of(component: product.placement_supply.PhysicalAssetIdentity) -> gunbc.fleet.fleet_host_assembly.PartEvidence? {
+  match gunbc.fleet.fleet_host_assembly.srv_assembly_components.filter(r => product.placement_supply.physical_asset_identity_eq(a: r.component, b: component)).first() {
+    Present { value: r } => std.optional.Present { value: r.identified_by }
+    Absent => std.optional.Absent
+  }
+}
+
+fn is_stated(component: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  match evidence_of(component: component) {
+    std.optional.Present { value: e } => match e {
+      gunbc.fleet.fleet_host_assembly.StatedByOperator { stated_on: _, said: _, still_to_read: _ } => true
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn is_inferred_with_a_reading_owed(component: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  match evidence_of(component: component) {
+    std.optional.Present { value: e } => match e {
+      gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: _, settled_by: s } => (s as String).length() > 0
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn is_decided_by_accounting(component: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  match evidence_of(component: component) {
+    std.optional.Present { value: e } => match e {
+      gunbc.fleet.fleet_host_assembly.DecidedByAccounting { delegated_on: _, said: _, reasons: rs, other_candidate: _, settled_by: _ } => rs.length() > 0
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_dans_case_is_decided_by_accounting_and_johns_same_case_is_stated() -> Bool {
+  is_decided_by_accounting(component: gunbc.fleet.fleet_asset_identity.chassis_05)
+    && !is_stated(component: gunbc.fleet.fleet_asset_identity.chassis_05)
+    && is_stated(component: gunbc.fleet.fleet_asset_identity.chassis_10)
+    && !is_decided_by_accounting(component: gunbc.fleet.fleet_asset_identity.chassis_10)
+}
+
+data inferred_2u_cases: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [
+  gunbc.fleet.fleet_asset_identity.chassis_07, gunbc.fleet.fleet_asset_identity.chassis_08, gunbc.fleet.fleet_asset_identity.chassis_09, gunbc.fleet.fleet_asset_identity.chassis_11,
+]
+
+test fn w_an_inferred_case_and_kens_inferred_cooler_do_not_read_as_stated() -> Bool {
+  inferred_2u_cases.all(c => is_inferred_with_a_reading_owed(component: c) && !is_stated(component: c))
+    && is_inferred_with_a_reading_owed(component: gunbc.fleet.fleet_host_assembly.cooler_ken)
+    && !is_stated(component: gunbc.fleet.fleet_host_assembly.cooler_ken)
+    && is_stated(component: gunbc.fleet.fleet_asset_identity.chassis_06)
+    && !is_inferred_with_a_reading_owed(component: gunbc.fleet.fleet_asset_identity.chassis_06)
+}
+
+test fn w_the_rackchoice_cases_and_johns_supply_name_their_purchase_and_dans_supply_does_not() -> Bool {
+  let rows = gunbc.fleet.fleet_host_assembly.srv_assembly_components
+  gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_asset_identity.chassis_05, lot: gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot_identity)
+    && gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_asset_identity.chassis_10, lot: gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot_identity)
+    && gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_host_assembly.psu_john, lot: gunbc.fleet.fleet_acquisition_census.sf1000_nov_lot_identity)
+    && !gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_host_assembly.psu_dan, lot: gunbc.fleet.fleet_acquisition_census.sf1000_nov_lot_identity)
+}

@@ -285,17 +285,6 @@ fn dimm_observation(s: HostDimmSlots) -> product.installed_bom_reconcile.HostDim
   }
 }
 
-fn slot_text(c: SlotContents) -> String {
-  match c {
-    StickRead { stick: k } => join([k.locator as String, " ", match k.identity {
-      product.installed_bom_reconcile.ObservedDimmCataloged { catalog: row } => row.part_number as String
-      product.installed_bom_reconcile.ObservedDimmUncataloged { part_number: p } => p as String
-    }], "")
-    NoStickListed { slot: l } => join([l as String, " no stick listed"], "")
-    SlotContentsUnread { slot: l, because: _, ask: _ } => join([l as String, " unread"], "")
-  }
-}
-
-fn dimm_slots_text(s: HostDimmSlots) -> std.types.NonEmptyStr {
-  join(map(s.slots, c => slot_text(c: c)), ", ") as std.types.NonEmptyStr
-}
+data fleet_dimm_slots_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: the rows of srv1, srv2, srv3 and srv4 are read today through dimm_observation by gunbc.fleet.fleet_physical_inventory, whose observations gunbc.fleet.fleet_hardware_standing_panel shows on gunbc.roadmap.roadmap_page. The rows of the other eight machines have no production reader yet. TRIGGER: gunbc.planning.piece.host_cooling_inventory_at_onboarding lands, whose onboarding run records the module in each slot on extdeps.memory.types HostMemoryPopulation and starts from fleet_dimm_slots for the machines already read. SUFFICIENT FOR: every row of fleet_dimm_slots has a production reader. THEN gunbc.planning.piece.dimm_density_informs_the_envelope_selection, which needs that piece, judges adjacent dense modules from the slots." as std.types.NonEmptyStr
+)

@@ -257,16 +257,6 @@ fn recorded_wiring_on(host: product.host_identity.HostIdentity) -> std.types.Lis
   }
 }
 
-fn fans_behind_one_reading(host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr) -> Int {
-  match recorded_wiring_on(host: host).filter(w => (w.header as String) == (header as String)).first() {
-    Absent => 1
-    Present { value: w } => match gunbc.fleet.fleet_fan_wiring.driven_fan_count_value(standing: w.driven_fan_count) {
-      Present { value: n } => n
-      Absent => 1
-    }
-  }
-}
-
 fn wired_headers_without_a_fan_entry(host: product.host_identity.HostIdentity, entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.types.NonEmptyStr> {
   map(recorded_wiring_on(host: host), w => w.header).filter(h => !entries.any(e => match e {
     HeaderWithFan { header: k, group: _, tach: _, place: _, air: _ } => (k as String) == (h as String)
@@ -279,46 +269,8 @@ fn headers_entered_twice(entries: std.types.List<FanHeaderEntry>) -> std.types.L
   std.list.duplicated_by_key(xs: entries, key: e => header_name(e: e) as String)
 }
 
-fn duty_text(d: FanDutyAtReading) -> String {
-  match d {
-    DutyRead { duty: p } => join([" at ", to_string(std.measure.percent_count(p: p)), " %"], "")
-    DutyNotRecorded => ""
-  }
-}
-
-fn shared_reading_text(host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr) -> String {
-  let n = fans_behind_one_reading(host: host, header: header)
-  if n > 1 { join([" (one reading for ", to_string(n), " fans)"], "") } else { "" }
-}
-
-fn tach_text(host: product.host_identity.HostIdentity, e: FanHeaderEntry) -> String {
-  match e {
-    HeaderWithFan { header: h, group: _, tach: t, place: _, air: _ } => match t {
-      TachReads { speed: v, duty: d, read_on: _ } => join([h as String, " ", to_string(std.measure.rpm_count(v)), " rpm", duty_text(d: d), shared_reading_text(host: host, header: h)], "")
-      TachReadingKeptByBoard { ask: _ } => join([h as String, " kept with the board's own record"], "")
-    }
-    HeaderSilent { header: h, group: _, read_on: _, ask: _ } => join([h as String, " no reading"], "")
-    HeaderEmpty { header: h, evidence: _ } => join([h as String, " no fan"], "")
-  }
-}
-
-fn tachs_text(host: product.host_identity.HostIdentity, entries: std.types.List<FanHeaderEntry>) -> std.types.NonEmptyStr {
-  join(map(entries, e => tach_text(host: host, e: e)), ", ") as std.types.NonEmptyStr
-}
-
 fn distinct_texts(xs: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   std.list.distinct_by_key(xs: xs, key: x => x as String)
-}
-
-fn tachs_read_on(entries: std.types.List<FanHeaderEntry>) -> std.types.NonEmptyStr {
-  join(map(distinct_texts(xs: flat_map(entries, e => match e {
-    HeaderWithFan { header: _, group: _, tach: t, place: _, air: _ } => match t {
-      TachReads { speed: _, duty: _, read_on: r } => [r]
-      TachReadingKeptByBoard { ask: _ } => [] as std.types.List<std.types.NonEmptyStr>
-    }
-    HeaderSilent { header: _, group: _, read_on: r, ask: _ } => [r]
-    HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<std.types.NonEmptyStr>
-  })), r => r as String), "; ") as std.types.NonEmptyStr
 }
 
 fn tach_asks(entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.types.NonEmptyStr> {
@@ -332,33 +284,6 @@ fn tach_asks(entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.type
   }))
 }
 
-fn place_text(p: FanPlace) -> String {
-  match p {
-    FrontOfCase => "front of the case"
-    BackOfCase => "back of the case"
-    OnProcessorCooler => "processor cooler"
-  }
-}
-
-fn air_text(a: ChassisAirflow) -> String {
-  match a {
-    IntakeFrontExhaustRear => "front to back"
-    IntakeRearExhaustFront => "back to front"
-  }
-}
-
-fn airflow_text(e: FanHeaderEntry) -> String {
-  match e {
-    HeaderWithFan { header: h, group: _, tach: _, place: p, air: a } => join([
-      h as String, ": ",
-      match p { FanPlaceKnown { place: k, evidence: _ } => place_text(p: k)  FanPlaceUnread { ask: _ } => "place unread" }, ", ",
-      match a { FanAirKnown { air: k, evidence: _ } => air_text(a: k)  FanAirUnread { ask: _ } => "direction unread" },
-    ], "")
-    HeaderSilent { header: h, group: _, read_on: _, ask: _ } => join([h as String, ": no reading"], "")
-    HeaderEmpty { header: h, evidence: _ } => join([h as String, ": no fan"], "")
-  }
-}
-
 fn airflow_asks(entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.types.NonEmptyStr> {
   distinct_texts(xs: flat_map(entries, e => match e {
     HeaderWithFan { header: _, group: _, tach: _, place: p, air: a } => concat(
@@ -368,17 +293,6 @@ fn airflow_asks(entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.t
     HeaderSilent { header: _, group: _, read_on: _, ask: q } => [q]
     HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<std.types.NonEmptyStr>
   }))
-}
-
-fn airflow_evidence(entries: std.types.List<FanHeaderEntry>) -> std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence> {
-  flat_map(entries, e => match e {
-    HeaderWithFan { header: _, group: _, tach: _, place: p, air: a } => concat(
-      match a { FanAirKnown { air: _, evidence: v } => [v]  FanAirUnread { ask: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence> },
-      match p { FanPlaceKnown { place: _, evidence: v } => [v]  FanPlaceUnread { ask: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence> },
-    )
-    HeaderSilent { header: _, group: _, read_on: _, ask: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence>
-    HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence>
-  })
 }
 
 fn air_known_on(host: product.host_identity.HostIdentity) -> std.types.List<ChassisAirflow> {
@@ -391,3 +305,7 @@ fn air_known_on(host: product.host_identity.HostIdentity) -> std.types.List<Chas
     HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<ChassisAirflow>
   })
 }
+
+data fleet_fan_placement_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: no production fold reads this module yet. TRIGGER: gunbc.planning.piece.host_cooling_inventory_at_onboarding lands, whose onboarding run records a machine's fans and airflow on gunbc.fleet.fleet_fan_wiring FanHeaderWiring. That change takes fleet_fan_headers as the answers already on file for the twelve machines here, asks only what tach_asks and airflow_asks still name, and moves each header's place and air onto FanHeaderWiring, so that one header keeps one row. SUFFICIENT FOR: fleet_fan_headers, tach_asks and airflow_asks have a production reader. THEN, both waiting on that piece: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff needs to know which fans move air over the cards, and gunbc.planning.piece.hand_applied_fan_programs_derived_from_rows needs the fans of sam, bobo and john-tok." as std.types.NonEmptyStr
+)
