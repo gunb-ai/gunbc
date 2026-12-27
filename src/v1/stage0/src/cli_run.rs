@@ -362,6 +362,12 @@ pub(crate) fn collect_dag_files_typed(
             }
             collect_dag_files_typed(&path, files)?;
         } else if named_dag {
+            // REFUSED WHERE IT ENTERS: the walk is where a source file first becomes known to
+            // the acquire; a name the key cannot hold never leaves it -- nor one beyond a link.
+            demand_acquire::refuse_unholdable_name("the directory walk", &path)
+                .map_err(DagCollectError::Unreadable)?;
+            demand_acquire::refuse_unholdable_link("the directory walk", &path)
+                .map_err(DagCollectError::Unreadable)?;
             here.push(path);
         }
     }
@@ -588,7 +594,22 @@ fn spawn_workspace_root_admitted(named: &Path) -> PathBuf {
 /// own exit contract; `spawn_workspace_root_admitted` is the same check for the readers that
 /// still answer an absent root with a panic.
 fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
-    if !named.join("dag").is_dir() {
+    // A RELATIVE ROOT IS MADE ABSOLUTE WHERE IT IS ADMITTED, so later strips compare like with like.
+    let locus = if named.is_absolute() {
+        named.to_path_buf()
+    } else {
+        // A relative root means a folder under the one the reader runs in. Without that folder the
+        // spelling names nothing, so it refuses: joining the name onto itself would invent a path.
+        let current = std::env::current_dir().map_err(|cause| {
+            format!(
+                "workspace_root: {GUNBC_WORKSPACE_ROOT_ENV}={} is relative and the folder the \
+                 reader runs in is unavailable: {cause}",
+                named.display()
+            )
+        })?;
+        current.join(named)
+    };
+    if !locus.join("dag").is_dir() {
         return Err(format!(
             "workspace_root: {}={} names no release locus: missing member dag/ (the walk is not \
              consulted when the root is received at spawn)",
@@ -596,7 +617,7 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
             named.display()
         ));
     }
-    if !named.join(RELEASE_LOCUS_TREE_RECEIPT_NAME).is_file() {
+    if !locus.join(RELEASE_LOCUS_TREE_RECEIPT_NAME).is_file() {
         return Err(format!(
             "workspace_root: {}={} names no release locus: missing member {} (the tree receipt \
              the locus install writes last; a locus without one was interrupted)",
@@ -605,7 +626,49 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
             RELEASE_LOCUS_TREE_RECEIPT_NAME
         ));
     }
-    Ok(named.to_path_buf())
+    Ok(locus)
+}
+
+#[cfg(test)]
+mod spawn_workspace_root_locus_tests {
+    use super::*;
+
+    /// A RELATIVE ROOT IS MADE ABSOLUTE WHERE IT IS ADMITTED: the locus is joined onto the
+    /// folder the reader runs in once, so a key built under it never carries the root twice.
+    #[test]
+    fn a_relative_root_is_made_absolute_once_at_the_admission() {
+        let tag = format!("target/gunbc-locus-rel-{}", std::process::id());
+        let rel = std::path::Path::new(&tag);
+        let _ = std::fs::remove_dir_all(rel);
+        std::fs::create_dir_all(rel.join("dag")).expect("the locus dag member");
+        std::fs::write(rel.join(RELEASE_LOCUS_TREE_RECEIPT_NAME), "receipt")
+            .expect("the tree receipt the locus install writes last");
+        let admitted = spawn_workspace_root_locus(rel)
+            .expect("a relative locus is admitted, made absolute once");
+        assert!(admitted.is_absolute(), "{admitted:?} is not absolute");
+        assert_eq!(
+            admitted,
+            std::env::current_dir().expect("cwd").join(rel),
+            "the relative root was not joined onto the running folder exactly once"
+        );
+        assert!(
+            !admitted.to_string_lossy().contains(&format!("{tag}/{tag}")),
+            "the root is applied twice: {admitted:?}"
+        );
+        let _ = std::fs::remove_dir_all(rel);
+    }
+
+    /// A relative spelling that names no locus refuses with the name the caller gave, and an
+    /// unavailable running folder refuses rather than inventing a doubled path.
+    #[test]
+    fn a_relative_root_that_names_no_locus_refuses_by_name() {
+        let err = spawn_workspace_root_locus(std::path::Path::new("target/gunbc-locus-none"))
+            .expect_err("no dag/, no receipt: not a locus");
+        assert!(
+            err.contains("target/gunbc-locus-none") && err.contains("names no release locus"),
+            "the refusal did not name the root: {err}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2554,6 +2617,16 @@ fn anchor_source_root(root: &str) -> String {
 /// panicked first -- so `a_missing_source_root_refuses_at_source_discovery_instead_of_panicking`
 /// and its file-root twin were red on main (the v1 unit tests do not run on the required path).
 fn anchor_source_root_typed(root: &str) -> Result<String, String> {
+    // REFUSED WHERE IT ENTERS: a root is the spelling every file under it is keyed by; a root
+    // whose name carries a character the key rewrites is refused with its own words, before
+    // the walk, the fold or the lookup. A backslash that the fold would turn into a separator
+    // is exactly such a character: it changes the path, so the spelling may not stand.
+    if root.contains('\\') {
+        return Err(format!(
+            "the source-root admission refuses {root}: a path separator written as a backslash \
+             would name another root's file"
+        ));
+    }
     let p = Path::new(root);
     let ws = process_workspace_root();
     if p.is_absolute() {
@@ -3536,7 +3609,7 @@ fn fixture_imported_corpus_sources(
             };
             let file_content =
                 match demand_acquire::read_derived_roster_module_under(&ws, &module_path, |_| true)? {
-                    Some(derived) => derived.source.content.clone(),
+                    Some(derived) => derived.content.clone(),
                     None => std::fs::read_to_string(ws.join(&rel_path)).map_err(|e| {
                         format!("fixture closure: module {module_path} at {rel_path} could not be read: {e}")
                     })?,
@@ -3682,7 +3755,7 @@ mod fixture_demand_closure_tests {
         .unwrap_or_else(|e| panic!("the fixture closure closes: {e}"));
         let held: Vec<_> = sources
             .iter()
-            .filter(|s| s.content == authority.source.content)
+            .filter(|s| s.content == authority.content)
             .map(|s| s.path.clone())
             .collect();
         assert_eq!(
@@ -12540,11 +12613,6 @@ pub enum ProgramEntry<'a> {
     Read {
         module: &'a str,
         source: &'a Rc<v1_compiler_compile::SourceFile>,
-        /// THE PATH THE OPEN USED for `source`, carried from the selection that read the file.
-        /// `source.path` is a key -- it folds `\` into `/` -- so the recorder must never see it
-        /// as the path: a claim file `we\ird.dag` read under the key `we/ird.dag` would publish
-        /// its program where the OTHER file's loads look it up.
-        at: &'a std::path::Path,
     },
 }
 
@@ -12594,6 +12662,22 @@ pub(crate) fn load_program(
     resolved_program_store_root: Option<&std::path::Path>,
     workspace_root: &std::path::Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
+    // A SOURCE NAME THE KEY CANNOT HOLD IS REFUSED HERE, at the entry, typed and naming the
+    // file, BEFORE the store lookup and before any fold: the warm answer is keyed by the entry's
+    // spelling, and a folded spelling could hand back the CLEAN twin's program without the
+    // supplied file ever being consulted.
+    for spelled in match &entry {
+        ProgramEntry::Path(path) => vec![std::path::PathBuf::from(path)],
+        ProgramEntry::Read { source, .. } => vec![std::path::PathBuf::from(&source.path)],
+    } {
+        if let Some(reason) = demand_acquire::lossy_key_reason(&spelled) {
+            return Err(LoadEntryRefusal::Resolve(
+                EntryResolveRefusal::ResolveInfrastructure {
+                    message: format!("the entry cannot be loaded: {reason}"),
+                },
+            ));
+        }
+    }
     let resolve_started = std::time::Instant::now();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
     // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
@@ -12671,10 +12755,10 @@ pub(crate) fn load_program(
         acquisition.replay_admission_facts();
         match entry {
             ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
-            ProgramEntry::Read { module, source, at } => {
+            ProgramEntry::Read { module, source } => {
                 demand_acquire::read_set_record(
                     "file",
-                    at,
+                    &workspace_root.join(&source.path),
                     &workspace_relative_entry_path(&source.path),
                 );
                 acquisition.resolve(module, source, functions)
@@ -15202,11 +15286,9 @@ fn claim_route_admitted_roots(source_roots: &[String]) -> Result<Vec<String>, St
         let canonical = match candidate.canonicalize() {
             Ok(real) if real.is_dir() && real.starts_with(&base) => {
                 real.strip_prefix(&checkout).ok().map(|rel| {
-                    if rel.as_os_str().is_empty() {
-                        ".".to_string()
-                    } else {
-                        rel.to_string_lossy().replace('\\', "/")
-                    }
+                    // The `\\`-into-`/` rewrite that stood here folded one file's claim
+                    // into another file's key; the admission below refuses such a name instead.
+                    rel.to_string_lossy().into_owned()
                 })
             }
             _ => None,
@@ -15221,6 +15303,15 @@ fn claim_route_admitted_roots(source_roots: &[String]) -> Result<Vec<String>, St
                 base.display()
             ));
         };
+        // REFUSED WHERE IT ENTERS: a claim root whose name the key cannot hold is refused with
+        // its own words here, before the walk and before any fold -- the `\\`-into-`/` rewrite
+        // that stood at the spelling is gone, because it folded one file's claim into another
+        // file's key.
+        if let Some(reason) = demand_acquire::lossy_key_reason(Path::new(&canonical)) {
+            return Err(format!(
+                "cause=ClaimRouteSourceRootUnholdable root={root} canonical={canonical}: {reason}"
+            ));
+        }
         if !admitted.contains(&canonical) {
             admitted.push(canonical);
         }
@@ -15263,7 +15354,7 @@ fn run_claims(
     }
     let selected_by_path: std::collections::HashMap<_, _> = selected
         .iter()
-        .map(|(module, source, at)| (source.path.replace('\\', "/"), (module, source, at)))
+        .map(|(module, source)| (source.path.clone(), (module, source)))
         .collect();
     let session = EntrySession::shared(acquisition);
     let rows = {
@@ -15288,16 +15379,11 @@ fn run_claims(
         floor_discovery_rows_over_sources(
             &discovery_ctx,
             acquisition,
-            selected.iter().map(|(_, sf, _)| sf),
+            selected.iter().map(|(_, sf)| sf),
         )
         .map_err(|refusal| refusal.rendered())?
     };
-    let mut groups: Vec<(
-        &String,
-        &Rc<v1_compiler_compile::SourceFile>,
-        PathBuf,
-        Vec<String>,
-    )> = Vec::new();
+    let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
     // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
     // Every selected discovery row is enrolled as-is; if discovery names one claim under two entries,
     // BOTH reach `claim_route_fold`, which drops the duplicate and fails the run closed as
@@ -15306,7 +15392,7 @@ fn run_claims(
     // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
     // defect. In the normal case each identity is enrolled once, so this changes nothing.
     for row in rows {
-        let Some(&(module, source, at)) = selected_by_path.get(row.entry.as_str()) else {
+        let Some(&(module, source)) = selected_by_path.get(row.entry.as_str()) else {
             return Err(format!(
                 "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
              enrolled an entry the selected subject does not hold",
@@ -15317,14 +15403,12 @@ fn run_claims(
             continue;
         }
         match groups.last_mut() {
-            Some((previous, _, _, functions)) if *previous == module => {
-                functions.push(row.function)
-            }
-            _ => groups.push((module, source, at.clone(), vec![row.function])),
+            Some((previous, _, functions)) if *previous == module => functions.push(row.function),
+            _ => groups.push((module, source, vec![row.function])),
         }
     }
     let mut members = Vec::new();
-    for (module_path, entry_source, entry_at, functions) in groups {
+    for (module_path, entry_source, functions) in groups {
         // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
         // failure for ONE entry is a LOCATED outcome, not a fatal error: the claims discovery
         // enrolled under it are known identities (from discovery's own rows, never invented here),
@@ -15340,7 +15424,6 @@ fn run_claims(
             ProgramEntry::Read {
                 module: module_path,
                 source: entry_source,
-                at: entry_at.as_path(),
             },
             &functions,
             execution_mode,

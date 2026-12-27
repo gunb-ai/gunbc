@@ -347,7 +347,7 @@ fn derived_entry_source_held(
     let Ok(Some(derived)) = derived else {
         return false;
     };
-    if *derived.source != *source {
+    if *derived != *source {
         return false;
     }
     let Ok(required) =
@@ -1914,20 +1914,20 @@ mod tests {
                 .unwrap();
         let held =
             |source, facts: &[_]| derived_entry_source_held(&workspace, &roots, source, facts);
-        assert!(held(&roster.source, &facts));
+        assert!(held(&roster, &facts));
         for kind in ["file", "dir", "contain"] {
             let mut partial = facts.clone();
             let index = partial.iter().position(|f| f.kind == kind).unwrap();
             partial.remove(index);
-            assert!(!held(&roster.source, &partial));
+            assert!(!held(&roster, &partial));
         }
-        let mut altered = (*roster.source).clone();
+        let mut altered = (*roster).clone();
         altered.content.push_str("\n");
         assert!(!held(&altered, &facts));
         assert!(!derived_entry_source_held(
             &workspace,
             &["src/v2".into()],
-            &roster.source,
+            &roster,
             &facts
         ));
     }

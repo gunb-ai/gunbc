@@ -126,7 +126,7 @@ impl SharedCodec for ResolvedProgramRecord {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -459,14 +459,18 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
             Ok(m) if m.file_type().is_symlink() => {
                 let target = std::fs::read_link(&at)
                     .map_err(|e| format!("reading the link {}: {e}", at.display()))?;
-                let place = match std::fs::canonicalize(&at) {
-                    Ok(place) => place.to_string_lossy().into_owned(),
-                    Err(_) => "unresolved".to_string(),
+                // LOSSLESSLY: a lossy spelling folds two distinct targets onto one
+                // observation, and a retargeted link then validates against the digest of
+                // the target it no longer has -- the stale manifest survives. `as_encoded_bytes`
+                // is the lossless byte view of the name on every platform.
+                let place: Vec<u8> = match std::fs::canonicalize(&at) {
+                    Ok(place) => place.as_os_str().as_encoded_bytes().to_vec(),
+                    Err(_) => b"unresolved".to_vec(),
                 };
                 Ok(format!(
                     "link:{}:{}",
-                    hex(target.to_string_lossy().as_bytes()),
-                    hex(place.as_bytes())
+                    hex(target.as_os_str().as_encoded_bytes()),
+                    hex(&place)
                 ))
             }
             Ok(m) if m.is_file() => {
@@ -485,14 +489,16 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
                 let mut files = Vec::new();
                 super::collect_dag_files_result(&at, &mut files)
                     .map_err(|e| format!("listing {}: {e}", at.display()))?;
-                let mut names: Vec<String> = files
+                // LOSSLESSLY, as the link observation above: two members whose names differ
+                // only where the key folds must not share one listing digest.
+                let mut names: Vec<Vec<u8>> = files
                     .iter()
-                    .map(|f| f.path().to_string_lossy().into_owned())
+                    .map(|f| f.path().as_os_str().as_encoded_bytes().to_vec())
                     .collect();
                 names.sort();
                 let mut h = Sha256::new();
                 for n in names {
-                    field(&mut h, n.as_bytes());
+                    field(&mut h, &n);
                 }
                 Ok(format!("listing:{:x}", h.finalize()))
             }
@@ -506,9 +512,9 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
 
 pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
     let at = workspace_root.join(path);
-    super::demand_acquire::located_directory_identity(&at)
-        .to_string_lossy()
-        .into_owned()
+    // The identity hashed LOSSLESSLY (demand_acquire::located_directory_identity_hash answers
+    // for both sides: the recorder's decided observation and this validation).
+    super::demand_acquire::located_directory_identity_hash(&at)
 }
 
 /// What a directory fact observes now, for an acquisition to keep beside the fact it records.

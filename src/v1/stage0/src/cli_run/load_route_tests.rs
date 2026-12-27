@@ -110,7 +110,6 @@ fn load_in(
         ProgramEntry::Read {
             module: &module,
             source: &source,
-            at: std::path::Path::new(&source.path),
         },
         &functions,
         store,
@@ -470,8 +469,7 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
 /// not key. The three controls below are the reviewer's three counterexamples, each cold and
 /// warm, plus the carriage-return boundary at the recorder.
 #[test]
-fn a_census_only_read_of_a_backslash_name_publishes_nothing_so_the_duplicate_refuses_cold_and_warm()
-{
+fn a_census_read_of_a_backslash_name_is_refused_where_the_walk_hands_it_out() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let mut roots = enter_workspace();
     let package = Package::create("zz_load_foldcensus");
@@ -510,39 +508,34 @@ fn a_census_only_read_of_a_backslash_name_publishes_nothing_so_the_duplicate_ref
             &workspace_root(),
         )
     };
-    let first = load().expect("the entry loads with the census-only module beside it");
-    assert!(
-        !stored(&first) && store_program_records(package.store.as_path()) == 0,
-        "FOLD_CENSUS_PUBLISHED: the census opened the backslash file and its folded key names the \
-         OTHER file, so no program of this read set may be stored (stored={}, records={})",
-        stored(&first),
-        store_program_records(package.store.as_path())
-    );
-    std::fs::write(
-        custom.join("we\\ird.txt"),
-        format!(
-            "module {}.shared\n\nfn base() -> Int {{ 9 }}\n",
-            package.module
-        ),
-    )
-    .expect(
-        "the file the link leads to -- the LITERAL backslash file -- becomes a duplicate provider",
-    );
-    match load() {
-        Err(refusal) => assert!(
-            refusal.to_string().contains("declared in both"),
-            "{refusal}"
-        ),
-        Ok(loaded) => panic!(
-            "the duplicate must refuse, not load (stored: {})",
-            stored(&loaded)
-        ),
+    // REFUSED WHERE IT ENTERS: the walk admits no name the key cannot hold, so the census never
+    // opens the backslash file -- neither cold nor warm, and no duplicate can ever form.
+    for round in 0..2 {
+        match load() {
+            Err(refusal) => {
+                let said = refusal.to_string();
+                assert!(
+                    said.contains("we\\ird.txt") && said.contains("refuses"),
+                    "round {round}: the census admitted the backslash name instead of refusing \
+                     it where the walk hands it out: {said}"
+                );
+            }
+            Ok(loaded) => panic!(
+                "FOLD_CENSUS_REFUSED: round {round} loaded although the census holds a name the \
+                 key cannot write (stored: {})",
+                stored(&loaded)
+            ),
+        }
     }
+    assert_eq!(
+        store_program_records(package.store.as_path()),
+        0,
+        "the refused census published nothing"
+    );
 }
 
 #[test]
-fn a_module_linked_through_a_backslash_named_directory_publishes_nothing_so_stale_bytes_cannot_be_served(
-) {
+fn a_module_linked_through_a_backslash_named_directory_is_refused_at_the_link() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let mut roots = enter_workspace();
     let package = Package::create("zz_load_folddir");
@@ -599,14 +592,21 @@ fn a_module_linked_through_a_backslash_named_directory_publishes_nothing_so_stal
             &workspace_root(),
         )
     };
-    let first = load().expect("the provider is admitted through the walked spellings");
-    assert!(
-        !stored(&first) && store_program_records(package.store.as_path()) == 0,
-        "FOLD_DIR_PUBLISHED: the provider's real path carries a backslash directory, so its key \
-         names another file than the one opened (stored={}, records={})",
-        stored(&first),
-        store_program_records(package.store.as_path())
-    );
+    match load() {
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                said.contains("we\\ird") && said.contains("refuses"),
+                "FOLD_DIR_NOT_REFUSED: the walk admitted a file whose real path carries the \
+                 backslash directory instead of refusing it by name: {said}"
+            );
+        }
+        Ok(loaded) => panic!(
+            "FOLD_DIR_PUBLISHED: the provider's real path carries a backslash directory, so its \
+             key names another file than the one opened (stored={})",
+            stored(&loaded)
+        ),
+    }
     // The swap: the walked directory link is replaced by a real directory holding the
     // OLD bytes, and the real backslash directory's file is edited away from them.
     std::fs::remove_file(outside.join("we").join("ird")).expect("the walked link goes");
@@ -645,7 +645,7 @@ fn a_module_linked_through_a_backslash_named_directory_publishes_nothing_so_stal
 }
 
 #[test]
-fn an_entry_named_with_a_backslash_publishes_nothing_so_its_deletion_cannot_be_missed_warm() {
+fn an_entry_named_with_a_backslash_is_refused_before_the_store() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let roots = enter_workspace();
     let package = Package::create("zz_load_foldentry");
@@ -678,14 +678,21 @@ fn an_entry_named_with_a_backslash_publishes_nothing_so_its_deletion_cannot_be_m
             &workspace_root(),
         )
     };
-    let first = load().expect("the entry loads");
-    assert!(
-        !stored(&first) && store_program_records(package.store.as_path()) == 0,
-        "FOLD_ENTRY_PUBLISHED: the entry was recorded under the OTHER file's name, so its \
-         deletion could hide behind that file (stored={}, records={})",
-        stored(&first),
-        store_program_records(package.store.as_path())
-    );
+    match load() {
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                said.contains("the entry cannot be loaded") && said.contains("a\\b.dag"),
+                "FOLD_ENTRY_NOT_REFUSED: the load admitted the entry whose own name the key folds \
+                 instead of refusing it, by name, before the store: {said}"
+            );
+        }
+        Ok(loaded) => panic!(
+            "FOLD_ENTRY_PUBLISHED: the entry was recorded under the OTHER file's name, so its \
+             deletion could hide behind that file (stored={})",
+            stored(&loaded)
+        ),
+    }
     std::fs::remove_file(package.dir.join("pkg").join("a\\b.dag")).expect("the entry is deleted");
     match load() {
         Err(refusal) => {
@@ -744,7 +751,7 @@ fn a_replayed_read_set_cannot_publish_after_the_cache_forgets_the_odd_name_mark(
 }
 
 #[test]
-fn a_resolve_of_an_odd_name_keeps_the_next_resolve_in_the_same_process_from_publishing() {
+fn a_resolve_of_an_odd_name_refuses_and_keeps_the_next_resolve_publishing() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let mut roots = enter_workspace();
     let odd_package = Package::create("zz_load_markfirst");
@@ -779,13 +786,21 @@ fn a_resolve_of_an_odd_name_keeps_the_next_resolve_in_the_same_process_from_publ
         &["a_holds".to_string()],
         Some(odd_package.store.as_path()),
         &workspace_root(),
-    )
-    .expect("the odd name is read, and its marked set publishes nothing");
+    );
+    let said = match first {
+        Ok(_) => panic!(
+            "the census holds a name the key cannot write; the resolve must refuse it by name"
+        ),
+        Err(refusal) => refusal.to_string(),
+    };
     assert!(
-        !stored(&first) && store_program_records(odd_package.store.as_path()) == 0,
-        "the marked resolve must publish nothing (stored={}, records={})",
-        stored(&first),
-        store_program_records(odd_package.store.as_path())
+        said.contains("we\\ird.dag") && said.contains("refuses"),
+        "the odd name was not refused where the walk hands it out: {said}"
+    );
+    assert_eq!(
+        store_program_records(odd_package.store.as_path()),
+        0,
+        "the refused resolve published nothing"
     );
     // The next resolve of the same process, clean tree of its own: it loses nothing.
     let clean_package = Package::create("zz_load_marksecond");
@@ -856,8 +871,7 @@ fn a_recorded_name_that_is_not_valid_utf8_publishes_nothing() {
 }
 
 #[test]
-fn a_recorded_name_ending_in_a_carriage_return_publishes_nothing_and_the_second_load_answers_cold()
-{
+fn a_module_linked_to_a_carriage_returned_name_is_refused_at_the_walk() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let mut roots = enter_workspace();
     let package = Package::create("zz_load_crinname");
@@ -900,35 +914,30 @@ fn a_recorded_name_ending_in_a_carriage_return_publishes_nothing_and_the_second_
             &workspace_root(),
         )
     };
-    let first = load().expect("the entry loads with the odd name beside it");
-    assert!(
-        !stored(&first) && store_program_records(package.store.as_path()) == 0,
-        "CR_PUBLISHED: a manifest line for that name would carry CRLF and read back as another \
-         file (stored={}, records={})",
-        stored(&first),
-        store_program_records(package.store.as_path())
-    );
-    let second = match load() {
-        Ok(loaded) => loaded,
-        Err(refusal) => {
-            let said = refusal.to_string();
-            assert!(
-                !said.to_lowercase().contains("corrupt"),
-                "a store written whole refuses nothing cold: {said}"
-            );
-            panic!("the second load refused: {said}");
+    // REFUSED WHERE IT ENTERS: the walk hands out the walked .dag, its link target carries a
+    // line break a manifest line cannot hold, so the census refuses by name before opening
+    // anything -- neither cold nor warm, and the store stays unwritten.
+    for round in 0..2 {
+        match load() {
+            Err(refusal) => {
+                let said = refusal.to_string();
+                assert!(
+                    said.contains("weird.txt") && said.contains("refuses"),
+                    "round {round}: the walk admitted the carriage-returned link target instead \
+                     of refusing it by name: {said}"
+                );
+            }
+            Ok(loaded) => panic!(
+                "CR_REFUSED: round {round} loaded although the census holds a name the key cannot \
+                 write (stored: {})",
+                stored(&loaded)
+            ),
         }
-    };
+    }
     assert_eq!(
-        first.subject, second.subject,
-        "one tree, one answer, whether or not a carriage-returned name stood beside it"
-    );
-    assert!(
-        !stored(&second) && store_program_records(package.store.as_path()) == 0,
-        "CR_PUBLISHED_LATE: the second load found a store ({}) whose line the reader cannot \
-         round-trip (records={})",
-        stored(&second),
-        store_program_records(package.store.as_path())
+        store_program_records(package.store.as_path()),
+        0,
+        "the refused walk published nothing"
     );
 }
 
@@ -2076,7 +2085,7 @@ fn a_dangling_link_under_a_walked_root_refuses_on_both_routes_and_names_its_path
 /// the source's key would erase it there. The odd entry publishes nothing under the other
 /// file's name, and the store never answers for the real file with the odd file's program.
 #[test]
-fn a_claim_entry_whose_own_name_the_key_folds_publishes_nothing_under_the_other_file() {
+fn a_claim_entry_whose_own_name_the_key_folds_is_refused_by_the_census() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let _roots = enter_workspace();
     let tree = TempTree::create("foldentryread");
@@ -2119,97 +2128,216 @@ fn a_claim_entry_whose_own_name_the_key_folds_publishes_nothing_under_the_other_
     .expect("a clean file in the clean root");
     let store = tree.path().join("store");
     std::fs::create_dir_all(&store).expect("store directory");
-    let acquisition = super::demand_acquire::DemandAcquisition::for_claims(&[claim_rel.clone()])
-        .expect("claim session");
-    let selected = acquisition
-        .select(&[], &|candidate: &str| candidate == "probe.fold_entry_read")
-        .expect("the selection reaches the odd file");
-    assert_eq!(selected.len(), 1, "the odd file is censused exactly once");
-    let (module, source, at) = &selected[0];
+    // REFUSED WHERE IT ENTERS: the claim census walks the claim root, and a file whose own name
+    // the key cannot hold never leaves that walk -- the selection itself refuses, by name, so no
+    // folded key can ever be handed to the load route.
+    let said = match super::demand_acquire::DemandAcquisition::for_claims(&[claim_rel.clone()]) {
+        Ok(acquisition) => {
+            match acquisition.select(&[], &|candidate: &str| candidate == "probe.fold_entry_read") {
+                Ok(selected) => panic!(
+                "FOLD_ENTRY_READ_ADMITTED: the claim census selected a file whose name the key \
+                 folds: {} entry(ies)",
+                selected.len()
+            ),
+                Err(cause) => cause,
+            }
+        }
+        Err(cause) => cause,
+    };
     assert!(
-        at.to_string_lossy().ends_with("we\\ird.dag"),
-        "the selection carries the real path, not the folded key: {}",
-        at.display()
+        said.contains("we\\ird.dag") && said.contains("refuses"),
+        "the claim census admitted the folded name instead of refusing it by name: {said}"
     );
-    assert_eq!(
-        std::fs::read(claim.join(at)).expect("the path the open used names a file"),
-        source.content.as_bytes(),
-        "whichever spelling the census kept, the path it carries names the file whose bytes the \
-         source holds"
-    );
+    // The clean twin beside it answers its own loads: cold, published, then warm. The odd name
+    // never reaches a key, so the twin's program lives where only the twin's loads look it up.
+    let twin_key = format!("{claim_rel}/we/ird.dag");
+    let twin_source = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
+        path: twin_key.clone(),
+        content: std::fs::read_to_string(claim.join("we/ird.dag")).expect("the clean twin"),
+    });
+    let twin_functions = vec!["probe.fold_entry_twin.carried".to_string()];
     let first = load_program(
         &EntrySession::per_entry(&[clean_rel.clone()]),
         ProgramEntry::Read {
-            module,
-            source,
-            at: at.as_path(),
+            module: "probe.fold_entry_twin",
+            source: &twin_source,
         },
-        &["probe.fold_entry_read.carried".to_string()],
+        &twin_functions,
         Some(store.as_path()),
         &workspace_root(),
     )
-    .expect("the odd entry resolves cold");
+    .expect("the clean twin resolves");
     assert!(
-        !stored(&first) && store_program_records(store.as_path()) == 0,
-        "FOLD_ENTRY_READ_PUBLISHED: the entry the key folds published under the other file's \
-         name (stored={}, records={})",
+        !stored(&first) && store_program_records(store.as_path()) > 0,
+        "the clean twin's own load published nothing (stored={}, records={})",
         stored(&first),
         store_program_records(store.as_path())
     );
-    // The other file changes: its loads answer from ITS bytes, never from the odd file's
-    // program through the folded key.
-    std::fs::write(
-        claim.join("we/ird.dag"),
-        "module probe.fold_entry_twin\n\nfn carried() -> Int { 9 }\n\nfn later() -> Int { 5 }\n",
-    )
-    .expect("the real file the folded key names, changed bytes");
-    let twin = std::fs::read_to_string(claim.join("we/ird.dag")).expect("the real file");
-    let twin_source = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-        path: super::module_index_path_key(&odd),
-        content: twin,
-    });
-    let second = load_program(
-        &EntrySession::per_entry(&[clean_rel.clone()]),
-        ProgramEntry::Read {
-            module,
-            source: &twin_source,
-            at: claim.join("we/ird.dag").as_path(),
-        },
-        &["probe.fold_entry_twin.carried".to_string()],
-        Some(store.as_path()),
-        &workspace_root(),
-    )
-    .expect("the real file resolves");
-    assert!(
-        !stored(&second) && store_program_records(store.as_path()) > 0,
-        "FOLD_ENTRY_READ_CLEAN_BLOCKED: the real file's own load published nothing, although \
-         its name is writable as a key (stored={}, records={})",
-        stored(&second),
-        store_program_records(store.as_path())
-    );
-    // The clean publish happened: the same load, asked again, is ANSWERED FROM THE STORE, the
-    // twin's own program -- never the odd file's, which was refused above.
     let twin_again = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-        path: twin_source.path.clone(),
+        path: twin_key.clone(),
         content: twin_source.content.clone(),
     });
     let third = load_program(
         &EntrySession::per_entry(&[clean_rel.clone()]),
         ProgramEntry::Read {
-            module,
+            module: "probe.fold_entry_twin",
             source: &twin_again,
-            at: claim.join("we/ird.dag").as_path(),
         },
-        &["probe.fold_entry_twin.carried".to_string()],
+        &twin_functions,
         Some(store.as_path()),
         &workspace_root(),
     )
-    .expect("the real file resolves again");
+    .expect("the clean twin resolves again");
     assert!(
-        stored(&third) && third.subject == second.subject,
+        stored(&third) && third.subject == first.subject,
         "FOLD_ENTRY_READ_PUBLISHED: the store answers nothing, or not the twin's own program, \
          for the real file (stored={}, same_subject={})",
         stored(&third),
-        third.subject == second.subject
+        third.subject == first.subject
     );
+}
+
+/// The entry refuses its own name BEFORE the store lookup, on the Read arm too: a selection
+/// that could ever hand a folded key back gets a typed refusal, not a warm answer.
+#[test]
+fn an_entry_read_whose_own_name_the_key_folds_is_refused_before_the_store() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let _roots = enter_workspace();
+    let package = Package::create("zz_load_readrefuse");
+    let source = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
+        path: format!(
+            "target/zz_load_readrefuse_{}/we\\ird.dag",
+            std::process::id()
+        ),
+        content: "module probe.readrefuse\n\nfn carried() -> Int { 7 }\n".to_string(),
+    });
+    match load_program(
+        &EntrySession::per_entry(&[]),
+        ProgramEntry::Read {
+            module: "probe.readrefuse",
+            source: &source,
+        },
+        &["probe.readrefuse.carried".to_string()],
+        Some(package.store.as_path()),
+        &workspace_root(),
+    ) {
+        Ok(loaded) => panic!(
+            "READ_ENTRY_ADMITTED: a source whose path the key cannot hold loaded (stored={})",
+            stored(&loaded)
+        ),
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                said.contains("the entry cannot be loaded") && said.contains("we\\ird.dag"),
+                "the Read arm admitted the unholdable name without naming it: {said}"
+            );
+        }
+    }
+    assert_eq!(
+        store_program_records(package.store.as_path()),
+        0,
+        "a refused entry stores nothing"
+    );
+}
+
+/// The ORDER of the reviewer's warm bypass: the clean twin is loaded first and its program is
+/// warm in the store; the odd spelling of the same file is then supplied. It is refused by name
+/// before the store, so the twin's warm program can never answer for it.
+#[test]
+fn an_odd_spelling_is_refused_after_its_clean_twin_is_warm() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_warmorder");
+    let entry_body = format!(
+        "module {m}\n\ntest fn a_holds() -> Bool {{\n  true\n}}\n",
+        m = package.module
+    );
+    std::fs::create_dir_all(package.dir.join("pkg")).expect("the package directory");
+    std::fs::write(package.dir.join("pkg").join("b.dag"), &entry_body).expect("the clean twin");
+    std::fs::write(package.dir.join("pkg").join("b\\c.dag"), &entry_body)
+        .expect("the odd spelling, same bytes");
+    let clean_rel = package
+        .dir
+        .join("pkg")
+        .join("b.dag")
+        .strip_prefix(workspace_root())
+        .expect("under the workspace")
+        .to_string_lossy()
+        .into_owned();
+    let odd_rel = package
+        .dir
+        .join("pkg")
+        .join("b\\c.dag")
+        .strip_prefix(workspace_root())
+        .expect("under the workspace")
+        .to_string_lossy()
+        .into_owned();
+    let functions = ["a_holds".to_string()];
+    let load = |spelling: &str| {
+        load_program(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path(spelling),
+            &functions,
+            Some(package.store.as_path()),
+            &workspace_root(),
+        )
+    };
+    let first = load(&clean_rel).expect("the clean twin loads");
+    assert!(
+        !stored(&first) && store_program_records(package.store.as_path()) > 0,
+        "the clean twin published its own program (stored={}, records={})",
+        stored(&first),
+        store_program_records(package.store.as_path())
+    );
+    let warm = load(&clean_rel).expect("the clean twin loads again");
+    assert!(stored(&warm), "the clean twin is warm");
+    let records_before = store_program_records(package.store.as_path());
+    match load(&odd_rel) {
+        Ok(loaded) => panic!(
+            "WARM_ORDER_SERVED: the odd spelling was answered -- warm or otherwise -- although \\
+             its name cannot key a file (stored={})",
+            stored(&loaded)
+        ),
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                said.contains("the entry cannot be loaded") && said.contains("b\\c.dag"),
+                "the odd spelling refused without naming itself: {said}"
+            );
+        }
+    }
+    assert_eq!(
+        store_program_records(package.store.as_path()),
+        records_before,
+        "the refused odd spelling touched the store the twin's program lives in"
+    );
+    assert!(
+        stored(&load(&clean_rel).expect("the twin still answers")),
+        "the twin's warm answer survives the refused sibling"
+    );
+}
+
+/// A source root whose name carries the fold character is refused at its admission, by name.
+#[test]
+fn the_source_root_admission_refuses_a_root_name_the_key_cannot_hold() {
+    match super::admit_source_root("target/we\\ird") {
+        Ok(anchored) => panic!("SOURCE_ROOT_ADMITTED: {anchored}"),
+        Err(cause) => assert!(
+            cause.contains("the source-root admission refuses") && cause.contains("we\\ird"),
+            "the refusal is not the admission's own words: {cause}"
+        ),
+    }
+}
+
+/// A claim root whose name carries the fold character is refused at its admission: the
+/// `\\`-into-`/` rewrite that stood there folded one root's file into another root's key.
+#[test]
+fn the_claim_root_admission_refuses_a_root_name_the_key_cannot_hold() {
+    match super::claim_route_admitted_roots(&["dag/we\\ird".to_string()]) {
+        Ok(admitted) => panic!("CLAIM_ROOT_ADMITTED: {admitted:?}"),
+        Err(cause) => assert!(
+            cause.contains("Unholdable") && cause.contains("we\\ird"),
+            "the claim admission did not refuse the folded root by name: {cause}"
+        ),
+    }
 }

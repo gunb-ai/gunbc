@@ -58,21 +58,39 @@ static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::
 pub(crate) struct AcquiredReads {
     pub facts: BTreeSet<(String, String)>,
     pub observed: std::collections::BTreeMap<(String, String), String>,
-    /// Why this read set can key no program, if something recorded into it names a file no key
-    /// can hold: the path itself is the reason. A mark of ONE read set -- carried into every open
-    /// frame that would have received the fact, and re-made by `read_set_replay` -- never a
-    /// process-wide state: the next resolve in this process publishes as usual. Publication
-    /// refuses while it stands, so the resolve goes on cold.
+    /// Why this read set can key no program: one fact was observed twice with different
+    /// content, so no single stored digest answers for what was consumed. A mark of ONE read
+    /// set -- made by `insert`, so `read_set_replay` re-makes it -- never a process-wide
+    /// state: the next resolve in this process publishes as usual. Publication refuses while
+    /// it stands, so the resolve goes on cold.
     pub unpublishable: Option<String>,
 }
 
 impl AcquiredReads {
     fn insert(&mut self, kind: &str, path: &str, observation: Option<&str>) {
         self.facts.insert((kind.to_string(), path.to_string()));
-        if let Some(observation) = observation {
-            self.observed
-                .entry((kind.to_string(), path.to_string()))
-                .or_insert_with(|| observation.to_string());
+        let Some(observation) = observation else {
+            // An absent observation (a probe, an unloadable layout name) conflicts with nothing.
+            return;
+        };
+        let name = (kind.to_string(), path.to_string());
+        match self.observed.get(&name) {
+            // An equal repeat -- a replay of one read -- is not a second observation.
+            Some(previous) if previous == observation => {}
+            // A DIFFERENT second observation of one fact marks the set unpublishable: the
+            // fact kept as the one that was here first would let validation compare against
+            // bytes that were never consumed. The same rule holds through replay.
+            Some(previous) => {
+                if self.unpublishable.is_none() {
+                    self.unpublishable = Some(format!(
+                        "the read set observed {kind} {path} twice with different content: the \
+                         fact is kept as {previous:?} while {observation:?} was observed too"
+                    ));
+                }
+            }
+            None => {
+                self.observed.insert(name, observation.to_string());
+            }
         }
     }
 
@@ -194,6 +212,34 @@ pub(crate) fn guard_lossless_key(path: &Path) {
     if let Some(reason) = lossy_key_reason(path) {
         mark_read_set_unpublishable(&reason);
     }
+}
+
+/// A SOURCE NAME THE KEY CANNOT HOLD IS REFUSED WHERE IT ENTERS: every admission -- the entry,
+/// a source root, a claim root, the directory walker, a layout lookup, a link -- passes its name
+/// here BEFORE any lookup or fold, and gets back a typed refusal naming the file. The mark above
+/// is only the recorder's last defence for a route this funnel missed.
+pub(crate) fn refuse_unholdable_name(where_: &str, path: &Path) -> Result<(), String> {
+    match lossy_key_reason(path) {
+        Some(reason) => Err(format!("{where_} refuses {}: {reason}", path.display())),
+        None => Ok(()),
+    }
+}
+
+/// A LINK NAMED CLEANLY LEADS NOWHERE THE KEY CANNOT FOLLOW: its target, the place the target
+/// resolves to, and the referent named there are refused where the file is admitted. A link to
+/// `p\xff.txt` is the same hole as a walk over `p\xff.txt` -- the bytes would be consumed under
+/// a key that names another file, and the stale manifest would answer for what was never read.
+pub(crate) fn refuse_unholdable_link(where_: &str, path: &Path) -> Result<(), String> {
+    let Ok(target) = std::fs::read_link(path) else {
+        // Not a link (or unreadable as one); the walk's own read gives the located refusal.
+        return Ok(());
+    };
+    let base = path.parent().unwrap_or_else(|| Path::new(""));
+    refuse_unholdable_name(where_, &base.join(&target))?;
+    if let Ok(place) = std::fs::canonicalize(path) {
+        refuse_unholdable_name(where_, &place)?;
+    }
+    Ok(())
 }
 
 /// Set the not-publishable mark on every open frame and the running collector, keeping the first
@@ -736,9 +782,9 @@ pub(crate) struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
-    custom: std::collections::HashMap<String, AcquiredSource>,
+    custom: std::collections::HashMap<String, Rc<SourceFile>>,
     census_facts: ReadFacts,
-    reads: RefCell<std::collections::HashMap<String, (LayoutReadWithAt, ReadFacts)>>,
+    reads: RefCell<std::collections::HashMap<String, (LayoutReadAnswer, ReadFacts)>>,
     frontend: RefCell<BatchFrontend>,
     /// The LAST layout acquisition's edge tables, kept for the running-program
     /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
@@ -758,18 +804,6 @@ pub(crate) struct DemandAcquisition {
 }
 
 type LayoutReadAnswer = Result<Option<Rc<SourceFile>>, String>;
-
-/// A module's source WITH the real path its file was opened at. The path travels with the
-/// source, so no route can carry one file's bytes under another file's name: the key folds
-/// `\` into `/`, and a recorder shown only the key would let `we\ird.dag` publish where
-/// `we/ird.dag` is looked up.
-#[derive(Clone, Debug)]
-pub(crate) struct AcquiredSource {
-    pub(crate) source: Rc<SourceFile>,
-    pub(crate) at: PathBuf,
-}
-
-type LayoutReadWithAt = Result<Option<AcquiredSource>, String>;
 
 impl DemandAcquisition {
     fn new(
@@ -808,14 +842,9 @@ impl DemandAcquisition {
         )
     }
 
+    /// THE read: the source with the observation of the read it performed, cached by name and
+    /// replayed into the read set every time it answers.
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
-        self.read_source(name)
-            .map(|held| held.map(|held| held.source))
-    }
-
-    /// THE SAME READ, with the path the open used: selection hands it to the recorder through
-    /// `ProgramEntry::Read`, where a folded key would hide an odd name from the one rule.
-    pub(crate) fn read_source(&self, name: &str) -> LayoutReadWithAt {
         let cached = self.reads.borrow().get(name).cloned();
         if let Some((answer, facts)) = cached {
             read_set_replay(&facts);
@@ -925,8 +954,11 @@ impl DemandAcquisition {
         let mut seeds = Vec::new();
         if retained {
             for held in self.custom.values() {
-                if under_source_roots(std::slice::from_ref(&spelling), &held.at) {
-                    seeds.push(held.source.clone());
+                if under_source_roots(
+                    std::slice::from_ref(&spelling),
+                    &super::process_workspace_root().join(&held.path),
+                ) {
+                    seeds.push(held.clone());
                 }
             }
         } else {
@@ -1201,43 +1233,37 @@ impl DemandAcquisition {
         &self,
         scopes: &[super::ClaimSelectionScope],
         module_selected: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<(String, Rc<SourceFile>, PathBuf)>, String> {
-        // Each selection carries the REAL path of the file its source was read from -- the path
-        // the open used, not one rebuilt from the folded key. `ProgramEntry::Read` hands that
-        // path to the recorder, so a name the key folds marks its read set and publishes nothing.
+    ) -> Result<Vec<(String, Rc<SourceFile>)>, String> {
+        // The key is the file's honest name: the admissions refused every name the key cannot
+        // hold, so `root.join(key)` gives the path the open used back exactly.
         let mut candidates: std::collections::BTreeMap<
             String,
-            (Rc<v1_compiler_compile::SourceFile>, PathBuf),
+            Rc<v1_compiler_compile::SourceFile>,
         > = std::collections::BTreeMap::new();
         for scope in scopes {
             let name = scope.module_segments.join(".");
             if !name.is_empty() {
-                if let Some(held) = self.read_source(&name)? {
-                    admit_claim_candidate(&mut candidates, name.clone(), held.source, held.at)?;
+                if let Some(held) = self.read(&name)? {
+                    admit_claim_candidate(&mut candidates, name.clone(), held)?;
                 }
             }
             if scope.beneath {
-                for (module, source, at) in layout_modules_beneath(&self.source_roots, &name)? {
-                    admit_claim_candidate(&mut candidates, module, source, at)?;
+                for (module, source) in layout_modules_beneath(&self.source_roots, &name)? {
+                    admit_claim_candidate(&mut candidates, module, source)?;
                 }
             }
         }
-        for (module, held) in self
-            .custom
-            .iter()
-            .filter(|(_, held)| under_source_roots(&self.source_roots, &held.at))
-        {
-            admit_claim_candidate(
-                &mut candidates,
-                module.clone(),
-                held.source.clone(),
-                held.at.clone(),
-            )?;
+        for (module, held) in self.custom.iter().filter(|(_, held)| {
+            under_source_roots(
+                &self.source_roots,
+                &super::process_workspace_root().join(&held.path),
+            )
+        }) {
+            admit_claim_candidate(&mut candidates, module.clone(), held.clone())?;
         }
         let selected = candidates
             .into_iter()
             .filter(|(module, _)| module_selected(module))
-            .map(|(module, (source, at))| (module, source, at))
             .collect();
         Ok(selected)
     }
@@ -1253,21 +1279,17 @@ fn claim_source_collision(first: &str, second: &str) -> String {
 }
 
 fn admit_claim_candidate(
-    candidates: &mut std::collections::BTreeMap<
-        String,
-        (Rc<v1_compiler_compile::SourceFile>, PathBuf),
-    >,
+    candidates: &mut std::collections::BTreeMap<String, Rc<v1_compiler_compile::SourceFile>>,
     module: String,
     source: Rc<v1_compiler_compile::SourceFile>,
-    at: PathBuf,
 ) -> Result<(), String> {
     match candidates.get(&module) {
-        Some((first, _)) if first.path != source.path => {
+        Some(first) if first.path != source.path => {
             Err(claim_source_collision(&first.path, &source.path))
         }
         Some(_) => Ok(()),
         None => {
-            candidates.insert(module, (source, at));
+            candidates.insert(module, source);
             Ok(())
         }
     }
@@ -1276,7 +1298,7 @@ fn admit_claim_candidate(
 fn layout_modules_beneath(
     source_roots: &[String],
     module: &str,
-) -> Result<Vec<(String, Rc<v1_compiler_compile::SourceFile>, PathBuf)>, String> {
+) -> Result<Vec<(String, Rc<v1_compiler_compile::SourceFile>)>, String> {
     let mut found = Vec::new();
     for root in source_roots {
         if !source_root_is_governed_layout(root) {
@@ -1331,7 +1353,6 @@ fn layout_modules_beneath(
                 found.push((
                     declared,
                     Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-                    path.to_path_buf(),
                 ));
                 continue;
             }
@@ -1345,7 +1366,6 @@ fn layout_modules_beneath(
             found.push((
                 declared,
                 Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-                path.to_path_buf(),
             ));
         }
     }
@@ -1435,14 +1455,14 @@ pub(crate) enum CustomRootDuplicate {
 
 pub(super) fn custom_root_module_census(
     source_roots: &[String],
-) -> Result<std::collections::HashMap<String, AcquiredSource>, String> {
+) -> Result<std::collections::HashMap<String, Rc<SourceFile>>, String> {
     custom_root_module_census_under(source_roots, CustomRootDuplicate::Refuse)
 }
 
 fn custom_root_module_census_under(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
-) -> Result<std::collections::HashMap<String, AcquiredSource>, String> {
+) -> Result<std::collections::HashMap<String, Rc<SourceFile>>, String> {
     custom_root_census_walk(source_roots, duplicates, CustomRootPopulation::Modules)
 }
 
@@ -1501,8 +1521,8 @@ fn custom_root_census_walk(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
-) -> Result<std::collections::HashMap<String, AcquiredSource>, String> {
-    let mut by_module: std::collections::HashMap<String, AcquiredSource> =
+) -> Result<std::collections::HashMap<String, Rc<SourceFile>>, String> {
+    let mut by_module: std::collections::HashMap<String, Rc<SourceFile>> =
         std::collections::HashMap::new();
     for root in source_roots {
         if source_root_is_governed_layout(root) {
@@ -1523,6 +1543,9 @@ fn custom_root_census_walk(
         super::collect_dag_files_result(root_path, &mut files)?;
         for acquired in files {
             let path = acquired.path();
+            // REFUSED WHERE IT ENTERS: this walk hands the file to the census, the recorder and
+            // the key alike; none of them may see a folded spelling of it.
+            refuse_unholdable_name("the custom-root census", path)?;
             let rel = super::module_index_path_key(path);
             if !recorded_candidate_under_walked_root(&walked_identity, path) {
                 continue;
@@ -1548,31 +1571,25 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if same_custom_census_identity(&existing.source.path, &src.path) {
+                if same_custom_census_identity(&existing.path, &src.path) {
                     continue;
                 }
                 match duplicates {
                     CustomRootDuplicate::Refuse
                         if population == CustomRootPopulation::ClaimSources =>
                     {
-                        return Err(claim_source_collision(&existing.source.path, &src.path))
+                        return Err(claim_source_collision(&existing.path, &src.path))
                     }
                     CustomRootDuplicate::Refuse => {
                         return Err(format!(
                             "module {name} is declared in both {} and {}",
-                            existing.source.path, src.path
+                            existing.path, src.path
                         ))
                     }
                     CustomRootDuplicate::FirstRootWins => continue,
                 }
             }
-            by_module.insert(
-                name,
-                AcquiredSource {
-                    source: src,
-                    at: path.to_path_buf(),
-                },
-            );
+            by_module.insert(name, src);
         }
     }
     Ok(by_module)
@@ -1605,18 +1622,23 @@ fn source_root_identity(root: &str) -> std::path::PathBuf {
 /// won silently under either policy and either root order. `gunbc run` (Refuse) shares the rule.
 fn read_layout_module(
     source_roots: &[String],
-    custom: &std::collections::HashMap<String, AcquiredSource>,
+    custom: &std::collections::HashMap<String, Rc<SourceFile>>,
     name: &str,
     duplicates: CustomRootDuplicate,
-) -> LayoutReadWithAt {
-    let mut owner: Option<AcquiredSource> = None;
+) -> LayoutReadAnswer {
+    let mut owner: Option<Rc<SourceFile>> = None;
     for root in source_roots {
         let held = if source_root_is_governed_layout(root) {
             read_governed_layout_module(std::slice::from_ref(root), name)?
         } else {
             custom
                 .get(name)
-                .filter(|held| under_source_roots(std::slice::from_ref(root), &held.at))
+                .filter(|held| {
+                    under_source_roots(
+                        std::slice::from_ref(root),
+                        &super::process_workspace_root().join(&held.path),
+                    )
+                })
                 .cloned()
         };
         let Some(held) = held else { continue };
@@ -1627,11 +1649,11 @@ fn read_layout_module(
                 }
                 owner = Some(held);
             }
-            Some(first) if first.source.path == held.source.path => {}
+            Some(first) if first.path == held.path => {}
             Some(first) => {
                 return Err(format!(
                     "module {name} is declared in both {} and {}",
-                    first.source.path, held.source.path
+                    first.path, held.path
                 ))
             }
         }
@@ -1640,22 +1662,19 @@ fn read_layout_module(
 }
 
 /// The layout-path read of a governed module, admitted only when its file lies under one of `roots`.
-pub(super) fn read_governed_layout_module(source_roots: &[String], name: &str) -> LayoutReadWithAt {
+pub(super) fn read_governed_layout_module(source_roots: &[String], name: &str) -> LayoutReadAnswer {
     if let Some(derived) = read_derived_roster_module(source_roots, name)? {
         return Ok(Some(derived));
     }
-    let Some((abs, rel, content)) =
+    let Some((_abs, rel, content)) =
         read_layout_file(name, |abs| under_source_roots(source_roots, abs))?
     else {
         return Ok(None);
     };
-    Ok(Some(AcquiredSource {
-        source: Rc::new(v1_compiler_compile::SourceFile {
-            path: workspace_relative_repo_path(&rel),
-            content,
-        }),
-        at: abs,
-    }))
+    Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
+        path: workspace_relative_repo_path(&rel),
+        content,
+    })))
 }
 
 /// THE ONE PATH-DERIVED READ of a layout module: `gunbc.source_layout` maps `name` to its file,
@@ -1668,10 +1687,18 @@ fn read_layout_file(
     name: &str,
     admit: impl Fn(&Path) -> bool,
 ) -> Result<Option<(std::path::PathBuf, String, String)>, String> {
+    // REFUSED WHERE IT ENTERS, at the first word of the entry: a name the key cannot hold is
+    // the layout's own refusal -- never the quiet `None` that means "no such module".
+    refuse_unholdable_name("the layout lookup", Path::new(name))?;
     let Ok(rel) = module_storage_relative(name) else {
         return Ok(None);
     };
     let abs = super::process_workspace_root().join(&rel);
+    // REFUSED WHERE IT ENTERS: the layout maps `name` to this file; an unholdable name is the
+    // layout's own refusal, named, before the open and before any fold. A link is refused at
+    // its target and its resolved place too.
+    refuse_unholdable_name("the layout lookup", &abs)?;
+    refuse_unholdable_link("the layout lookup", &abs)?;
     if !admit(&abs) {
         return Ok(None);
     }
@@ -1698,7 +1725,7 @@ fn read_layout_file(
 /// The `DERIVED_ROW_ROSTERS` modules (`gunbc.rung_drop.roster`, `gunbc.recurring_failure_mode.roster`,
 /// `gunbc.guarantee_stall.roster`) have no file;
 /// the tree walk mints them in memory (`derived_row_roster::acquire_dir_files`).
-fn read_derived_roster_module(roots: &[String], name: &str) -> LayoutReadWithAt {
+fn read_derived_roster_module(roots: &[String], name: &str) -> LayoutReadAnswer {
     read_derived_roster_module_under(&super::process_workspace_root(), name, |dir| {
         under_source_roots(roots, dir)
     })
@@ -1708,7 +1735,7 @@ pub(super) fn read_derived_roster_module_under(
     workspace: &Path,
     name: &str,
     admit: impl FnOnce(&Path) -> bool,
-) -> LayoutReadWithAt {
+) -> LayoutReadAnswer {
     let Some(roster) = super::derived_row_roster::DERIVED_ROW_ROSTERS
         .iter()
         .copied()
@@ -1747,13 +1774,10 @@ pub(super) fn read_derived_roster_module_under(
         .read()
         .map_err(|e| format!("derived roster {name}: {e}"))?;
     let rel = format!("dag/{}/roster.dag", roster.row_dir_rel);
-    Ok(Some(AcquiredSource {
-        source: Rc::new(v1_compiler_compile::SourceFile {
-            path: workspace_relative_repo_path(&rel),
-            content,
-        }),
-        at: dir.join(super::derived_row_roster::ROSTER_BASENAME),
-    }))
+    Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
+        path: workspace_relative_repo_path(&rel),
+        content,
+    })))
 }
 
 /// THE ONE COMPARISON, with the fact that carries its answer: does a selected root hold the
@@ -1785,7 +1809,7 @@ fn recorded_containment_against(
         .unwrap_or(located)
         .to_string_lossy()
         .into_owned();
-    let observation = located_dir.to_string_lossy().into_owned();
+    let observation = located_directory_identity_hash(located);
     read_set_record_chain_from("contain", located, &rel, None, Some(&observation));
     held
 }
@@ -1794,6 +1818,20 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     recorded_containment(
         source_roots,
         &workspace_anchored(&super::process_workspace_root(), abs),
+    )
+}
+
+/// The containment observation BOTH sides compute: the identity of the directory the located
+/// path sits in, hashed losslessly. A lossy spelling would fold two distinct places onto one
+/// observation, and a change under the other place would validate as unchanged.
+pub(crate) fn located_directory_identity_hash(located: &Path) -> String {
+    format!(
+        "contain:{}",
+        super::resolved_program_store::hex(
+            located_directory_identity(located)
+                .as_os_str()
+                .as_encoded_bytes()
+        )
     )
 }
 
@@ -2210,7 +2248,7 @@ mod tests {
             refused.is_none(),
             "the layout read admitted, by the root the link's BYTES landed in, a module whose layout path \
              lies in the other tree: {:?} -- {} lies under dag, {} is only where the bytes are",
-            refused.map(|s| s.source.path.clone()),
+            refused.map(|s| s.path.clone()),
             carried.located,
             carried.referent
         );
@@ -2230,7 +2268,7 @@ mod tests {
             .expect("the layout's own root reads cleanly")
             .expect("the root the layout names must admit the module it locates, link or no link");
         assert_eq!(
-            held.source.path, carried.located,
+            held.path, carried.located,
             "the module is accounted under the path the layout gave it, not under where its bytes resolve"
         );
         let both = super::read_governed_layout_module(
@@ -2240,7 +2278,7 @@ mod tests {
         .expect("both roots read cleanly")
         .expect("the located path is under one of the two roots, so the module is held");
         assert_eq!(
-            both.source.path, carried.located,
+            both.path, carried.located,
             "one name is one location: the pair of roots must not produce a second admission spelled at \
              the referent"
         );
@@ -2583,9 +2621,9 @@ mod tests {
         .expect("a run whose roots name the escaped directory is admitted")
         .expect("a root naming the directory the roster's bytes sit in acquires the roster");
         assert!(
-            admitted.source.path.ends_with("roster.dag"),
+            admitted.path.ends_with("roster.dag"),
             "the roster is accounted at its reserved identity, got {}",
-            admitted.source.path
+            admitted.path
         );
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::remove_dir_all(&escaped);
@@ -2713,7 +2751,7 @@ mod tests {
                 "a stray roster declaration must refuse, not be acquired: {:?}",
                 selected
                     .iter()
-                    .map(|(m, s, _)| (m, &s.path))
+                    .map(|(m, s)| (m, &s.path))
                     .collect::<Vec<_>>()
             ),
             Err(refused) => refused,
@@ -2745,7 +2783,7 @@ mod tests {
         let walked = selected
             .iter()
             .find(|(module, ..)| module == roster)
-            .map(|(_, source, _)| source.clone())
+            .map(|(_, source)| source.clone())
             .expect("the derived roster is acquired");
         let v2_only = &["src/v2".to_string()];
         assert!(
@@ -2758,8 +2796,8 @@ mod tests {
         let exact = read_derived_roster_module(&roots, roster)
             .expect("exact read")
             .expect("the roster exists");
-        assert_eq!(walked.path, exact.source.path);
-        assert_eq!(walked.content, exact.source.content);
+        assert_eq!(walked.path, exact.path);
+        assert_eq!(walked.content, exact.content);
         assert!(selected.len() > 1, "the row files are acquired beside it");
     }
 
@@ -3174,7 +3212,7 @@ mod tests {
         let selected = acquisition
             .select(&[], &|m| m == "test.scoped_identity.entry")
             .unwrap();
-        let (module, source, _) = &selected[0];
+        let (module, source) = &selected[0];
         let outcome = acquisition.resolve(module, source, &[] as &[String]);
         fs::remove_dir_all(dir).unwrap();
         match outcome {
@@ -3324,7 +3362,7 @@ mod tests {
             format!("module {name}\n\nfn probe() -> Int {{ 1 }}\n"),
         )
         .expect("probe file");
-        let holds = matches!(super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse), Ok(Some(src)) if src.source.content.contains("fn probe"));
+        let holds = matches!(super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse), Ok(Some(src)) if src.content.contains("fn probe"));
         std::fs::write(&file, [0xffu8, 0xfe, 0xfd]).expect("corrupt the probe");
         let unreadable =
             super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse)
@@ -3377,7 +3415,7 @@ mod tests {
         .expect("primary precedence admits the duplicate");
         assert!(
             kept.get("dup_probe")
-                .is_some_and(|src| src.source.content.contains("{ 1 }")),
+                .is_some_and(|src| src.content.contains("{ 1 }")),
             "primary precedence keeps the first root's declaration"
         );
     }
@@ -3411,10 +3449,9 @@ mod tests {
         };
         let gov_first = vec![dag.clone(), cust.clone()];
         let cust_first = vec![cust, dag];
-        let which = |r: Result<Option<super::AcquiredSource>, String>| {
+        let which = |r: super::LayoutReadAnswer| {
             r.expect("admitted")
                 .expect("held")
-                .source
                 .content
                 .contains("{ 1 }")
         };
@@ -4017,7 +4054,7 @@ mod tests {
             .get(roster)
             .expect("roster in the closure");
         assert_eq!(
-            held.content, authority.source.content,
+            held.content, authority.content,
             "the roster bytes come from its authority"
         );
         assert!(names.iter().any(|n| n == roster), "{names:?}");
@@ -4273,10 +4310,10 @@ mod tests {
                  slice of the header text"
             );
             assert!(
-                held.source.path.ends_with("B/p.dag"),
+                held.path.ends_with("B/p.dag"),
                 "the retained spelling must be the one the containment route admits, whichever root \
                  is walked first; walking {roots:?} retained {}",
-                held.source.path
+                held.path
             );
         }
         let _ = fs::remove_dir_all(&base);
@@ -4478,7 +4515,7 @@ mod tests {
              answers {}",
             census
                 .get(&module)
-                .map(|held| held.source.path.clone())
+                .map(|held| held.path.clone())
                 .unwrap_or_default()
         );
         let acquisition =
@@ -4499,7 +4536,7 @@ mod tests {
             "discovery must refuse what the keyed read refused, got {:?}",
             selected
                 .iter()
-                .map(|(name, source, _)| (name.clone(), source.path.clone()))
+                .map(|(name, source)| (name.clone(), source.path.clone()))
                 .collect::<Vec<_>>()
         );
         let _ = fs::remove_dir_all(&corpus);
@@ -4558,7 +4595,7 @@ mod tests {
             };
             let actual = match super::custom_root_module_census_under(&roots, policy) {
                 Ok(census) => match census.get(&module) {
-                    Some(held) => format!("admitted {}", held.source.path),
+                    Some(held) => format!("admitted {}", held.path),
                     None => "absent".to_string(),
                 },
                 Err(refusal) => format!("refused {refusal}"),
@@ -4927,9 +4964,9 @@ mod tests {
              root that holds it",
         );
         assert!(
-            source.source.path.ends_with("p.dag"),
+            source.path.ends_with("p.dag"),
             "the module is accounted at the second root's own file, got {}",
-            source.source.path
+            source.path
         );
     }
 
@@ -5012,9 +5049,7 @@ mod tests {
         .expect("a source inside the root");
         let custom = corpus.to_string_lossy().into_owned();
         let candidate = corpus.join(format!("{module}.dag"));
-        let compared = super::located_directory_identity(&candidate)
-            .to_string_lossy()
-            .into_owned();
+        let compared = super::located_directory_identity_hash(&candidate);
         let (admitted, reads) =
             super::with_read_facts(|| super::under_source_roots(&[custom], &candidate));
         assert!(admitted, "the source sits inside the only root");
@@ -5064,5 +5099,49 @@ mod sc267_admission_twin_tests {
             text.contains("unsupported binder syntax parameter"),
             "refusal must carry the walker cause, got: {text}"
         );
+    }
+    #[test]
+    fn the_layout_lookup_refuses_a_module_name_the_key_cannot_hold() {
+        // The refusal comes before the wellformedness answer: an unholdable name is never the
+        // quiet `None` that means "no such module".
+        match super::read_layout_file("a.b\\c", |_| true) {
+            Ok(None) | Ok(Some(_)) => panic!("LAYOUT_NAME_ADMITTED"),
+            Err(cause) => assert!(
+                cause.contains("the layout lookup refuses") && cause.contains("a.b\\c"),
+                "the layout did not refuse the unholdable name by name: {cause}"
+            ),
+        }
+    }
+
+    #[test]
+    fn a_fact_observed_twice_with_different_bytes_publishes_nothing_and_replay_keeps_the_mark() {
+        let ((), reads) = super::with_read_facts(|| {
+            super::read_set_record_acquired(None, "file", "dag/two.dag", Some("sha256:first"));
+            super::read_set_record_acquired(None, "file", "dag/two.dag", Some("sha256:second"));
+        });
+        let reason = reads
+            .unpublishable
+            .clone()
+            .expect("two different observations of one fact mark the set unpublishable");
+        assert!(
+            reason.contains("twice with different content") && reason.contains("dag/two.dag"),
+            "{reason}"
+        );
+        // The mark travels with the set: a replay into a fresh frame is still unpublishable,
+        // and an equal repeat of the kept observation adds no new reason.
+        let ((), replayed) = super::with_read_facts(|| {
+            super::read_set_replay(&reads);
+            super::read_set_record_acquired(None, "file", "dag/two.dag", Some("sha256:first"));
+        });
+        assert!(
+            replayed.unpublishable.is_some(),
+            "REPLAY_LOST_MARK: the replayed set publishes, although one fact was observed twice"
+        );
+        // An absent observation (a probe, an unloadable answer) conflicts with nothing.
+        let ((), quiet) = super::with_read_facts(|| {
+            super::read_set_record_acquired(None, "file", "dag/one.dag", Some("sha256:a"));
+            super::read_set_record_acquired(None, "file", "dag/one.dag", None);
+        });
+        assert!(quiet.unpublishable.is_none(), "{:?}", quiet.unpublishable);
     }
 }
