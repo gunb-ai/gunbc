@@ -139,11 +139,6 @@ type SiteRouterObserved sole_constructor {
   platform: SiteRouterPlatform
 }
 
-type SiteRouterObserveRefusal
-  = SiteRouterUnread { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
-  | EthernetFieldUnmodelled { interface: String, field: std.types.NonEmptyStr, wire: String }
-  | PlatformFieldUnmodelled { subject: String, field: std.types.NonEmptyStr, wire: String }
-
 type EthernetDecode
   = EthernetDecoded { port: ObservedEthernet }
   | EthernetUndecoded { field: std.types.NonEmptyStr, wire: String }
@@ -203,7 +198,7 @@ fn decode_packages(wires: std.types.List<extdeps.mikrotik.routeros.RouterOsPacka
 
 fn decode_platform(w: SiteRouterPlatformWire) -> PlatformDecode {
   match decode_packages(wires: w.packages) {
-    PackageFoldRefused { package: n, wire: x } => PlatformUndecoded { subject: n, field: "disabled", wire: x }
+    PackageFoldRefused { package: _, wire: x } => PlatformUndecoded { subject: "a package", field: "disabled", wire: x }
     PackageFoldOk { packages: ps } =>
       match extdeps.mikrotik.routeros.routeros_wire_bool(w: w.device_mode.container) {
         extdeps.mikrotik.routeros.WireBoolUnmodelled { wire: x } => PlatformUndecoded { subject: "device-mode", field: "container", wire: x }
@@ -228,17 +223,17 @@ fn platform_of(w: SiteRouterPlatformWire, packages: std.types.List<ObservedPacka
   }
 }
 
-fn observe_site_router(router: product.placement_supply.PhysicalAssetIdentity, read: SiteRouterRead) -> std.goal_assessment.ObservationAttempt<SiteRouterObserved, SiteRouterObserveRefusal> {
+fn observe_site_router(router: product.placement_supply.PhysicalAssetIdentity, read: SiteRouterRead) -> std.goal_assessment.ObservationAttempt<SiteRouterObserved, gunbc.fleet.site_router_text.SiteRouterObserveRefusal> {
   match read {
-    SiteRouterReadRefused { operation: o, refusal: r } => std.goal_assessment.ObservationRefused { cause: SiteRouterUnread { operation: o, refusal: r } }
+    SiteRouterReadRefused { operation: o, refusal: r } => std.goal_assessment.ObservationRefused { cause: gunbc.fleet.site_router_text.SiteRouterUnread { operation: o, refusal: r } }
     SiteRouterReadTaken { identity: i, board_name: b, version: v, ethernet: es, platform: pw } =>
       match decode_all_ethernet(wires: es) {
         EthernetFoldRefused { interface: n, field: f, wire: x } =>
-          std.goal_assessment.ObservationRefused { cause: EthernetFieldUnmodelled { interface: n, field: f, wire: x } }
+          std.goal_assessment.ObservationRefused { cause: gunbc.fleet.site_router_text.EthernetFieldUnmodelled { interface: n, field: f, wire: x } }
         EthernetFoldOk { ports: ps } =>
           match decode_platform(w: pw) {
             PlatformUndecoded { subject: n, field: f, wire: x } =>
-              std.goal_assessment.ObservationRefused { cause: PlatformFieldUnmodelled { subject: n, field: f, wire: x } }
+              std.goal_assessment.ObservationRefused { cause: gunbc.fleet.site_router_text.PlatformFieldUnmodelled { subject: n, field: f, wire: x } }
             PlatformDecoded { platform: pl } =>
               std.goal_assessment.ObservationEstablished { observed: SiteRouterObserved { identity: i, board_name: b, version: v, ethernet: ps, platform: pl } }
           }
@@ -308,7 +303,7 @@ fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> s
   )
 }
 
-type SiteRouterInspection = std.goal_assessment.GoalInspection<product.placement_supply.PhysicalAssetIdentity, SiteRouterIntent, SiteRouterRead, SiteRouterObserved, SiteRouterReceipt, SiteRouterDeviation, std.error_primitives.Never, SiteRouterObserveRefusal, std.error_primitives.Never>
+type SiteRouterInspection = std.goal_assessment.GoalInspection<product.placement_supply.PhysicalAssetIdentity, SiteRouterIntent, SiteRouterRead, SiteRouterObserved, SiteRouterReceipt, SiteRouterDeviation, std.error_primitives.Never, gunbc.fleet.site_router_text.SiteRouterObserveRefusal, std.error_primitives.Never>
 
 fn inspect_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite, read: SiteRouterRead) -> SiteRouterInspection {
   std.goal_assessment.inspect_goal(
@@ -372,9 +367,9 @@ fn site_router_plan(goal: SiteRouterIntent, deviations: std.types.List<SiteRoute
     }
   })
   match folded {
-    SiteRouterPlanBlocked { deviation: u } => gunbc.ensure.EnsurePlanUnavailable { reason: concat("no modelled change remedies ", to_string(u)) }
+    SiteRouterPlanBlocked { deviation: u } => gunbc.ensure.EnsurePlanUnavailable { reason: gunbc.fleet.site_router_text.site_router_plan_blocked_text(deviation: gunbc.fleet.site_router.site_router_deviation_name(d: u) as String) }
     SiteRouterPlanSoFar { changes: cs } =>
-      if std.algebra.length(xs: cs) == 0 { gunbc.ensure.EnsurePlanUnavailable { reason: concat("awaiting: ", to_string(deviations)) } }
+      if std.algebra.length(xs: cs) == 0 { gunbc.ensure.EnsurePlanUnavailable { reason: gunbc.fleet.site_router_text.site_router_awaiting_text(names: map(deviations, d => gunbc.fleet.site_router.site_router_deviation_name(d: d) as String)) } }
       else { gunbc.ensure.EnsurePlanAvailable { plan: cs } }
   }
 }
@@ -384,7 +379,7 @@ fn decide_site_router(i: SiteRouterInspection) -> std.upsert_decision.UpsertDeci
     std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: c } =>
       gunbc.ensure.ensure_decide(
         policy: gunbc.ensure.EnsureMayApply,
-        observation: gunbc.ensure.EnsureInaccessible { reason: concat("the router could not be observed: ", to_string(c)) },
+        observation: gunbc.ensure.EnsureInaccessible { reason: gunbc.fleet.site_router_text.site_router_observe_refused_reason(c: c) },
         observation_satisfies: false,
         mismatch_reason: "the router could not be observed",
         plan: gunbc.ensure.EnsurePlanUnavailable { reason: "the router could not be observed" },
@@ -404,7 +399,7 @@ fn decide_site_router(i: SiteRouterInspection) -> std.upsert_decision.UpsertDeci
             policy: gunbc.ensure.EnsureMayApply,
             observation: gunbc.ensure.EnsureObserved { evidence: o },
             observation_satisfies: false,
-            mismatch_reason: to_string(ds),
+            mismatch_reason: gunbc.fleet.site_router_text.site_router_deviations_summary(names: map(std.algebra.non_empty_to_list(xs: ds), d => gunbc.fleet.site_router.site_router_deviation_name(d: d) as String)),
             plan: site_router_plan(goal: g, deviations: std.algebra.non_empty_to_list(xs: ds)),
           )
         std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => std.upsert_decision.Refuse { reason: "unreachable: no unknown fact exists for this subject" }
@@ -582,14 +577,131 @@ fn plan_needs_auth_key(changes: std.types.List<SiteRouterChange>) -> Bool {
 
 data site_router_converge_rounds: Int = 3
 
+fn site_router_deviation_name(d: SiteRouterDeviation) -> std.types.NonEmptyStr {
+  match d {
+    gunbc.fleet.site_router.IdentityDiffers { desired: n, reported: _ } => join(["the router identity, wanted ", n as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.RouterOsMajorDiffers { desired: v, reported_version: _ } => join(["RouterOS major differs, wanted ", to_string(v)], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.RouterOsReleaseDiffers { desired: r, reported_version: _ } => join(["RouterOS release differs, wanted ", r as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.RouterBootFirmwareBehind { current: _, available: _ } => "the router boot firmware is behind" as std.types.NonEmptyStr
+    gunbc.fleet.site_router.ContainerModeOff => "container mode is off" as std.types.NonEmptyStr
+    gunbc.fleet.site_router.LanPartDiffers { deviation: d } => gunbc.fleet.site_router.site_router_lan_deviation_name(d: d)
+    gunbc.fleet.site_router.LanOverlapsUpstream { lan: l, upstream: _, interface: _ } => join(["the LAN ", l as String, " overlaps its upstream"], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.UpstreamAddressUnread { address: _, interface: _ } => "the upstream address could not be read" as std.types.NonEmptyStr
+    gunbc.fleet.site_router.TailnetPartDiffers { deviation: d } => gunbc.fleet.site_router.site_router_tailnet_deviation_name(d: d)
+    gunbc.fleet.site_router.CitizenshipPartDiffers { deviation: d } => gunbc.fleet.site_router.site_router_citizenship_deviation_name(d: d)
+    gunbc.fleet.site_router.EthernetCountDiffers { desired: n, reported: _ } => join(["the ethernet port count, wanted ", to_string(n)], "") as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.SiteRouterLanDeviation) -> std.types.NonEmptyStr {
+  match d {
+    gunbc.fleet.site_router_lan.LanAddressMissing { address: a, interface: i } => join(["the LAN: an address is missing, wanted ", a as String, " on ", i as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanPoolMissing { name: n, ranges: r } => join(["the LAN: a pool is missing, wanted ", n as String, " ", r as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanPoolDiffers { name: n, reported: _ } => join(["the LAN: the pool differs, wanted ", n as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanPoolUnderivable { address: a } => join(["the LAN: the pool for an address cannot be derived, wanted ", a as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanDhcpNetworkMissing { network: n } => join(["the LAN: a dhcp network is missing, wanted ", n as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanDhcpServerMissing { interface: i } => join(["the LAN: a dhcp server is missing, wanted on ", i as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanDhcpServerPoolDiffers { id: _, server: _, reported: _ } => "the LAN: the dhcp server pool differs" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RetiredLanStillLeased { retired: _, lease: _ } => "the LAN: a retired lease is still held" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RetiredLanAddress { id: _, address: _ } => "the LAN: a retired address is still held" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RetiredDhcpNetwork { id: _, network: _ } => "the LAN: a retired dhcp network is still held" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RetiredPool { id: _, name: _ } => "the LAN: a retired pool is still held" as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_tailnet_deviation_name(d: gunbc.fleet.site_router_tailnet.SiteRouterTailnetDeviation) -> std.types.NonEmptyStr {
+  match d {
+    gunbc.fleet.site_router_tailnet.ContainerBridgeMissing => "the tailnet: the container bridge is missing" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.ContainerBridgeAddressMissing => "the tailnet: the container bridge address is missing" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.ContainerBridgeNotLan => "the tailnet: the container bridge is not on the LAN list" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.ContainerVethMissing => "the tailnet: the container veth is missing" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.ContainerVethDiffers { address: _, gateway: _ } => "the tailnet: the container veth differs" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.ContainerVethNotOnBridge => "the tailnet: the container veth is not on the bridge" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.ContainerConfigDiffers { registry_url: _, tmpdir: _ } => "the tailnet: the container config differs" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleEnvMissing { key: k, value: _ } => join(["the tailnet: the environment entry is missing, wanted key ", k as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleEnvDiffers { id: _, key: k, value: _, reported: _, restart: _ } => join(["the tailnet: the environment entry differs, key ", k as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleAuthKeyEnvMissing => "the tailnet: the auth key entry is missing" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleStateMountMissing => "the tailnet: the state mount is missing" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleStateMountDiffers { src: _, dst: _ } => "the tailnet: the state mount differs" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleContainerMissing => "the tailnet: the container is missing" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleContainerDiffers { field: f, reported: _ } => join(["the tailnet: the container differs in ", f as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleContainerInTransition { status: _ } => "the tailnet: the container is in transition" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.TailscaleContainerStopped { id: _ } => "the tailnet: the container is stopped" as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_citizenship_deviation_name(d: gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipDeviation) -> std.types.NonEmptyStr {
+  match d {
+    gunbc.fleet.site_router_citizenship.NonInternetEntryMissing { address: a } => join(["the citizenship: a non-internet address is missing, wanted ", a as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.NonInternetRefusalMissing => "the citizenship: the non-internet refusal is missing" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.ResolversDiffer { reported: _ } => "the citizenship: the resolvers differ" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.PeerResolversInUse { id: _, interface: _ } => "the citizenship: a client still uses peer resolvers" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.UpnpEnabled { reported: _ } => "the citizenship: UPnP is on" as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_change_name(c: SiteRouterChange) -> std.types.NonEmptyStr {
+  match c {
+    gunbc.fleet.site_router.SetRouterIdentity { name: n } => join(["SetRouterIdentity(", n as String, ")"], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.UpgradeRouterOs { channel: ch, target_release: t } => join(["UpgradeRouterOS(", ch as String, ", ", t as String, ")"], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.UpgradeRouterBootFirmware => "UpgradeRouterBootFirmware" as std.types.NonEmptyStr
+    gunbc.fleet.site_router.ConvergeTailnetPart { change: c } => join(["ConvergeTailnetPart(", gunbc.fleet.site_router.site_router_tailnet_change_name(c: c) as String, ")"], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.ConvergeCitizenshipPart { change: c } => join(["ConvergeCitizenshipPart(", gunbc.fleet.site_router.site_router_citizenship_change_name(c: c) as String, ")"], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router.ConvergeLanPart { change: c } => join(["ConvergeLanPart(", gunbc.fleet.site_router.site_router_lan_change_name(c: c) as String, ")"], "") as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_lan_change_name(c: gunbc.fleet.site_router_lan.SiteRouterLanChange) -> std.types.NonEmptyStr {
+  match c {
+    gunbc.fleet.site_router_lan.AddLanAddress { address: a, interface: i } => join(["AddLanAddress ", a as String, " on ", i as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.AddLanPool { name: n, ranges: r } => join(["AddLanPool ", n as String, " ", r as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.AddLanDhcpNetwork { network: n, gateway: g } => join(["AddLanDhcpNetwork ", n as String, " via ", g as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.SetLanDhcpServerPool { id: _, pool: p } => join(["SetLanDhcpServerPool ", p as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: _ } => "RemoveRetiredAddress" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: _ } => "RemoveRetiredDhcpNetwork" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RemoveRetiredPool { id: _ } => "RemoveRetiredPool" as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_tailnet_change_name(c: gunbc.fleet.site_router_tailnet.SiteRouterTailnetChange) -> std.types.NonEmptyStr {
+  match c {
+    gunbc.fleet.site_router_tailnet.AddContainerBridge { name: n } => join(["AddContainerBridge ", n as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddContainerBridgeAddress { address: a, interface: i } => join(["AddContainerBridgeAddress ", a as String, " on ", i as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddContainerBridgeToLan { list: l, interface: i } => join(["AddContainerBridgeToLan ", i as String, " into ", l as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddContainerVeth { name: n, address: _, gateway: _ } => join(["AddContainerVeth ", n as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddContainerVethToBridge { bridge: b, interface: i } => join(["AddContainerVethToBridge ", i as String, " onto ", b as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.SetContainerConfig { registry_url: r, tmpdir: t } => join(["SetContainerConfig ", r as String, " ", t as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddTailscaleEnv { list: _, key: k, value: _ } => join(["AddTailscaleEnv ", k as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.ReplaceTailscaleEnv { id: _, key: k, value: _, restart: _ } => join(["ReplaceTailscaleEnv ", k as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddTailscaleAuthKeyEnv { list: _, key: _ } => "AddTailscaleAuthKeyEnv" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddTailscaleStateMount { list: _, src: _, dst: _ } => "AddTailscaleStateMount" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.AddTailscaleContainer { name: n, remote_image: _, interface: _, envlists: _, mountlists: _, root_dir: _, hostname: _ } => join(["AddTailscaleContainer ", n as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_tailnet.StartTailscaleContainer { id: _ } => "StartTailscaleContainer" as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_citizenship_change_name(c: gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipChange) -> std.types.NonEmptyStr {
+  match c {
+    gunbc.fleet.site_router_citizenship.AddNonInternetEntry { list: _, address: a } => join(["AddNonInternetEntry ", a as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.AddNonInternetRefusal { chain: _, action: _, wan_list: _, list: _ } => "AddNonInternetRefusal" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.SetResolvers { servers: s } => join(["SetResolvers ", s as String], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.StopPeerResolvers { id: _ } => "StopPeerResolvers" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_citizenship.DisableUpnp => "DisableUpnp" as std.types.NonEmptyStr
+  }
+}
+
+fn site_router_changes_text(changes: std.types.List<SiteRouterChange>) -> String {
+  if std.algebra.length(xs: changes) == 0 { "nothing" } else { join(map(changes, c => gunbc.fleet.site_router.site_router_change_name(c: c) as String), ", ") }
+}
+
 fn site_router_inspection_line(i: SiteRouterInspection) -> String {
   match i {
     std.goal_assessment.GoalObservationRefused { subject: s, goal: _, request: _, cause: c } =>
-      concat(join(["router ", s as String, " could not be observed: "], ""), to_string(c))
+      gunbc.fleet.site_router_text.site_router_observation_line(subject: s as String, c: c)
     std.goal_assessment.GoalInspected { subject: s, goal: _, request: _, observed: o, assessment: a } =>
       match a {
-        std.goal_assessment.GoalSatisfied { evidence: e } => join(["router ", s as String, " CONVERGED (board ", e.board_name, ", RouterOS ", e.version, "; ", to_string(e.platform), ")"], "")
-        std.goal_assessment.GoalDiverged { deviations: ds } => join(["router ", s as String, " DIVERGED (board ", o.board_name, ", RouterOS ", o.version, "; ", to_string(o.platform), "): ", to_string(ds)], "")
+        std.goal_assessment.GoalSatisfied { evidence: _ } => gunbc.fleet.site_router_text.site_router_converged_line(subject: s as String)
+        std.goal_assessment.GoalDiverged { deviations: ds } => gunbc.fleet.site_router_text.site_router_diverged_line(subject: s as String, deviations: map(std.algebra.non_empty_to_list(xs: ds), d => gunbc.fleet.site_router.site_router_deviation_name(d: d) as String))
         std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => "unreachable: no unknown fact exists for this subject"
         std.goal_assessment.GoalAssessmentRefused { cause: _ } => "unreachable: no refusal exists for this subject"
       }
@@ -601,7 +713,7 @@ data site_router_receipt_path: String = "target/site-router-router-01-receipt.tx
 fn site_router_exit(line: String, ok: Bool) -> std.process.ProcessExit {
   let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: site_router_receipt_path, content: concat(line, "\n"))
   if w.success == false {
-    std.process.exit_failure(reason: join(["site router: receipt write failed: ", w.error, "\n", line], ""))
+    std.process.exit_failure(reason: join(["site router: receipt write failed; the file system's message is not shown\n", line], ""))
   } else if ok {
     std.process.ExitSuccess
   } else {
@@ -655,49 +767,67 @@ fn converge_site_router_admitted(site: gunbc.fleet.site_router_site.SiteRouterSi
 fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, before: SiteRouterReading, rounds: Int, applied: std.types.List<SiteRouterChange>) -> std.process.ProcessExit uses net: std.resources.Network {
   let base = before.base
   match decide_site_router(i: before.inspection) {
-    std.upsert_decision.Noop => site_router_exit(line: join(["applied ", to_string(applied), "; no further change at ", base, ": ", site_router_inspection_line(i: before.inspection)], ""), ok: true)
+    std.upsert_decision.Noop => site_router_exit(line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; no further change at ", base, ": ", site_router_inspection_line(i: before.inspection)], ""), ok: true)
     std.upsert_decision.Refuse { reason: r } =>
       if site_router_only_awaiting(i: before.inspection) && rounds > 1 {
         converge_site_router_round(site: site, username: username, password: password,
           before: read_back_site_router(site: site, username: username, password: password, remaining: site_router_readback_reads),
           rounds: rounds - 1, applied: applied)
       } else {
-        site_router_exit(line: join(["applied ", to_string(applied), "; at ", base, ": ", site_router_inspection_line(i: before.inspection), "; REFUSED: ", r as String], ""), ok: false)
+        site_router_exit(line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; at ", base, ": ", site_router_inspection_line(i: before.inspection), "; REFUSED: ", r as String], ""), ok: false)
       }
     std.upsert_decision.Apply { plan: changes } => {
-      let auth_key = if plan_needs_auth_key(changes: changes) {
-        match gunbc.fleet.site_router_credential.read_site_router_tailscale_auth_key(router: site.router) {
-          gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: _ } => std.optional.Absent
-          gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: k } => std.optional.Present { value: k }
-        }
+      let auth_key_read = if plan_needs_auth_key(changes: changes) {
+        std.optional.Present { value: gunbc.fleet.site_router_credential.read_site_router_tailscale_auth_key(router: site.router) }
       } else { std.optional.Absent }
-      let auth_key_missing = match auth_key {
-        std.optional.Absent => plan_needs_auth_key(changes: changes)
-        std.optional.Present { value: _ } => false
+      let refused_cause: std.types.NonEmptyStr? = match auth_key_read {
+        std.optional.Present { value: gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: cause } } => std.optional.Present { value: cause }
+        std.optional.Present { value: gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: _ } } => std.optional.Absent
+        std.optional.Absent => std.optional.Absent
       }
-      if auth_key_missing {
-        site_router_exit(line: join([
-          "applied ", to_string(applied), "; nothing more applied, because the plan ", to_string(changes),
-          " needs the router's Tailscale auth key and it is not in custody: ", to_string(gunbc.fleet.site_router_credential.read_site_router_tailscale_auth_key(router: site.router)),
-        ], ""), ok: false)
-      } else {
+      let auth_key = match auth_key_read {
+        std.optional.Present { value: gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: k } } => std.optional.Present { value: k }
+        std.optional.Present { value: gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: _ } } => std.optional.Absent
+        std.optional.Absent => std.optional.Absent
+      }
+      match refused_cause {
+        std.optional.Present { value: cause } =>
+          site_router_exit(line: gunbc.fleet.site_router_credential.site_router_auth_key_refusal_line(
+            applied: gunbc.fleet.site_router.site_router_changes_text(changes: applied), changes: gunbc.fleet.site_router.site_router_changes_text(changes: changes), cause: cause
+          ), ok: false)
+        std.optional.Absent => {
         let outcome = apply_site_router_plan(base: base, username: username, password: password, auth_key: auth_key, changes: changes)
         let after = read_back_site_router(site: site, username: username, password: password, remaining: site_router_readback_reads)
         let so_far = applied + changes
         match after.inspection {
           std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>
-            site_router_exit(line: join(["applied ", to_string(so_far), "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: true)
+            site_router_exit(line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: so_far), "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: true)
           _ =>
             match outcome {
               SiteRouterApplied =>
                 if rounds > 1 { converge_site_router_round(site: site, username: username, password: password, before: after, rounds: rounds - 1, applied: so_far) }
-                else { site_router_exit(line: join(["applied ", to_string(so_far), "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: false) }
-              _ => site_router_exit(line: join(["applied ", to_string(so_far), " (", to_string(outcome), "); readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: false)
+                else { site_router_exit(line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: so_far), "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: false) }
+              SiteRouterApplyRefused { change: c, refusal: r } =>
+                site_router_exit(line: gunbc.fleet.site_router_text.site_router_apply_refused_line(
+                  applied: gunbc.fleet.site_router.site_router_changes_text(changes: so_far), change: gunbc.fleet.site_router.site_router_change_name(c: c) as String, refusal: r,
+                  base: after.base, inspection: site_router_inspection_line(i: after.inspection),
+                ), ok: false)
+              SiteRouterUpgradeNotOffered { change: c, offered: _ } =>
+                site_router_exit(line: gunbc.fleet.site_router_text.site_router_upgrade_not_offered_line(
+                  applied: gunbc.fleet.site_router.site_router_changes_text(changes: so_far), change: gunbc.fleet.site_router.site_router_change_name(c: c) as String,
+                  base: after.base, inspection: site_router_inspection_line(i: after.inspection),
+                ), ok: false)
+              SiteRouterAuthKeyNotInCustody { change: c } =>
+                site_router_exit(line: gunbc.fleet.site_router_text.site_router_auth_key_not_in_custody_line(
+                  applied: gunbc.fleet.site_router.site_router_changes_text(changes: so_far), change: gunbc.fleet.site_router.site_router_change_name(c: c) as String,
+                  base: after.base, inspection: site_router_inspection_line(i: after.inspection),
+                ), ok: false)
             }
         }
       }
     }
   }
+}
 }
 
 fn enable_container_mode_router_01() -> std.process.ProcessExit uses net: std.resources.Network {
@@ -707,14 +837,20 @@ fn enable_container_mode_router_01() -> std.process.ProcessExit uses net: std.re
       let username = extdeps.mikrotik.routeros.routeros_factory_admin_username as String
       let before = site_router_reading(site: gunbc.fleet.site_router_site.site_router_01, username: username, password: p)
       if !container_mode_is_the_only_deviation(i: before.inspection) {
-        site_router_exit(line: concat("container mode not requested (it must be the only deviation): ", site_router_inspection_line(i: before.inspection)), ok: false)
+        site_router_exit(line: gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: site_router_inspection_line(i: before.inspection)), ok: false)
       } else {
         let requested = extdeps.mikrotik.routeros.routeros.Rest.UpdateDeviceModeContainer(base: before.base, username: username, password: p, container: "yes")
         let after = read_back_site_router(site: gunbc.fleet.site_router_site.site_router_01, username: username, password: p, remaining: site_router_readback_reads)
         match after.inspection {
           std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>
-            site_router_exit(line: concat("container mode confirmed; readback: ", site_router_inspection_line(i: after.inspection)), ok: true)
-          _ => site_router_exit(line: join(["container mode requested (", to_string(requested), "); readback: ", site_router_inspection_line(i: after.inspection)], ""), ok: false)
+            site_router_exit(line: gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: site_router_inspection_line(i: after.inspection)), ok: true)
+          _ => site_router_exit(line: gunbc.fleet.site_router_text.site_router_container_mode_requested_line(
+            requested: match requested {
+              extdeps.transports.rest.RestAnswered { answer: _ } => "answered"
+              extdeps.transports.rest.RestRefused { refusal: r } => extdeps.transports.rest.rest_refusal_text(o: r)
+            },
+            inspection: site_router_inspection_line(i: after.inspection),
+          ), ok: false)
         }
       }
     }
