@@ -7,8 +7,23 @@ fn same_hosts(a: std.types.List<product.host_identity.HostIdentity>, b: std.type
 
 fn stated_at(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, watts: std.nat.Nat, by: std.decl_ref.DeclarationRef) -> Bool {
   match c.rating {
-    gunbc.fleet.fleet_power_circuit.RatingOperatorStated { carry_limit: w, stated_by: r } => std.measure.watt_count(w: w) == watts && std.decl_ref.declaration_ref_eq(a: r, b: by)
+    gunbc.fleet.fleet_power_circuit.RatingOperatorStated { stated_current: a, at: v, stated_by: r } =>
+      std.measure.ampere_count(a: a) * std.measure.volt_count(v: v.volts) == watts && carries_exactly(c: c, watts: watts) && std.decl_ref.declaration_ref_eq(a: r, b: by)
     _ => false
+  }
+}
+
+fn carries_exactly(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, watts: std.nat.Nat) -> Bool {
+  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: c) {
+    std.optional.Present { value: w } => std.measure.watt_count(w: w) == watts
+    std.optional.Absent => false
+  }
+}
+
+fn still_to_read(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, naming: String) -> Bool {
+  match gunbc.fleet.fleet_power_circuit.circuit_rating_read_obligation(c: c) {
+    std.optional.Present { value: o } => std.algebra.string_contains(s: o as String, pattern: naming)
+    std.optional.Absent => false
   }
 }
 
@@ -91,11 +106,13 @@ test fn the_strip_is_rated_1200_w_below_its_breaker_and_still_owes_its_plate() -
     && !carries_at_most(c: gunbc.fleet.fleet_power_circuit.surge_strip, watts: 1199)
     && carries_at_most(c: gunbc.fleet.fleet_power_circuit.surge_strip, watts: std.measure.watt_count(w: extdeps.power.yishu_surge_strip.yishu_10_ft_surge_strip_listing.maximum_power))
     && !carries_at_most(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit, watts: 1200)
-    && match gunbc.fleet.fleet_power_circuit.circuit_rating_read_obligation(c: gunbc.fleet.fleet_power_circuit.surge_strip) {
-         std.optional.Present { value: o } => std.algebra.string_contains(s: o as String, pattern: "rating plate")
-         std.optional.Absent => false
-       }
-    && match gunbc.fleet.fleet_power_circuit.circuit_rating_read_obligation(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && still_to_read(c: gunbc.fleet.fleet_power_circuit.surge_strip, naming: "rating plate")
+    && !still_to_read(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit, naming: "rating plate")
+}
+
+test fn every_circuit_and_the_strip_say_that_their_120_v_is_assumed() -> Bool {
+  concat(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), [gunbc.fleet.fleet_power_circuit.surge_strip]).all(c =>
+    still_to_read(c: c, naming: "120 V is assumed") && std.algebra.string_contains(s: c.label as String, pattern: "at an assumed 120 V"))
 }
 
 fn overload_is_inferred(t: gunbc.fleet.fleet_power_circuit.CircuitTrip) -> Bool {
@@ -120,6 +137,15 @@ test fn the_outage_of_2026_12_23_is_a_strip_trip_and_the_breaker_has_none() -> B
   unstated.length() == 1
     && all(unstated, hs => same_hosts(a: hs, b: gunbc.fleet.fleet_power_circuit.breaker_a_circuit.members))
     && gunbc.fleet.fleet_power_circuit.circuit_trips(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit).length() == 0
+}
+
+test fn breaker_a_does_not_say_which_of_its_hosts_hung_on_the_strip_on_2026_12_23() -> Bool {
+  match gunbc.fleet.fleet_power_circuit.circuit_member_draw_bound(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) {
+    gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: o } =>
+      std.algebra.string_contains(s: o as String, pattern: "which of the five hung on the strip then is not known")
+        && !std.algebra.string_contains(s: o as String, pattern: "took all five")
+    gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: _, standing: _ } => false
+  }
 }
 
 fn assumption_covers(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {

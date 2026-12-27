@@ -106,13 +106,13 @@ test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz() 
         && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: l, budget: _ } => std.measure.percent_count(p: d) == 46 && extdeps.units.iec_61672.dba_tenths(level: l) == 205  _ => false }
         && match p.host_level { std.optional.Present { value: l } => extdeps.units.iec_61672.dba_tenths(level: l) == 288  std.optional.Absent => false }
         && match p.clock_cap {
-          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
+          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, cooler: _, selected: x, bound_evidence: b } =>
             std.measure.watt_count(w: c) == 48
               && match x { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: f, power: w } => std.measure.hertz_count(h: f) == 1500000000 && std.measure.watt_count(w: w) == 47  _ => false }
               && match b { gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => std.measure.hertz_count(h: m) == 1000000000 && std.measure.watt_count(w: w) == 98  _ => false }
           _ => false
         }
-  } && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { std.optional.Present { value: f } => std.measure.hertz_count(h: f) == 1500000000  std.optional.Absent => false }
+  } && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { std.optional.Present { value: f } => std.measure.hertz_count(h: f.clock) == 1500000000  std.optional.Absent => false }
     && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }
 
@@ -135,7 +135,7 @@ test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap()
     std.optional.Present { value: p } =>
       match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: l, budget: _ } => std.measure.percent_count(p: d) == 79 && extdeps.units.iec_61672.dba_tenths(level: l) == 205  _ => false }
         && match p.clock_cap {
-          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: b } =>
+          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: _, cooler: _, selected: x, bound_evidence: b } =>
             match b { gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => std.measure.watt_count(w: w) == 86  _ => false }
               && match x { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: c, power: w } => std.measure.hertz_count(h: c) == 1600000000 && std.measure.watt_count(w: w) == 45  _ => false }
           _ => false
@@ -144,11 +144,34 @@ test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap()
     && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { std.optional.Present { value: json } => json.contains("\"setpoint\": 79")  std.optional.Absent => false }
 }
 
-test fn w_bobo_selects_the_1600_megahertz_the_same_processor_and_cooler_select_on_butch() -> Bool {
-  match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
-    std.optional.Present { value: f } => std.measure.hertz_count(h: f) == 1600000000
+fn selects(host: product.host_identity.HostIdentity, megahertz: std.nat.Nat, cooler_inferred: Bool) -> Bool {
+  match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: host) {
     std.optional.Absent => false
+    std.optional.Present { value: c } =>
+      std.measure.hertz_count(h: c.clock) == megahertz * 1000000
+        && match c.cooler {
+          gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityInferred { from: f, read_obligation: o } => cooler_inferred && (f as String).length() > 0 && std.algebra.string_contains(s: o as String, pattern: "read the model on the cooler")
+          gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStated => !cooler_inferred
+          gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityUndecided { because: _ } => false
+        }
   }
+}
+
+test fn w_bobo_selects_the_1600_megahertz_the_same_processor_and_cooler_select_on_butch() -> Bool {
+  selects(host: gunbc.fleet.fleet_host_identity.operator_host_021171, megahertz: 1600, cooler_inferred: false)
+}
+
+test fn w_kens_1800_megahertz_say_that_its_cooler_is_inferred_and_its_label_unread() -> Bool {
+  selects(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, megahertz: 1800, cooler_inferred: true)
+}
+
+test fn w_john_under_its_stated_a50_selects_the_2000_megahertz_base_clock() -> Bool {
+  selects(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, megahertz: 2000, cooler_inferred: false)
+}
+
+test fn w_sam_and_john_tok_say_that_their_w1_is_inferred() -> Bool {
+  selects(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, megahertz: 1500, cooler_inferred: true)
+    && selects(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, megahertz: 1500, cooler_inferred: true)
 }
 
 test fn w_dan_under_the_a50_selects_the_2000_megahertz_base_clock() -> Bool {
@@ -159,7 +182,7 @@ test fn w_dan_under_the_a50_selects_the_2000_megahertz_base_clock() -> Bool {
         && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 43  _ => false }
         && match p.accelerators { gunbc.fleet.fleet_fan_tier_policy.PassiveAcceleratorsInZone { cards: _ } => true  _ => false }
         && match p.clock_cap {
-          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
+          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, cooler: _, selected: x, bound_evidence: b } =>
             std.measure.watt_count(w: c) == 230
               && match x { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: f, power: w } => std.measure.hertz_count(h: f) == 2000000000 && std.measure.watt_count(w: w) == 200  _ => false }
               && match b { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: f, power: w } => std.measure.hertz_count(h: f) == 2000000000 && std.measure.watt_count(w: w) == 200  _ => false }
@@ -185,7 +208,7 @@ test fn w_an_undecided_cooler_is_answered_by_its_worse_candidate() -> Bool {
   match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
     std.optional.Absent => false
     std.optional.Present { value: p } => match gunbc.fleet.fleet_fan_tier_policy.clock_cap_for(subject: subject, cpu_ceiling: p.cpu) {
-      gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: _ } =>
+      gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, cooler: _, selected: x, bound_evidence: _ } =>
         std.measure.watt_count(w: c) == 110
           && match x { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: f, power: _ } => std.measure.hertz_count(h: f) == 1500000000  _ => false }
       _ => false

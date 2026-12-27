@@ -1586,6 +1586,13 @@ data surge_strip_identity_and_members_2026_12_27: DesignRuling = DesignRuling {
   provenance: "Operator, 2026-12-27, relayed by the coordinating session, asked what the surge strip is and what is plugged into it. VERBATIM: \"srv2 and butch are plpugged into it - its this one\", with a product listing titled \"10 Ft Surge Protector Power Strip - YISHU 3 Side Outlet Extender with 8 Widely AC Outlets and 4 USB Ports, 10 Feet Extension Cord with Flat Plug … ETL,White\" (the relay shortened the title). RULED: the strip is that product, and it feeds srv2 and butch besides srv3 and srv4, which breaker_a_members_and_rating_2026_12_27 already put on it; srv1 stays on a wall outlet. READ, NOT OPERATOR WORDS: the coordinating session read a maximum of 10 A and 1250 W and a surge rating of 600 J on the listing, and the same 10 A and 1250 W at a second retailer. The carry limit is 10 A at the ASSUMED 120 V the breakers use, 1200 W, not the 1250 W of the listing. INFERENCE: the load estimated for 2026-11-24 is above that, so overload is the likely cause of that day's two trips. WHAT THIS DOES NOT STATE: what the plate on the strip says, which hosts hung on it on 2026-12-23 and what the load was then, any member's draw, and any instruction to move a live cap or a plug.",
 }
 
+data surge_strip_lowers_no_cap_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "surge_strip_lowers_no_cap_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "surge_strip_beneath_breaker_a"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, on the surge strip that feeds srv2, srv3, srv4 and butch. VERBATIM: \"thats fine, who cares - i can get another surge protector, i wouldnt worry about it\". RULED: the strip is no worry, and it can be replaced. INTERPRETATION, NOT OPERATOR WORDS, given by the coordinating session with the relay: the strip stays one rated limit with its four hosts, and no clock and no card limit is lowered because of it. The breaker above it is not touched by this. WHAT THIS DOES NOT STATE: a higher rating of the strip, whose plate is still unread; that the strip did not open; and that a card limit may be written on these four hosts with nothing priced beside it, which gunbc.fleet.gpu_cap_priced_actuation still refuses because the strip has opened.",
+}
+
 data operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28"),
   decided: "2026-11-28",
@@ -1846,6 +1853,10 @@ data remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23: D
   provenance: "Operator, 2026-12-23, in the remote-build session. RULED, four rules kept from the 2026-12-09 approval, which was relayed then and never landed: (1) the compiler is built from compiler source only, the build slice (gunbc.seed_build_inputs seed_build_input_members); (2) the saved binary serves any later request with the same compiler source; (3) the binary is verified before use and named in each answer; (4) the binary never leaves the remote route. Also RULED: no second systemd unit per host; reuse lives in the request key and not in host units, so the move to microVMs (gunbc.design_ruling every_remote_request_is_realized_in_a_microvm_guest_2026_12_21) does not redo it; the change is written fresh on main, without porting the earlier two-unit proposal, and replaces the store-catalog proposal it was carried in. INTERPRETATION, NOT OPERATOR WORDS: the saved binary is the existing compute-work build request (std.materialization_provider ComputeWorkRequest with gunbc.compute.work_request work_default_build) keyed by the build-slice manifest and the admitted toolchain, stored under its byte part in the door's private store; one installed unit serves two connections on a miss, one that builds and emits the compiler and one that runs the operation with the compiler handed to it, and only the second on a hit.",
 }
 
+fn ruling_is_rostered(reference: std.decl_ref.DeclarationRef) -> Bool {
+  any(design_rulings(), r => std.decl_ref.declaration_ref_eq(a: r.reference, b: reference))
+}
+
 fn design_rulings() -> List<DesignRuling> {
   [
     one_bringup_workflow_with_image_location_as_policy_2026_12_26,
@@ -1998,6 +2009,7 @@ fn design_rulings() -> List<DesignRuling> {
     dan_breaker_at_remote_location_1_2026_12_27,
     surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27,
     surge_strip_identity_and_members_2026_12_27,
+    surge_strip_lowers_no_cap_2026_12_27,
     operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28,
     turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25,
     dag_invocation_is_one_conformance_pattern,
