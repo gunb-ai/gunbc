@@ -327,6 +327,14 @@ test fn a_piece_with_needs_still_requires_a_check() -> Bool {
 
 test fn the_whole_plan_is_admitted() -> Bool { gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.plan.plan) }
 
+test fn check_text_writes_every_form_the_acceptance_compares() -> Bool {
+  gunbc.roadmap.roadmap_status.ticket_check(check: gunbc.planning.piece.seed_tests(module_path: "m.seed", anchor: "one_row")) == "seed m.seed::one_row"
+    && gunbc.roadmap.roadmap_status.ticket_check(check: gunbc.planning.piece.native_tests(module_path: "m.native", anchor: "one_row")) == "native m.native::one_row"
+    && gunbc.roadmap.roadmap_status.ticket_check(check: owed(module_path: "m.owed")) == "seed owed m.owed"
+    && gunbc.roadmap.roadmap_status.ticket_check(check: owed(module_path: "v2.test.m")) == "native owed v2.test.m"
+    && gunbc.roadmap.roadmap_status.ticket_check(check: gunbc.planning.piece.approval(module_path: "m.owner", decl_name: "the_principal")) == "approval m.owner::the_principal"
+}
+
 test fn the_roots_are_the_pieces_nothing_needs() -> Bool {
   let roots = gunbc.planning.piece.plan_roots(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: []), small(id: "c", name: "C", needs: [])] })
   count(roots) == 2 && count(filter(roots, r => (r as String) == "b")) == 0
