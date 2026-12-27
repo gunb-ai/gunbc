@@ -80,20 +80,6 @@ type HostImageBuildReceipt sole_constructor {
   digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest
 }
 
-fn host_image_receipt_when_measured(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt) -> HostImageBuildReceipt? {
-  if built.build_key == extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input) {
-    std.optional.Present {
-      value: HostImageBuildReceipt {
-        architecture: host_image_arch_of_input(input: input),
-        build_key: built.build_key,
-        digest: built.output_digest,
-      },
-    }
-  } else {
-    std.optional.Absent
-  }
-}
-
 fn host_image_path_basename(path: std.types.NonEmptyStr) -> String {
   let parts = split(s: path as String, delimiter: "/")
   match get(xs: parts, index: count(parts) - 1) {
@@ -102,14 +88,31 @@ fn host_image_path_basename(path: std.types.NonEmptyStr) -> String {
   }
 }
 
+fn host_image_path_dirname(path: std.types.NonEmptyStr) -> String {
+  let parts = split(s: path as String, delimiter: "/")
+  join(std.algebra.take_prefix(xs: parts, n: count(parts) - 1), "/")
+}
+
+fn host_image_staged_basename(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> String {
+  host_image_path_basename(path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/", input: input))
+}
+
 fn host_image_digest_path_matches_publication(digest_path: std.types.NonEmptyStr, publication_path: std.types.NonEmptyStr, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Bool {
-  let staged = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/.gunbc-sentinel", input: input)
-  (digest_path as String) == (publication_path as String) || host_image_path_basename(path: digest_path) == host_image_path_basename(path: staged)
+  (digest_path as String) == (publication_path as String)
+    || (host_image_path_dirname(path: digest_path) == host_image_path_dirname(path: publication_path)
+        && host_image_path_basename(path: digest_path) == host_image_staged_basename(input: input))
 }
 
 fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr) -> HostImageBuildReceipt? {
-  if host_image_digest_path_matches_publication(digest_path: built.output_digest.path, publication_path: publication_path, input: input) {
-    host_image_receipt_when_measured(input: input, built: built)
+  let key_measured = built.build_key == extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input)
+  if key_measured && host_image_digest_path_matches_publication(digest_path: built.output_digest.path, publication_path: publication_path, input: input) {
+    std.optional.Present {
+      value: HostImageBuildReceipt {
+        architecture: host_image_arch_of_input(input: input),
+        build_key: built.build_key,
+        digest: built.output_digest,
+      },
+    }
   } else {
     std.optional.Absent
   }

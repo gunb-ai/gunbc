@@ -57,9 +57,13 @@ test fn a_refused_publication_does_not_hold() -> Bool {
 test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr }, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/x.iso" as std.types.NonEmptyStr } , receipt: std.optional.Absent }
-      gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: a) && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "output_digest=0123456789abcdef")
-        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), concat("served_link_target=", "/srv/bmc/x.iso"))
+      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr }
+      let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: p, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr } , receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) }
+      gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: a)
+        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_build_receipt")
+        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "digest=0123456789abcdef")
+        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), concat("served_link_target=", "/srv/bmc/gunbc-runner-host.iso"))
+        && !contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_receipt=absent")
     }
     _ => false
   }
