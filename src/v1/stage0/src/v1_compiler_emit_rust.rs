@@ -53469,6 +53469,91 @@ pub fn emit_host_acquisition_rs(crate_name: String) -> String {
     v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn host_filesystem() -> ".to_string(), crate_name.clone()), "::extdeps_filesystem_filesystem_io::Filesystem {\n".to_string()), "    ".to_string()), crate_name.clone()), "::extdeps_filesystem_filesystem_io::Filesystem::new(Default::default())\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn host_executor() -> tokio::runtime::Runtime {\n".to_string()), "    match tokio::runtime::Builder::new_current_thread().build() { Ok(runtime) => runtime, Err(cause) => { eprintln!(\"REFUSED: native filesystem executor: {}\", cause); std::process::exit(2); } }\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn read_census_ingest(source_roots: &[String]) -> Vec<Rc<DagSourceReadWitness>> {\n".to_string()), "    let filesystem = host_filesystem();\n".to_string()), "    let observed = host_executor().block_on(native_lane_census_ingest(Rc::new(source_roots.iter().cloned().collect()), &filesystem));\n".to_string()), "    match observed {\n".to_string()), "        Ok(outcome) => match &*outcome {\n".to_string()), "            Outcome::Accepted { value, .. } => value.iter().cloned().collect(),\n".to_string()), "            Outcome::Rejected { diagnostics } => {\n".to_string()), "                eprintln!(\"CENSUS-ACQUISITION-REFUSED: {:#?}\", diagnostics); std::process::exit(1);\n".to_string()), "            }\n".to_string()), "        },\n".to_string()), "        Err(cause) => { eprintln!(\"REFUSED: native filesystem transport: {}\", cause); std::process::exit(2); }\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "// THE SCOPED CENSUS ASKS FOR THE UNION OF ITS SUBJECTS' CLOSURES, acquired once around its blocks (native_lane_census_scoped_ingest).\n".to_string()), "fn read_census_scoped_ingest(subject: &str, subjects_rest: &[String], source_roots: &[String]) -> Rc<NativeCensusScoped> {\n".to_string()), "    let filesystem = host_filesystem();\n".to_string()), "    let observed = host_executor().block_on(native_lane_census_scoped_ingest(subject.to_string(), Rc::new(subjects_rest.iter().cloned().collect()), Rc::new(source_roots.iter().cloned().collect()), &filesystem));\n".to_string()), "    match observed {\n".to_string()), "        Ok(outcome) => match &*outcome {\n".to_string()), "            Outcome::Accepted { value, .. } => value.clone(),\n".to_string()), "            Outcome::Rejected { diagnostics } => {\n".to_string()), "                eprintln!(\"CENSUS-SCOPED-ACQUISITION-REFUSED: {:#?}\", diagnostics); std::process::exit(1);\n".to_string()), "            }\n".to_string()), "        },\n".to_string()), "        Err(cause) => { eprintln!(\"REFUSED: native filesystem transport: {}\", cause); std::process::exit(2); }\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn acquire_native_lane(source_roots: &[String], pattern: Rc<TargetPattern>) -> Rc<NativeLaneAcquisition> {\n".to_string()), "    let filesystem = host_filesystem();\n".to_string()), "    let observed = host_executor().block_on(native_lane_acquire(Rc::new(source_roots.iter().cloned().collect()), pattern, &filesystem));\n".to_string()), "    match observed {\n".to_string()), "        Ok(outcome) => match &*outcome {\n".to_string()), "            Outcome::Accepted { value, .. } => value.clone(),\n".to_string()), "            Outcome::Rejected { diagnostics } => {\n".to_string()), "                eprintln!(\"ACQUISITION-REFUSED: {:#?}\", diagnostics); std::process::exit(1);\n".to_string()), "            }\n".to_string()), "        },\n".to_string()), "        Err(cause) => { eprintln!(\"REFUSED: native filesystem transport: {}\", cause); std::process::exit(2); }\n".to_string()), "    }\n".to_string()), "}\n".to_string())
 }
 
+pub fn emit_native_process_main_rs(
+    bindings: Rc<Vec<Rc<NativeEffectBindingText>>>,
+    preamble: String,
+    setup: String,
+    entry_fn: String,
+    inputs: Rc<Vec<String>>,
+    result_name: String,
+    transport_refusal: String,
+    terminal: String,
+) -> Rc<TextFile> {
+    {
+        let effectful = ((bindings.clone().len() as i64) > 0);
+        let binding_lines = Rc::new({
+            let mut __result = Vec::new();
+            for b in bindings.iter().cloned() {
+                __result.push(b.binding_line.clone());
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let effect_args = Rc::new({
+            let mut __result = Vec::new();
+            for b in bindings.iter().cloned() {
+                __result.push(b.argument.clone());
+            }
+            __result
+        });
+        let args = v1_rt::concat(inputs.clone(), effect_args.clone()).join(&", ".to_string());
+        let call = v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(entry_fn.clone(), "(".to_string()),
+                args.clone(),
+            ),
+            ")".to_string(),
+        );
+        let answer = if effectful.clone() {
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        "match ".to_string(),
+                                                        call.clone(),
+                                                    ),
+                                                    ".await {\n".to_string(),
+                                                ),
+                                                "        Ok(".to_string(),
+                                            ),
+                                            result_name.clone(),
+                                        ),
+                                        ") => ".to_string(),
+                                    ),
+                                    result_name.clone(),
+                                ),
+                                ",\n".to_string(),
+                            ),
+                            "        Err(cause) => { eprintln!(\"".to_string(),
+                        ),
+                        transport_refusal.clone(),
+                    ),
+                    ": native effect transport: {}\", cause); std::process::exit(2); }\n"
+                        .to_string(),
+                ),
+                "    }".to_string(),
+            )
+        } else {
+            call.clone()
+        };
+        Rc::new(crate::v1_std_core::TextFile {
+    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
+    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]\n\n".to_string()), preamble.clone()), if effectful.clone() {
+            "#[tokio::main(flavor = \"current_thread\")]\nasync ".to_string()
+        } else {
+            "".to_string()
+        }), "fn main() {\n".to_string()), setup.clone()), binding_lines.clone()), "    let ".to_string()), result_name.clone()), " = ".to_string()), answer.clone()), ";\n".to_string()), terminal.clone()), "}\n".to_string()),
+})
+    }
+}
+
 pub fn emit_native_claim_driver_main_rs(
     crate_name: String,
     pipeline_module: String,
@@ -53476,15 +53561,47 @@ pub fn emit_native_claim_driver_main_rs(
 ) -> Rc<TextFile> {
     {
         let pipeline_mod = crate::gunbc_rust_emitted_edge::module_to_filename(pipeline_module);
-        if ((bindings.clone().len() as i64) == 0) {
-            emit_native_claim_driver_pure_main_rs(crate_name.clone(), pipeline_mod.clone())
-        } else {
-            emit_native_claim_driver_effect_main_rs(
-                crate_name.clone(),
-                pipeline_mod.clone(),
-                bindings.clone(),
-            )
-        }
+        emit_native_process_main_rs(
+            bindings.clone(),
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    "use ".to_string(),
+                                                    crate_name.clone(),
+                                                ),
+                                                "::std_compiler_entry::NativeClaimTerminal;\n"
+                                                    .to_string(),
+                                            ),
+                                            "use ".to_string(),
+                                        ),
+                                        crate_name.clone(),
+                                    ),
+                                    "::".to_string(),
+                                ),
+                                pipeline_mod.clone(),
+                            ),
+                            "::".to_string(),
+                        ),
+                        native_claim_entry_function(),
+                    ),
+                    ";\n\n".to_string(),
+                ),
+                native_claim_allocator_lines(bindings.clone(), crate_name.clone()),
+            ),
+            native_claim_allocator_registration_lines(bindings.clone(), crate_name.clone()),
+            native_claim_entry_function(),
+            Rc::new(vec![]),
+            "report".to_string(),
+            "NO OBSERVATION".to_string(),
+            native_claim_terminal_exit_lines(),
+        )
     }
 }
 
@@ -53563,45 +53680,6 @@ pub fn native_claim_allocator_registration_lines(
     } else {
         "".to_string()
     }
-}
-
-pub fn emit_native_claim_driver_effect_main_rs(
-    crate_name: String,
-    pipeline_mod: String,
-    bindings: Rc<Vec<Rc<NativeEffectBindingText>>>,
-) -> Rc<TextFile> {
-    {
-        let binding_lines = Rc::new({
-            let mut __result = Vec::new();
-            for b in bindings.iter().cloned() {
-                __result.push(b.binding_line.clone());
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let effect_args = Rc::new({
-            let mut __result = Vec::new();
-            for b in bindings.iter().cloned() {
-                __result.push(b.argument.clone());
-            }
-            __result
-        })
-        .join(&", ".to_string());
-        Rc::new(crate::v1_std_core::TextFile {
-    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
-    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.".to_string(), "\n".to_string()), "\n".to_string()), "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]".to_string()), "\n".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_compiler_entry::NativeClaimTerminal;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::native_claim_report;".to_string()), "\n".to_string()), "\n".to_string()), native_claim_allocator_lines(bindings.clone(), crate_name.clone())), "#[tokio::main(flavor = \"current_thread\")]".to_string()), "\n".to_string()), "async fn main() {".to_string()), "\n".to_string()), native_claim_allocator_registration_lines(bindings.clone(), crate_name.clone())), binding_lines.clone()), "    let report = match native_claim_report(".to_string()), effect_args.clone()), ").await {".to_string()), "\n".to_string()), "        Ok(report) => report,".to_string()), "\n".to_string()), "        Err(cause) => { eprintln!(\"NO OBSERVATION: native effect transport: {}\", cause); std::process::exit(2); }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), native_claim_terminal_exit_lines()), "}".to_string()), "\n".to_string()),
-})
-    }
-}
-
-pub fn emit_native_claim_driver_pure_main_rs(
-    crate_name: String,
-    pipeline_mod: String,
-) -> Rc<TextFile> {
-    Rc::new(crate::v1_std_core::TextFile {
-    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
-    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.".to_string(), "\n".to_string()), "\n".to_string()), "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]".to_string()), "\n".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_compiler_entry::NativeClaimTerminal;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::native_claim_report;".to_string()), "\n".to_string()), "\n".to_string()), "fn main() {".to_string()), "\n".to_string()), "    let report = native_claim_report();".to_string()), "\n".to_string()), native_claim_terminal_exit_lines()), "}".to_string()), "\n".to_string()),
-})
 }
 
 pub fn native_ingress_rust_path(crate_name: String, r: Rc<NativeIngressRef>) -> String {
@@ -53952,26 +54030,7 @@ pub fn emit_native_cli_driver_main_rs(
 ) -> Rc<TextFile> {
     {
         let pipeline_mod = crate::gunbc_rust_emitted_edge::module_to_filename(pipeline_module);
-        let binding_lines = Rc::new({
-            let mut __result = Vec::new();
-            for b in bindings.iter().cloned() {
-                __result.push(b.binding_line.clone());
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let effect_args = Rc::new({
-            let mut __result = Vec::new();
-            for b in bindings.iter().cloned() {
-                __result.push(v1_rt::concat(", ".to_string(), b.argument.clone()));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        Rc::new(crate::v1_std_core::TextFile {
-    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
-    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.".to_string(), "\n".to_string()), "\n".to_string()), "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]".to_string()), "\n".to_string()), "\n".to_string()), "use std::rc::Rc;".to_string()), "\n".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_process::ProcessExit;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::{".to_string()), "\n".to_string()), "    v2_cli_exit, v2_cli_outcome_text, v2_cli_main,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "\n".to_string()), "#[tokio::main(flavor = \"current_thread\")]".to_string()), "\n".to_string()), "async fn main() {".to_string()), "\n".to_string()), "    let argv: Vec<String> = std::env::args().skip(1).collect();".to_string()), "\n".to_string()), binding_lines.clone()), "    let outcome = match v2_cli_main(Rc::new(argv.into())".to_string()), effect_args.clone()), ").await {".to_string()), "\n".to_string()), "        Ok(outcome) => outcome,".to_string()), "\n".to_string()), "        Err(cause) => { eprintln!(\"REFUSED: native effect transport: {}\", cause); std::process::exit(2); }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let text = v2_cli_outcome_text(outcome.clone());".to_string()), "\n".to_string()), "    use std::io::Write;".to_string()), "\n".to_string()), "    let mut out = std::io::stdout();".to_string()), "\n".to_string()), "    if let Err(cause) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: native CLI stdout: {}\", cause);".to_string()), "\n".to_string()), "        std::process::exit(1);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    match &*v2_cli_exit(outcome) {".to_string()), "\n".to_string()), "        ProcessExit::ExitSuccess => {".to_string()), "\n".to_string()), "            std::process::exit(0);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        ProcessExit::ExitFailure { code, reason } => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: {reason}\");".to_string()), "\n".to_string()), "            std::process::exit(if *code as u8 == 0 { 1 } else { *code as i32 });".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()),
-})
+        emit_native_process_main_rs(bindings, v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("use std::rc::Rc;\n\n".to_string(), "use ".to_string()), crate_name.clone()), "::std_process::ProcessExit;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::{\n".to_string()), "    v2_cli_exit, v2_cli_outcome_text, ".to_string()), native_cli_entry_function()), ",\n".to_string()), "};\n\n".to_string()), "    let argv: Vec<String> = std::env::args().skip(1).collect();\n".to_string(), native_cli_entry_function(), Rc::new(vec!["Rc::new(argv.into())".to_string()]), "outcome".to_string(), "REFUSED".to_string(), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    let text = v2_cli_outcome_text(outcome.clone());".to_string(), "\n".to_string()), "    use std::io::Write;".to_string()), "\n".to_string()), "    let mut out = std::io::stdout();".to_string()), "\n".to_string()), "    if let Err(cause) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: native CLI stdout: {}\", cause);".to_string()), "\n".to_string()), "        std::process::exit(1);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    match &*v2_cli_exit(outcome) {".to_string()), "\n".to_string()), "        ProcessExit::ExitSuccess => {".to_string()), "\n".to_string()), "            std::process::exit(0);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        ProcessExit::ExitFailure { code, reason } => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: {reason}\");".to_string()), "\n".to_string()), "            std::process::exit(if *code as u8 == 0 { 1 } else { *code as i32 });".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()))
     }
 }
 
