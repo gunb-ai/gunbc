@@ -53,14 +53,14 @@ fn restricted_compile_running_systemd() -> String? {
   }
 }
 
-fn restricted_compile_read_host_fact(path: String) -> String? {
+fn restricted_compile_read_optional(path: String) -> String? {
   let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if r.success { std.optional.Present { value: r.content } } else { none }
 }
 
 fn restricted_compile_host_standing_findings() -> std.types.List<RestrictedCompileFinding> {
   [
-    restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_host_fact(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
-    restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_host_fact(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_host_fact(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
+    restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
+    restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
   ]
 }

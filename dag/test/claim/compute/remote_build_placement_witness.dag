@@ -338,7 +338,7 @@ fn w_setup_refused(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementO
 }
 
 test fn a_door_host_whose_setup_check_fails_gets_no_placement_and_its_failing_finding_is_named() -> Bool {
-  let failing = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+  let failing = gunbc.fleet.fleet_host_identity.operator_host_ab7230
   let healthy = gunbc.fleet.fleet_host_identity.operator_host_74c35a
   let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [
     w_door_with(host: failing, held: 0, findings: [w_kept_systemd, w_moved_kernel]),
@@ -348,28 +348,30 @@ test fn a_door_host_whose_setup_check_fails_gets_no_placement_and_its_failing_fi
     && w_setup_refused(p: placed, host: failing)
 }
 
+fn w_attempt_names_setup_failure(a: gunbc.compute.remote_build.RemoteBuildAttempt) -> Bool {
+  let line = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_attempt_json(a: a))
+  std.algebra.string_contains(s: line, pattern: "\"setup-check-fails\"") && std.algebra.string_contains(s: line, pattern: "\"failing_findings\"") && std.algebra.string_contains(s: line, pattern: "kernel release")
+}
+
 test fn a_failing_door_alone_ends_with_no_host_and_the_receipt_names_its_finding() -> Bool {
-  let failing = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+  let failing = gunbc.fleet.fleet_host_identity.operator_host_ab7230
   let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_door_with(host: failing, held: 0, findings: [w_moved_kernel])])
   count(placed.order) == 0
     && w_setup_refused(p: placed, host: failing)
     && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: placed, sends: []) {
       gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts } =>
-        attempts |> any(a => a.host == failing && {
-          let line = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_attempt_json(a: a))
-          std.algebra.string_contains(s: line, pattern: "\"setup-check-fails\"") && std.algebra.string_contains(s: line, pattern: "\"failing_findings\"") && std.algebra.string_contains(s: line, pattern: "kernel release")
-        })
+        attempts |> any(a => a.host == failing && w_attempt_names_setup_failure(a: a))
       _ => false
     }
 }
 
 test fn a_door_host_whose_setup_check_holds_is_still_placed() -> Bool {
-  let healthy = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+  let healthy = gunbc.fleet.fleet_host_identity.operator_host_ab7230
   let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_door_with(host: healthy, held: 0, findings: [w_kept_systemd, gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.KernelReleaseApproved)])])
   w_order_hosts(p: placed) == [healthy as String]
     && match gunbc.compute.remote_build_placement.remote_build_surveyed_setup(surveyed: [w_door_with(host: healthy, held: 0, findings: [w_kept_systemd])], host: healthy) {
-      std.optional.Present { value: gunbc.compute.remote_build_wire.SetupStandingHolds } => true
-      _ => false
+      std.optional.Present { value: setup } => gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: setup) == "holds"
+      std.optional.Absent => false
     }
 }
 
