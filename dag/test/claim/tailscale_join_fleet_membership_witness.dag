@@ -1,8 +1,5 @@
 module test.claim.tailscale_join_fleet_membership_witness
 
-
-
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fleet_member_fixture_path: std.types.FilePath = "dag/test/fixture/tailscale_status_fleet_member.json"
@@ -361,7 +358,7 @@ test fn w_noop_has_exactly_one_join_state_that_qualifies() -> Bool {
 }
 
 test fn w_the_refusal_outcome_never_settles_and_says_what_to_do() -> Bool {
-  match plan_for(document: fixture_text(path: hand_joined_fixture_path), key_usable: true) {
+  match test.claim.tailscale_join_fleet_membership_witness.plan_for(document: test.claim.tailscale_join_fleet_membership_witness.fixture_text(path: test.claim.tailscale_join_fleet_membership_witness.foreign_tag_fixture_path), key_usable: true) {
     gunbc.tailscale_join_converge.JoinPlanNotFleetMember { host: host, tailnet_name: tailnet_name, required_tag: required, observed_tags: observed } => {
       let outcome = gunbc.tailscale_join_converge.JoinRefusedNotFleetMember {
         host: host,
@@ -371,14 +368,8 @@ test fn w_the_refusal_outcome_never_settles_and_says_what_to_do() -> Bool {
       }
       let line = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: outcome)
       !gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: outcome)
-        && std.algebra.string_contains(s: line, pattern: "outcome=refused_not_fleet_member")
-        && std.algebra.string_contains(s: line, pattern: "fleet_tag=tag:ci")
-        && std.algebra.string_contains(s: line, pattern: "presents_tags=none")
-        && std.algebra.string_contains(s: line, pattern: "key=never_used")
-        && std.algebra.string_contains(s: line, pattern: "force-reauth")
-        && std.algebra.string_contains(s: line, pattern: "never re-authenticates")
-        && !std.algebra.string_contains(s: line, pattern: "outcome=noop")
-        && !std.algebra.string_contains(s: line, pattern: "outcome=converged")
+        && line
+          == "tailscale_join host=host-dc8318 outcome=refused_not_fleet_member tailnet_name=srv1.tailecbe08.ts.net fleet_tag=tag:ci key=never_used REFUSED: the node is Running on the tailnet but under an identity this fleet's policy does not key on -- hand-joined, or owned by a user account -- so it sits outside every grant written against tag:ci. Recovery, and it is an OPERATOR-approved act, not this converge's: re-authenticate the host under the fleet's tag:ci key (`tailscale up --auth-key=file:<placed key> --force-reauth`; a tagged key makes the node assume the key's tag -- tailscale.com/kb/1085/auth-keys). This converge never re-authenticates a host it did not join.\n"
     }
     gunbc.tailscale_join_converge.JoinPlanNoop { host: _, tailnet_name: _, reason: _ } => false
     gunbc.tailscale_join_converge.JoinPlanPlaceAndJoin { host: _, tailnet_name: _, hostname: _, package_action: _ } => false
@@ -386,10 +377,135 @@ test fn w_the_refusal_outcome_never_settles_and_says_what_to_do() -> Bool {
   }
 }
 
-test fn w_the_observed_tags_word_distinguishes_none_from_a_list() -> Bool {
-  gunbc.tailscale_join_converge.tailscale_join_observed_tags_word(tags: []) == "none"
-    && gunbc.tailscale_join_converge.tailscale_join_observed_tags_word(tags: ["tag:ci"]) == "tag:ci"
-    && gunbc.tailscale_join_converge.tailscale_join_observed_tags_word(tags: ["tag:ci", "tag:dashboard"]) == "tag:ci,tag:dashboard"
+
+test fn w_the_pong_texts_name_only_the_expected_peer() -> Bool {
+  gunbc.tailscale_join_converge.tailscale_join_pong_absent_cause(
+    expected: "srv1" as std.types.NonEmptyStr,
+    exit_code: 1,
+  )
+    == "the router got no pong from srv1, ping exit=1"
+    && gunbc.tailscale_join_converge.tailscale_join_wrong_peer_cause(expected: "srv1" as std.types.NonEmptyStr)
+      == "the pong named another peer than srv1"
+}
+
+test fn w_the_receipt_write_failure_holds_only_the_body() -> Bool {
+  gunbc.tailscale_join_converge.tailscale_join_receipt_write_failure_body(body: "MARK-BODY")
+    == "tailscale_join_converge: receipt write failed\nMARK-BODY"
+}
+
+test fn w_the_version_line_holds_only_our_request() -> Bool {
+  gunbc.tailscale_join_converge.tailscale_join_version_mismatch_line(
+    stamp: "STAMP",
+    host: "host-dc8318",
+    rq: "requested-version-MARK",
+  )
+    == "STAMP tailscale_join host=host-dc8318 fetch-refused: requested requested-version-MARK but Secret Manager answered about a different version\n"
+}
+
+test fn w_the_codename_refusal_names_only_the_pinned_suite() -> Bool {
+  gunbc.tailscale_join_converge.tailscale_join_codename_mismatch_refusal()
+    == "tailscale install refused: the host's Ubuntu codename is not the pinned tailscale repository suite noble; the tailscale channel is published only for the pinned suite"
+}
+
+test fn w_the_pong_line_without_a_name_says_only_that() -> Bool {
+  match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: "pong from ") {
+    extdeps.tailscale.join.PingUnreadable { cause: cause } => cause == "the pong line carries no node name"
+    _ => false
+  }
+}
+
+
+test fn w_an_elevated_leg_refusal_carries_only_its_label_and_exit() -> Bool {
+  match gunbc.tailscale_join_converge.tailscale_join_elevated_refusal(
+    leg: gunbc.fleet.host_credential_custody_converge.ElevatedLegRan {
+      exit_code: 3,
+      stdout: "MARK-STDOUT must not be written",
+      stderr: "MARK-STDERR must not be written",
+    },
+    label: "tailscale up",
+  ) {
+    std.optional.Present { value: v } => v == "tailscale up exit=3"
+    std.optional.Absent => false
+  }
+    && match gunbc.tailscale_join_converge.tailscale_join_elevated_refusal(
+      leg: gunbc.fleet.host_credential_custody_converge.ElevatedLegRan {
+        exit_code: 0,
+        stdout: "MARK-STDOUT must not be read",
+        stderr: "MARK-STDERR must not be read",
+      },
+      label: "tailscale up",
+    ) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+    && match gunbc.tailscale_join_converge.tailscale_join_elevated_refusal(
+      leg: gunbc.fleet.host_credential_custody_converge.ElevatedLegRefused {
+        reason: "argv refused as non-portable under the far-side shell re-parse allowlist",
+      },
+      label: "tailscale up",
+    ) {
+      std.optional.Present { value: v } =>
+        v == "tailscale up not run: argv refused as non-portable under the far-side shell re-parse allowlist"
+      std.optional.Absent => false
+    }
+}
+
+test fn w_the_getent_reply_is_never_written_into_a_refusal() -> Bool {
+  match gunbc.tailscale_join_converge.tailscale_join_name_resolved_verdict(
+    name: "srv4.tailnet.test.ts" as std.types.NonEmptyStr,
+    exit_code: 0,
+    stdout: "100.64.0.9 MARK-REPLY-SECRET srv9.tailnet.test.ts",
+    stderr: "MARK-STDERR-SECRET",
+  ) {
+    gunbc.tailscale_join_converge.NameUnreadable { cause: cause } => cause == "getent answered without the queried name"
+    gunbc.tailscale_join_converge.NameResolved { reply: _ } => false
+    gunbc.tailscale_join_converge.NameNotFound { name: _ } => false
+  }
+    && match gunbc.tailscale_join_converge.tailscale_join_name_resolved_verdict(
+      name: "srv4.tailnet.test.ts" as std.types.NonEmptyStr,
+      exit_code: 7,
+      stdout: "MARK-STDOUT-SECRET",
+      stderr: "MARK-STDERR-SECRET",
+    ) {
+      gunbc.tailscale_join_converge.NameUnreadable { cause: cause } => cause == "getent leg exit=7"
+      gunbc.tailscale_join_converge.NameResolved { reply: _ } => false
+      gunbc.tailscale_join_converge.NameNotFound { name: _ } => false
+    }
+    && match gunbc.tailscale_join_converge.tailscale_join_name_resolved_verdict(
+      name: "srv4.tailnet.test.ts" as std.types.NonEmptyStr,
+      exit_code: 0,
+      stdout: "   ",
+      stderr: "",
+    ) {
+      gunbc.tailscale_join_converge.NameUnreadable { cause: cause } => cause == "getent answered with an empty reply"
+      gunbc.tailscale_join_converge.NameResolved { reply: _ } => false
+      gunbc.tailscale_join_converge.NameNotFound { name: _ } => false
+    }
+}
+
+test fn w_the_ping_leg_never_writes_the_answer_into_its_refusal() -> Bool {
+  match extdeps.tailscale.join.tailscale_ping_verdict(
+    exit_code: 0,
+    stdout: "MARK-NO-PONG junk naming srvX (100.64.0.1)",
+  ) {
+    extdeps.tailscale.join.PingUnreadable { cause: cause } => cause == "ping exited 0 without a pong line"
+    extdeps.tailscale.join.PingAnswered { node_name: _, line: _ } => false
+    extdeps.tailscale.join.PingNoAnswer { exit_code: _ } => false
+  }
+}
+
+test fn w_an_undecidable_dpkg_read_says_only_that_it_could_not_answer() -> Bool {
+  match gunbc.tailscale_join_converge.tailscale_join_observation_of(
+    package: extdeps.package_managers.dpkg.DpkgQueryUndecidable {
+      reason: "the Status line does not decode: MARK-DPKG-REPLY-SECRET",
+    },
+    status: gunbc.tailscale_join_converge.StatusBinaryAbsent,
+  ) {
+    gunbc.tailscale_join_converge.JoinObsRefused { cause: cause } =>
+      cause == "dpkg could not answer whether tailscale is installed"
+    gunbc.tailscale_join_converge.JoinObsInstalled { join_state: _ } => false
+    gunbc.tailscale_join_converge.JoinObsInstall { status_string: _ } => false
+  }
 }
 
 test fn w_the_join_and_key_refusal_arms_are_unchanged() -> Bool {
@@ -482,7 +598,7 @@ test fn w_the_srv4_pong_from_the_dispatch_settles_a_correct_join() -> Bool {
   let srv4_pong = "pong from srv4 (100.120.40.7) via <derp-7> in 18ms"
   match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     Present { value: expected_fqdn } =>
-      match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: srv4_pong, stderr: "") {
+      match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: srv4_pong) {
         extdeps.tailscale.join.PingAnswered { node_name: node_name, line: _ } =>
           node_name == "srv4"
             && gunbc.tailscale_join_converge.tailscale_ping_pong_is_expected(expected: expected_fqdn, node_name: node_name)
@@ -496,7 +612,7 @@ test fn w_a_pong_from_a_different_node_still_refuses_the_read_back() -> Bool {
   let wrong_pong = "pong from srv3 (100.120.40.3) via <derp-7> in 21ms"
   match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     Present { value: expected_fqdn } =>
-      match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: wrong_pong, stderr: "") {
+      match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: wrong_pong) {
         extdeps.tailscale.join.PingAnswered { node_name: node_name, line: _ } =>
           node_name == "srv3"
             && !gunbc.tailscale_join_converge.tailscale_ping_pong_is_expected(expected: expected_fqdn, node_name: node_name)

@@ -173,15 +173,39 @@ fn wire_candidate_keys(owner: String, item: v1.std.core.Node, source_indices: Ma
   }
 }
 
+fn rest_declaration_reads(service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<SourceDemand> {
+  if service.module_item_kind != v1.std.core.ModuleItemService { [] } else {
+    let transports = service.children |> flat_map(op =>
+      match v1.compiler.infer_service.service_operation_rest_transport(op: op, service: service, source_indices: source_indices) {
+        Present { value: t } => [t]
+        Absent => []
+      })
+    if count(transports) == 0 { [] } else {
+      let method = if any(transports, t => v1.std.core.transport_method(t: t, source_indices: source_indices) != none) {
+        [v1.compiler.infer_service.rest_http_method_declaration]
+      } else { [] }
+      let format = if any(transports, t => v1.std.core.transport_response_format(t: t, source_indices: source_indices) != none) {
+        [v1.compiler.infer_service.rest_wire_format_declaration]
+      } else { [] }
+      let tls = if any(transports, t => v1.std.core.transport_tls(t: t, source_indices: source_indices) != none) {
+        [v1.compiler.infer_service.rest_tls_posture_declaration]
+      } else { [] }
+      let auth = if v1.std.core.service_config_auth(n: service, source_indices: source_indices) != none {
+        [v1.compiler.infer_service.rest_auth_scheme_declaration]
+      } else { [] }
+      concat([v1.compiler.infer.rest_result_carrier_declaration], concat(concat(method, format), concat(tls, auth)))
+        |> map(d => declared_demand(declaration: d))
+    }
+  }
+}
+
 fn declaration_reads(owner: String, items: List<v1.std.core.Node>, callees: List<String>, cast_targets: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DeclarationReads {
   let results = callees |> flat_map(name => match v1.compiler.infer_method.builtin_signature(name: name) {
     Present { value: signature } => builtin_result_reads(result: signature.returns)
     Absent => []
   })
   let kernels = kernel_reads(items: items, cast_targets: cast_targets, source_indices: source_indices)
-  let rest = if items |> any(item => v1.compiler.infer.service_is_rest_declared(item: item, source_indices: source_indices)) {
-    [declared_demand(declaration: v1.compiler.infer.rest_result_carrier_declaration)]
-  } else { [] }
+  let rest = items |> flat_map(item => rest_declaration_reads(service: item, source_indices: source_indices))
   let coproducts = items |> filter(item => item.connective == v1.std.core.Disj)
   let sidecar = if coproducts |> count == 0 { [] } else { [module_demand(owner: concat(owner, "_contracts"))] }
   let wire = if coproducts |> count == 0 { [] } else {
