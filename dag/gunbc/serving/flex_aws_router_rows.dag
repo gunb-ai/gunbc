@@ -13,6 +13,7 @@ type FlexAwsEnrollable {
 
 type FlexAwsRowFacts {
   model: std.types.NonEmptyStr
+  variant: gunbc.serving.served_layers.ServedVariant
   max_model_len: Int
   port: Int
   sni: std.types.NonEmptyStr
@@ -31,6 +32,8 @@ fn flex_aws_row_json(card: FlexAwsEnrollable, facts: FlexAwsRowFacts) -> extdeps
     extdeps.languages.json.emit.json_kv(key: "port", value: extdeps.languages.json.emit.json_int(n: facts.port)),
     extdeps.languages.json.emit.json_kv(key: "sni", value: extdeps.languages.json.emit.json_string(s: facts.sni as String)),
     extdeps.languages.json.emit.json_kv(key: "model", value: extdeps.languages.json.emit.json_string(s: facts.model as String)),
+    extdeps.languages.json.emit.json_kv(key: "quantization", value: extdeps.languages.json.emit.json_string(s: gunbc.serving.served_layers.served_weights_wire(weights: facts.variant.weights))),
+    extdeps.languages.json.emit.json_kv(key: "layers", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.serving.served_layers.served_layer_names(variant: std.optional.Present { value: facts.variant }), n => extdeps.languages.json.emit.json_string(s: n)))),
     extdeps.languages.json.emit.json_kv(key: "cap", value: extdeps.languages.json.emit.json_int(n: facts.cap)),
     extdeps.languages.json.emit.json_kv(key: "max_model_len", value: extdeps.languages.json.emit.json_int(n: facts.max_model_len)),
     extdeps.languages.json.emit.json_kv(key: "overflow", value: extdeps.languages.json.emit.json_bool(b: true)),

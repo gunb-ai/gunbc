@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data first_party: String = "[\{\"name\": \"srv1-vllm\", \"scheme\": \"https\", \"host\": \"127.0.0.1\", \"port\": 18000, \"sni\": \"pool-card\", \"model\": \"Qwen3.8-Flash-Next\", \"cap\": 4, \"overflow\": false, \"key\": \"k1\", \"retain\": 8, \"tier\": 0}, \{\"name\": \"ken\", \"scheme\": \"http\", \"host\": \"100.96.80.109\", \"port\": 18081, \"model\": \"qwen3.8-flash-next-iq3_s\", \"cap\": 2, \"overflow\": false, \"key\": \"k2\", \"retain\": 4, \"tier\": 1}]"
 
-data facts: gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts = gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts { model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, max_model_len: 229376, port: 18000, sni: "pool-card" as std.types.NonEmptyStr, cap: 4, retain: 8, tier: 0 }
+data facts: gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts = gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts { model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, variant: gunbc.serving.served_layers.ServedVariant { family: gunbc.serving.served_layers.FlashNextFamily, weights: gunbc.serving.served_layers.WeightsNvfp4, kv_cache: std.optional.Absent }, max_model_len: 229376, port: 18000, sni: "pool-card" as std.types.NonEmptyStr, cap: 4, retain: 8, tier: 0 }
 
 fn card(id: String, ip: String, body: String) -> gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable {
   gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable { instance_id: id as std.types.NonEmptyStr, public_ip: ip as std.types.NonEmptyStr, cert_pem: join(["-----BEGIN CERTIFICATE-----\n", body, "\n-----END CERTIFICATE-----\n"], ""), pool_key: "pk" }

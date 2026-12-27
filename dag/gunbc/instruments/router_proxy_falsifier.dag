@@ -339,8 +339,14 @@ fn dev_upstreams_json_rented(f1: String, r1: String, h1: String, o1: String, u1:
     + "\{\"name\":\"s1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19105,\"key\":\"ks1\",\"model\":\"m-s\",\"cap\":1},"
     + "\{\"name\":\"s2\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19107,\"key\":\"ks2\",\"model\":\"m-s\",\"cap\":1},"
     + "\{\"name\":\"g1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19108,\"key\":\"kg\",\"model\":\"m-g\",\"cap\":1,\"in_service\":false},"
-    + "\{\"name\":\"q1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19107,\"key\":\"kq\",\"model\":\"Qwen3.8-Flash-Next\",\"cap\":4}]"
+    + "\{\"name\":\"q1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19107,\"key\":\"kq\",\"model\":\"Qwen3.8-Flash-Next\",\"quantization\":\"nvfp4\",\"cap\":4}]"
 }
+
+fn dev_upstreams_json_layers() -> String {
+  "[\{\"name\":\"slow\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kslow\",\"model\":\"m-iq\",\"cap\":4,\"tokens_per_kilojoule\":60,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"blank\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kblank\",\"model\":\"m-iq\",\"cap\":9,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"mid\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kmid\",\"model\":\"m-iq\",\"cap\":1,\"tokens_per_kilojoule\":90,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"fast\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kfast\",\"model\":\"m-nv\",\"cap\":1,\"max_model_len\":4335,\"tokens_per_kilojoule\":500,\"quantization\":\"nvfp4\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/nvfp4\",\"flash-next/nvfp4/fp8\"]},\{\"name\":\"other\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kother\",\"model\":\"m-q4\",\"cap\":4,\"tokens_per_kilojoule\":450,\"quantization\":\"q4_lite\",\"layers\":[\"reasoning\",\"qwen4-35b-a3b\",\"qwen4-35b-a3b/q4_lite\"]},\{\"name\":\"bare\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kbare\",\"model\":\"m-bare\",\"cap\":4,\"layers\":[]}]"
+}
+
+fn placed_on(answer: String, key: String) -> Bool { contains(s: answer, p: concat(concat("auth=Bearer ", key), "\n")) || contains(s: answer, p: concat(concat("auth=Bearer ", key), " ")) }
 
 fn dev_request(key: String, session: String, body: String, path: String) -> String {
   curl(arguments: ["-k", "-sS", "--max-time", "10", "-H", concat("Authorization: Bearer ", key), "-H", concat("x-session-id: ", session), "-d", body, "-w", "\n%\{http_code\}", concat("https://127.0.0.1:18445", path)])
@@ -368,7 +374,7 @@ fn dev_row(name: String, retiring: std.types.List<String>) -> gunbc.serving.rout
 }
 
 fn dev_row_retaining(name: String, retiring: std.types.List<String>, retention: gunbc.serving.router_dev_policy.RouterDevRetention) -> gunbc.serving.router_dev_policy.RouterDevUpstream {
-  gunbc.serving.router_dev_policy.RouterDevUpstream { name: name, scheme: gunbc.serving.router_dev_policy.UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: std.optional.Absent, model: "m", capacity: gunbc.serving.router_dev_policy.OwnedCap { turns: 1 }, max_model_len: 0, path_prefix: "", retiring_names: retiring, in_service: true, retention: retention, effort_effects: gunbc.serving.router_dev_policy.no_effort_rules(), capacity_rests_on: [] }
+  gunbc.serving.router_dev_policy.RouterDevUpstream { name: name, scheme: gunbc.serving.router_dev_policy.UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: std.optional.Absent, model: "m", variant: std.optional.Absent, preference: gunbc.serving.router_placement_preference.PreferenceUndecided, capacity: gunbc.serving.router_dev_policy.OwnedCap { turns: 1 }, max_model_len: 0, path_prefix: "", retiring_names: retiring, in_service: true, retention: retention, effort_effects: gunbc.serving.router_dev_policy.no_effort_rules(), capacity_rests_on: [] }
 }
 
 fn shipped_rows_hold(p: fn(std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool) -> Bool {
@@ -1040,6 +1046,19 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
   let alias_retry = dev_request(key: "ck-falsifier", session: "bound-1", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
   let alias_retry_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
   let flexible_retry = dev_request(key: "ck-falsifier", session: "warm-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
+  let w22 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-acceptance.json", content: dev_upstreams_json_layers())
+  let acceptance_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-acceptance.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let acceptance_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
+  let acceptance_models = await_models(mark: "4335", n: 20)
+  let lay_bucket = dev_request(key: "ck-falsifier", session: "lay-1", body: model_body(model: "reasoning"), path: "/v1/chat/completions")
+  let lay_family = dev_request(key: "ck-falsifier", session: "lay-2", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
+  let lay_weights = dev_request(key: "ck-falsifier", session: "lay-3", body: model_body(model: "flash-next/iq3_s"), path: "/v1/chat/completions")
+  let lay_kv = dev_request(key: "ck-falsifier", session: "lay-4", body: model_body(model: "flash-next/nvfp4/fp8"), path: "/v1/chat/completions")
+  let lay_narrowed = dev_request(key: "ck-falsifier", session: "lay-1", body: model_body(model: "flash-next/iq3_s"), path: "/v1/chat/completions")
+  let lay_other = dev_request(key: "ck-falsifier", session: "lay-5", body: model_body(model: "qwen4-35b-a3b"), path: "/v1/chat/completions")
+  let lay_too_deep = dev_request(key: "ck-falsifier", session: "lay-6", body: model_body(model: "flash-next/iq3_s/fp8"), path: "/v1/chat/completions")
+  let lay_wrong_branch = dev_request(key: "ck-falsifier", session: "lay-7", body: model_body(model: "flash-next/q4_lite"), path: "/v1/chat/completions")
+  let lay_bare = dev_request(key: "ck-falsifier", session: "lay-8", body: model_body(model: "m-bare"), path: "/v1/chat/completions")
   let removed = remove_all()
   [
     case_of(identity: "daemon_red_absent_daemon_reads_unavailable", held: match daemon_control { DaemonUnavailable { stderr: _ } => true DaemonAnswered => false }, observed: match daemon_control { DaemonUnavailable { stderr: _ } => "unavailable" DaemonAnswered => "answered" }),
@@ -1065,7 +1084,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "no_refusal_forwarded_or_fired_stream_end", held: contains(s: after_refusals, p: "ends=4 last=p-reset-alpha hits=4"), observed: after_refusals),
     case_of(identity: "dev_world_starts", held: dev_refusal() == "" && count(dev_upstreams()) == 7 && w5.success && w6.success && w7.success && dev_text() != "" && pinned.exit_code == 0 && started_dev == 0 && contains(s: dev_ready, p: "404"), observed: concat(dev_refusal(), dev_ready)),
     case_of(identity: "dev_red_wrong_client_key_answers_401", held: contains(s: dev_no_key, p: "\n401 exit=0"), observed: dev_no_key),
-    case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: _ } => true gunbc.serving.router_dev_policy.NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { gunbc.serving.router_dev_policy.OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "retains(") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
+    case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: _ } => true gunbc.serving.router_dev_policy.NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { gunbc.serving.router_dev_policy.OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "u.retain == nil or u.name == holder or bound_on(u.name) < u.retain") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
     case_of(identity: "a_retiring_name_that_is_live_or_double_claimed_is_refused", held: shipped_rows_hold(p: rs => match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: rs) { std.optional.Absent => true std.optional.Present { value: why } => false }) && match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: [dev_row(name: "live-one", retiring: ["live-two"]), dev_row(name: "live-two", retiring: [])]) { std.optional.Present { value: why } => string_contains(s: why, pattern: "live-two") std.optional.Absent => false } && match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: [dev_row(name: "one", retiring: ["gone"]), dev_row(name: "two", retiring: ["gone"])]) { std.optional.Present { value: why } => string_contains(s: why, pattern: "more than one row") std.optional.Absent => false }, observed: ""),
     case_of(identity: "the_meter_tallies_owned_turns_and_never_invents_tokens", held: contains(s: dev_stats, p: "\"version\":2") && occurrences(s: dev_stats, needle: "\"billing\":\"owned\"") == 20 + count(filter(route_entries(text: dev_stats), e => member_is(v: e, key: "billing", literal: "\"owned\""))) && occurrences(s: dev_stats, needle: "\"unmeasured_requests\":") == 22 + count(route_entries(text: dev_stats)) && occurrences(s: dev_stats, needle: "\"comparison_pricing\"") == 2 && contains(s: dev_stats, p: "\"actual_spend_usd\":0"), observed: one_line(s: dev_stats)),
     case_of(identity: "a_drained_upstream_answers_404_and_is_never_proxied", held: contains(s: drained, p: "\n404 exit=0") && contains(s: drained, p: "unknown model") && !contains(s: drained, p: "502"), observed: one_line(s: drained)),
@@ -1144,6 +1163,11 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "an_unread_replica_is_named_but_not_in_service_without_refusing_the_router", held: unread_replica_named_not_in_service(), observed: "an unread replica is named, not in service, and does not refuse its siblings"),
     case_of(identity: "comparison_rows_carry_the_cited_quote_values_and_the_live_shape", held: priced_entry_is(models: dev_models, model: "Qwen3.8-Flash-Next", input: "0.15", cached: "0.016", output: "0.47", as_of: "2026-10-26") && unpriced_entry_has_no_price(models: dev_models, model: "m-a") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Input-Per-M: 0.15") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Cached-Per-M: 0.016") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Output-Per-M: 0.47") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Estimated: true") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Read-On: 2026-10-26") && !contains(s: unpriced_turn, p: "X-Gunbc-Comparison-Output-Per-M"), observed: concat(one_line(s: priced_turn), one_line(s: unpriced_turn))),
     case_of(identity: "dev_drained_predecessor_does_not_reclaim_a_retired_binding", held: w13.success && drained_copy.exit_code == 0 && reloaded_drained.exit_code == 0 && contains(s: reloaded_drained_models, p: "4326") && last_line(text: drained_other_model) == "409 exit=0" && last_line(text: drained_new_session) == "429 exit=0", observed: concat(one_line(s: drained_other_model), one_line(s: drained_new_session))),
+    case_of(identity: "dev_the_broadest_layer_is_placed_on_the_most_efficient_row", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_bucket, key: "kfast") && placed_on(answer: lay_family, key: "kfast"), observed: concat(lay_bucket, lay_family)),
+    case_of(identity: "dev_a_deeper_layer_narrows_placement_and_measured_rows_come_first", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_weights, key: "kmid") && placed_on(answer: lay_kv, key: "kfast"), observed: concat(lay_weights, lay_kv)),
+    case_of(identity: "dev_a_conversation_that_narrows_its_layer_is_placed_again", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_narrowed, key: "kmid"), observed: lay_narrowed),
+    case_of(identity: "dev_a_family_layer_reaches_only_its_own_model", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_other, key: "kother") && contains(s: lay_other, p: "m-q4"), observed: lay_other),
+    case_of(identity: "dev_red_a_layer_no_row_declares_answers_404", held: contains(s: acceptance_models, p: "4335") && contains(s: lay_too_deep, p: "\n404 exit=0") && !contains(s: lay_too_deep, p: "upstream=") && contains(s: lay_wrong_branch, p: "\n404 exit=0") && !contains(s: lay_wrong_branch, p: "upstream=") && placed_on(answer: lay_bare, key: "kbare"), observed: concat(lay_too_deep, concat(lay_wrong_branch, lay_bare))),
     case_of(identity: "world_is_removed", held: removed == 0, observed: to_string(removed)),
   ]
 }
@@ -1242,6 +1266,16 @@ fn falsifier_expected_identities() -> std.types.List<String> {
     "a_fourth_strata_host_joins_the_first_party_router_as_a_data_row",
     "an_unread_replica_is_named_but_not_in_service_without_refusing_the_router",
     "dev_drained_predecessor_does_not_reclaim_a_retired_binding",
+    "dev_the_broadest_layer_is_placed_on_the_most_efficient_row",
+    "dev_a_deeper_layer_narrows_placement_and_measured_rows_come_first",
+    "dev_a_conversation_that_narrows_its_layer_is_placed_again",
+    "dev_a_family_layer_reaches_only_its_own_model",
+    "dev_red_a_layer_no_row_declares_answers_404",
+    "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write",
+    "a_second_srv3_replica_without_its_own_naming_refuses_the_write",
+    "a_srv3_naming_whose_group_nothing_grants_refuses_the_write",
+    "srv3_projects_one_row_per_card_its_layout_grants",
+    "srv4_projects_one_row_per_card_its_layout_grants",
     "world_is_removed",
   ]
 }
