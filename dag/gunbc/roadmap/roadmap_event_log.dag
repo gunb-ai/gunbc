@@ -547,6 +547,11 @@ fn roadmap_acceptance_receipt_members(r: gunbc.roadmap.roadmap_model.RoadmapAcce
       extdeps.languages.json.emit.json_kv(key: "first_artifact", value: extdeps.languages.json.emit.json_string(s: fa)),
       extdeps.languages.json.emit.json_kv(key: "further_artifacts", value: extdeps.languages.json.emit.json_array(elements: map(fas, f => extdeps.languages.json.emit.json_string(s: f)))),
     ]
+    gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: u, head_sha: h } => [
+      extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "handback_on_pull_request")),
+      extdeps.languages.json.emit.json_kv(key: "pr_url", value: extdeps.languages.json.emit.json_string(s: u)),
+      extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: h)),
+    ]
   }
   [
     extdeps.languages.json.emit.json_kv(key: roadmap_event_identity_member, value: extdeps.languages.json.emit.json_string(s: r.identity as String)),
@@ -1181,6 +1186,18 @@ fn roadmap_handback_decode(handback: extdeps.languages.json.emit.JsonValue, vari
           Present { value: further_artifacts } => Present { value: gunbc.roadmap.roadmap_status.HandbackDelivered {
             first_artifact: first_artifact as String,
             further_artifacts: further_artifacts,
+          } }
+        }
+    }
+  } else if variant == "handback_on_pull_request" {
+    match gunbc.roadmap.roadmap_event_log.event_member_nonempty(doc: handback, key: "pr_url") {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: pr_url } =>
+        match gunbc.roadmap.roadmap_event_log.event_member_nonempty(doc: handback, key: "head_sha") {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: head_sha } => std.optional.Present { value: gunbc.roadmap.roadmap_status.HandbackOnPullRequest {
+            pr_url: pr_url,
+            head_sha: head_sha,
           } }
         }
     }
