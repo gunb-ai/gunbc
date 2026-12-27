@@ -2256,14 +2256,13 @@ fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> std.typ
     BuildInPlaceFromAdmittedRevision => concat(source_ops, common)
     _ => concat(common, source_ops)
   }
-  let attempt_state_moves = map(gunbc.roadmap.roadmap_attempt_state_move_rows.attempt_state_move_rows, row => DashboardMoveAttemptStateEntries { row: row, fence: dashboard_instance_legacy_writer_fence(instance: instance) })
-  concat([DashboardRetireLegacyWriters { fence: dashboard_instance_legacy_writer_fence(instance: instance) }], concat(attempt_state_moves, concat(controller_source_ops, concat(source_and_install, concat(
+  concat([DashboardRetireLegacyWriters { fence: dashboard_instance_legacy_writer_fence(instance: instance) }], concat(controller_source_ops, concat(source_and_install, concat(
     shared_git_posture,
     concat(
       dashboard_instance_provider_verification_ops(instance: instance),
       [DashboardAssertLegacyWriterExcluded { fence: dashboard_instance_legacy_writer_fence(instance: instance) }],
     ),
-  )))))
+  ))))
 }
 
 fn dashboard_instance_provider_verification_ops(
