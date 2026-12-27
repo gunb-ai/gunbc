@@ -909,9 +909,7 @@ test fn w_a_fallback_without_always_is_refused_by_the_same_rule() -> Bool {
                   id: fallback.id,
                   run: managed_host_install_step_run(st: fallback),
                   shell: none,
-                  env: std.optional.Present {
-                    value: [ extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_entry_step_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id)) ],
-                  },
+                  env: fallback.env,
                   working_directory: none,
                   if_condition: std.optional.Present { value: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_step_if },
                   continue_on_error: none,
@@ -1024,7 +1022,8 @@ test fn w_the_generated_block_reports_the_install_entry_itself() -> Bool {
   match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
-      managed_host_install_env_value(st: fallback, key: gunbc.actions_run_binding.fleet_converge_entry_step_env_name as String) == entry
+      any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String)
+        && any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name as String)
         && std.algebra.string_contains(
           s: managed_host_install_env_value(st: fallback, key: gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name as String),
           pattern: concat(entry, concat("=${{ steps.", concat(entry, ".outcome }}"))),
@@ -1038,7 +1037,7 @@ test fn w_the_entry_reading_distinguishes_skipped_failed_and_missing() -> Bool {
   let failed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "failure")])
   let completed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "success")])
   let missing = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [])
-  std.algebra.string_contains(s: skipped, pattern: "never ran")
+  std.algebra.string_contains(s: skipped, pattern: "was reported as skipped by the runner")
     && std.algebra.string_contains(s: failed, pattern: "ran and died")
     && std.algebra.string_contains(s: completed, pattern: "reported success")
     && std.algebra.string_contains(s: missing, pattern: "not among the steps")

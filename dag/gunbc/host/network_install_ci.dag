@@ -4,7 +4,7 @@ module gunbc.host.network_install_ci
 data network_install_ci_receipt_path: String = gunbc.host.network_install_ci_step.managed_host_network_install_receipt_path
 data network_install_ci_attempt_prefix: String = "network-install"
 
-data network_install_ci_entry_step_id: String = "managed_host_network_install"
+data network_install_ci_entry_step_id: String = gunbc.host.network_install_ci_step.managed_host_network_install_step_id
 
 type NetworkInstallCiPlan {
   host: product.host_identity.HostIdentity
@@ -133,15 +133,45 @@ fn network_install_ci_wet() -> std.process.ProcessExit {
   network_install_ci_run()
 }
 
+type NetworkInstallCiExistingReceipt
+  = ExistingReceiptComplete
+  | ExistingReceiptAbsent
+  | ExistingReceiptUnreadable { error: std.types.NonEmptyStr }
+
+fn network_install_ci_existing_receipt(
+  success: Bool, error_kind: String, error: String, content: String, dispatch_id: std.types.NonEmptyStr,
+) -> NetworkInstallCiExistingReceipt {
+  if success {
+    if network_install_ci_receipt_names_dispatch(content: content, dispatch_id: dispatch_id) {
+      ExistingReceiptComplete
+    } else {
+      ExistingReceiptAbsent
+    }
+  } else if error_kind == "not_found" {
+    ExistingReceiptAbsent
+  } else {
+    ExistingReceiptUnreadable { error: error as std.types.NonEmptyStr }
+  }
+}
+
 fn network_install_ci_workflow_gap_receipt() -> std.process.ProcessExit {
   match gunbc.actions_run_binding.actions_run_attempt_label_of_run(prefix: network_install_ci_attempt_prefix) {
     std.optional.Absent => network_install_ci_refuse(reason: network_install_ci_attempt_refusal(), dispatch_id: std.optional.Absent)
     std.optional.Present { value: dispatch_id } => {
       let existing = extdeps.filesystem.filesystem_io.Filesystem.Read(path: network_install_ci_receipt_path)
-      if existing.success && network_install_ci_receipt_names_dispatch(content: existing.content, dispatch_id: dispatch_id) {
-        std.process.ExitSuccess
-      } else {
-        match network_install_ci_open() {
+      match network_install_ci_existing_receipt(
+        success: existing.success,
+        error_kind: existing.error_kind,
+        error: existing.error,
+        content: existing.content,
+        dispatch_id: dispatch_id,
+      ) {
+        ExistingReceiptComplete => std.process.ExitSuccess
+        ExistingReceiptUnreadable { error: error } =>
+          std.process.exit_failure(
+            reason: concat("network-install: the receipt of record was left in place because it could not be read: ", error as String),
+          )
+        ExistingReceiptAbsent => match network_install_ci_open() {
           CiOpeningRefusal { reason: reason, dispatch_id: _ } => {
             let verdict = network_install_ci_gap_verdict(
               dispatch_id: dispatch_id,
@@ -182,9 +212,13 @@ fn network_install_ci_dispatch_line(dispatch_id: std.types.NonEmptyStr) -> Strin
 
 data network_install_ci_receipt_closing_line: String = "end of receipt\n"
 
+fn network_install_ci_written_body(body: String) -> String {
+  concat(body, network_install_ci_receipt_closing_line)
+}
+
 fn network_install_ci_receipt_names_dispatch(content: String, dispatch_id: std.types.NonEmptyStr) -> Bool {
   std.algebra.string_contains(s: content, pattern: concat("\n", network_install_ci_dispatch_line(dispatch_id: dispatch_id)))
-    && std.algebra.string_contains(s: content, pattern: network_install_ci_receipt_closing_line)
+    && ends_with(s: content, suffix: network_install_ci_receipt_closing_line)
 }
 
 fn network_install_ci_env_text(name: String) -> String {
@@ -275,7 +309,6 @@ fn network_install_ci_gap_receipt(dispatch_id: std.types.NonEmptyStr, cause: Str
       "steps the runner reported:\n",
       concat(network_install_ci_step_lines(outcomes: outcomes), network_install_ci_failed_step_line(outcomes: outcomes)),
       "note: no step of this run wrote the receipt this artifact should carry.\n",
-      network_install_ci_receipt_closing_line,
     ],
     init: "",
     f: (acc, line) => concat(acc, line),
@@ -631,7 +664,10 @@ fn network_install_ci_finish(verdict: NetworkInstallCiVerdict, residue: std.opti
 }
 
 fn network_install_ci_residue_text(cause: std.types.NonEmptyStr) -> String {
-  concat("\ncredential residue: ", concat(cause as String, "\nthe run above reached its own verdict; the credential file was not cleaned up\n"))
+  concat(
+    "\ncredential residue: ",
+    concat(cause as String, "\nthe run above reached its own verdict; credential cleanup is not confirmed\n"),
+  )
 }
 
 fn network_install_ci_residue_reason(reason: String, cause: std.types.NonEmptyStr) -> String {
@@ -1083,7 +1119,10 @@ fn network_install_ci_mac_text(mac: extdeps.network.mac.Eui48Address) -> std.typ
 }
 
 fn network_install_ci_write(body: String, succeeded: Bool, reason: String) -> std.process.ProcessExit {
-  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: network_install_ci_receipt_path, content: body)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: network_install_ci_receipt_path,
+    content: network_install_ci_written_body(body: body),
+  )
   match extdeps.filesystem.filesystem_io.filesystem_write_outcome(
     path: network_install_ci_receipt_path,
     success: written.success,
@@ -1155,7 +1194,7 @@ fn network_install_ci_early_receipt(reason: String, dispatch_id: std.optional.Op
             std.optional.Present { value: id } => network_install_ci_dispatch_line(dispatch_id: id)
             std.optional.Absent => ""
           },
-          concat("holds taken: none (nothing was acquired)\n", network_install_ci_receipt_closing_line)
+          "holds taken: none (nothing was acquired)\n"
         )
       )
     )
@@ -1186,10 +1225,7 @@ fn network_install_ci_incomplete_receipt(host: product.host_identity.HostIdentit
     head,
     concat(
       network_install_ci_missing_text(missing: network_install_ci_credential_missing(host: host, credential: credential) + missing),
-      concat(
-        "note: the BMC credential is read only as a 0600 file path from the environment; it never appears on a command line or in this receipt.\n",
-        network_install_ci_receipt_closing_line,
-      )
+      "note: the BMC credential is read only as a 0600 file path from the environment; it never appears on a command line or in this receipt.\n"
     )
   )
 }
@@ -1241,10 +1277,7 @@ fn network_install_ci_run_receipt(plan: NetworkInstallCiPlan, verdict: String, o
       )
     )
   )
-  concat(
-    concat(head, network_install_ci_receipt_body(receipt: gunbc.host.network_install.network_install_run_receipt(outcome: outcome))),
-    network_install_ci_receipt_closing_line,
-  )
+  concat(head, network_install_ci_receipt_body(receipt: gunbc.host.network_install.network_install_run_receipt(outcome: outcome)))
 }
 
 fn network_install_ci_managed_row(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.host.managed_host.ManagedHost> {
