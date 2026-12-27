@@ -977,12 +977,6 @@ fn prepare_native_program(
                 entry.to_owned(),
             )
         });
-        if contract == EntryContract::NativeCli && !native_cli {
-            return Err(PreparationRefusal::emission(
-                "entry-driver",
-                &format!("{entry} must declare the closure's sole NativeCliDriver"),
-            ));
-        }
         let key = store
             .as_ref()
             .map(|_| {
@@ -1022,6 +1016,13 @@ fn prepare_native_program(
             } => {
                 return Err(PreparationRefusal::emission(phase, cause));
             }
+        }
+        // Report a failed frontend before judging driver ownership on its graph.
+        if contract == EntryContract::NativeCli && !native_cli {
+            return Err(PreparationRefusal::emission(
+                "entry-driver",
+                &format!("{entry} must declare the closure's sole NativeCliDriver"),
+            ));
         }
         let inputs = inputs
             .and_then(|i| super::native_product_cache::capture_entry_emission(i, &run, native_cli));

@@ -257,7 +257,7 @@ pub(super) struct EntryInputs {
     emission: Vec<u8>,
 }
 
-/// Only the three Rust emission products consumed by the ordinary crate writer.
+/// Entry ownership and the three Rust emission products consumed by the ordinary crate writer.
 /// Paths and file bytes are realized anew by that writer, including the lockfile.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct NativeEmission {
@@ -2025,6 +2025,21 @@ mod tests {
             );
         }
         let saved = std::fs::read(product.join(LOCAL_EMISSION)).unwrap();
+        assert!(!hit.emission.native_cli);
+        let mut snapshot: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        snapshot.as_object_mut().unwrap().remove("native_cli");
+        let old: NativeEmission = serde_json::from_value(snapshot.clone()).unwrap();
+        assert!(
+            !old.native_cli,
+            "an older snapshot cannot establish CLI ownership"
+        );
+        snapshot["native_cli"] = true.into();
+        std::fs::write(
+            product.join(LOCAL_EMISSION),
+            serde_json::to_vec(&snapshot).unwrap(),
+        )
+        .unwrap();
+        assert!(probe().is_none(), "the digest must cover the CLI marker");
         std::fs::remove_file(product.join(LOCAL_EMISSION)).unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
