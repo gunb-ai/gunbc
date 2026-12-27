@@ -895,7 +895,7 @@ fn formal_production_reading_from_sides(
           match formal_rhs_from_node(node: rhs_node) {
             v2.std.witness.Holds { value: rhs } =>
               v2.std.grammar.ReadFormalProduction {
-                production: v2.std.grammar.FormalProduction { lhs: lhs, rhs: rhs }
+                production: v2.std.grammar.FormalProduction { lhs, rhs }
               }
             v2.std.witness.Violates { diagnostic: d } =>
               v2.std.grammar.UnreadableFormalProduction {
@@ -966,17 +966,17 @@ fn grammar_relation_row_reading_tokens(
         diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: row)
       }
     v2.std.node_query.NamedChildMissing =>
-      RowReadingOk { production: production, emitted: emitted, tokens: std.optional.Absent }
+      RowReadingOk { production, emitted, tokens: std.optional.Absent }
     v2.std.node_query.NamedChildFound { target: tokens_target } =>
       match v2.std.compilers.target_model.concrete_syntax_token_list_from_node(list_node: tokens_target) {
         v2.std.diagnostic.Accepted { value: tokens, diagnostics: _ } =>
           RowReadingOk {
-            production: production,
-            emitted: emitted,
+            production,
+            emitted,
             tokens: std.optional.Present { value: tokens }
           }
-        v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-          RowReadingRefused { diagnostics: diagnostics }
+        v2.std.diagnostic.Rejected { diagnostics } =>
+          RowReadingRefused { diagnostics }
       }
   }
 }
@@ -1009,12 +1009,12 @@ fn grammar_relation_row_reading(row: v2.std.node.Node) -> GrammarRelationRowRead
       }
     v2.std.node_query.NamedChildFound { target: production_node } =>
       match v2.std.grammar.formal_production_reading_from_node(node: production_node) {
-        v2.std.grammar.ReadFormalProduction { production: production } =>
+        v2.std.grammar.ReadFormalProduction { production } =>
           grammar_relation_row_reading_emitted(row: row, production: std.optional.Present { value: production })
         v2.std.grammar.NoFormalProduction =>
           grammar_relation_row_reading_emitted(row: row, production: std.optional.Absent)
-        v2.std.grammar.UnreadableFormalProduction { diagnostics: diagnostics } =>
-          RowReadingRefused { diagnostics: diagnostics }
+        v2.std.grammar.UnreadableFormalProduction { diagnostics } =>
+          RowReadingRefused { diagnostics }
       }
     v2.std.node_query.NamedChildMissing =>
       grammar_relation_row_reading_emitted(row: row, production: std.optional.Absent)
@@ -1033,8 +1033,8 @@ fn grammar_relation_rules_formal_productions_step(
           v2.std.diagnostic.outcome_accepted(value: std.algebra.list_snoc_item(xs: productions, item: production))
         RowReadingOk { production: std.optional.Absent, emitted: _, tokens: _ } =>
           v2.std.diagnostic.outcome_accepted(value: productions)
-        RowReadingRefused { diagnostics: diagnostics } =>
-          v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+        RowReadingRefused { diagnostics } =>
+          v2.std.diagnostic.Rejected { diagnostics }
       }
     }
   )
@@ -2325,7 +2325,7 @@ fn grammar_expr_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.
     kind: v2.std.node.TypeNode {
       connective: v2.std.node.Conj
     },
-    children: children,
+    children,
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
@@ -2909,10 +2909,29 @@ type GrammarRelationRowWithReading {
   emitted: std.optional.Optional<v2.std.node.Node>
 }
 
-fn backward_row_unreadable_merge(acc: BackwardRowSelection, d: v2.std.diagnostic.NonEmptyDiagnostics) -> BackwardRowSelection {
-  match acc {
-    BackwardRowUnreadable { diagnostics: _ } => acc
-    _ => BackwardRowUnreadable { diagnostics: d }
+fn backward_row_matches_emitted(
+  productions: std.types.List<FormalProduction>,
+  emitted: v2.std.node.Node,
+  production_opt: std.optional.Optional<FormalProduction>,
+  emitted_opt: std.optional.Optional<v2.std.node.Node>
+) -> Bool {
+  if emitted_shape_supported_for_lhs_exact(child: emitted) {
+    match production_opt {
+      std.optional.Present { value: production } =>
+        formal_production_matches_lhs_exact_child(
+          productions: productions,
+          lhs: production.lhs.identity,
+          child: emitted,
+          candidate: production
+        )
+      std.optional.Absent => false
+    }
+  } else {
+    match emitted_opt {
+      std.optional.Present { value: row_emitted } =>
+        v2.std.node.node_equal_ignoring_provenance(a: row_emitted, b: emitted)
+      std.optional.Absent => false
+    }
   }
 }
 
@@ -2923,61 +2942,20 @@ fn backward_row_match_step(
   entry: GrammarRelationRowWithReading
 ) -> BackwardRowSelection {
   match entry {
-    GrammarRelationRowWithReading { row: row, production: production_opt, emitted: emitted_opt } =>
-      match emitted_opt {
-        std.optional.Present { value: row_emitted } =>
-          if emitted_shape_supported_for_lhs_exact(child: emitted) {
-            match production_opt {
-              std.optional.Present { value: production } =>
-                if formal_production_matches_lhs_exact_child(
-                  productions: productions,
-                  lhs: production.lhs.identity,
-                  child: emitted,
-                  candidate: production
-                ) {
-                  match acc {
-                    BackwardRowNone => BackwardRowOne { row: row }
-                    BackwardRowOne { row: _ } => BackwardRowMany
-                    BackwardRowMany => BackwardRowMany
-                    BackwardRowUnreadable { diagnostics: _ } => acc
-                  }
-                } else {
-                  acc
-                }
-              std.optional.Absent => acc
-            }
-          } else {
-            if v2.std.node.node_equal_ignoring_provenance(a: row_emitted, b: emitted) {
-              match acc {
-                BackwardRowNone => BackwardRowOne { row: row }
-                BackwardRowOne { row: _ } => BackwardRowMany
-                BackwardRowMany => BackwardRowMany
-                BackwardRowUnreadable { diagnostics: _ } => acc
-              }
-            } else {
-              acc
-            }
-          }
-        std.optional.Absent =>
-          match production_opt {
-            std.optional.Present { value: production } =>
-              if formal_production_matches_lhs_exact_child(
-                productions: productions,
-                lhs: production.lhs.identity,
-                child: emitted,
-                candidate: production
-              ) {
-                match acc {
-                  BackwardRowNone => BackwardRowOne { row: row }
-                  BackwardRowOne { row: _ } => BackwardRowMany
-                  BackwardRowMany => BackwardRowMany
-                  BackwardRowUnreadable { diagnostics: _ } => acc
-                }
-              } else {
-                acc
-              }
-            std.optional.Absent => acc
-          }
+    GrammarRelationRowWithReading { row, production: production_opt, emitted: emitted_opt } =>
+      if backward_row_matches_emitted(
+        productions: productions,
+        emitted: emitted,
+        production_opt: production_opt,
+        emitted_opt: emitted_opt
+      ) {
+        match acc {
+          BackwardRowNone => BackwardRowOne { row }
+          BackwardRowOne { row: _ } => BackwardRowMany
+          BackwardRowMany => BackwardRowMany
+        }
+      } else {
+        acc
       }
   }
 }
@@ -2987,23 +2965,23 @@ fn backward_rows_from_reading_step(
   edge: v2.std.node.Edge
 ) -> v2.std.diagnostic.Outcome<std.types.List<GrammarRelationRowWithReading>> {
   match acc {
-    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+    v2.std.diagnostic.Rejected { diagnostics } =>
+      v2.std.diagnostic.Rejected { diagnostics }
     v2.std.diagnostic.Accepted { value: rows, diagnostics: _ } =>
       match edge.label {
-        Authored { name: name } =>
+        Authored { name } =>
           if name == ^grammar_relation_rules_formal_productions {
             v2.std.diagnostic.outcome_accepted(value: rows)
           } else {
             match grammar_relation_row_reading(row: edge.target) {
-              RowReadingRefused { diagnostics: diagnostics } =>
-                v2.std.diagnostic.Rejected { diagnostics: diagnostics }
-              RowReadingOk { production: production, emitted: emitted, tokens: _ } =>
+              RowReadingRefused { diagnostics } =>
+                v2.std.diagnostic.Rejected { diagnostics }
+              RowReadingOk { production, emitted, tokens: _ } =>
                 v2.std.diagnostic.outcome_accepted(
                   value: std.algebra.list_snoc_item(xs: rows, item: GrammarRelationRowWithReading {
                     row: edge.target,
-                    production: production,
-                    emitted: emitted
+                    production,
+                    emitted
                   })
                 )
             }
@@ -3031,7 +3009,6 @@ type BackwardRowSelection
   = BackwardRowNone
   | BackwardRowOne { row: v2.std.node.Node }
   | BackwardRowMany
-  | BackwardRowUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type GrammarRelationRowBackwardAnswer
   = GrammarRelationRowBackwardSelected { row: v2.std.node.Node }
@@ -3095,8 +3072,6 @@ fn grammar_relation_row_backward_answer_from_selection(
       GrammarRelationRowBackwardAmbiguous {
         diagnostic: v2.std.grammar.grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
       }
-    v2.std.grammar.BackwardRowUnreadable { diagnostics: diagnostics } =>
-      GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
     BackwardRowNone =>
       v2.std.grammar.grammar_relation_row_backward_answer_from_productions(productions: productions, emitted: emitted)
   }
@@ -3110,14 +3085,14 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
         init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty),
         f: backward_rows_from_reading_step
       ) {
-        v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-          GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+        v2.std.diagnostic.Rejected { diagnostics } =>
+          GrammarRelationRowBackwardRulesUnreadable { diagnostics }
         v2.std.diagnostic.Accepted { value: rows, diagnostics: _ } =>
           match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
             v2.std.node_query.NamedChildFound { target: catalog } =>
               match formal_productions_from_catalog_node(node: catalog) {
-                v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-                  GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+                v2.std.diagnostic.Rejected { diagnostics } =>
+                  GrammarRelationRowBackwardRulesUnreadable { diagnostics }
                 v2.std.diagnostic.Accepted { value: productions, diagnostics: _ } =>
                   grammar_relation_row_backward_answer_from_selection(
                     selection: backward_selection_from_rows(rows: rows, productions: productions, emitted: emitted),
@@ -3141,8 +3116,8 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
       match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
         v2.std.node_query.NamedChildFound { target: catalog } =>
           match formal_productions_from_catalog_node(node: catalog) {
-            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-              GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Rejected { diagnostics } =>
+              GrammarRelationRowBackwardRulesUnreadable { diagnostics }
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => GrammarRelationRowBackwardNotFound
           }
         v2.std.node_query.NamedChildAmbiguous =>
@@ -3164,8 +3139,8 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
       match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
         v2.std.node_query.NamedChildFound { target: catalog } =>
           match formal_productions_from_catalog_node(node: catalog) {
-            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-              GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Rejected { diagnostics } =>
+              GrammarRelationRowBackwardRulesUnreadable { diagnostics }
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => GrammarRelationRowBackwardNotFound
           }
         v2.std.node_query.NamedChildAmbiguous =>
@@ -3187,8 +3162,8 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
       match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
         v2.std.node_query.NamedChildFound { target: catalog } =>
           match formal_productions_from_catalog_node(node: catalog) {
-            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-              GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Rejected { diagnostics } =>
+              GrammarRelationRowBackwardRulesUnreadable { diagnostics }
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => GrammarRelationRowBackwardNotFound
           }
         v2.std.node_query.NamedChildAmbiguous =>
@@ -3210,8 +3185,8 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
       match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
         v2.std.node_query.NamedChildFound { target: catalog } =>
           match formal_productions_from_catalog_node(node: catalog) {
-            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-              GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Rejected { diagnostics } =>
+              GrammarRelationRowBackwardRulesUnreadable { diagnostics }
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => GrammarRelationRowBackwardNotFound
           }
         v2.std.node_query.NamedChildAmbiguous =>
@@ -3233,8 +3208,8 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
       match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
         v2.std.node_query.NamedChildFound { target: catalog } =>
           match formal_productions_from_catalog_node(node: catalog) {
-            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-              GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Rejected { diagnostics } =>
+              GrammarRelationRowBackwardRulesUnreadable { diagnostics }
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => GrammarRelationRowBackwardNotFound
           }
         v2.std.node_query.NamedChildAmbiguous =>
@@ -3267,7 +3242,7 @@ fn grammar_relation_forward_row_select_merge(
   matches: v2.std.diagnostic.Outcome<Bool>
 ) -> GrammarRelationForwardRowSelection {
   match matches {
-    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+    v2.std.diagnostic.Rejected { diagnostics } =>
       match acc {
         v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: _ } => acc
         v2.std.grammar.GrammarRelationForwardRowNone => v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics }
@@ -3335,7 +3310,7 @@ fn grammar_relation_forward_row_selection_outcome_row(
   match selection {
     GrammarRelationForwardRowOne { row: row } => v2.std.diagnostic.outcome_accepted(value: row)
     v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics } =>
-      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+      v2.std.diagnostic.Rejected { diagnostics }
     GrammarRelationForwardRowMany =>
       v2.std.diagnostic.outcome_rejected(
         v2.std.diagnostic.Diagnostic {
@@ -3362,8 +3337,8 @@ fn grammar_relation_forward_row_selection_outcome_emitted(
   match selection {
     GrammarRelationForwardRowOne { row: row } =>
       match grammar_relation_row_reading(row: row) {
-        RowReadingRefused { diagnostics: diagnostics } =>
-          v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+        RowReadingRefused { diagnostics } =>
+          v2.std.diagnostic.Rejected { diagnostics }
         RowReadingOk { production: _, emitted: std.optional.Present { value: emitted }, tokens: _ } =>
           v2.std.diagnostic.outcome_accepted(value: emitted)
         RowReadingOk { production: _, emitted: std.optional.Absent, tokens: _ } =>
@@ -3374,7 +3349,7 @@ fn grammar_relation_forward_row_selection_outcome_emitted(
           })
       }
     v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics } =>
-      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+      v2.std.diagnostic.Rejected { diagnostics }
     GrammarRelationForwardRowMany =>
       v2.std.diagnostic.outcome_rejected(
         v2.std.diagnostic.Diagnostic {
@@ -3400,46 +3375,56 @@ type GrammarRelationForwardTokenSpineAnswer
   | ForwardSpineAmbiguous { diagnostic: v2.std.diagnostic.Diagnostic }
   | ForwardSpineUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
+fn grammar_relation_row_forward_token_spine_row_selection(
+  frontier: std.types.List<v2.std.node.Symbol>,
+  rules: v2.std.node.Node
+) -> GrammarRelationForwardRowSelection {
+  grammar_relation_row_forward_select(
+    rules: rules,
+    row_matches: fn(row) {
+      match grammar_relation_row_reading(row: row) {
+        RowReadingRefused { diagnostics } =>
+          v2.std.diagnostic.Rejected { diagnostics }
+        RowReadingOk { production: _, emitted: _, tokens: std.optional.Absent } =>
+          v2.std.diagnostic.outcome_accepted(value: false)
+        RowReadingOk { production: _, emitted: _, tokens: std.optional.Present { value: tokens } } =>
+          v2.std.diagnostic.outcome_accepted(
+            value: std.algebra.zip_eq(
+              a: frontier,
+              b: fold(
+                tokens,
+                init: std.algebra.Empty,
+                f: fn(acc, token) {
+                  std.algebra.list_append(
+                    left: acc,
+                    right: [v2.std.compilers.target_model.concrete_syntax_token_class(token: token)]
+                  )
+                }
+              ),
+              eq: fn(x, y) { x == y }
+            )
+          )
+      }
+    }
+  )
+}
+
 fn grammar_relation_row_forward_token_spine_answer(
   frontier: std.types.List<v2.std.node.Symbol>,
   rules: v2.std.node.Node
 ) -> GrammarRelationForwardTokenSpineAnswer {
   match rules.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      match grammar_relation_row_forward_select(
-        rules: rules,
-        row_matches: fn(row) {
-          match grammar_relation_row_reading(row: row) {
-            RowReadingRefused { diagnostics: diagnostics } =>
-              v2.std.diagnostic.Rejected { diagnostics: diagnostics }
-            RowReadingOk { production: _, emitted: _, tokens: std.optional.Absent } =>
-              v2.std.diagnostic.outcome_accepted(value: false)
-            RowReadingOk { production: _, emitted: _, tokens: std.optional.Present { value: tokens } } =>
-              v2.std.diagnostic.outcome_accepted(
-                value: std.algebra.zip_eq(
-                  a: frontier,
-                  b: fold(
-                    tokens,
-                    init: std.algebra.Empty,
-                    f: fn(acc, token) {
-                      std.algebra.list_append(
-                        left: acc,
-                        right: [v2.std.compilers.target_model.concrete_syntax_token_class(token: token)]
-                      )
-                    }
-                  ),
-                  eq: fn(x, y) { x == y }
-                )
-              )
-          }
-        }
+      match grammar_relation_row_forward_token_spine_row_selection(
+        frontier: frontier,
+        rules: rules
       ) {
-        GrammarRelationForwardRowOne { row: row } =>
+        GrammarRelationForwardRowOne { row } =>
           match grammar_relation_row_reading(row: row) {
-            RowReadingRefused { diagnostics: diagnostics } =>
-              ForwardSpineUnreadable { diagnostics: diagnostics }
+            RowReadingRefused { diagnostics } =>
+              ForwardSpineUnreadable { diagnostics }
             RowReadingOk { production: _, emitted: std.optional.Present { value: emitted }, tokens: _ } =>
-              ForwardSpineFound { emitted: emitted }
+              ForwardSpineFound { emitted }
             RowReadingOk { production: _, emitted: std.optional.Absent, tokens: _ } =>
               ForwardSpineNotFound
           }
@@ -3452,8 +3437,8 @@ fn grammar_relation_row_forward_token_spine_answer(
             }
           }
         GrammarRelationForwardRowNone => ForwardSpineNotFound
-        v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics } =>
-          ForwardSpineUnreadable { diagnostics: diagnostics }
+        v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics } =>
+          ForwardSpineUnreadable { diagnostics }
       }
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => ForwardSpineNotFound
     v2.std.node.TypeNode { connective: v2.std.node.Disj } => ForwardSpineNotFound
@@ -3471,33 +3456,9 @@ fn grammar_relation_row_forward_token_spine_selection(
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       grammar_relation_forward_row_selection_outcome_emitted(
         rules: rules,
-        selection: grammar_relation_row_forward_select(
-          rules: rules,
-          row_matches: fn(row) {
-            match grammar_relation_row_reading(row: row) {
-              RowReadingRefused { diagnostics: diagnostics } =>
-                v2.std.diagnostic.Rejected { diagnostics: diagnostics }
-              RowReadingOk { production: _, emitted: _, tokens: std.optional.Absent } =>
-                v2.std.diagnostic.outcome_accepted(value: false)
-              RowReadingOk { production: _, emitted: _, tokens: std.optional.Present { value: tokens } } =>
-                v2.std.diagnostic.outcome_accepted(
-                  value: std.algebra.zip_eq(
-                    a: frontier,
-                    b: fold(
-                      tokens,
-                      init: std.algebra.Empty,
-                      f: fn(acc, token) {
-                        std.algebra.list_append(
-                          left: acc,
-                          right: [v2.std.compilers.target_model.concrete_syntax_token_class(token: token)]
-                        )
-                      }
-                    ),
-                    eq: fn(x, y) { x == y }
-                  )
-                )
-            }
-          }
+        selection: grammar_relation_row_forward_token_spine_row_selection(
+          frontier: frontier,
+          rules: rules
         )
       )
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => grammar_relation_row_forward_token_spine_selection_otherwise(rules: rules)
