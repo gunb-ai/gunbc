@@ -23,7 +23,27 @@ data john_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingRea
   observed_on: "2026-12-27 ~01:20Z on john: package energy counter over 4 s, 124 openssl rsa2048 processes on 128 threads, 1999 MHz average, 50 C. A short run: the heatsink had not settled, so a long run may read higher as the chip warms. Boost on read 180 W and 1800 MHz read 132 W the same way (artifacts/host-observations/circuit-power-2026-12-27/readings.txt)" as std.types.NonEmptyStr,
 }
 
-data cpu_package_power_at_ceiling_readings: std.types.List<CpuPackagePowerAtCeilingReading> = [john_package_power_at_two_gigahertz_2026_12_27]
+data ken_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingReading = CpuPackagePowerAtCeilingReading {
+  host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+  ceiling: std.measure.hertz(count: 2000000000),
+  boost: BoostSwitchedOff,
+  package_power: std.measure.watt(count: 124),
+  observed_on: "2026-12-27 02:14:58Z on ken: package energy counter over 6 s, 124 openssl rsa2048 processes on 128 threads, 1999 MHz average, 42 C, CPU fan 2000 rpm. A run of about 10 s, so a long run may read higher as the chip warms (artifacts/host-observations/circuit-power-2026-12-27/readings.txt, script epyc-one-point.sh)" as std.types.NonEmptyStr,
+}
+
+data dan_package_power_at_two_gigahertz_2026_12_27: CpuPackagePowerAtCeilingReading = CpuPackagePowerAtCeilingReading {
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  ceiling: std.measure.hertz(count: 2000000000),
+  boost: BoostSwitchedOff,
+  package_power: std.measure.watt(count: 138),
+  observed_on: "2026-12-27 02:14:58Z on dan: the same script and load as ken, 1998 MHz average, 50 C, CPU fan 3500 rpm because dan's board runs that zone on automatic. A run of about 10 s, so a long run may read higher as the chip warms (artifacts/host-observations/circuit-power-2026-12-27/readings.txt, script epyc-one-point.sh)" as std.types.NonEmptyStr,
+}
+
+data cpu_package_power_at_ceiling_readings: std.types.List<CpuPackagePowerAtCeilingReading> = [
+  john_package_power_at_two_gigahertz_2026_12_27,
+  ken_package_power_at_two_gigahertz_2026_12_27,
+  dan_package_power_at_two_gigahertz_2026_12_27,
+]
 
 fn boost_was_on(r: CpuPackagePowerAtCeilingReading) -> Bool {
   match r.boost {
