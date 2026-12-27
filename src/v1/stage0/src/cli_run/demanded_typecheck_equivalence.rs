@@ -1357,8 +1357,8 @@ fn serve_entry_realizes_the_host_declared_key_row() {
 /// THE OTHER HALF OF THAT CLASS, measured on srv1 with the binary built from 819918c4 and re-measured
 /// on this seed: the ingress host also consults the served HANDLER by name (`qualified_function_exists`,
 /// src/v1/stage0/src/cli_run/http_ingress_host.rs realize_in), and the handler a deployment starts with
-/// arrives on the command line (`gunbc run --arg handler=...`, rendered by gunbc.live_deploy.emit
-/// live_deploy_serve_unit_ingress_args). No declaration names it, so the demanded run does not realize
+/// arrives on the command line (`gunbc run --arg handler=...`, rendered from the
+/// gunbc.live_deploy.served_ingress dashboard_serve_ingress row). No declaration names it, so the demanded run does not realize
 /// it and the unit refuses at startup -- `REFUSED: ingress binding: runtime-keyed reads not realized by
 /// this execution's loaded index: gunbc.roadmap.roadmap_serve.roadmap_serve_handle`, which stopped the
 /// production roadmap deploy (T6 step 5b). The repair is the SAME declared route as the fold row above:
@@ -1983,22 +1983,30 @@ fn wire_contract_read_seed_body() {
         si.clone(),
         crate::v1_interpreter::ExecutionMode::Hermetic,
     );
-    let index = crate::v1_interpreter::build_coproduct_wire_contract_index(&ctx);
+    // The same resolution the REST decode now performs: find the coproduct's DECLARATION, then the
+    // contract row that names it. A resolution that cannot see the row answers with the default
+    // tagged form, which is exactly the silent miss this assertion guards.
+    use crate::v1_compiler_emit_rust::policy_is_string_variant;
+    let string_variant_policy = |written: &str| -> bool {
+        match crate::v1_interpreter::wire_type_candidates(&ctx, written).as_slice() {
+            [(module, item)] => {
+                let leaf = written.rsplit('.').next().unwrap_or(written);
+                policy_is_string_variant(crate::v1_interpreter::wire_coproduct_policy(
+                    &ctx, module, leaf, item,
+                ))
+            }
+            [] => false,
+            more => panic!("{written} names {} declarations", more.len()),
+        }
+    };
     assert!(
-        index
-            .encodings
-            .contains_key(&("extdeps.github.github".to_string(), "UserType".to_string())),
-        "the decode reads the UserType spelling; an index that cannot see the row is a silent miss"
+        string_variant_policy("extdeps.github.github.UserType"),
+        "the decode reads the UserType spelling; a resolution that cannot see its CoproductWireContract row is a silent miss"
     );
     assert!(
-        index.encodings.contains_key(&(
-            "extdeps.github.workflow_runs".to_string(),
-            "WorkflowRunStatus".to_string()
-        )) || index.encodings.contains_key(&(
-            "extdeps.github.github".to_string(),
-            "WorkflowRunStatus".to_string()
-        )),
-        "the list decode reads the WorkflowRunStatus spelling; its row must be indexed too"
+        string_variant_policy("extdeps.github.workflow_runs.WorkflowRunStatus")
+            || string_variant_policy("extdeps.github.github.WorkflowRunStatus"),
+        "the list decode reads the WorkflowRunStatus spelling; its row must resolve too"
     );
 }
 

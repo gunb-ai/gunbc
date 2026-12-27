@@ -1,0 +1,85 @@
+module test.claim.fleet_converge_admit_running_closure_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data planned_revision: String = "1111111111111111111111111111111111111111"
+
+data later_revision: String = "2222222222222222222222222222222222222222"
+
+data one_entry: String = "dag/test/claim/fleet_converge_admit_running_closure_witness.dag"
+
+data one_roots: std.types.List<String> = ["dag", "src/v2"]
+
+fn storage_path_or_empty(module: String) -> String {
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+}
+
+fn admission_over_recorded_paths(
+  changed_paths: std.types.List<String>,
+  recorded_paths: std.types.List<String>,
+) -> gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmission {
+  gunbc.fleet.fleet_converge_descending_main_admit.admit_descending_main(
+    checkout: test.claim.fleet_converge_admit_running_closure_witness.later_revision,
+    plan_revision: test.claim.fleet_converge_admit_running_closure_witness.planned_revision,
+    merge_base: test.claim.fleet_converge_admit_running_closure_witness.planned_revision,
+    changed_paths: changed_paths,
+    source_closure: std.optional.Present {
+      value: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure {
+        paths: recorded_paths,
+        entry_path: test.claim.fleet_converge_admit_running_closure_witness.one_entry,
+        pool_roots: test.claim.fleet_converge_admit_running_closure_witness.one_roots,
+      },
+    },
+    expected_entry_path: test.claim.fleet_converge_admit_running_closure_witness.one_entry,
+    expected_pool_roots: test.claim.fleet_converge_admit_running_closure_witness.one_roots,
+  )
+}
+
+test fn a_change_to_the_receipt_module_is_refused_with_its_path() -> Bool {
+  let receipt_path = test.claim.fleet_converge_admit_running_closure_witness.storage_path_or_empty(module: "gunbc.fleet.fleet_converge_receipt")
+  match test.claim.fleet_converge_admit_running_closure_witness.admission_over_recorded_paths(
+    changed_paths: ["docs/readme.md", receipt_path],
+    recorded_paths: v2.lens.module_graph.running_program_source_closure(),
+  ) {
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { checkout: _, plan_revision: _, offending_path: p } => receipt_path != "" && p == receipt_path
+    _ => false
+  }
+}
+
+test fn a_change_outside_the_running_closure_is_admitted() -> Bool {
+  let outside_path = test.claim.fleet_converge_admit_running_closure_witness.storage_path_or_empty(module: "test.claim.planning.piece_witness")
+  match test.claim.fleet_converge_admit_running_closure_witness.admission_over_recorded_paths(
+    changed_paths: [outside_path],
+    recorded_paths: v2.lens.module_graph.running_program_source_closure(),
+  ) {
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: c, plan_revision: p } =>
+      outside_path != ""
+        && c == test.claim.fleet_converge_admit_running_closure_witness.later_revision
+        && p == test.claim.fleet_converge_admit_running_closure_witness.planned_revision
+    _ => false
+  }
+}
+
+test fn a_path_in_the_recorded_closure_alone_is_refused() -> Bool {
+  let recorded_path = test.claim.fleet_converge_admit_running_closure_witness.storage_path_or_empty(module: "test.claim.planning.piece_witness")
+  match test.claim.fleet_converge_admit_running_closure_witness.admission_over_recorded_paths(
+    changed_paths: [recorded_path],
+    recorded_paths: [recorded_path],
+  ) {
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { checkout: _, plan_revision: _, offending_path: p } => recorded_path != "" && p == recorded_path
+    _ => false
+  }
+}
+
+test fn a_change_to_this_module_is_refused_with_its_path() -> Bool {
+  match test.claim.fleet_converge_admit_running_closure_witness.admission_over_recorded_paths(
+    changed_paths: ["docs/readme.md", test.claim.fleet_converge_admit_running_closure_witness.one_entry],
+    recorded_paths: v2.lens.module_graph.running_program_source_closure(),
+  ) {
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { checkout: _, plan_revision: _, offending_path: p } => p == test.claim.fleet_converge_admit_running_closure_witness.one_entry
+    _ => false
+  }
+}

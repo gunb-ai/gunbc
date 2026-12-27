@@ -1178,7 +1178,7 @@ fn belt_claude_preflight_decision(
 
 fn belt_claude_preflight_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> BeltClaudePreflight {
   let claude_ok = belt_program_available(program: extdeps.llm.cli.claude_cli_program)
-  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
+  let home = match gunbc.environment_value.environment_value_trimmed(name: "HOME" as std.types.NonEmptyStr) {
     Absent => ""
     Present { value: v } => v
   }
@@ -11270,7 +11270,7 @@ fn belt_dispatch_provider_label() -> String {
 data belt_dispatch_env_var: std.types.NonEmptyStr = "GUNBC_BELT_NODE_ID" as std.types.NonEmptyStr
 
 fn belt_dispatch_instance_cli() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance? {
-  belt_dispatch_instance_selected(raw: extdeps.shell.shell.Env.Get(name: belt_dispatch_instance_env_var).value)
+  belt_dispatch_instance_selected(raw: gunbc.environment_value.environment_value_trimmed(name: belt_dispatch_instance_env_var))
 }
 
 fn belt_dispatch_instance_selected(raw: String?) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance? {
@@ -11326,7 +11326,7 @@ fn belt_dispatch_leaf_declaration_parse(node_id: gunbc.roadmap.roadmap_model.Roa
 }
 
 fn belt_dispatch_node_cli() -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: belt_dispatch_env_var).value {
+  match gunbc.environment_value.environment_value_trimmed(name: belt_dispatch_env_var) {
     Absent =>
       std.process.exit_failure(reason: "belt_dispatch_node_cli: GUNBC_BELT_NODE_ID not set — no node id to dispatch (fail-closed)")
     Present { value: v } =>
@@ -11339,7 +11339,7 @@ fn belt_dispatch_node_cli() -> std.process.ProcessExit {
           Present { value: instance } =>
             match belt_dispatch_leaf_declaration_parse(
               node_id: v as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId,
-              declaration: match extdeps.shell.shell.Env.Get(name: belt_dispatch_leaf_env_var).value {
+              declaration: match gunbc.environment_value.environment_value_trimmed(name: belt_dispatch_leaf_env_var) {
                 Absent => ""
                 Present { value: declared } => declared
               },

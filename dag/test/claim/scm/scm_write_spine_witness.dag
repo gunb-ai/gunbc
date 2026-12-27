@@ -218,11 +218,11 @@ test fn scm_ws_committing_a_real_stage_is_admitted() -> Bool {
   }
 }
 
-fn scm_ws_orphan_source() -> AuthoredSourceTarget? {
-  match store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module never_stored") {
+fn scm_ws_orphan_source() -> gunbc.scm.object_store.AuthoredSourceTarget? {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module never_stored") {
     SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
     SourceStored { store: _, source: source } =>
-      Present { value: authored_source_target_of(reference: source) }
+      Present { value: gunbc.scm.object_store.authored_source_target_of(reference: source) }
   }
 }
 
@@ -232,29 +232,29 @@ fn scm_ws_partial_base(present: Bool) -> gunbc.scm.repository_envelope.Repositor
     Present { value: orphan } =>
       let seeded =
         if present {
-          match store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module never_stored") {
+          match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module never_stored") {
             SourceLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
             SourceStored { store: next, source: _ } => next
           }
         } else {
           gunbc.scm.object_store.empty_store()
         }
-      match store_corpus_manifest(
+      match gunbc.scm.object_store.store_corpus_manifest(
         store: seeded,
         entries: [(gunbc.scm.object_store.CorpusManifestEntry { path: "ghost.dag" as std.types.NonEmptyStr, source: orphan })],
       ) {
         CorpusManifestDuplicatePath { path: _ } => gunbc.scm.repository_envelope.empty_repository()
         CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.repository_envelope.empty_repository()
         CorpusManifestStored { store: next, manifest: manifest } =>
-          match mint_repository_commit(
+          match gunbc.scm.repository_envelope.mint_repository_commit(
             repository: (gunbc.scm.repository_envelope.RepositoryEnvelope {
               store: next,
               commits: [],
-              commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+              commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
               checked_out: none,
               staged: none,
             }),
-            root: CorpusManifestTarget { locator: manifest.locator },
+            root: gunbc.scm.object_store.CorpusManifestTarget { locator: manifest.locator },
             message: "partial base",
             parent: none,
           ) {
@@ -296,7 +296,7 @@ test fn scm_ws_committing_over_a_base_with_an_absent_source_refuses_naming_the_p
   }
 }
 
-fn scm_ws_names_the_ghost(cause: CorpusEntrySourceRefusal) -> Bool {
+fn scm_ws_names_the_ghost(cause: gunbc.scm.object_store.CorpusEntrySourceRefusal) -> Bool {
   match cause {
     CorpusEntrySourceMissing { path: p, source: _ } => (p as String) == "ghost.dag"
     CorpusEntrySourceIsSemanticNode { path: _, source: _ } => false
