@@ -4,11 +4,11 @@ module v2.test.lens_structural_resolution.binds_to_resolved
 
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-data sr_claim_hash: Hash = sr_claim_hash
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data sr_claim_hash: v2.std.node.Hash = v2.test.lens_structural_resolution.binds_to_resolved.sr_claim_hash
 
-fn sr_claim_atom(s: Symbol) -> Node {
-  Node {
+fn sr_claim_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
     kind: TypeNode { connective: Atom { identity: s } },
     children: [],
     occurrence_id: OccurrenceSynthetic
@@ -17,50 +17,50 @@ fn sr_claim_atom(s: Symbol) -> Node {
 
 data sr_use: Node = sr_claim_atom(s: ^sr_use_symbol)
 
-data sr_decl: Node = Node {
+data sr_decl: v2.std.node.Node = v2.std.node.Node {
   kind: TypeNode { connective: Conj },
   children: [
-    Edge { label: Authored { name: ^dependency_binds_to_edge }, target: sr_use, declaration: v2.std.node.NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: v2.test.lens_structural_resolution.binds_to_resolved.sr_use, declaration: v2.std.node.NotADeclaration }
   ],
   occurrence_id: OccurrenceSynthetic
 }
 
-data sr_dependency: DependencyView = DependencyView {
+data sr_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: sr_decl,
   dependent: sr_use,
   kind: BindsTo,
   usage_site: sr_use
 }
 
-fn sr_claim_facts() -> InferredFacts {
-  claim_inferred_facts(
+fn sr_claim_facts() -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts(
     type_symbol: ^sr_type_symbol,
     algebra_symbol: ^sr_algebra_symbol,
     descent_symbol: ^sr_descent_symbol,
   )
 }
 
-fn sr_claim_fact_map(facts: InferredFacts) -> PartialFunction<Node, InferredFacts> {
-  PartialFunction {
+fn sr_claim_fact_map(facts: v2.compiler.inferred_tree.InferredFacts) -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
+  std.algebra.PartialFunction {
     lookup: fn(_) {
       Present { value: facts }
     }
   }
 }
 
-fn sr_claim_tree() -> InferredTree {
+fn sr_claim_tree() -> v2.compiler.inferred_tree.InferredTree {
   let facts = sr_claim_facts()
-  InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: sr_decl,
     facts: sr_claim_fact_map(facts: facts)
   }
 }
 
-data binds_to_resolved_claim: LensStructuralResolutionClaim = LensStructuralResolutionClaim {
+data binds_to_resolved_claim: v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim = v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim {
   input: sr_claim_tree(),
-  expected: StructuralResolutionFact {
+  expected: v2.lens.structural_resolution.StructuralResolutionFact {
     dependencies: [
-      ClassifiedDependencyView {
+      v2.std.dependency.ClassifiedDependencyView {
         dependency: sr_dependency,
         classification: BindingResolved
       }
@@ -69,10 +69,10 @@ data binds_to_resolved_claim: LensStructuralResolutionClaim = LensStructuralReso
 }
 
 test fn binds_to_resolved_claim_holds() -> Bool {
-  match lens_structural_resolution_actual(claim: binds_to_resolved_claim) {
-    Holds { value: actual } =>
-      fact_eq(a: actual, b: binds_to_resolved_claim.expected)
-        && fact_single_dependency_projects_status(fact: actual, expected: BindingResolved)
+  match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: v2.test.lens_structural_resolution.binds_to_resolved.binds_to_resolved_claim) {
+    v2.std.witness.Holds { value: actual } =>
+      v2.lens.structural_resolution.fact_eq(a: actual, b: v2.test.lens_structural_resolution.binds_to_resolved.binds_to_resolved_claim.expected)
+        && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: v2.lens.structural_resolution.BindingResolved)
     _ => false
   }
 }
