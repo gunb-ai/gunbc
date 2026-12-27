@@ -21636,14 +21636,16 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
             };
             let int_refinement_cast_domain =
                 (target_is_int_refined.clone() && source_int_kernel.clone());
+            let source_declaration = cast_source_declaration(inner_typed.clone(), scope.clone());
+            let target_reading = crate::v1_compiler_infer_env::type_reference_declaration_reading(
+                target_type.clone(),
+                si.clone(),
+                scope.type_env.clone(),
+            );
             let cast_diag = validate_cast(
                 inner_typed.inferred.clone(),
-                cast_source_declaration(inner_typed.clone(), scope.clone()),
-                crate::v1_compiler_infer_env::type_reference_declaration_reading(
-                    target_type.clone(),
-                    si.clone(),
-                    scope.type_env.clone(),
-                ),
+                source_declaration.clone(),
+                target_reading.clone(),
                 target_name.clone(),
                 span.clone(),
                 si.clone(),
@@ -21681,17 +21683,48 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
                 scope.module_name.clone(),
                 scope.type_env.clone(),
             );
+            let operand = match source_declaration.clone() {
+                Some(d) => match inner_typed.inferred.clone().as_deref().cloned() {
+                    Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
+                        let identified =
+                            crate::v1_compiler_infer_env::projection_node_with_declaration(
+                                t.clone(),
+                                d.clone(),
+                            );
+                        crate::v1_compiler_infer_env::node_with_inferred_carried(
+                            inner_typed.clone(),
+                            Some(Rc::new(InferredNode::Resolved {
+                                node: identified.clone(),
+                            })),
+                        )
+                    }
+                    _ => inner_typed.clone(),
+                },
+                std::option::Option::None => inner_typed.clone(),
+            };
             let cast_texpr = crate::v1_std_core::make_expr_node(
                 texpr.occurrence_identity.clone(),
                 Rc::new(ExprData::ExprCast),
-                Rc::new(vec![inner_typed.clone(), target_type.clone()]),
+                Rc::new(vec![operand.clone(), target_type.clone()]),
                 Some(Rc::new(InferredNode::Resolved {
                     node: target_type.clone(),
                 })),
                 span.clone(),
             );
+            let target_binding = match texpr.type_annotation.clone() {
+                Some(written) => Some(crate::v1_compiler_infer_resolve::checked_cast_reference(
+                    written.clone(),
+                    target_reading.clone(),
+                    scope.type_env.clone(),
+                    scope.caller_decl_name.clone(),
+                )),
+                std::option::Option::None => std::option::Option::None,
+            };
             Rc::new(InferResult {
-                typed: cast_texpr.clone(),
+                typed: Rc::new(Node {
+                    type_annotation: target_binding.clone(),
+                    ..(*cast_texpr).clone()
+                }),
                 emissions: infer_emissions_concat(
                     inner_emissions,
                     infer_emissions_of_diagnostics(v1_rt::concat(
@@ -22950,16 +22983,7 @@ pub fn record_lit_expansion_declares_union(
 
 pub fn type_has_sole_constructor(type_name: String, scope: Rc<InferScope>) -> bool {
     match crate::v1_compiler_infer_env::lookup_type_by_name(scope.type_env.clone(), type_name) {
-        Some(decl) => {
-            let mut __found = false;
-            for p in decl.properties.clone().iter().cloned() {
-                if (p.name.clone() == "sole_constructor".to_string()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
+        Some(decl) => crate::v1_compiler_infer_env::declaration_has_sole_constructor(decl.clone()),
         std::option::Option::None => false,
     }
 }
@@ -22972,16 +22996,7 @@ pub fn sole_constructor_construction_diags(
     {
         let sealed_decl = match variant_owner_node(scope.clone(), type_name.clone()) {
             Some(owner) => {
-                if {
-                    let mut __found = false;
-                    for p in owner.properties.clone().iter().cloned() {
-                        if (p.name.clone() == "sole_constructor".to_string()) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
+                if crate::v1_compiler_infer_env::declaration_has_sole_constructor(owner.clone()) {
                     Some(owner.clone())
                 } else {
                     std::option::Option::None
