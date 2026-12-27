@@ -275,3 +275,43 @@ test data the_effectful_route_refuses_a_seam_body_that_calls_itself_when_its_pro
     [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
       class: "HostSeamSelfCallNotRealized", subject: "map_get_checked")]
   )
+
+data seam_declaration_with_a_callable_parameter_of_its_own_name_source: String = "module std.host_text\nimport std.types { Int, String }\n\nfn chars(text: String, tail: Int, chars: fn(Int) -> Int) -> Int \{\n  let answer = chars(tail)\n  answer\n\}\n"
+
+data ordinary_declaration_with_a_callable_parameter_of_its_own_name_source: String = "module test.fixture.self_call_shape\nimport std.types { Int, String }\n\nfn tally(text: String, tail: Int, tally: fn(Int) -> Int) -> Int \{\n  let answer = tally(tail)\n  answer\n\}\n"
+
+data true_tail_recursive_declaration_source: String = "module test.fixture.self_call_shape\nimport std.types { Int }\n\nfn count_down(n: Int) -> Int \{\n  if n == 0 \{\n    n\n  \} else \{\n    count_down(n: n - 1)\n  \}\n\}\n"
+
+data effectful_host_seam_forwarding_self_call_source: String = "module std.realization_measurement\nimport std.types { Int, String }\n\ntype ProbeSeamResource \{\n  id: Int\n\}\n\nfn observed_monotonic_nanos(label: String) -> Int\n  uses probe: ProbeSeamResource\n\{\n  observed_monotonic_nanos(label: label)\n\}\n"
+
+test data a_callable_parameter_named_after_its_declaration_is_called_and_lowers_no_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.seam_declaration_with_a_callable_parameter_of_its_own_name_source),
+    "src/std_host_text.rs",
+    ["fn chars(", "let answer", "chars(tail"],
+    ["loop {", "continue", "__tco_loop_", "panic!(", "compile_error!("]
+  )
+
+test data an_ordinary_declaration_calls_a_parameter_named_after_it_and_lowers_no_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.ordinary_declaration_with_a_callable_parameter_of_its_own_name_source),
+    "src/test_fixture_self_call_shape.rs",
+    ["fn tally(", "let answer", "tally(tail"],
+    ["loop {", "continue", "__tco_loop_", "panic!(", "compile_error!("]
+  )
+
+test data a_true_tail_recursion_still_lowers_to_a_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.true_tail_recursive_declaration_source),
+    "src/test_fixture_self_call_shape.rs",
+    ["fn count_down(", "loop {", "__tco_loop_n"],
+    ["panic!(", "compile_error!("]
+  )
+
+test data an_effectful_realized_seam_forwarding_self_call_names_the_bridge_and_lowers_no_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.function_body_or_native_literal_refusal_witness.seam_fixture(source: test.claim.function_body_or_native_literal_refusal_witness.effectful_host_seam_forwarding_self_call_source),
+    "src/std_realization_measurement.rs",
+    ["async fn observed_monotonic_nanos", "v1_rt::observed_monotonic_nanos("],
+    ["loop {", "continue", "__tco_loop_", "panic!(", "compile_error!("]
+  )

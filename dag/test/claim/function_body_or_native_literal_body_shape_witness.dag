@@ -1187,3 +1187,23 @@ test data a_callable_parameter_named_after_its_declaration_is_no_self_call: gunb
       source: test.claim.function_body_or_native_literal_body_shape_witness.chars_callable_parameter_source),
     []
   )
+
+test fn a_modeled_projection_definition_that_is_not_a_self_call_keeps_its_authored_definition() -> std.types.Bool {
+  let body = test.claim.function_body_or_native_literal_body_shape_witness.body_with_foreign_target(
+    body: test.claim.function_body_or_native_literal_body_shape_witness.fixture_body(
+      source: test.claim.function_body_or_native_literal_body_shape_witness.map_get_checked_self_call_source),
+    owner: "std.algebra",
+    decl_name: "map_lookup"
+  )
+  let reason = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_insert")
+  )
+  std.algebra.string_contains(s: reason, pattern: "HostRealizedSeam")
+    && v1.compiler.emit_rust.rust_host_seam_definition_refusal_for_body(
+      module_path: "std.algebra",
+      name: "map_insert",
+      body: body,
+      source_indices: test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(
+        source: test.claim.function_body_or_native_literal_body_shape_witness.map_get_checked_self_call_source)
+    ) == ""
+}

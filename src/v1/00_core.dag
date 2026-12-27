@@ -1924,10 +1924,25 @@ fn map_children(node: Node, transform: fn(Node) -> Node) -> Node {
   }
 }
 
+fn call_is_a_self_call_of(texpr: Node, fn_name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
+  if expr_call_func_at(texpr: texpr, source_indices: source_indices) != fn_name {
+    false
+  } else {
+    match texpr.expr_data {
+      ExprCall { call_semantics: Present { value: FunctionValueCallSemantics }, descent_evidence: _ } => false
+      ExprCall { call_semantics: Present { value: PlainCallSemantics { target: LocallyBoundCall { name: _ } } }, descent_evidence: _ } => false
+      ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: LocallyBoundCall { name: _ }, application_plan: _ } }, descent_evidence: _ } => false
+      ExprCall { call_semantics: Present { value: LookupCallSemantics { target: LocallyBoundCall { name: _ } } }, descent_evidence: _ } => false
+      ExprCall { call_semantics: _, descent_evidence: _ } => true
+      _ => false
+    }
+  }
+}
+
 fn expr_has_self_call(texpr: Node, fn_name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
   match texpr.expr_data {
     ExprCall { call_semantics: _, descent_evidence: _ } =>
-      if expr_call_func_at(texpr: texpr, source_indices: source_indices) == fn_name { true }
+      if call_is_a_self_call_of(texpr: texpr, fn_name: fn_name, source_indices: source_indices) { true }
       else { texpr.children |> any(child => expr_has_self_call(texpr: child, fn_name: fn_name, source_indices: source_indices)) }
     _ => texpr.children |> any(child => expr_has_self_call(texpr: child, fn_name: fn_name, source_indices: source_indices))
   }
@@ -1936,7 +1951,7 @@ fn expr_has_self_call(texpr: Node, fn_name: String, source_indices: Map<String, 
 fn expr_has_non_tail_self_call(texpr: Node, fn_name: String, in_tail: Bool, source_indices: Map<String, NewlineIndex>) -> Bool {
   match texpr.expr_data {
     ExprCall { call_semantics: _, descent_evidence: _ } =>
-      if expr_call_func_at(texpr: texpr, source_indices: source_indices) == fn_name {
+      if call_is_a_self_call_of(texpr: texpr, fn_name: fn_name, source_indices: source_indices) {
         if in_tail == false { true }
         else { texpr.children |> any(child => expr_has_non_tail_self_call(texpr: child, fn_name: fn_name, in_tail: false, source_indices: source_indices)) }
       } else {

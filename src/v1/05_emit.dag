@@ -1594,7 +1594,7 @@ fn emit_shared_tco_expr(
   let si = frame.scope.type_env.source_indices
   match frame.expr.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      if v1.std.core.expr_call_func_at(texpr: frame.expr, source_indices: si) == fn_name {
+      if v1.std.core.call_is_a_self_call_of(texpr: frame.expr, fn_name: fn_name, source_indices: si) {
         emit_self_call_reassign(TcoReassignInput { args: frame.expr.children, scope: frame.scope, depth: frame.depth })
       } else {
         emit_non_self_call(frame)
