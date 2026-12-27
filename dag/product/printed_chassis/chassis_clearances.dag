@@ -296,7 +296,7 @@ fn gap_room(g: ChassisGap) -> GapRoom {
     Measured {name: _, from_point: _, to_point: _, distance: dist, standing: _} =>
       let face = std.measure.micrometer_count(m: dist) as Int
       let width = match gap_declared_bound(g: g) { std.optional.Present { value: b } => std.measure.micrometer_count(m: b) as Int std.optional.Absent => 0 }
-      let limit = if gap_is_estimate(g: g) { face - width } else { match gap_declared_bound(g: g) { std.optional.Present { value: b } => std.measure.micrometer_count(m: b) as Int std.optional.Absent => face } }
+      let limit = if gap_is_estimate(g: g) { face - width } else { if width > 0 { width } else { face } }
       let origin = standing_origin(g: g)
       if limit < 0 { OverSubscribed { shortfall: std.measure.micrometer(count: 0 - limit), from: origin } } else { Room { room: std.measure.micrometer(count: limit), from: origin } }
     NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: o} => NoReading { obligation: o }

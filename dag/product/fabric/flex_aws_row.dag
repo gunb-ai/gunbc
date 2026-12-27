@@ -37,7 +37,7 @@ type FlexAwsCandidate {
   market: FlexAwsMarket
   gpus: Int
   vcpus: Int
-  rate: std.measure.MoneyPerHour?
+  rate: MoneyPerHour?
   per_gpu_hour_micros: Int?
   walls: std.types.List<FlexAwsWall>
 }
@@ -202,7 +202,7 @@ fn flex_aws_type_walls(info: extdeps.cloud.aws_ec2.AwsEc2InstanceTypeInfo, recip
       if any(info.supported_usage_classes, c => (c as String) == class) { [] } else { [FlexAwsUsageClassNotOffered] }))
 }
 
-fn flex_aws_per_gpu_micros(rate: std.measure.MoneyPerHour, gpus: Int) -> Int? {
+fn flex_aws_per_gpu_micros(rate: MoneyPerHour, gpus: Int) -> Int? {
   if gpus < 1 { none } else { std.optional.Present { value: ((std.measure.money_per_hour_micros(q: rate) as Int) + (gpus - 1)) / gpus } }
 }
 

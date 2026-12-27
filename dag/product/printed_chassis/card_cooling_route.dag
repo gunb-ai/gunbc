@@ -30,7 +30,7 @@ fn plane_across_row_run_back(fan: product.printed_chassis.gpu_duct.BlowerDuctDes
 fn plane_across_row_slot_demand(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { thickness_extent(b: b) }
 
 fn over_the_row_height(f: product.printed_chassis.gpu_duct.EndFaceMeasurement, d: product.printed_chassis.gpu_duct.GpuDuctDesign, b: extdeps.fans.types.RadialBlowerEnvelope, riser: std.measure.Micrometer) -> std.measure.Micrometer {
-  std.measure.micrometer(count: std.nat.nat_add(a: std.nat.nat_add(a: std.nat.nat_add(a: std.measure.micrometer_count(m: f.face_length), b: std.measure.micrometer_count(m: riser)), b: std.nat.nat_add(a: std.measure.micrometer_count(m: b.thickness), b: std.measure.micrometer_count(m: b.thickness_tolerance))), b: std.nat.nat_mul(a: std.measure.micrometer_count(m: d.wall), b: 3)))
+  std.measure.micrometer(count: product.printed_chassis.gpu_duct.um(m: f.face_length) + product.printed_chassis.gpu_duct.um(m: riser) + thickness_extent(b: b) + 3 * product.printed_chassis.gpu_duct.um(m: d.wall))
 }
 fn over_the_row_run_back(d: product.printed_chassis.gpu_duct.GpuDuctDesign, b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { thickness_extent(b: b) + 2 * product.printed_chassis.gpu_duct.um(m: d.wall) }
 fn over_the_row_span(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { longest_face_edge(b: b) }
@@ -207,7 +207,7 @@ fn ask(gap: product.printed_chassis.chassis_clearances.ChassisGap, need: std.mea
     product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: _, standing: _} =>
       let governing: product.printed_chassis.chassis_clearances.GapRoom = match over {
         std.optional.Present { value: r } => r
-        std.optional.Absent => product.printed_chassis.chassis_clearances.gap_room(g: gap)
+        std.optional.Absent => product.printed_chassis.chassis_clearances.Room { room: std.measure.micrometer(count: limit), from: "this row's own standing" }
       }
       match governing {
         product.printed_chassis.chassis_clearances.Room {room: r, from: _} => if product.printed_chassis.gpu_duct.um(m: r) < product.printed_chassis.gpu_duct.um(m: need) { std.optional.Present { value: RouteRefusedByChassis { home: home, unmet: unmet, gap: gap, governing: over } } } else { std.optional.Absent }
@@ -217,12 +217,9 @@ fn ask(gap: product.printed_chassis.chassis_clearances.ChassisGap, need: std.mea
   }
 }
 
-fn margin_of(room: product.printed_chassis.chassis_clearances.GapRoom?, need: std.measure.Micrometer, fallback: std.measure.Micrometer?) -> std.measure.Micrometer? {
+fn margin_of(room: product.printed_chassis.chassis_clearances.GapRoom?, need: std.measure.Micrometer, fallback: std.measure.Micrometer) -> std.measure.Micrometer {
   match room {
-    std.optional.Present { value: product.printed_chassis.chassis_clearances.Room {room: r, from: _} } => match std.nat.nat_sub(a: std.measure.micrometer_count(m: r), b: std.measure.micrometer_count(m: need)) {
-      std.nat.NatDifference { value: v } => std.optional.Present { value: std.measure.micrometer(count: v) }
-      std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent
-    }
+    std.optional.Present { value: product.printed_chassis.chassis_clearances.Room {room: r, from: _} } => std.measure.micrometer(count: product.printed_chassis.gpu_duct.um(m: r) - product.printed_chassis.gpu_duct.um(m: need))
     _ => fallback
   }
 }
@@ -787,7 +784,12 @@ fn bfb1012m_flow_context() -> String {
 }
 
 
-fn plugged_head_reach() -> std.measure.Micrometer? { product.printed_chassis.chassis_clearances.plugged_head_reach_for_gap(head_gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion) }
+fn plugged_head_reach() -> std.measure.Micrometer {
+  match product.printed_chassis.chassis_clearances.power_connector_head_protrusion {
+    product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: d, standing: product.printed_chassis.chassis_clearances.EstimatedByOperator {bound: b, date: _, positions: _, bound_is: _}} => std.measure.micrometer(count: product.printed_chassis.gpu_duct.um(m: d) + product.printed_chassis.gpu_duct.um(m: b))
+    _ => std.measure.micrometer(count: 0 - 1)
+  }
+}
 
 fn rear_of_end_governing_room() -> std.measure.Micrometer {
   match rear_of_end_room() {
@@ -879,11 +881,11 @@ fn cable_bend_is_discharged_by_geometry(s: RouteSubject) -> Bool {
   }
 }
 
-fn plane_on_end_head_vs_blower_overlap_without_the_seat(s: RouteSubject) -> std.measure.Micrometer? {
-  match plugged_head_reach() {
-    std.optional.Present { value: head } => std.optional.Present { value: std.measure.micrometer(count: std.nat.nat_saturating_sub(a: std.measure.micrometer_count(m: head), b: std.measure.micrometer_count(m: plane_on_end_original_seat_ceiling(s.wall)))) }
-    std.optional.Absent => std.optional.Absent
-  }
+fn plane_on_end_head_vs_blower_overlap_without_the_seat(s: RouteSubject) -> std.measure.Micrometer {
+  let head = plugged_head_reach()
+  let seat_before = plane_on_end_original_seat_ceiling(s.wall)
+  let over = product.printed_chassis.gpu_duct.um(m: head) - product.printed_chassis.gpu_duct.um(m: seat_before)
+  std.measure.micrometer(count: if over > 0 { over } else { 0 })
 }
 
 fn plane_on_end_original_seat_ceiling(d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> std.measure.Micrometer {
@@ -900,7 +902,7 @@ fn plane_on_end_head_clearance(s: RouteSubject) -> std.measure.Micrometer? {
   }
 }
 
-fn plane_on_end_plugged_head_clears_blower(s: RouteSubject) -> Bool { match plane_on_end_head_clearance(s: s) { std.optional.Present { value: clearance_value } => product.printed_chassis.gpu_duct.um(m: clearance_value) > 0 std.optional.Absent => false } }
+fn plane_on_end_plugged_head_clears_blower(s: RouteSubject) -> Bool { product.printed_chassis.gpu_duct.um(m: plane_on_end_head_clearance(s: s)) > 0 }
 
 fn plane_on_end_fan_standoff_required(s: RouteSubject) -> std.measure.Micrometer? {
   match product.printed_chassis.card_cooling_route.plugged_head_reach() {
