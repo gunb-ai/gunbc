@@ -104,11 +104,16 @@ fn text_after(source: String, marker: String) -> String? {
 fn declaration_from(source: String, head: String) -> String? {
   match text_after(source: source, marker: concat("\n", head)) {
     std.optional.Absent => none
-    std.optional.Present { value: rest } =>
-      match split(s: rest, delimiter: "\n}") |> first {
-        std.optional.Absent => none
-        std.optional.Present { value: body } => std.optional.Present { value: join([head, body, "\n}"], "") }
+    std.optional.Present { value: rest } => {
+      let parts = split(s: rest, delimiter: "\n}")
+      if count(parts) < 2 { none }
+      else {
+        match parts |> first {
+          std.optional.Absent => none
+          std.optional.Present { value: body } => std.optional.Present { value: join([head, body, "\n}"], "") }
+        }
       }
+    }
   }
 }
 
@@ -119,9 +124,44 @@ fn declaration_text(source: String, name: String) -> String? {
   }
 }
 
+type LayoutEdit { old: String, new: String }
+
+data layout_edits: std.types.List<LayoutEdit> = [
+  LayoutEdit { old: "\n\n", new: "\n" },
+  LayoutEdit { old: "\n)", new: ")" },
+  LayoutEdit { old: " )", new: ")" },
+  LayoutEdit { old: "\n}", new: "}" },
+  LayoutEdit { old: " }", new: "}" },
+  LayoutEdit { old: "\n]", new: "]" },
+  LayoutEdit { old: " ]", new: "]" },
+  LayoutEdit { old: "\n,", new: "," },
+  LayoutEdit { old: " ,", new: "," },
+  LayoutEdit { old: "(\n", new: "(" },
+  LayoutEdit { old: "( ", new: "(" },
+  LayoutEdit { old: "\{\n", new: "\{" },
+  LayoutEdit { old: "\{ ", new: "\{" },
+  LayoutEdit { old: "[\n", new: "[" },
+  LayoutEdit { old: "[ ", new: "[" },
+  LayoutEdit { old: ",\n", new: "," },
+  LayoutEdit { old: ", ", new: "," },
+  LayoutEdit { old: ",}", new: "}" },
+  LayoutEdit { old: ",)", new: ")" },
+]
+
+fn code_layout_free(code: String) -> String {
+  let lines = map(split(s: replace(code, "\t", " "), delimiter: "\n"), l => join(filter(split(s: l, delimiter: " "), w => w != ""), " "))
+  fold(layout_edits, init: join(lines, "\n"), f: (acc, e) => replace(acc, e.old, e.new))
+}
+
+type QuotedWalk { inside: Bool, out: std.types.List<String> }
+
 fn layout_free(text: String) -> String {
-  let packed = join(split(s: join(split(s: join(split(s: text, delimiter: " "), ""), delimiter: "\n"), ""), delimiter: "\t"), "")
-  join(split(s: join(split(s: packed, delimiter: ",}"), "}"), delimiter: ",)"), ")")
+  if contains(text, "\\\"") { text }
+  else {
+    let walk = fold(split(s: text, delimiter: "\""), init: QuotedWalk { inside: false, out: [] }, f: (acc, part) =>
+      QuotedWalk { inside: !acc.inside, out: concat(acc.out, [if acc.inside { part } else { code_layout_free(code: part) }]) })
+    join(walk.out, "\"")
+  }
 }
 
 fn grade_repair(original: String, name: String, answer: String) -> Grade {
@@ -136,21 +176,20 @@ fn grade_repair(original: String, name: String, answer: String) -> Grade {
   }
 }
 
+fn last_written_line(text: String) -> String {
+  match filter(map(split(s: text, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != "") |> last {
+    std.optional.Absent => ""
+    std.optional.Present { value: line } => line
+  }
+}
+
 fn grade_principle(task: gunbc.frontend_eval.principle_task.PrincipleTask, answer: String) -> Grade {
-  let parts = split(s: answer, delimiter: "ANSWER:")
-  if count(parts) < 2 {
-    NoAnswer { detail: "the answer carries no ANSWER line" }
-  } else {
-    match parts |> last {
-      std.optional.Absent => NoAnswer { detail: "the answer carries no ANSWER line" }
-      std.optional.Present { value: tail } => {
-        let given = std.algebra.trim(s: join(split(s: tail, delimiter: "*"), ""))
-        let expected = gunbc.frontend_eval.principle_task.principle_choice_key(choice: task.answer)
-        if given == expected { Passed }
-        else if any(["A", "B", "C", "D"], k => k == given) { Failed { detail: join(["answered ", given, ", expected ", expected], "") } }
-        else { NoAnswer { detail: concat("the ANSWER line names no choice: ", given) } }
-      }
-    }
+  let line = if count(split(s: answer, delimiter: "ANSWER:")) == 2 { replace(replace(last_written_line(text: answer), "*", ""), "`", "") } else { "no single ANSWER line" }
+  let expected = gunbc.frontend_eval.principle_task.principle_choice_key(choice: task.answer)
+  match filter(["A", "B", "C", "D"], k => line == concat("ANSWER: ", k)) |> first {
+    std.optional.Absent => NoAnswer { detail: concat("the reply does not end with its one ANSWER line: ", line) }
+    std.optional.Present { value: given } =>
+      if given == expected { Passed } else { Failed { detail: join(["answered ", given, ", expected ", expected], "") } }
   }
 }
 
@@ -166,7 +205,7 @@ fn grade_answer(task: ComparisonTask, original: String, answer: String) -> Grade
 type ComparisonRow {
   task: ComparisonTask
   grade: Grade
-  output_tokens: Int
+  output_tokens: Int?
   answer: String
   answered_by: String
 }
@@ -197,11 +236,17 @@ fn answering_server(asked: ComparedModel, dump: extdeps.http.header_dump.HttpHea
 }
 
 fn row_not_run(task: ComparisonTask, detail: String) -> ComparisonRow {
-  ComparisonRow { task: task, grade: NotRun { detail: detail }, output_tokens: 0, answer: "", answered_by: "" }
+  ComparisonRow { task: task, grade: NotRun { detail: detail }, output_tokens: none, answer: "", answered_by: "" }
 }
 
 fn count_grade(rows: std.types.List<ComparisonRow>, key: String) -> Int {
   count(filter(rows, r => grade_key(grade: r.grade) == key))
+}
+
+fn output_tokens_text(rows: std.types.List<ComparisonRow>) -> String {
+  let unread = count(filter(rows, r => match r.output_tokens { std.optional.Absent => true std.optional.Present { value: _ } => false }))
+  let read = fold(rows, init: 0, f: (acc, r) => match r.output_tokens { std.optional.Absent => acc std.optional.Present { value: n } => acc + n })
+  if unread == 0 { to_string(read) } else { join([to_string(read), " (", to_string(unread), " answers without a count)"], "") }
 }
 
 fn family_line(rows: std.types.List<ComparisonRow>, family: ComparisonFamily) -> String {
@@ -213,7 +258,7 @@ fn family_line(rows: std.types.List<ComparisonRow>, family: ComparisonFamily) ->
     " | ", to_string(count_grade(rows: own, key: "needs_compile")),
     " | ", to_string(count_grade(rows: own, key: "no_answer")),
     " | ", to_string(count_grade(rows: own, key: "not_run")),
-    " | ", to_string(fold(own, init: 0, f: (acc, r) => acc + r.output_tokens)), " |",
+    " | ", output_tokens_text(rows: own), " |",
   ], "")
 }
 

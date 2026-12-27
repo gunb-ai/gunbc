@@ -15,6 +15,45 @@ test fn a_different_declaration_is_not_a_pass() -> Bool {
   repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(y: a)\n}\n```") == "needs_compile"
 }
 
+data quoted_source: String = "module m\n\nfn say(a: Int) -> String {\n  let b = a\n  join([\"x y\", show(b)], \"\")\n}\n"
+
+fn quoted_key(answer: String) -> String {
+  gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: quoted_source, name: "say", answer: answer))
+}
+
+test fn an_unclosed_declaration_is_no_answer() -> Bool {
+  repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(x: a)\n```") == "no_answer"
+}
+
+fn chat_graded(body: String, key: String) -> Bool {
+  all(gunbc.frontend_eval.principle_task.principle_tasks, t =>
+    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: body, answered_by: "").grade) == key)
+}
+
+fn chat_body(finish: String, content: String) -> String {
+  join(["\{\"id\":\"x\",\"object\":\"chat.completion\",\"model\":\"m\",\"choices\":[\{\"index\":0,\"message\":\{\"role\":\"assistant\",\"content\":\"", content, "\"},\"finish_reason\":\"", finish, "\"}],\"usage\":\{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}"], "")
+}
+
+test fn an_empty_or_cut_off_reply_did_not_run() -> Bool {
+  chat_graded(body: chat_body(finish: "stop", content: ""), key: "not_run")
+    && chat_graded(body: chat_body(finish: "stop", content: " "), key: "not_run")
+    && chat_graded(body: chat_body(finish: "length", content: "ANSWER: A"), key: "not_run")
+    && chat_graded(body: chat_body(finish: "stop", content: "I cannot say."), key: "no_answer")
+}
+
+test fn a_reply_without_a_token_count_says_so() -> Bool {
+  let rows = map(gunbc.frontend_eval.principle_task.principle_tasks, t => gunbc.frontend_eval.comparison.row_not_run(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, detail: ""))
+  gunbc.frontend_eval.comparison.output_tokens_text(rows: rows) == join(["0 (", to_string(count(rows)), " answers without a count)"], "")
+}
+
+test fn a_changed_text_literal_or_word_break_is_not_a_pass() -> Bool {
+  quoted_key(answer: "fn say(a: Int) -> String {\n    let b = a\n\n    join([ \"x y\", show( b ) ], \"\" )\n}") == "passed"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  let b = a\n  join([\"xy\", show(b)], \"\")\n}") == "needs_compile"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  let b = a\n  join([\"x  y\", show(b)], \"\")\n}") == "needs_compile"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  letb = a\n  join([\"x y\", show(b)], \"\")\n}") == "needs_compile"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  let b = a join([\"x y\", show(b)], \"\")\n}") == "needs_compile"
+}
+
 test fn a_missing_or_repeated_declaration_is_no_answer() -> Bool {
   repair_key(answer: "I could not find it.") == "no_answer"
     && repair_key(answer: "fn pick<T>(a: T) -> T {\n  a\n}\nfn pick<T>(a: T) -> T {\n  a\n}") == "no_answer"
@@ -29,6 +68,15 @@ test fn the_expected_choice_passes_and_prose_alone_does_not() -> Bool {
   all(principle_keys(answer: k => join(["Reasoning.\n**ANSWER: ", k, "**\n"], "")), g => g == "passed")
     && all(principle_keys(answer: k => concat("The answer is ", k)), g => g == "no_answer")
     && all(principle_keys(answer: _ => "ANSWER: E"), g => g == "no_answer")
+}
+
+test fn a_choice_that_is_denied_or_followed_by_more_is_no_answer() -> Bool {
+  all(principle_keys(answer: k => concat("It is definitely not ANSWER: ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: k => join(["ANSWER: ", k, "\nThat choice is wrong."], "")), g => g == "no_answer")
+    && all(principle_keys(answer: k => join(["ANSWER: ", k, " is wrong"], "")), g => g == "no_answer")
+    && all(principle_keys(answer: k => concat("ANSWER: A or ANSWER: ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: k => concat("ANSWER: A\nWRONG ANSWER: ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: k => concat("ANSWER: A\nANSWER: ", k)), g => g == "no_answer")
 }
 
 test fn one_constant_choice_cannot_pass_the_principle_tasks() -> Bool {
