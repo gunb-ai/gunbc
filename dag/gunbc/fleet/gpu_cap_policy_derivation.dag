@@ -196,13 +196,13 @@ fn psu_needs(host: product.host_identity.HostIdentity, psu: gunbc.fleet.host_pow
   }
 }
 
-type PsuFigures { component: product.placement_supply.PhysicalAssetIdentity?, rated: std.measure.Watt, floor: gunbc.fleet.host_power_constraints.PsuEfficiencyFloor }
+type PsuFigures { component: product.placement_supply.PhysicalAssetIdentity?, rated: std.measure.Watt, operator_basis: gunbc.fleet.host_power_constraints.PsuRatingBasis?, floor: gunbc.fleet.host_power_constraints.PsuEfficiencyFloor }
 
 fn psu_figures(psu: gunbc.fleet.host_power_constraints.HostPsuConstraint) -> PsuFigures? {
   match psu {
     gunbc.fleet.host_power_constraints.PsuUnread { component: _, read_obligation: _ } => std.optional.Absent
-    gunbc.fleet.host_power_constraints.PsuCatalogued { component: c, catalog: cat, catalog_source: _, efficiency_floor: f } => std.optional.Present { value: PsuFigures { component: std.optional.Present { value: c }, rated: cat.rated_output, floor: f } }
-    gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: c, rated_output: r, rating_basis: _, stated_by: _, efficiency_floor: f, model_read_obligation: _ } => std.optional.Present { value: PsuFigures { component: c, rated: r, floor: f } }
+    gunbc.fleet.host_power_constraints.PsuCatalogued { component: c, catalog: cat, catalog_source: _, efficiency_floor: f } => std.optional.Present { value: PsuFigures { component: std.optional.Present { value: c }, rated: cat.rated_output, operator_basis: std.optional.Absent, floor: f } }
+    gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: c, rated_output: r, rating_basis: b, stated_by: _, efficiency_floor: f, model_read_obligation: _ } => std.optional.Present { value: PsuFigures { component: c, rated: r, operator_basis: std.optional.Present { value: b }, floor: f } }
   }
 }
 

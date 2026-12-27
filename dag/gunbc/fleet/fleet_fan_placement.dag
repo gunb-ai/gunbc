@@ -43,6 +43,8 @@ fn turning(rpm: std.measure.RevolutionsPerMinute, duty: FanDutyAtReading, read_o
   TachReads { speed: rpm, duty: duty, read_on: read_on }
 }
 
+fn as_the_clock_policy_reads(f: gunbc.fleet.fleet_fan_tier_policy.LiveCpuFan) -> FanTachReading { turning(rpm: f.speed, duty: at(percent: f.duty), read_on: december_27) }
+
 fn at(percent: std.measure.Percent) -> FanDutyAtReading { DutyRead { duty: percent } }
 
 fn case_fan(header: std.types.NonEmptyStr, tach: FanTachReading, place: FanPlaceStanding, air: FanAirStanding) -> FanHeaderEntry {
@@ -189,7 +191,7 @@ data fleet_fan_headers: std.types.List<HostFanHeaders> = [
   HostFanHeaders {
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     headers: [
-      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2000), duty: at(percent: std.measure.percent(count: 20)), read_on: december_27), air: air_unread),
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: as_the_clock_policy_reads(f: gunbc.fleet.fleet_fan_tier_policy.ken_live_cpu_fan), air: air_unread),
       case_fan(header: "FANA" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2700), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: place_unread, air: air_unread),
       case_fan(header: "FANB" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2900), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: place_unread, air: air_unread),
     ],
@@ -197,14 +199,14 @@ data fleet_fan_headers: std.types.List<HostFanHeaders> = [
   HostFanHeaders {
     host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     headers: [
-      cooler_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2300), duty: at(percent: std.measure.percent(count: 20)), read_on: december_27), air: air_unread),
+      cooler_fan(header: "FAN3" as std.types.NonEmptyStr, tach: as_the_clock_policy_reads(f: gunbc.fleet.fleet_fan_tier_policy.dan_live_cpu_fan), air: air_unread),
       case_fan(header: "FANB" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(3000), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: dan_front_wall, air: dan_air),
     ],
   },
   HostFanHeaders {
     host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
     headers: [
-      cooler_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2400), duty: at(percent: std.measure.percent(count: 20)), read_on: december_27), air: air_unread),
+      cooler_fan(header: "FAN2" as std.types.NonEmptyStr, tach: as_the_clock_policy_reads(f: gunbc.fleet.fleet_fan_tier_policy.john_live_cpu_fan), air: air_unread),
       case_fan(header: "FANA" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2900), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: place_unread, air: air_unread),
     ],
   },

@@ -70,9 +70,9 @@ fn supplied_circuit(decl_name: String, label: String, members: std.types.List<pr
 }
 
 fn rated(carry: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.CircuitRating {
-  gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
+  gunbc.fleet.fleet_power_circuit.RatingCited {
     carry_limit: std.measure.watt(count: carry),
-    stated_by: gunbc.design_ruling.power_settings_fit_the_circuit_goal_2026_12_27.reference,
+    standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.linux.cpufreq.extdeps_external_authority_anchor },
   }
 }
 
@@ -80,6 +80,14 @@ fn unrated() -> gunbc.fleet.fleet_power_circuit.CircuitRating { gunbc.fleet.flee
 
 fn circuit(carry: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   supplied_circuit(decl_name: "circuit", label: "a supplied circuit", members: members, rating: rated(carry: carry))
+}
+
+fn selected(ceiling_mhz: std.nat.Nat) -> gunbc.fleet.fleet_fan_tier_policy.SelectedClock {
+  gunbc.fleet.fleet_fan_tier_policy.SelectedClock {
+    clock: std.measure.hertz(count: ceiling_mhz * 1000000), fan_duty: std.measure.percent(count: 20),
+    carried: std.measure.watt(count: 200), heat: gunbc.fleet.fleet_fan_tier_policy.HeatRead { watts: std.measure.watt(count: 140) },
+    cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStated, if_label_says: [],
+  }
 }
 
 fn inputs(facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts>, ceiling_mhz: std.nat.Nat, supply: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.PlanInputs {
@@ -91,7 +99,7 @@ fn inputs(facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPower
     constraints: [],
     assumed_supplies: map(facts, f => gunbc.fleet.host_power_operating_facts.AssumedSupply { host: f.host, at_least: std.measure.watt(count: supply), assumption: "supplied" as std.types.NonEmptyStr }),
     seat_busy_cores: map(facts, f => gunbc.fleet.host_power_operating_facts.BuildSeatBusyCores { host: f.host, centi: 300, builds: 1 }),
-    clock_ceilings: map(facts, f => gunbc.fleet.circuit_power_plan.HostClockCeiling { host: f.host, ceiling: gunbc.fleet.circuit_power_plan.CeilingFromPolicy { ceiling: std.measure.hertz(count: ceiling_mhz * 1000000), fan_duty: std.measure.percent(count: 20) } }),
+    clock_ceilings: map(facts, f => gunbc.fleet.circuit_power_plan.HostClockCeiling { host: f.host, ceiling: gunbc.fleet.circuit_power_plan.CeilingFromPolicy { selected: selected(ceiling_mhz: ceiling_mhz) } }),
     goal_share: gunbc.fleet.host_power_operating_facts.circuit_goal_share,
   }
 }
@@ -106,7 +114,7 @@ fn plan_one(carry: std.nat.Nat, supply: std.nat.Nat) -> gunbc.fleet.circuit_powe
 
 fn card_labels(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
   match p {
-    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, worst: _, hosts: hs } => join(map(hs, h => join([h.point.facts.name as String, "=", h.point.cards.label as String], "")), " ")
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, at_limits: _, hosts: hs } => join(map(hs, h => join([h.point.facts.name as String, "=", h.point.cards.label as String], "")), " ")
     gunbc.fleet.circuit_power_plan.CircuitBudgetUnread { circuit: _, read_obligation: o } => join(["unread: ", o as String], "")
     gunbc.fleet.circuit_power_plan.CircuitPlanRefused { circuit: _, causes: cs } => join(["refused: ", join(map(cs, c => c as String), "; ")], "")
   }
@@ -114,12 +122,12 @@ fn card_labels(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
 
 test fn a_circuit_that_fits_keeps_the_fastest_point_and_says_what_is_left() -> Bool {
   match plan_one(carry: 1000, supply: 1000) {
-    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: l, worst: _, hosts: hs } =>
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: l, at_limits: _, hosts: hs } =>
       std.measure.watt_count(w: a) == 800 && std.measure.watt_count(w: s) == 400 && std.measure.watt_count(w: l) == 534 && hs.length() == 1
         && all(hs, h => (h.point.cards.label as String) == "full" && (h.point.cpu.label as String) == "2000 MHz at 140 W")
     _ => false
   } && match gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: inputs(facts: one_host(), ceiling_mhz: 2000, supply: 1000), circuit: circuit(carry: 1000, members: [host_a()])) {
-    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: w, assumes: xs } => std.measure.watt_count(w: w) == 400 && xs.length() == 0
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: w, assumes: xs } => std.measure.watt_count(w: w) == 400 && join(map(xs, x => x as String), "; ") == "supply efficiency is assumed to be 90 % (a)"
     _ => false
   }
 }
@@ -144,14 +152,14 @@ test fn a_supply_too_small_for_every_point_is_refused() -> Bool {
 
 test fn a_supply_too_small_for_the_fast_setting_takes_a_slower_one() -> Bool {
   match plan_one(carry: 1000, supply: 300) {
-    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, worst: _, hosts: hs } => all(hs, h => (h.point.cards.label as String) == "low" && (h.point.cpu.label as String) == "2000 MHz at 140 W" && any(h.lowered, x => (x as String) == "cards lowered to fit the supply"))
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, at_limits: _, hosts: hs } => all(hs, h => (h.point.cards.label as String) == "low" && (h.point.cpu.label as String) == "2000 MHz at 140 W" && any(h.lowered, x => (x as String) == "cards lowered to fit the supply"))
     _ => false
   }
 }
 
 fn planned_likely(ceiling_mhz: std.nat.Nat) -> std.nat.Nat {
   match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: inputs(facts: one_host(), ceiling_mhz: ceiling_mhz, supply: 1000), c: circuit(carry: 1000, members: [host_a()])) {
-    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: l, worst: _, hosts: _ } => std.measure.watt_count(w: l)
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: l, at_limits: _, hosts: _ } => std.measure.watt_count(w: l)
     _ => 0
   }
 }
@@ -162,7 +170,7 @@ test fn a_lower_clock_ceiling_lowers_the_watts() -> Bool {
 
 fn pick_text(p: gunbc.fleet.circuit_power_plan.HostClockPick) -> String {
   match p {
-    gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, fan_duty: d } => join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: c) / 1000000), " MHz at ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d)), " %"], "")
+    gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, boost: _, fan_duty: d, notes: _ } => join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: c) / 1000000), " MHz at ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d)), " %"], "")
     gunbc.fleet.circuit_power_plan.NoPolicyClock => "no policy clock"
     gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => join(["refused: ", c], "")
   }
@@ -232,7 +240,7 @@ test fn a_build_seat_costs_more_at_a_higher_clock_and_is_refused_without_facts()
 fn plans_every_member_within_its_goal(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
   let i = gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: gunbc.fleet.circuit_power_plan.hosts_planned_with(circuit: c))
   match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: i, c: c) {
-    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: hs } =>
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, at_limits: _, hosts: hs } =>
       std.measure.watt_count(w: a) == eighty_percent_of_the_rating(c: c) && std.measure.watt_count(w: s) <= std.measure.watt_count(w: a)
         && hs.length() == c.members.length()
         && all(c.members, m => any(hs, h => product.host_identity.host_identity_eq(a: h.point.facts.host, b: m)))
@@ -267,7 +275,7 @@ test fn every_host_that_takes_remote_builds_has_a_seat_figure() -> Bool {
 }
 
 fn assumptions_say_so(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
-  any(gunbc.fleet.circuit_power_plan.assumptions_on(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: []), c: c), x => contains(x as String, "assumption, not a reading"))
+  any(gunbc.fleet.circuit_power_plan.assumptions_on(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: []), c: c, hosts: []), x => contains(x as String, "assumption, not a reading"))
 }
 
 test fn a_real_breaker_and_the_strip_beneath_it_carry_the_operators_assumption() -> Bool {
@@ -322,7 +330,7 @@ fn beneath(strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, breaker: g
   on_circuits(
     base: inputs(facts: two_hosts(), ceiling_mhz: 2000, supply: 1000),
     circuits: if rostered { [breaker] } else { [] as std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> },
-    strips: [gunbc.fleet.fleet_power_circuit.StripBeneathBreaker { strip: strip, breaker: breaker.identity }],
+    strips: [gunbc.fleet.fleet_power_circuit.StripBeneathBreaker { strip: strip, breaker: breaker.identity, cap_effect: gunbc.fleet.fleet_power_circuit.StripBoundsCaps }],
   )
 }
 
@@ -436,7 +444,7 @@ test fn a_slots_mean_busy_cores_is_its_cpu_hours_over_its_slot_hours() -> Bool {
 
 fn supply_watts(host: product.host_identity.HostIdentity) -> String {
   match gunbc.fleet.circuit_power_plan.supply_of(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: []), host: host).rating {
-    gunbc.fleet.circuit_power_plan.SupplyRated { rated: w } => join(["rated ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w))], "")
+    gunbc.fleet.circuit_power_plan.SupplyRated { rated: w, operator_basis: _ } => join(["rated ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w))], "")
     gunbc.fleet.circuit_power_plan.SupplyAssumed { at_least: w, assumption: _ } => join(["assumed ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w))], "")
     gunbc.fleet.circuit_power_plan.SupplyUnread => "unread"
   }
@@ -510,4 +518,130 @@ test fn a_clock_whose_reading_is_stale_is_refused_and_never_replaced_by_the_held
       contains(c as String, "no longer installed: case-fans-dan") && contains(c as String, "read again: supplied reading")
     _ => false
   }
+}
+
+fn supply_known_as(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.circuit_power_plan.supply_of(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: []), host: host).rating {
+    gunbc.fleet.circuit_power_plan.SupplyRated { rated: _, operator_basis: b } => gunbc.fleet.circuit_power_plan.supply_basis_text(b: b)
+    _ => "no rating"
+  }
+}
+
+test fn a_supplys_rating_keeps_how_it_is_known() -> Bool {
+  supply_known_as(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == "the operator hedged it: \"750rme or whatever\""
+    && supply_known_as(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) == "the operator hedged it: \"750rme or whatever\""
+    && starts_with(s: supply_known_as(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), prefix: "inferred: ")
+    && supply_known_as(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) == "as the operator stated it"
+}
+
+fn too_hot_for_dan(watts: std.nat.Nat) -> gunbc.fleet.fleet_fan_tier_policy.CpuClockCap {
+  gunbc.fleet.fleet_fan_tier_policy.CpuClockCapMeasured {
+    duty: std.measure.percent(count: 20), carried: std.measure.watt(count: 223),
+    cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStated, if_label_says: [],
+    reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading {
+      host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, ceiling: std.measure.hertz(count: 2000000000), boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff,
+      package_power: std.measure.watt(count: watts), observed_on: "supplied" as std.types.NonEmptyStr, applies_to: [],
+    },
+    holds: watts <= 223,
+  }
+}
+
+fn dans_pick_under(cap: gunbc.fleet.fleet_fan_tier_policy.CpuClockCap) -> String {
+  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+  let base = gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: [dan])
+  pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: with_ceiling(base: base, host: dan, ceiling: gunbc.fleet.circuit_power_plan.ceiling_from_cap(host: dan, cap: cap)), host: dan))
+}
+
+fn with_ceiling(base: gunbc.fleet.circuit_power_plan.PlanInputs, host: product.host_identity.HostIdentity, ceiling: gunbc.fleet.circuit_power_plan.ClockCeiling) -> gunbc.fleet.circuit_power_plan.PlanInputs {
+  gunbc.fleet.circuit_power_plan.PlanInputs {
+    circuits: base.circuits, strips: base.strips, facts: base.facts, refused_facts: base.refused_facts,
+    constraints: base.constraints, assumed_supplies: base.assumed_supplies, seat_busy_cores: base.seat_busy_cores,
+    clock_ceilings: [gunbc.fleet.circuit_power_plan.HostClockCeiling { host: host, ceiling: ceiling }],
+    goal_share: base.goal_share,
+  }
+}
+
+test fn a_reading_that_is_too_hot_refuses_the_pick_and_names_the_reading() -> Bool {
+  dans_pick_under(cap: too_hot_for_dan(watts: 240)) == "refused: too hot at 2000 MHz: 240 W read (supplied), 223 W carried with the CPU fan at 20 %"
+    && dans_pick_under(cap: too_hot_for_dan(watts: 138)) == "2000 MHz at 20 %"
+}
+
+test fn a_lowest_clock_that_is_too_hot_refuses_and_a_missing_fact_stays_no_policy() -> Bool {
+  dans_pick_under(cap: gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived {
+    duty: std.measure.percent(count: 20), carried: std.measure.watt(count: 40),
+    cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStated, if_label_says: [],
+    selected: gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: std.measure.hertz(count: 1500000000), power_at_minimum: std.measure.watt(count: 90) },
+    bound_evidence: gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: std.measure.hertz(count: 1500000000), power_at_minimum: std.measure.watt(count: 90) },
+  }) == "refused: too hot even at the lowest clock, 1500 MHz: 90 W expected, 40 W carried with the CPU fan at 20 %"
+    && dans_pick_under(cap: gunbc.fleet.fleet_fan_tier_policy.CpuClockCapRefused { cause: gunbc.fleet.fleet_fan_tier_policy.CapNoCoolingSubject }) == "no policy clock"
+}
+
+fn pick_notes(host: product.host_identity.HostIdentity) -> std.types.List<String> {
+  match gunbc.fleet.circuit_power_plan.host_clock_pick(host: host) {
+    gunbc.fleet.circuit_power_plan.ClockPicked { clock: _, boost: _, fan_duty: _, notes: ns } => map(ns, n => n as String)
+    _ => ["no pick"]
+  }
+}
+
+test fn srv3s_pick_names_the_two_figures_that_disagree() -> Bool {
+  let ns = pick_notes(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  ns.length() == 1 && all(ns, n => n == "1500 MHz is not shown to hold under a sustained full load: the clock policy expects 47 W from published usage, the cooler carries 48 W, and this plan counts 81 W with every core busy; both figures are estimates")
+}
+
+test fn kens_pick_says_that_its_cooler_is_inferred_and_dans_owes_nothing() -> Bool {
+  let ken = pick_notes(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+  any(ken, n => contains(n, "read the model on the cooler")) && any(ken, n => contains(n, "if the label says A26, 2000 MHz does not hold"))
+    && pick_notes(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c).length() == 0
+}
+
+fn assumed_words(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> String {
+  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: xs } => join(map(xs, x => x as String), "; ")
+    _ => "none"
+  }
+}
+
+test fn the_watts_left_on_johns_breaker_name_every_guess_they_rest_on() -> Bool {
+  let words = assumed_words(circuit: gunbc.fleet.fleet_power_circuit.breaker_b_circuit)
+  contains(words, "board and memory watts are guessed (") && contains(words, "other CPU work is counted as 0 W and was not read (")
+    && contains(words, "supply efficiency is assumed to be 90 % (") && contains(words, "watts of working cards were not read there (") && contains(words, "assumption, not a reading")
+}
+
+fn altra_offers(standing_mhz: std.nat.Nat) -> String {
+  join(map(gunbc.fleet.host_power_operating_facts.altra_clocks(standing_at: std.measure.hertz(count: standing_mhz * 1000000)), h => std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h) / 1000000)), " ")
+}
+
+test fn a_wrong_clock_on_record_still_leaves_the_policys_clock_to_pick() -> Bool {
+  altra_offers(standing_mhz: 1000) == "2000 1600 1500 1000" && altra_offers(standing_mhz: 1500) == "2000 1600 1500" && altra_offers(standing_mhz: 3000) == "3000 2000 1600 1500"
+}
+
+fn clocks_offered_to_srv1(ceiling: gunbc.fleet.circuit_power_plan.ClockCeiling) -> String {
+  let srv1 = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  match gunbc.fleet.circuit_power_plan.facts_of(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: [srv1]), host: srv1) {
+    std.optional.Present { value: f } => join(map(gunbc.fleet.circuit_power_plan.admitted_cpu_points(facts: f, ceiling: ceiling), p => std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: p.clock) / 1000000)), " ")
+    std.optional.Absent => "no facts"
+  }
+}
+
+test fn a_clock_held_by_hand_is_planned_as_it_is_held_and_never_lowered() -> Bool {
+  let held = std.measure.hertz(count: 2000000000)
+  clocks_offered_to_srv1(ceiling: gunbc.fleet.circuit_power_plan.CeilingHeldWithoutPolicy { ceiling: held, estimated: std.optional.Absent }) == "2000"
+    && clocks_offered_to_srv1(ceiling: gunbc.fleet.circuit_power_plan.CeilingRefused { held: std.optional.Present { value: held }, cause: "too hot" as std.types.NonEmptyStr }) == "2000 1600 1500"
+}
+
+fn per_core_mw(mhz: std.nat.Nat) -> std.nat.Nat {
+  std.measure.milliwatt_count(w: gunbc.fleet.host_power_operating_facts.altra_per_core_at(clock: std.measure.hertz(count: mhz * 1000000)).draw)
+}
+
+test fn an_altra_cores_watts_follow_the_line_through_its_two_readings() -> Bool {
+  per_core_mw(mhz: 1000) == 450 && per_core_mw(mhz: 1500) == 450 && per_core_mw(mhz: 1600) == 496 && per_core_mw(mhz: 2000) == 680 && per_core_mw(mhz: 2200) == 772
+}
+
+test fn the_table_shows_the_readings_above_a_card_limit_that_no_column_counts() -> Bool {
+  let i = gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: gunbc.fleet.circuit_power_plan.hosts_planned_with(circuit: gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit))
+  let lines = gunbc.fleet.circuit_power_plan.above_limit_lines(hosts: gunbc.fleet.circuit_power_plan.planned_hosts(p: gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: i, c: gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit)))
+  any(lines, l => starts_with(s: l, prefix: "- dan, R9700: 234 W at a limit of 210 W (43 of 224 samples were above the limit; "))
+    && !any(lines, l => contains(l, "john"))
+    && any(gunbc.fleet.host_power_operating_facts.readings_above_a_card_limit(), r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) && std.measure.watt_count(w: r.limit) == 150 && std.measure.watt_count(w: r.highest) == 208)
+    && gunbc.fleet.circuit_power_plan.above_limit_lines(hosts: []).length() == 0
 }

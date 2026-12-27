@@ -1,40 +1,29 @@
 module gunbc.fleet.host_power_limits_check
 
 
-type CardAddress
-  = NvidiaCard { uuid: std.types.NonEmptyStr?, pci: extdeps.pci.identity.PciAddress }
-  | AmdCard { pci: extdeps.pci.identity.PciAddress, limit_file: std.types.NonEmptyStr }
-  | CardWithoutAddress { cause: String }
-
-type ExpectedCard {
-  name: String
-  address: CardAddress
-  approved: std.measure.Watt?
-}
-
 type ExpectedClock
-  = ClockShouldBe { clock: std.measure.Hertz }
+  = ClockShouldBe { clock: std.measure.Hertz, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr> }
   | NoApprovedClock
   | ExpectedClockRefused { cause: String }
 
 type ExpectedLimits {
   clock: ExpectedClock
-  cards: std.types.List<ExpectedCard>
+  cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>
   clock_unit: std.types.NonEmptyStr
   card_units: std.types.List<std.types.NonEmptyStr>
 }
 
 type LimitReadLegs {
-  read_clock_first: fn() -> gunbc.host_command_binding.HostLeg
-  read_nvidia: fn() -> gunbc.host_command_binding.HostLeg
-  read_amd: fn() -> gunbc.host_command_binding.HostLeg
+  read_clock_first: fn() -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs
+  read_cards: fn() -> gunbc.fleet.card_limit_reading.CardLimitLegs
   read_units: fn() -> gunbc.host_command_binding.HostLeg
-  read_clock_last: fn() -> gunbc.host_command_binding.HostLeg
+  read_clock_last: fn() -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs
 }
 
 type LimitFinding
   = LimitHolds { device: String, reading: String }
-  | LimitBroken { device: String, cause: String }
+  | LimitWrong { device: String, cause: String }
+  | LimitNotRead { device: String, cause: String }
   | NoApprovedLimit { device: String, reading: String }
 
 type LimitsCheck
@@ -43,124 +32,22 @@ type LimitsCheck
 
 fn expected_clock(host: product.host_identity.HostIdentity) -> ExpectedClock {
   match gunbc.fleet.circuit_power_plan.host_clock_pick(host: host) {
-    gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, fan_duty: _ } => ClockShouldBe { clock: c }
+    gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, boost: b, fan_duty: _, notes: ns } => ClockShouldBe { clock: c, boost: b, notes: ns }
     gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => ExpectedClockRefused { cause: c }
     gunbc.fleet.circuit_power_plan.NoPolicyClock => match gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host) {
-      std.optional.Present { value: c } => ClockShouldBe { clock: c }
+      std.optional.Present { value: c } => ClockShouldBe { clock: c, boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch, notes: [] }
       std.optional.Absent => NoApprovedClock
     }
   }
 }
 
-fn card_address(board: product.placement_supply.PhysicalAssetIdentity) -> CardAddress {
-  match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board) {
-    std.algebra.Cons { head: o, tail: std.algebra.Empty } => match o {
-      gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: c, read_on: _ } => CardWithoutAddress { cause: concat("the machine did not list this card when it was last read: ", c as String) }
-      gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: u, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: k, read_on: _ } => match k {
-        gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit => NvidiaCard { uuid: u, pci: p }
-        gunbc.fleet.gpu_device_observation.AmdgpuHwmonPowerCap { attribute: a } => AmdCard { pci: p, limit_file: extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_power_attribute_file(a: a) }
-      }
-    }
-    std.algebra.Empty => CardWithoutAddress { cause: "no reading of this card is on record, so there is no address to read" }
-    _ => CardWithoutAddress { cause: "several devices are on record for this card, and a limit names one" }
-  }
-}
-
-fn approved_limit(board: product.placement_supply.PhysicalAssetIdentity, host: product.host_identity.HostIdentity) -> std.measure.Watt? {
-  match filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => product.host_identity.host_identity_eq(a: i.host, b: host) && product.placement_supply.physical_asset_identity_eq(a: i.board, b: board)).first() {
-    std.optional.Present { value: i } => std.optional.Present { value: gunbc.serving.gpu_power_state_policy.gpu_power_cap_selected(s: i.selection) }
-    std.optional.Absent => std.optional.Absent
-  }
-}
-
-fn expected_cards(host: product.host_identity.HostIdentity) -> std.types.List<ExpectedCard> {
-  let installed = gunbc.fleet.fleet_host_assembly.installed_components_on(containments: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host)
-  let selected = map(filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => product.host_identity.host_identity_eq(a: i.host, b: host)), i => i.board)
-  let boards = std.list.distinct_by_key(concat(selected, installed), b => b as String)
-  map(boards, b => ExpectedCard { name: b as String, address: card_address(board: b), approved: approved_limit(board: b, host: host) })
-}
-
 fn expected_limits(host: product.host_identity.HostIdentity) -> ExpectedLimits {
   ExpectedLimits {
     clock: expected_clock(host: host),
-    cards: expected_cards(host: host),
+    cards: gunbc.fleet.card_limit_reading.expected_cards(host: host),
     clock_unit: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_name,
     card_units: gunbc.fleet.gpu_power_cap_boot_state.gpu_cap_units_on(host: host),
   }
-}
-
-type CardReading
-  = CardStandsAt { limit: std.measure.Milliwatt }
-  | CardSilent { cause: String }
-
-type CardReadings {
-  nvidia: extdeps.nvidia.system_management_interface.NvidiaPowerLimits
-  nvidia_problem: String
-  amd_lines: std.types.List<String>
-  amd_problem: String
-}
-
-fn leg_problem(leg: gunbc.host_command_binding.HostLeg) -> String {
-  match leg {
-    gunbc.host_command_binding.LegNotDispatched { reason: r } => concat("the read was never sent: ", r)
-    gunbc.host_command_binding.LegUnanswered { cause: c } => concat("the read got no answer: ", c)
-    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: _, stderr: e } => if x == 0 { "" } else { join(["the read exited ", to_string(x), ": ", std.algebra.trim(s: e)], "") }
-  }
-}
-
-fn leg_text(leg: gunbc.host_command_binding.HostLeg) -> String {
-  match leg {
-    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: o, stderr: _ } => o
-    _ => ""
-  }
-}
-
-fn card_readings(nvidia: gunbc.host_command_binding.HostLeg, amd: gunbc.host_command_binding.HostLeg) -> CardReadings {
-  CardReadings {
-    nvidia: extdeps.nvidia.system_management_interface.nvidia_power_limits_of(text: leg_text(leg: nvidia)),
-    nvidia_problem: leg_problem(leg: nvidia),
-    amd_lines: split(leg_text(leg: amd), separator: "\n"),
-    amd_problem: leg_problem(leg: amd),
-  }
-}
-
-fn silent(problems: std.types.List<String>) -> CardReading {
-  CardSilent { cause: join(concat(["the card did not answer"], filter(problems, p => p != "")), "; ") }
-}
-
-fn is_nvidia_row(row: extdeps.nvidia.system_management_interface.NvidiaPowerLimitRow, uuid: std.types.NonEmptyStr?, pci: extdeps.pci.identity.PciAddress) -> Bool {
-  match uuid {
-    std.optional.Present { value: u } => (row.uuid as String) == (u as String)
-    std.optional.Absent => extdeps.nvidia.system_management_interface.nvidia_bus_id_is(bus_id: row.pci_bus_id, pci: pci)
-  }
-}
-
-fn reading_of(card: ExpectedCard, readings: CardReadings) -> CardReading {
-  match card.address {
-    CardWithoutAddress { cause: c } => CardSilent { cause: c }
-    NvidiaCard { uuid: u, pci: p } => match filter(readings.nvidia.rows, r => is_nvidia_row(row: r, uuid: u, pci: p)).first() {
-      std.optional.Absent => silent(problems: concat([readings.nvidia_problem], readings.nvidia.other_lines))
-      std.optional.Present { value: r } => match r.limit {
-        extdeps.nvidia.system_management_interface.SmiReported { value: l } => CardStandsAt { limit: l }
-        extdeps.nvidia.system_management_interface.SmiWithheld { marker: m } => silent(problems: [concat("nvidia-smi printed ", m as String)])
-      }
-    }
-    AmdCard { pci: p, limit_file: f } => {
-      let root = concat(extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_directory(pci: p) as String, "/")
-      match filter(readings.amd_lines, l => starts_with(s: l, prefix: root) && contains(l, join(["/", f as String, ":"], ""))).first() {
-        std.optional.Absent => silent(problems: [readings.amd_problem])
-        std.optional.Present { value: line } => match extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_milliwatts(text: fold(split(line, separator: ":"), init: "", f: fn(_, part) { part })) {
-          std.optional.Present { value: l } => CardStandsAt { limit: l }
-          std.optional.Absent => silent(problems: [concat("its limit file reads ", line)])
-        }
-      }
-    }
-  }
-}
-
-fn watts_text(w: std.measure.Milliwatt) -> String {
-  let n = std.measure.milliwatt_count(w: w)
-  if n % 1000 == 0 { concat(std.nat.nat_to_decimal_string(value: n / 1000), " W") } else { concat(std.nat.nat_to_decimal_string(value: n), " mW") }
 }
 
 fn active_units(units: std.types.List<std.types.NonEmptyStr>, unit_text: String) -> std.types.List<String> {
@@ -176,32 +63,26 @@ fn although_active(units: std.types.List<String>) -> String {
   if units.length() == 0 { "" } else { join(["; ", join(units, ", "), " says active, which does not show that the limit is in place"], "") }
 }
 
-fn card_finding(card: ExpectedCard, reading: CardReading, active: std.types.List<String>) -> LimitFinding {
+fn card_finding(card: gunbc.fleet.card_limit_reading.ExpectedCard, readings: gunbc.fleet.card_limit_reading.CardReadings, active: std.types.List<String>) -> LimitFinding {
   let device = concat("card ", card.name)
-  match reading {
-    CardSilent { cause: c } => LimitBroken { device: device, cause: c }
-    CardStandsAt { limit: l } => match card.approved {
-      std.optional.Absent => NoApprovedLimit { device: device, reading: watts_text(w: l) }
-      std.optional.Present { value: a } =>
-        if std.measure.milliwatt_count(w: l) == std.measure.watt_count(w: a) * 1000 {
-          LimitHolds { device: device, reading: watts_text(w: l) }
-        } else {
-          LimitBroken { device: device, cause: join(["stands at ", watts_text(w: l), ", approved is ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: a)), " W", although_active(units: active)], "") }
-        }
-    }
+  match gunbc.fleet.card_limit_reading.card_against_approved(card: card, readings: readings) {
+    gunbc.fleet.card_limit_reading.CardLimitNotRead { cause: c } => LimitNotRead { device: device, cause: c }
+    gunbc.fleet.card_limit_reading.CardWithoutApprovedLimit { stands_at: l } => NoApprovedLimit { device: device, reading: gunbc.fleet.card_limit_reading.watts_text(w: l) }
+    gunbc.fleet.card_limit_reading.CardAtApproved { stands_at: l } => LimitHolds { device: device, reading: gunbc.fleet.card_limit_reading.watts_text(w: l) }
+    gunbc.fleet.card_limit_reading.CardBelowApproved { stands_at: l, approved: a } => wrong_card_limit(device: device, stands_at: l, approved: a, active: active)
+    gunbc.fleet.card_limit_reading.CardAboveApproved { stands_at: l, approved: a } => wrong_card_limit(device: device, stands_at: l, approved: a, active: active)
   }
 }
 
-fn unlisted_cards(cards: std.types.List<ExpectedCard>, readings: CardReadings) -> std.types.List<LimitFinding> {
-  let unknown = filter(readings.nvidia.rows, r => !any(cards, c => match c.address {
-    NvidiaCard { uuid: u, pci: p } => is_nvidia_row(row: r, uuid: u, pci: p)
-    AmdCard { pci: _, limit_file: _ } => false
-    CardWithoutAddress { cause: _ } => false
-  }))
-  map(unknown, r => NoApprovedLimit {
+fn wrong_card_limit(device: String, stands_at: std.measure.Milliwatt, approved: std.measure.Watt, active: std.types.List<String>) -> LimitFinding {
+  LimitWrong { device: device, cause: join(["stands at ", gunbc.fleet.card_limit_reading.watts_text(w: stands_at), ", approved is ", gunbc.fleet.card_limit_reading.approved_text(a: approved), although_active(units: active)], "") }
+}
+
+fn unlisted_cards(cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, readings: gunbc.fleet.card_limit_reading.CardReadings) -> std.types.List<LimitFinding> {
+  map(gunbc.fleet.card_limit_reading.cards_not_on_record(cards: cards, readings: readings), r => NoApprovedLimit {
     device: join(["card ", r.uuid as String, ", which is not on record for this machine"], ""),
     reading: match r.limit {
-      extdeps.nvidia.system_management_interface.SmiReported { value: l } => watts_text(w: l)
+      extdeps.nvidia.system_management_interface.SmiReported { value: l } => gunbc.fleet.card_limit_reading.watts_text(w: l)
       extdeps.nvidia.system_management_interface.SmiWithheld { marker: m } => m as String
     },
   })
@@ -210,8 +91,8 @@ fn unlisted_cards(cards: std.types.List<ExpectedCard>, readings: CardReadings) -
 fn listing_findings(leg: gunbc.host_command_binding.HostLeg, limits: extdeps.nvidia.system_management_interface.NvidiaPowerLimits) -> std.types.List<LimitFinding> {
   match leg {
     gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: _, stderr: _ } =>
-      if x == 0 { map(limits.other_lines, l => LimitBroken { device: "a line of nvidia-smi that is no card row", cause: l }) } else { [] as std.types.List<LimitFinding> }
-    _ => [LimitBroken { device: "the list of NVIDIA cards", cause: leg_problem(leg: leg) }]
+      if x == 0 { map(limits.other_lines, l => LimitNotRead { device: "a line of nvidia-smi that is no card row", cause: l }) } else { [] as std.types.List<LimitFinding> }
+    _ => [LimitNotRead { device: "the list of NVIDIA cards", cause: gunbc.fleet.card_limit_reading.leg_problem(leg: leg) }]
   }
 }
 
@@ -226,52 +107,59 @@ fn clock_finding(
   let standing = gunbc.fleet.cpu_clock_cap_converge.maxima_text(maxima: maxima, boost: boost)
   match expected {
     NoApprovedClock => NoApprovedLimit { device: device, reading: standing }
-    ExpectedClockRefused { cause: c } => LimitBroken { device: device, cause: join(["no clock to compare with: ", c, "; it stands at ", standing], "") }
-    ClockShouldBe { clock: asked } => {
+    ExpectedClockRefused { cause: c } => NoApprovedLimit { device: device, reading: join([standing, "; there is no clock to compare with: ", c], "") }
+    ClockShouldBe { clock: asked, boost: wanted, notes: _ } => {
       let step = match extdeps.linux.cpufreq.step_at_or_below(steps: steps, asked: asked) {
         extdeps.linux.cpufreq.StepAsAsked { clock: c } => c
         extdeps.linux.cpufreq.StepBelowAsked { clock: c, asked: _ } => c
         extdeps.linux.cpufreq.NoStepAtOrBelow { asked: a } => a
       }
-      if gunbc.fleet.cpu_clock_cap_converge.holds(maxima: maxima, boost: boost, clock: step) {
+      if gunbc.fleet.cpu_clock_cap_converge.holds(maxima: maxima, boost: boost, clock: step, wanted: wanted) {
         LimitHolds { device: device, reading: standing }
       } else {
-        LimitBroken { device: device, cause: join(["stands at ", standing, ", should be ", gunbc.fleet.cpu_clock_cap_converge.mhz_text(h: step), " with boost off", although_active(units: active)], "") }
+        LimitWrong { device: device, cause: join(["stands at ", standing, ", should be ", gunbc.fleet.cpu_clock_cap_converge.mhz_text(h: step), " with ", gunbc.fleet.cpu_clock_cap_converge.wanted_boost_text(b: wanted), although_active(units: active)], "") }
       }
     }
   }
 }
 
+fn clock_notes(expected: ExpectedClock) -> std.types.List<String> {
+  match expected {
+    ClockShouldBe { clock: _, boost: _, notes: ns } => map(ns, n => n as String)
+    NoApprovedClock => [] as std.types.List<String>
+    ExpectedClockRefused { cause: _ } => [] as std.types.List<String>
+  }
+}
+
 fn check_limits(expected: ExpectedLimits, legs: LimitReadLegs) -> LimitsCheck {
   let read_clock_first = legs.read_clock_first
-  match gunbc.fleet.cpu_clock_cap_converge.read_clock(leg: read_clock_first()) {
+  match gunbc.fleet.cpu_clock_cap_converge.read_clock(legs: read_clock_first()) {
     gunbc.fleet.cpu_clock_cap_converge.ClockUnread { cause: c } => LimitsUnread { stage: "first read of the clock and the boot id" as std.types.NonEmptyStr, cause: c }
     gunbc.fleet.cpu_clock_cap_converge.ClockRead { boot: first, maxima: _, steps: _, boost: _ } => {
-      let read_nvidia = legs.read_nvidia
-      let read_amd = legs.read_amd
+      let read_cards = legs.read_cards
       let read_units = legs.read_units
       let read_clock_last = legs.read_clock_last
-      let nvidia = read_nvidia()
-      let readings = card_readings(nvidia: nvidia, amd: read_amd())
+      let cards = read_cards()
+      let readings = gunbc.fleet.card_limit_reading.card_readings(nvidia: cards.nvidia, amd: cards.amd)
       let units = read_units()
-      match gunbc.fleet.cpu_clock_cap_converge.read_clock(leg: read_clock_last()) {
+      match gunbc.fleet.cpu_clock_cap_converge.read_clock(legs: read_clock_last()) {
         gunbc.fleet.cpu_clock_cap_converge.ClockUnread { cause: c } => LimitsUnread { stage: "last read of the clock and the boot id" as std.types.NonEmptyStr, cause: c }
         gunbc.fleet.cpu_clock_cap_converge.ClockRead { boot: last, maxima: ms, steps: steps, boost: b } =>
           if gunbc.fleet.cpu_clock_cap_converge.boot_text(b: first) != gunbc.fleet.cpu_clock_cap_converge.boot_text(b: last) {
             LimitsUnread { stage: "compare the boot ids" as std.types.NonEmptyStr, cause: join(["the machine restarted during the check: boot ", gunbc.fleet.cpu_clock_cap_converge.boot_text(b: first), " before, ", gunbc.fleet.cpu_clock_cap_converge.boot_text(b: last), " after"], "") }
           } else {
-            let clock = clock_finding(expected: expected.clock, maxima: ms, steps: steps, boost: b, active: active_units(units: [expected.clock_unit], unit_text: leg_text(leg: units)))
-            let active_card_units = active_units(units: expected.card_units, unit_text: leg_text(leg: units))
+            let clock = clock_finding(expected: expected.clock, maxima: ms, steps: steps, boost: b, active: active_units(units: [expected.clock_unit], unit_text: gunbc.fleet.card_limit_reading.leg_text(leg: units)))
+            let active_card_units = active_units(units: expected.card_units, unit_text: gunbc.fleet.card_limit_reading.leg_text(leg: units))
             LimitsRead {
               boot: last,
               findings: concat([clock], concat(
-                map(expected.cards, c => card_finding(card: c, reading: reading_of(card: c, readings: readings), active: active_card_units)),
-                concat(unlisted_cards(cards: expected.cards, readings: readings), listing_findings(leg: nvidia, limits: readings.nvidia)),
+                map(expected.cards, c => card_finding(card: c, readings: readings, active: active_card_units)),
+                concat(unlisted_cards(cards: expected.cards, readings: readings), listing_findings(leg: cards.nvidia, limits: readings.nvidia)),
               )),
-              notes: concat(
+              notes: concat(clock_notes(expected: expected.clock), concat(
                 if readings.nvidia_problem == "" { [] as std.types.List<String> } else { [concat("nvidia-smi gave no full list, so a card that is not on record cannot be ruled out: ", readings.nvidia_problem)] },
-                if leg_problem(leg: units) == "" { [] as std.types.List<String> } else { [concat("the state of the units is unread: ", leg_problem(leg: units))] },
-              ),
+                if gunbc.fleet.card_limit_reading.leg_problem(leg: units) == "" { [] as std.types.List<String> } else { [concat("the state of the units is unread: ", gunbc.fleet.card_limit_reading.leg_problem(leg: units))] },
+              )),
             }
           }
       }
@@ -282,7 +170,8 @@ fn check_limits(expected: ExpectedLimits, legs: LimitReadLegs) -> LimitsCheck {
 fn finding_holds(f: LimitFinding) -> Bool {
   match f {
     LimitHolds { device: _, reading: _ } => true
-    LimitBroken { device: _, cause: _ } => false
+    LimitWrong { device: _, cause: _ } => false
+    LimitNotRead { device: _, cause: _ } => false
     NoApprovedLimit { device: _, reading: _ } => false
   }
 }
@@ -297,7 +186,8 @@ fn check_passes(c: LimitsCheck) -> Bool {
 fn finding_text(f: LimitFinding) -> String {
   match f {
     LimitHolds { device: d, reading: r } => join(["HOLDS: ", d, ": ", r], "")
-    LimitBroken { device: d, cause: c } => join(["BROKEN: ", d, ": ", c], "")
+    LimitWrong { device: d, cause: c } => join(["WRONG: ", d, ": ", c], "")
+    LimitNotRead { device: d, cause: c } => join(["NOT READ: ", d, ": ", c], "")
     NoApprovedLimit { device: d, reading: r } => join(["NO APPROVED LIMIT: ", d, ": stands at ", r], "")
   }
 }
@@ -312,35 +202,16 @@ fn check_text(c: LimitsCheck) -> String {
   }
 }
 
-type AmdLimitFile { root: std.types.NonEmptyStr, file: std.types.NonEmptyStr }
-
-fn amd_limits_argv(cards: std.types.List<ExpectedCard>) -> std.types.List<String> {
-  let amd = flat_map(cards, c => match c.address {
-    AmdCard { pci: p, limit_file: f } => [AmdLimitFile { root: extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_directory(pci: p), file: f }]
-    NvidiaCard { uuid: _, pci: _ } => [] as std.types.List<AmdLimitFile>
-    CardWithoutAddress { cause: _ } => [] as std.types.List<AmdLimitFile>
-  })
-  match amd.first() {
-    std.optional.Absent => [] as std.types.List<String>
-    std.optional.Present { value: first } => concat(
-      extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(file_names: std.list.distinct_by_key(map(amd, a => a.file), f => f as String), root: first.root),
-      map(amd.skip(n: 1), a => a.root as String),
-    )
-  }
-}
-
 fn read_on_host(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
   gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: argv))
 }
 
 fn read_legs(expected: ExpectedLimits, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> LimitReadLegs {
-  let amd = amd_limits_argv(cards: expected.cards)
   LimitReadLegs {
-    read_clock_first: fn() { read_on_host(target: target, context: context, argv: gunbc.fleet.cpu_clock_cap_converge.clock_and_boot_argv()) },
-    read_nvidia: fn() { read_on_host(target: target, context: context, argv: extdeps.nvidia.system_management_interface.nvidia_smi_power_limits_argv()) },
-    read_amd: fn() { if amd.length() == 0 { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "", stderr: "" } } else { read_on_host(target: target, context: context, argv: amd) } },
+    read_clock_first: fn() { gunbc.fleet.cpu_clock_cap_converge.clock_legs(run: fn(argv) { read_on_host(target: target, context: context, argv: argv) }) },
+    read_cards: fn() { gunbc.fleet.card_limit_reading.read_card_limits(cards: expected.cards, run: fn(argv) { read_on_host(target: target, context: context, argv: argv) }) },
     read_units: fn() { read_on_host(target: target, context: context, argv: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: concat([expected.clock_unit], expected.card_units), properties: [extdeps.systemd.IdProperty, extdeps.systemd.ActiveState])) },
-    read_clock_last: fn() { read_on_host(target: target, context: context, argv: gunbc.fleet.cpu_clock_cap_converge.clock_and_boot_argv()) },
+    read_clock_last: fn() { gunbc.fleet.cpu_clock_cap_converge.clock_legs(run: fn(argv) { read_on_host(target: target, context: context, argv: argv) }) },
   }
 }
 

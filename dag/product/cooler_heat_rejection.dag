@@ -267,9 +267,8 @@ type HeatCarriedAtFanSpeed
 
 fn heat_carried_at_fan_speed(law: CoolerResistanceLaw, speed: std.measure.RevolutionsPerMinute, target: HeatRejectionTarget) -> HeatCarriedAtFanSpeed {
   let asked = std.measure.rpm_count(speed)
-  let floor_rpm = std.measure.rpm_count(law.fan_floor)
   let top_rpm = std.measure.rpm_count(law.fan_maximum)
-  let n = if asked < floor_rpm { floor_rpm } else if asked > top_rpm { top_rpm } else { asked }
+  let n = if asked > top_rpm { top_rpm } else { asked }
   match std.checked_arithmetic.checked_int_to_nat(n: std.measure.celsius_count(c: target.held_at) - std.measure.celsius_count(c: target.inlet)) {
     none => HeatCarriedTargetAllowsNoRise { inlet: target.inlet, held_at: target.held_at }
     std.optional.Present { value: rise } =>

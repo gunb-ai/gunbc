@@ -339,11 +339,14 @@ type CpuClockCapRefusal
   | CapFanSpeedUnpublished { fan_model: std.types.NonEmptyStr }
   | CapClockFloorUnread { cpu_model: std.types.NonEmptyStr }
   | CapReadingOnOtherParts { host: product.host_identity.HostIdentity, change: gunbc.fleet.reading_parts.PartsChange, read_again: std.types.NonEmptyStr }
+  | CapReadingsDisagree { host: product.host_identity.HostIdentity, readings: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading> }
+
+type IfLabelSays { model: std.types.NonEmptyStr, carried: std.measure.Watt? }
 
 type CpuClockCap
-  = CpuClockCapDerived { duty: std.measure.Percent, carried: std.measure.Watt, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
+  = CpuClockCapDerived { duty: std.measure.Percent, carried: std.measure.Watt, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding, if_label_says: std.types.List<IfLabelSays>, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
   | CpuClockCapEstimated { carried: std.measure.Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw, estimate: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate }
-  | CpuClockCapMeasured { duty: std.measure.Percent, carried: std.measure.Watt, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding, reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading, holds: Bool }
+  | CpuClockCapMeasured { duty: std.measure.Percent, carried: std.measure.Watt, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding, if_label_says: std.types.List<IfLabelSays>, reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading, holds: Bool }
   | CpuClockCapRefused { cause: CpuClockCapRefusal }
 
 type CarriedFold
@@ -351,11 +354,36 @@ type CarriedFold
   | CarriedLeast { power: std.measure.Watt }
   | CarriedRefused { cause: CpuClockCapRefusal }
 
-fn carried_by(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource, duty: std.nat.Nat) -> CarriedFold {
+type CoolerFanTurning
+  = TurningAtPublishedSpeed { duty: std.measure.Percent }
+  | TurningAsRead { duty: std.measure.Percent, speed: std.measure.RevolutionsPerMinute }
+  | TurningNoFasterThanRead { duty: std.measure.Percent, speed: std.measure.RevolutionsPerMinute }
+
+fn turning_duty(t: CoolerFanTurning) -> std.measure.Percent {
+  match t {
+    TurningAtPublishedSpeed { duty: d } => d
+    TurningAsRead { duty: d, speed: _ } => d
+    TurningNoFasterThanRead { duty: d, speed: _ } => d
+  }
+}
+
+fn cooler_fan_speed(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource, turning: CoolerFanTurning) -> std.measure.RevolutionsPerMinute? {
+  let published = speed_at_duty(points: catalog_duty_speed_points(row: cooler_source_fan(source: source)), duty: std.measure.percent_count(p: turning_duty(t: turning)))
+  match turning {
+    TurningAtPublishedSpeed { duty: _ } => published
+    TurningAsRead { duty: _, speed: s } => std.optional.Present { value: s }
+    TurningNoFasterThanRead { duty: _, speed: s } => match published {
+      std.optional.Absent => std.optional.Present { value: s }
+      std.optional.Present { value: p } => if std.measure.rpm_count(p) < std.measure.rpm_count(s) { std.optional.Present { value: p } } else { std.optional.Present { value: s } }
+    }
+  }
+}
+
+fn carried_by(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource, turning: CoolerFanTurning) -> CarriedFold {
   match gunbc.fleet.fleet_cpu_heat_rejection.law_for_source(source: source) {
     gunbc.fleet.fleet_cpu_heat_rejection.CandidateLawGap { gap } => CarriedRefused { cause: CapCoolerLawGap { gap: gap } }
     gunbc.fleet.fleet_cpu_heat_rejection.CandidateLawKnown { law } =>
-      match speed_at_duty(points: catalog_duty_speed_points(row: cooler_source_fan(source: source)), duty: duty) {
+      match cooler_fan_speed(source: source, turning: turning) {
         std.optional.Absent => CarriedRefused { cause: CapFanSpeedUnpublished { fan_model: cooler_source_fan(source: source).model } }
         std.optional.Present { value: speed } =>
           match product.cooler_heat_rejection.heat_carried_at_fan_speed(law: law, speed: speed, target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
@@ -367,16 +395,16 @@ fn carried_by(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource, dut
   }
 }
 
-fn carried_over(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource>, duty: std.nat.Nat) -> CarriedFold {
+fn carried_over(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource>, turning: CoolerFanTurning) -> CarriedFold {
   fold(
     sources,
     init: CarriedNone,
     f: (acc, s) =>
       match acc {
         CarriedRefused { cause } => CarriedRefused { cause: cause }
-        CarriedNone => carried_by(source: s, duty: duty)
+        CarriedNone => carried_by(source: s, turning: turning)
         CarriedLeast { power: held } =>
-          match carried_by(source: s, duty: duty) {
+          match carried_by(source: s, turning: turning) {
             CarriedLeast { power: p } => if std.measure.watt_count(w: p) < std.measure.watt_count(w: held) { CarriedLeast { power: p } } else { CarriedLeast { power: held } }
             other => other
           }
@@ -384,35 +412,81 @@ fn carried_over(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.Co
   )
 }
 
-type LiveCpuFanDuty { host: product.host_identity.HostIdentity, duty: std.measure.Percent, observed_on: std.types.NonEmptyStr }
+type LiveCpuFan { host: product.host_identity.HostIdentity, duty: std.measure.Percent, speed: std.measure.RevolutionsPerMinute, observed_on: std.types.NonEmptyStr }
 
 data h11_live_cpu_duty_read: std.types.NonEmptyStr = "2026-12-27 01:36Z, the H11 board's CPU zone duty register (0x14). Nothing writes this policy's duty to these boards (h11_zone_duty_consumer_frontier), so a clock derived from the law holds only at the policy's own duty" as std.types.NonEmptyStr
 
-data live_cpu_fan_duties: std.types.List<LiveCpuFanDuty> = [
-  LiveCpuFanDuty { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, duty: std.measure.percent(count: 20), observed_on: "2026-12-27 01:36Z, dan's CPU zone duty register (0x14), lightly loaded. dan's board runs this zone on automatic and raises it under load: 30 to 32 % and 3500 rpm around a full load at 02:15Z. The lowest duty read is kept, so a power reading is judged with the least cooling dan was seen to give; it is not what the board does under load" as std.types.NonEmptyStr },
-  LiveCpuFanDuty { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, duty: std.measure.percent(count: 20), observed_on: h11_live_cpu_duty_read },
-  LiveCpuFanDuty { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, duty: std.measure.percent(count: 20), observed_on: h11_live_cpu_duty_read },
-]
+data dan_live_cpu_fan: LiveCpuFan = LiveCpuFan {
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, duty: std.measure.percent(count: 20), speed: std.measure.rpm(2300),
+  observed_on: "2026-12-27 01:36Z, dan's CPU zone duty register (0x14), lightly loaded. dan's board runs this zone on automatic and raises it under load: 30 to 32 % and 3500 rpm around a full load at 02:15Z. The lowest duty read is kept, so a power reading is judged with the least cooling dan was seen to give; it is not what the board does under load" as std.types.NonEmptyStr,
+}
 
-fn duty_a_reading_is_judged_at(host: product.host_identity.HostIdentity, policy_duty: std.measure.Percent) -> std.measure.Percent {
-  match filter(live_cpu_fan_duties, d => product.host_identity.host_identity_eq(a: d.host, b: host)).first() {
-    std.optional.Absent => policy_duty
-    std.optional.Present { value: live } => if std.measure.percent_count(p: live.duty) < std.measure.percent_count(p: policy_duty) { live.duty } else { policy_duty }
+data ken_live_cpu_fan: LiveCpuFan = LiveCpuFan { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, duty: std.measure.percent(count: 20), speed: std.measure.rpm(2000), observed_on: h11_live_cpu_duty_read }
+data john_live_cpu_fan: LiveCpuFan = LiveCpuFan { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, duty: std.measure.percent(count: 20), speed: std.measure.rpm(2400), observed_on: h11_live_cpu_duty_read }
+
+data live_cpu_fans: std.types.List<LiveCpuFan> = [dan_live_cpu_fan, ken_live_cpu_fan, john_live_cpu_fan]
+
+fn fan_a_reading_is_judged_at(host: product.host_identity.HostIdentity, policy_duty: std.measure.Percent) -> CoolerFanTurning {
+  match filter(live_cpu_fans, d => product.host_identity.host_identity_eq(a: d.host, b: host)).first() {
+    std.optional.Absent => TurningAtPublishedSpeed { duty: policy_duty }
+    std.optional.Present { value: live } =>
+      if std.measure.percent_count(p: live.duty) <= std.measure.percent_count(p: policy_duty) {
+        TurningAsRead { duty: live.duty, speed: live.speed }
+      } else {
+        TurningNoFasterThanRead { duty: policy_duty, speed: live.speed }
+      }
   }
 }
 
+fn if_label_says(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, turning: CoolerFanTurning) -> std.types.List<IfLabelSays> {
+  map(gunbc.fleet.fleet_cpu_cooling_subject.other_labels(cooler: subject.cooler), s => IfLabelSays {
+    model: gunbc.fleet.fleet_cpu_cooling_subject.cooler_source_model(source: s),
+    carried: match carried_by(source: s, turning: turning) {
+      CarriedLeast { power: w } => std.optional.Present { value: w }
+      _ => std.optional.Absent
+    },
+  })
+}
+
 fn cap_from_reading(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading, policy_duty: std.measure.Percent) -> CpuClockCap {
-  let duty = duty_a_reading_is_judged_at(host: subject.host, policy_duty: policy_duty)
-  match carried_over(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler), duty: std.measure.percent_count(p: duty)) {
+  let turning = fan_a_reading_is_judged_at(host: subject.host, policy_duty: policy_duty)
+  match carried_over(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler), turning: turning) {
     CarriedNone => CpuClockCapRefused { cause: CapNoCoolingSubject }
     CarriedRefused { cause } => CpuClockCapRefused { cause: cause }
     CarriedLeast { power: carried } => CpuClockCapMeasured {
-      duty: duty,
+      duty: turning_duty(t: turning),
       carried: carried,
       cooler: gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: subject.cooler),
+      if_label_says: if_label_says(subject: subject, turning: turning),
       reading: reading,
-      holds: !gunbc.fleet.fleet_cpu_heat_rejection.boost_was_on(r: reading) && std.measure.watt_count(w: reading.package_power) <= std.measure.watt_count(w: carried),
+      holds: std.measure.watt_count(w: reading.package_power) <= std.measure.watt_count(w: carried),
     }
+  }
+}
+
+fn cap_does_not_hold(cap: CpuClockCap) -> Bool {
+  match cap {
+    CpuClockCapMeasured { duty: _, carried: _, cooler: _, if_label_says: _, reading: _, holds: h } => !h
+    _ => false
+  }
+}
+
+fn cap_from_readings(
+  subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject,
+  clocks: std.types.List<std.measure.Hertz>,
+  readings: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading>,
+  installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>,
+  policy_duty: std.measure.Percent,
+) -> CpuClockCap? {
+  let each = flat_map(clocks, c => match gunbc.fleet.fleet_cpu_heat_rejection.reading_at(host: subject.host, point: gunbc.fleet.fleet_cpu_heat_rejection.CpuOperatingPoint { clock: c, boosted: false }, readings: readings, installed: installed) {
+    gunbc.fleet.fleet_cpu_heat_rejection.ReadingHolds { reading: r } => [cap_from_reading(subject: subject, reading: r, policy_duty: policy_duty)]
+    gunbc.fleet.fleet_cpu_heat_rejection.ReadingOnOtherParts { reading: _, change: x } => [CpuClockCapRefused { cause: CapReadingOnOtherParts { host: subject.host, change: x, read_again: loaded_package_power_read_again } }]
+    gunbc.fleet.fleet_cpu_heat_rejection.ReadingsDisagree { readings: rs } => [CpuClockCapRefused { cause: CapReadingsDisagree { host: subject.host, readings: rs } }]
+    gunbc.fleet.fleet_cpu_heat_rejection.NoReadingAtPoint => [] as std.types.List<CpuClockCap>
+  })
+  match filter(each, c => !cap_does_not_hold(cap: c)).first() {
+    std.optional.Present { value: c } => std.optional.Present { value: c }
+    std.optional.Absent => each.first()
   }
 }
 
@@ -476,24 +550,34 @@ fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSu
     gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } =>
       match cpu_ceiling {
         FanGroupDutyCeiling { duty, level: _, budget: _ } =>
-          match carried_over(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler), duty: std.measure.percent_count(p: duty)) {
+          match carried_over(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler), turning: TurningAtPublishedSpeed { duty: duty }) {
             CarriedNone => CpuClockCapRefused { cause: CapNoCoolingSubject }
             CarriedRefused { cause } => match gunbc.fleet.fleet_cpu_cooling_subject.installed_cooler_estimate(cooler: subject.cooler) {
               std.optional.Absent => CpuClockCapRefused { cause: cause }
               std.optional.Present { value: e } => cap_from_estimate(cpu: cpu, e: e, unrated: cause)
             }
             CarriedLeast { power: carried } =>
-              match gunbc.fleet.fleet_cpu_heat_rejection.reading_on_host(host: subject.host, readings: readings, installed: installed) {
-                gunbc.fleet.fleet_cpu_heat_rejection.ReadingHolds { reading: r } => cap_from_reading(subject: subject, reading: r, policy_duty: duty)
-                gunbc.fleet.fleet_cpu_heat_rejection.ReadingOnOtherParts { reading: _, change: c } => CpuClockCapRefused { cause: CapReadingOnOtherParts { host: subject.host, change: c, read_again: loaded_package_power_read_again } }
-                gunbc.fleet.fleet_cpu_heat_rejection.NoReadingOnHost => match law_clocks(cpu: cpu, carried: carried) {
-                  std.optional.Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
-                  std.optional.Present { value: c } => CpuClockCapDerived { duty: duty, carried: carried, cooler: gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: subject.cooler), selected: c.selected, bound_evidence: c.bound_evidence }
-                }
+              match cap_from_readings(subject: subject, clocks: gunbc.fleet.fleet_cpu_heat_rejection.clocks_read_without_boost(host: subject.host, readings: readings), readings: readings, installed: installed, policy_duty: duty) {
+                std.optional.Present { value: c } => c
+                std.optional.Absent => cap_from_law(subject: subject, cpu: cpu, duty: duty, carried: carried)
               }
           }
         _ => CpuClockCapRefused { cause: CapCpuFanDutyUnresolved }
       }
+  }
+}
+
+fn cap_from_law(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, cpu: extdeps.cpu.types.CpuModelCatalogRow, duty: std.measure.Percent, carried: std.measure.Watt) -> CpuClockCap {
+  match law_clocks(cpu: cpu, carried: carried) {
+    std.optional.Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
+    std.optional.Present { value: c } => CpuClockCapDerived {
+      duty: duty,
+      carried: carried,
+      cooler: gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: subject.cooler),
+      if_label_says: if_label_says(subject: subject, turning: TurningAtPublishedSpeed { duty: duty }),
+      selected: c.selected,
+      bound_evidence: c.bound_evidence,
+    }
   }
 }
 
@@ -862,12 +946,66 @@ fn host_fan_group_duties(host: product.host_identity.HostIdentity) -> FanGroupDu
   }
 }
 
-type SelectedClock { clock: std.measure.Hertz, fan_duty: std.measure.Percent, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding }
+type ClockHeat
+  = HeatRead { watts: std.measure.Watt }
+  | HeatExpected { watts: std.measure.Watt }
 
-fn stale_reading_cause(cap: CpuClockCap) -> std.types.NonEmptyStr? {
+fn clock_heat_watts(h: ClockHeat) -> std.nat.Nat {
+  match h {
+    HeatRead { watts: w } => std.measure.watt_count(w: w)
+    HeatExpected { watts: w } => std.measure.watt_count(w: w)
+  }
+}
+
+type SelectedClock {
+  clock: std.measure.Hertz
+  fan_duty: std.measure.Percent
+  carried: std.measure.Watt
+  heat: ClockHeat
+  cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding
+  if_label_says: std.types.List<IfLabelSays>
+}
+
+fn megahertz(h: std.measure.Hertz) -> String { join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h) / 1000000), " MHz"], "") }
+fn watts(w: std.nat.Nat) -> String { join([std.nat.nat_to_decimal_string(value: w), " W"], "") }
+
+fn if_label_says_text(s: SelectedClock, x: IfLabelSays) -> String {
+  let need = clock_heat_watts(h: s.heat)
+  let does = match s.heat { HeatRead { watts: _ } => " read"  HeatExpected { watts: _ } => " expected" }
+  match x.carried {
+    std.optional.Absent => join(["if the label says ", x.model as String, ", nothing on record says what it carries"], "")
+    std.optional.Present { value: c } => join([
+      "if the label says ", x.model as String, ", ", megahertz(h: s.clock),
+      if need <= std.measure.watt_count(w: c) { " still holds: " } else { " does not hold: " },
+      watts(w: std.measure.watt_count(w: c)), " carried against ", watts(w: need), does,
+    ], "")
+  }
+}
+
+fn cooler_notes(s: SelectedClock) -> std.types.List<String> {
+  match s.cooler {
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStated => [] as std.types.List<String>
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityUndecided { because: b } => [join(["its cooler is not decided: ", b as String], "")]
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityInferred { from: _, read_obligation: o } => concat([join(["its cooler is ", o as String], "")], map(s.if_label_says, x => if_label_says_text(s: s, x: x)))
+  }
+}
+
+fn refused_reading_cause(cap: CpuClockCap) -> std.types.NonEmptyStr? {
   match cap {
     CpuClockCapRefused { cause: CapReadingOnOtherParts { host: h, change: c, read_again: r } } => std.optional.Present { value: join([
       "the clock policy's reading on ", h as String, " was taken with other parts (", gunbc.fleet.reading_parts.parts_change_text(c: c), "); read again: ", r as String,
+    ], "") as std.types.NonEmptyStr }
+    CpuClockCapRefused { cause: CapReadingsDisagree { host: h, readings: rs } } => std.optional.Present { value: join([
+      "two readings on ", h as String, " for one clock disagree: ", gunbc.fleet.fleet_cpu_heat_rejection.readings_text(readings: rs), "; keep the one that holds for this machine",
+    ], "") as std.types.NonEmptyStr }
+    CpuClockCapRefused { cause: CapTargetAllowsNoRise } => std.optional.Present { value: "the chip temperature to hold is no higher than the air going in, so no clock can be cooled" as std.types.NonEmptyStr }
+    CpuClockCapMeasured { duty: d, carried: w, cooler: _, if_label_says: _, reading: r, holds: h } => if h { std.optional.Absent } else { std.optional.Present { value: join([
+      "too hot at ", megahertz(h: r.ceiling), ": ", watts(w: std.measure.watt_count(w: r.package_power)), " read (", r.observed_on as String, "), ", watts(w: std.measure.watt_count(w: w)),
+      " carried with the CPU fan at ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d)), " %",
+    ], "") as std.types.NonEmptyStr } }
+    CpuClockCapDerived { duty: d, carried: w, cooler: _, if_label_says: _, selected: TierTwoUnreachableUnderLaw { minimum_clock: c, power_at_minimum: p }, bound_evidence: _ } => std.optional.Present { value: join([
+      "too hot even at the lowest clock, ", megahertz(h: c), ": ", watts(w: std.measure.watt_count(w: p)), " expected, ", watts(w: std.measure.watt_count(w: w)),
+      " carried with the CPU fan at ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d)), " %",
     ], "") as std.types.NonEmptyStr }
     _ => std.optional.Absent
   }
@@ -875,8 +1013,10 @@ fn stale_reading_cause(cap: CpuClockCap) -> std.types.NonEmptyStr? {
 
 fn selected_clock(cap: CpuClockCap) -> SelectedClock? {
   match cap {
-    CpuClockCapDerived { duty: d, carried: _, cooler: s, selected: ClockFitsUnderLaw { clock: c, power: _ }, bound_evidence: _ } => std.optional.Present { value: SelectedClock { clock: c, fan_duty: d, cooler: s } }
-    CpuClockCapMeasured { duty: d, carried: _, cooler: s, reading: r, holds: h } => if h { std.optional.Present { value: SelectedClock { clock: r.ceiling, fan_duty: d, cooler: s } } } else { std.optional.Absent }
+    CpuClockCapDerived { duty: d, carried: w, cooler: s, if_label_says: x, selected: ClockFitsUnderLaw { clock: c, power: p }, bound_evidence: _ } =>
+      std.optional.Present { value: SelectedClock { clock: c, fan_duty: d, carried: w, heat: HeatExpected { watts: p }, cooler: s, if_label_says: x } }
+    CpuClockCapMeasured { duty: d, carried: w, cooler: s, if_label_says: x, reading: r, holds: h } =>
+      if h { std.optional.Present { value: SelectedClock { clock: r.ceiling, fan_duty: d, carried: w, heat: HeatRead { watts: r.package_power }, cooler: s, if_label_says: x } } } else { std.optional.Absent }
     _ => std.optional.Absent
   }
 }

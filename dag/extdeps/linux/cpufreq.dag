@@ -37,6 +37,36 @@ type CpufreqReading
   = CpufreqRead { maxima: std.types.List<CpufreqPolicyMaximum>, steps: std.types.List<std.measure.Hertz>, boost: CpufreqBoost }
   | CpufreqUnread { cause: String }
 
+type CpufreqEntries
+  = CpufreqEntriesListed { names: std.types.List<String> }
+  | CpufreqEntriesNotListed { cause: String }
+
+data policy_entry_prefix: std.types.NonEmptyStr = "policy"
+
+fn boost_without_a_value(entries: CpufreqEntries) -> CpufreqBoostStanding {
+  match entries {
+    CpufreqEntriesNotListed { cause: c } => BoostNotKnown { cause: concat("no boost value was read, and whether this machine has a boost control was not read either: ", c) }
+    CpufreqEntriesListed { names: ns } =>
+      if any(ns, n => n == (boost as String)) {
+        BoostNotKnown { cause: join([cpufreq_boost_path(), " is there and its value was not read"], "") }
+      } else if any(ns, n => starts_with(s: n, prefix: policy_entry_prefix as String)) {
+        BoostKnown { state: BoostNotSupported }
+      } else {
+        BoostNotKnown { cause: join(["no boost value was read, and the listing of ", cpufreq_sysfs_root as String, " names no policy, so it does not show that there is no boost control"], "") }
+      }
+  }
+}
+
+type CpufreqBoostStanding
+  = BoostKnown { state: CpufreqBoost }
+  | BoostNotKnown { cause: String }
+
+fn boost_standing(boosts: std.types.List<CpufreqBoost>, entries: CpufreqEntries) -> CpufreqBoostStanding {
+  if any(boosts, b => match b { BoostEnabled => true  _ => false }) { BoostKnown { state: BoostEnabled } }
+  else if boosts.length() > 0 { BoostKnown { state: BoostDisabled } }
+  else { boost_without_a_value(entries: entries) }
+}
+
 type CpufreqLine
   = MaximumLine { policy: String, maximum: std.measure.Hertz }
   | StepsLine { steps: std.types.List<std.measure.Hertz> }
@@ -82,7 +112,7 @@ fn cpufreq_line(line: String) -> CpufreqLine {
   }
 }
 
-fn cpufreq_reading_of(stdout: String) -> CpufreqReading {
+fn cpufreq_reading_of(stdout: String, entries: CpufreqEntries) -> CpufreqReading {
   let lines = map(filter(split(stdout, separator: "\n"), l => std.algebra.trim(s: l) != ""), l => cpufreq_line(line: l))
   let unknown = flat_map(lines, l => match l { UnknownLine { line: t } => [t]  _ => [] as std.types.List<String> })
   let maxima = flat_map(lines, l => match l { MaximumLine { policy: p, maximum: m } => [CpufreqPolicyMaximum { policy: p, maximum: m }]  _ => [] as std.types.List<CpufreqPolicyMaximum> })
@@ -93,10 +123,13 @@ fn cpufreq_reading_of(stdout: String) -> CpufreqReading {
   } else if maxima.length() == 0 {
     CpufreqUnread { cause: "no cpufreq policy reported a scaling_max_freq" }
   } else {
-    CpufreqRead {
-      maxima: maxima,
-      steps: std.list.distinct_by_key(steps, h => std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h))),
-      boost: if any(boosts, b => match b { BoostEnabled => true  _ => false }) { BoostEnabled } else if boosts.length() > 0 { BoostDisabled } else { BoostNotSupported },
+    match boost_standing(boosts: boosts, entries: entries) {
+      BoostNotKnown { cause: c } => CpufreqUnread { cause: c }
+      BoostKnown { state: b } => CpufreqRead {
+        maxima: maxima,
+        steps: std.list.distinct_by_key(steps, h => std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h))),
+        boost: b,
+      }
     }
   }
 }

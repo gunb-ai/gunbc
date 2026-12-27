@@ -66,7 +66,7 @@ fn estimated_resistance(e: CoolerResistanceEstimate) -> std.measure.MillikelvinP
 
 type HostCoolerCandidates
   = CoolerInstalled { source: CoolerLawSource }
-  | CoolerInferredFromFanSpeed { source: CoolerLawSource, fan_readings: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
+  | CoolerInferredFromFanSpeed { source: CoolerLawSource, fan_readings: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr, label_may_say: std.types.List<CoolerLawSource> }
   | CoolerOneOf { candidates: std.types.List<CoolerLawSource>, unresolved_because: std.types.NonEmptyStr, evidence: std.types.List<std.types.NonEmptyStr> }
 
 type CoolerIdentityStanding
@@ -77,7 +77,7 @@ type CoolerIdentityStanding
 fn cooler_identity_standing(cooler: HostCoolerCandidates) -> CoolerIdentityStanding {
   match cooler {
     CoolerInstalled { source: _ } => CoolerIdentityStated
-    CoolerInferredFromFanSpeed { source: _, fan_readings: f, read_obligation: o } => CoolerIdentityInferred { from: f, read_obligation: o }
+    CoolerInferredFromFanSpeed { source: _, fan_readings: f, read_obligation: o, label_may_say: _ } => CoolerIdentityInferred { from: f, read_obligation: o }
     CoolerOneOf { candidates: _, unresolved_because: b, evidence: _ } => CoolerIdentityUndecided { because: b }
   }
 }
@@ -116,6 +116,8 @@ data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerResistanceEstimated {
 
 data a38_law_source: CoolerLawSource = FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a38_resistance_curve, fan_count: 1 }
 
+data a26_law_source: CoolerLawSource = FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a26_resistance_curve, fan_count: 1 }
+
 data cooler_label_obligation: std.types.NonEmptyStr = "inferred from the fan's speed, not read from a label: read the model on the cooler" as std.types.NonEmptyStr
 
 data a50_law_source: CoolerLawSource = FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a50_resistance_curve, fan_count: 1 }
@@ -124,10 +126,11 @@ data ken_a38_by_fan_speed: HostCoolerCandidates = CoolerInferredFromFanSpeed {
   source: a38_law_source,
   fan_readings: "about 11,100 rpm on 2026-12-06, which neither the A26's nor the A50's fan (8000 rpm each) reaches; 2000 rpm at 20 % duty on 2026-12-27, 13 % under the A38 fan's published 2300" as std.types.NonEmptyStr,
   read_obligation: cooler_label_obligation,
+  label_may_say: [a26_law_source],
 }
 
 fn w1_by_fan_speed(fan_readings: std.types.NonEmptyStr) -> HostCoolerCandidates {
-  CoolerInferredFromFanSpeed { source: w1_law_source, fan_readings: fan_readings, read_obligation: cooler_label_obligation }
+  CoolerInferredFromFanSpeed { source: w1_law_source, fan_readings: fan_readings, read_obligation: cooler_label_obligation, label_may_say: [] }
 }
 
 data w1_not_nh_d9_reading: std.types.NonEmptyStr = "FAN1 2600 rpm at 22 % duty, 2026-12-27, as on the hosts known to carry the W1; the NH-D9's NF-A9 HS-PWM would turn about 650 rpm there and tops out near 2500" as std.types.NonEmptyStr
@@ -150,8 +153,24 @@ data fleet_cpu_cooling_subjects: std.types.List<HostCpuCoolingSubject> = [
 fn candidate_sources(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSource> {
   match cooler {
     CoolerInstalled { source: s } => [s]
-    CoolerInferredFromFanSpeed { source: s, fan_readings: _, read_obligation: _ } => [s]
+    CoolerInferredFromFanSpeed { source: s, fan_readings: _, read_obligation: _, label_may_say: _ } => [s]
     CoolerOneOf { candidates: c, unresolved_because: _, evidence: _ } => c
+  }
+}
+
+fn other_labels(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSource> {
+  match cooler {
+    CoolerInferredFromFanSpeed { source: _, fan_readings: _, read_obligation: _, label_may_say: o } => o
+    CoolerInstalled { source: _ } => [] as std.types.List<CoolerLawSource>
+    CoolerOneOf { candidates: _, unresolved_because: _, evidence: _ } => [] as std.types.List<CoolerLawSource>
+  }
+}
+
+fn cooler_source_model(source: CoolerLawSource) -> std.types.NonEmptyStr {
+  match source {
+    FromPublishedCurve { curve: c, fan_count: _ } => c.cooler.model
+    FromRatedPowerOnly { cooler: c, fan: _, fan_count: _ } => c.model
+    CoolerResistanceEstimated { cooler_model: m, fan: _, fan_count: _, estimate: _, read_obligation: _ } => m
   }
 }
 
