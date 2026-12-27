@@ -186,14 +186,57 @@ test fn the_fleet_layers_are_the_power_circuit_rows_with_the_plans_budget() -> B
         }))
 }
 
-test fn every_seat_beneath_the_unrated_strip_reports_the_strip_as_unenforced_and_crosses_its_breaker() -> Bool {
+data w_fixture_strip: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.compute.placement_limit_layer_witness", decl_name: "w_fixture_strip")
+
+fn w_strip(budget: gunbc.compute.placement_limit_layer.LayerBudget) -> gunbc.compute.placement_limit_layer.LimitLayer {
+  gunbc.compute.placement_limit_layer.LimitLayer {
+    identity: w_fixture_strip,
+    label: "fixture strip carrying bobo, beneath the fixture circuit" as std.types.NonEmptyStr,
+    members: [w_bobo],
+    budget: budget,
+  }
+}
+
+fn w_place_nested(strip: gunbc.compute.placement_limit_layer.LimitLayer, breaker: gunbc.compute.placement_limit_layer.LimitLayer) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
+  gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey, layers: [breaker, strip], sources: w_plain())
+}
+
+fn w_layer_full_at(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity, layer: std.decl_ref.DeclarationRef) -> Bool {
+  any(p.set_aside, a => a.host == host && match a.answer {
+    gunbc.compute.remote_build.HostEnclosingLayerFull { layer: l, detail: _ } => std.decl_ref.declaration_ref_eq(a: l, b: layer)
+    _ => false
+  })
+}
+
+test fn a_seat_beneath_an_unrated_strip_reports_the_strip_as_unenforced_and_its_breaker_as_enforced() -> Bool {
+  let placed = w_place_nested(strip: w_strip(budget: gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: w_unread_budget }), breaker: w_watts(left: 12))
+  let bobo = gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_bobo)
+  let sam = gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_sam)
+  w_ordered(p: placed, host: w_bobo) && w_ordered(p: placed, host: w_sam)
+    && count(bobo.unenforced) == 1 && all(bobo.unenforced, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: w_fixture_strip) && (u.read_obligation as String) == (w_unread_budget as String))
+    && count(bobo.enforced) == 1 && all(bobo.enforced, e => std.decl_ref.declaration_ref_eq(a: e.layer, b: w_fixture_circuit))
+    && count(sam.unenforced) == 0 && count(sam.enforced) == 1
+    && w_receipt_names(host: w_bobo, crossed: bobo, pattern: std.decl_ref.declaration_ref_display_key(ref: w_fixture_strip))
+}
+
+test fn a_seat_that_fits_the_breaker_but_not_the_strip_beneath_it_is_refused_naming_the_strip() -> Bool {
+  let tight = w_place_nested(strip: w_strip(budget: gunbc.compute.placement_limit_layer.LayerWattBudget { left: std.measure.watt(count: 7), assumes: [w_assumes] }), breaker: w_watts(left: 12))
+  let room = w_place_nested(strip: w_strip(budget: gunbc.compute.placement_limit_layer.LayerWattBudget { left: std.measure.watt(count: 8), assumes: [w_assumes] }), breaker: w_watts(left: 12))
+  w_layer_full_at(p: tight, host: w_bobo, layer: w_fixture_strip)
+    && !w_ordered(p: tight, host: w_bobo)
+    && w_ordered(p: tight, host: w_sam)
+    && w_ordered(p: room, host: w_bobo)
+    && w_ordered(p: room, host: w_sam)
+}
+
+test fn every_strip_member_crosses_its_strip_and_the_breaker_above_it() -> Bool {
   let layers = gunbc.compute.placement_limit_layer.fleet_limit_layers()
   count(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers) > 0
     && all(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, s => all(gunbc.fleet.fleet_power_circuit.circuit_members(c: s.strip), m => {
       let crossed = gunbc.compute.remote_build_placement.remote_build_layer_crossings(layers: layers, host: m)
-      any(crossed.unenforced, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
-        && (any(crossed.unenforced, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: s.breaker)) || any(crossed.enforced, e => std.decl_ref.declaration_ref_eq(a: e.layer, b: s.breaker)))
-        && w_receipt_names(host: m, crossed: crossed, pattern: std.decl_ref.declaration_ref_display_key(ref: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
+      let names = concat(crossed.unenforced |> map(u => u.layer), crossed.enforced |> map(e => e.layer))
+      any(names, l => std.decl_ref.declaration_ref_eq(a: l, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
+        && any(names, l => std.decl_ref.declaration_ref_eq(a: l, b: s.breaker))
     }))
 }
 
