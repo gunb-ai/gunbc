@@ -42,6 +42,7 @@ type TcoFrame {
 
 type TcoReassignInput {
   args: List<v1.std.core.Node>
+  call: v1.std.core.Node
   scope: v1.compiler.infer.InferScope
   depth: Int
 }
@@ -254,7 +255,7 @@ fn order_typed_call_args(args: List<v1.std.core.Node>, func: String, scope: v1.c
   }
 }
 
-fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: String, call_semantics: v1.std.core.CallSemantics?, scope: v1.compiler.infer.InferScope) -> List<v1.std.core.Node> {
+fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: String, call_semantics: v1.std.core.CallSemantics?, params: List<v1.std.core.Node>, scope: v1.compiler.infer.InferScope) -> List<v1.std.core.Node> {
   match call_semantics {
     Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } } =>
       plan |> flat_map(app => match app.matched_argument_index {
@@ -262,9 +263,23 @@ fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: Stri
           Present { value: arg } => [arg]
           Absent => []
         }
-        Absent => []
+        Absent => match params |> skip(app.formal_index) |> first {
+          Present { value: formal } => match v1.std.core.param_node_default_value(n: formal) {
+            Present { value: default_value } => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: formal, source_indices: scope.type_env.source_indices) }, value: default_value, span: formal.span, name_span: v1.std.core.node_name_span(n: formal))]
+            Absent => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: concat("call of ", concat(func, " omits parameter without a default")), span: formal.span), span: formal.span, name_span: v1.std.core.node_name_span(n: formal))]
+          }
+          Absent => []
+        }
       })
     _ => order_typed_call_args(args: args, func: func, scope: scope)
+  }
+}
+
+fn tail_call_values_in_parameter_order(call: v1.std.core.Node, params: List<v1.std.core.Node>, scope: v1.compiler.infer.InferScope) -> List<v1.std.core.Node> {
+  match call.expr_data {
+    v1.std.core.ExprCall { call_semantics: call_semantics, descent_evidence: _ } =>
+      order_typed_call_args_from_semantics(args: call.children, func: call.name, call_semantics: call_semantics, params: params, scope: scope)
+    _ => call.children
   }
 }
 
@@ -1587,7 +1602,7 @@ fn emit_shared_tco_expr(
   match frame.expr.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
       if v1.std.core.call_is_a_self_call_of(texpr: frame.expr, fn_name: fn_name, source_indices: si) {
-        emit_self_call_reassign(TcoReassignInput { args: frame.expr.children, scope: frame.scope, depth: frame.depth })
+        emit_self_call_reassign(TcoReassignInput { args: frame.expr.children, call: frame.expr, scope: frame.scope, depth: frame.depth })
       } else {
         emit_non_self_call(frame)
       }
@@ -1788,7 +1803,7 @@ fn emit_unified_tco_expr(
     frame: frame,
     fn_name: fn_name,
     emit_self_call_reassign: input => emit_typed_tco_reassign_shared(
-      args: input.args, params: params, target: target,
+      args: tail_call_values_in_parameter_order(call: input.call, params: params, scope: input.scope), params: params, target: target,
       recurse: child => recurse_expr(child, input.scope, input.depth),
       source_indices: input.scope.type_env.source_indices),
     emit_non_self_call: frame => shared_tco_non_self_call(
@@ -3318,8 +3333,6 @@ fn emit_go_v2rt_free_call(func: String, arg_strs: List<String>) -> String {
 
 fn emit_typed_call_unified(func: String, args: List<v1.std.core.Node>, call_semantics: v1.std.core.CallSemantics?, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, recurse: fn(v1.std.core.Node) -> String) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  let ordered_args = order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
-  let arg_strs = ordered_args |> map(a => recurse(v1.std.core.arg_value(n: a)))
   let callee = match v1.std.core.call_semantics_target(cs: call_semantics) {
     v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
       lookup_item_by_identity(registry: registry, id: v1.std.core.DeclaredCallableIdentity {
@@ -3330,6 +3343,8 @@ fn emit_typed_call_unified(func: String, args: List<v1.std.core.Node>, call_sema
     v1.std.core.LocallyBoundCall { name: _ } => Absent
     v1.std.core.CallableTargetUndetermined => Absent
   }
+  let ordered_args = order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: match callee { Present { value: info } => info.params  Absent => [] }, scope: scope)
+  let arg_strs = ordered_args |> map(a => recurse(v1.std.core.arg_value(n: a)))
   let extra_args = match callee {
     Present { value: info } =>
       let has_effects = v1.compiler.infer_items.item_is_effectful_callee(info: info)
@@ -3649,7 +3664,7 @@ fn emit_typed_tco_reassign_shared(args: List<v1.std.core.Node>, params: List<v1.
   let arg_values = args |> map(a => v1.std.core.arg_value(n: a))
   let pairs = params |> enumerate
   let ordered_args = pairs |> map(pair =>
-    let av = match arg_values |> skip(pair.first) |> first { Present { value: v } => v  Absent => pair.second }
+    let av = match arg_values |> skip(pair.first) |> first { Present { value: v } => v  Absent => v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: "tail call: no value for loop parameter", span: pair.second.span) }
     recurse(av)
   )
   let param_names = pairs |> map(pair => emit_ident(name: v1.std.core.param_node_name_at(n: pair.second, source_indices: source_indices), target: target))

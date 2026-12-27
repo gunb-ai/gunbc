@@ -11707,10 +11707,6 @@ fn call_semantics_application_plan(cs: v1.std.core.CallSemantics?) -> List<v1.st
   }
 }
 
-fn call_semantics_supplied_application_plan(cs: v1.std.core.CallSemantics?) -> List<v1.std.core.ResolvedCallFormal> {
-  call_semantics_application_plan(cs: cs) |> filter(application => application.matched_argument_index != none)
-}
-
 fn call_target_runtime_primitive_name(target: v1.std.core.CallTargetIdentity) -> String? {
   match target {
     v1.std.core.RuntimePrimitiveCall { primitive_name: primitive_name, projected_from: _ } => Present { value: primitive_name }
@@ -12327,7 +12323,7 @@ fn rust_call_target_declared_length(target: v1.std.core.CallTargetIdentity) -> v
 
 fn rust_emit_length_on_host_string(call_target: v1.std.core.CallTargetIdentity, func: String, args: List<v1.std.core.Node>, call_semantics: v1.std.core.CallSemantics?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String? {
   if rust_call_target_is_v2_algebra_length(target: call_target) == false { none } else {
-    let length_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
+    let length_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: [], scope: scope)
     match length_args |> first {
       Absent => none
       Present { value: xs_arg } =>
@@ -12431,7 +12427,7 @@ fn emit_machine_word_lowered_call(call_target: v1.std.core.CallTargetIdentity, f
     _ => ""
   }
   if owner != extdeps.languages.rust.emit.rust_machine_word_lowering.owner_module { none } else {
-    let ordered = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
+    let ordered = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: [], scope: scope)
     let apply_params = match map_get(emit_info.fn_decl_identity_items, v1.compiler.infer_emit_info.type_decl_identity(owner_module: owner, decl_name: extdeps.languages.rust.emit.rust_machine_word_lowering.apply_fn)) {
       Present { value: apply_item } => function_value_params(params: apply_item.params)
       Absent => []
@@ -12489,7 +12485,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     Absent => {}
   }
   if target_is_runtime && func == "get" {
-    let get_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
+    let get_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: [], scope: scope)
     let get_list = get_args |> first
     let get_idx = get_args |> skip(1) |> first
     let get_result = match get_list {
@@ -12506,7 +12502,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     return get_result
   }
   if target_is_runtime && func == "with" {
-    let with_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
+    let with_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: [], scope: scope)
     if with_args |> count == 0 { return "compile_error!(\"with call missing base record\")" }
     let base_arg = v1.std.core.arg_value(n: (with_args |> first).value)
     if with_args |> count < 2 { return "compile_error!(\"with call missing update record\")" }
@@ -12531,7 +12527,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     else { return raw }
   }
   if target_is_runtime && func == "to_string" {
-    let to_string_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
+    let to_string_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: [], scope: scope)
     let ts_result = match to_string_args |> first {
       Present { value: value_arg } =>
         if is_map_typed_expr(texpr: v1.std.core.arg_value(n: value_arg), source_indices: scope.type_env.source_indices) { emitted_map_rendering_refusal(site: "to_string") } else {
@@ -12542,7 +12538,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
   }
 
   if target_is_runtime && func == "utf8_decode_bytes" {
-    let decode_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
+    let decode_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: [], scope: scope)
     let decode_result = match decode_args |> first {
       Present { value: value_arg } =>
         concat(
@@ -12561,7 +12557,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     }
   } else { false }
   if discriminant_target_is_primitive {
-    let disc_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
+    let disc_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: [], scope: scope)
     let disc_result = match disc_args |> first {
       Present { value: value_arg } =>
         emit_discriminant_call_lowering(value_arg: value_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -12573,8 +12569,6 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     Present { value: lowered } => return lowered
     Absent => {}
   }
-  let ordered_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
-  let application_plan = call_semantics_supplied_application_plan(cs: call_semantics)
   let callee = match call_target {
     v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
       v1.compiler.emit.lookup_item_by_identity(registry: registry, id: v1.std.core.DeclaredCallableIdentity {
@@ -12583,7 +12577,10 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
       })
     _ => none
   }
-  let filled_args = fill_default_args(ordered: ordered_args, callee: callee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let callee_params = match callee { Present { value: info } => callee_typed_params(callee: info, emit_info: emit_info)  Absent => [] }
+  let ordered_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: callee_params, scope: scope)
+  let application_plan = call_semantics_application_plan(cs: call_semantics)
+  let filled_args = ordered_args
   let runtime_primitive_name = match call_target_runtime_primitive_name(target: call_target) {
     Present { value: primitive_name } => primitive_name
     Absent => ""
@@ -12702,23 +12699,6 @@ fn callee_typed_params(callee: v1.compiler.infer_items.ItemInfo, emit_info: v1.c
   match map_get(emit_info.fn_decl_identity_items, v1.compiler.infer_emit_info.type_decl_identity(owner_module: callee.module_name, decl_name: callee.name)) {
     Present { value: typed } => typed.params
     Absent => callee.params
-  }
-}
-
-fn fill_default_args(ordered: List<v1.std.core.Node>, callee: v1.compiler.infer_items.ItemInfo?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<v1.std.core.Node> {
-  match callee {
-    Present { value: info } =>
-      let provided_names = ordered |> map(a => match v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices) { Present { value: n } => n  Absent => "" })
-      let missing_with_defaults = callee_typed_params(callee: info, emit_info: emit_info) |> filter(p =>
-        let is_provided = provided_names |> any(n => n == v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
-        if is_provided { false }
-        else { v1.std.core.param_node_default_value(n: p) != none }
-      )
-      let default_args = missing_with_defaults |> map(p =>
-        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: p).value, span: p.span, name_span: p.span)
-      )
-      concat(ordered, default_args)
-    Absent => ordered
   }
 }
 
@@ -15972,7 +15952,7 @@ fn emit_rust_tco_default_return(frame: v1.compiler.emit.TcoFrame, fn_name: Strin
         Absent => emit_rust_compile_error_expr(message: "a tail-recursion-modulo-cons step without a head")
       }
       concat("{ __trmc_out = v1_rt::rc_list_push(__trmc_out, ", head_str, "); ",
-        emit_typed_tco_reassign(args: call.children, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info), " }")
+        emit_typed_tco_reassign(args: v1.compiler.emit.tail_call_values_in_parameter_order(call: call, params: params, scope: frame.scope), params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info), " }")
     Absent =>
       let val_str = emit_typed_expr(texpr: frame.expr, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
       concat("break ", trmc_exit(value: val_str, emit_info: emit_info), ";")
@@ -15983,7 +15963,7 @@ fn emit_typed_tco_expr(texpr: v1.std.core.Node, fn_name: String, params: List<v1
   v1.compiler.emit.emit_shared_tco_expr(
     frame: v1.compiler.emit.TcoFrame { expr: texpr, scope: scope, depth: depth },
     fn_name: fn_name,
-    emit_self_call_reassign: input => emit_typed_tco_reassign(args: input.args, params: params, registry: registry, scope: input.scope, depth: input.depth, shared_types: shared_types, emit_info: emit_info),
+    emit_self_call_reassign: input => emit_typed_tco_reassign(args: v1.compiler.emit.tail_call_values_in_parameter_order(call: input.call, params: params, scope: input.scope), params: params, registry: registry, scope: input.scope, depth: input.depth, shared_types: shared_types, emit_info: emit_info),
     emit_non_self_call: frame => emit_rust_tco_non_self_call(frame: frame, registry: registry, shared_types: shared_types, emit_info: emit_info),
     emit_if: frame => emit_rust_tco_if(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
     emit_match: frame => emit_rust_tco_match(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
@@ -16051,7 +16031,7 @@ fn emit_typed_tco_reassign(args: List<v1.std.core.Node>, params: List<v1.std.cor
     if ref_count <= 1 { set_insert(m, pname) } else { m })
   let tco_emit_info = with(emit_info, { movable: tco_movable })
   let ordered_args = pairs |> map(pair =>
-    let av = match arg_values |> skip(pair.first) |> first { Present { value: v } => v  Absent => pair.second }
+    let av = match arg_values |> skip(pair.first) |> first { Present { value: v } => v  Absent => v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: "tail call: no value for loop parameter", span: pair.second.span) }
     emit_typed_expr(texpr: av, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: tco_emit_info, fuel: 1024)
   )
   let cursor_params = emit_info.tco_cursor_params
@@ -16060,7 +16040,7 @@ fn emit_typed_tco_reassign(args: List<v1.std.core.Node>, params: List<v1.std.cor
     let slot = v1.compiler.emit.emit_ident(name: v1.compiler.emit.tco_loop_slot_name(param_name: assigned_name), target: v1.compiler.artifact.Rust)
     let arg_str = match ordered_args |> skip(pair.first) |> first { Present { value: given_str } => given_str  Absent => "" }
     if cursor_name_in(names: cursor_params, name: assigned_name) {
-      let assigned_av = match arg_values |> skip(pair.first) |> first { Present { value: given_av } => given_av  Absent => pair.second }
+      let assigned_av = match arg_values |> skip(pair.first) |> first { Present { value: given_av } => given_av  Absent => v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: "tail call: no value for loop parameter", span: pair.second.span) }
       let passed_itself = match assigned_av.expr_data {
         v1.std.core.ExprVar { binding_kind: _ } => v1.std.core.expr_var_name_at(texpr: assigned_av, source_indices: si) == assigned_name
         _ => false
