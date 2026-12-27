@@ -30,6 +30,7 @@ fn int_binding_atom_derived(inferred: v2.compiler.inferred_tree.ObligatedInferre
     std.optional.Present { value: facts } =>
       match facts.grounding {
         v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => false
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
         v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
           v2.std.node.node_same_occurrence(a: g.witness.structural.evidence, b: v2.std.kind.kind_node(kind: v2.std.kind.TypeDenotationKind))
       }
@@ -42,6 +43,7 @@ fn bare_operand_atom_stays_frontier(inferred: v2.compiler.inferred_tree.Obligate
     std.optional.Present { value: facts } =>
       match facts.grounding {
         v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => true
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
         v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
       }
   }
@@ -107,6 +109,6 @@ test fn dag_binding_denotation_declares_no_denotation_for_operand_bindings_holds
 }
 
 test fn dag_binding_denotation_rows_point_at_std_authorities_holds() -> Bool {
-  (std.optional.optional_eq(a: v2.extdeps.languages.dag.dag_binding_denotation(sym: v2.extdeps.languages.dag.dag_int_type_binding()), b: std.optional.Present { value: v2.std.integer.integer_int_type_node() }, eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) }))
-    && (std.optional.optional_eq(a: v2.extdeps.languages.dag.dag_binding_denotation(sym: ^bool_node_symbol), b: std.optional.Present { value: v2.std.logic.bool_node() }, eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) }))
+  (std.optional.optional_eq(a: v2.extdeps.languages.dag.dag_binding_denotation(sym: v2.extdeps.languages.dag.dag_int_type_binding()), b: std.optional.optional_present(value: v2.std.integer.integer_int_type_node()), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) }))
+    && (std.optional.optional_eq(a: v2.extdeps.languages.dag.dag_binding_denotation(sym: ^bool_node_symbol), b: std.optional.optional_present(value: v2.std.logic.bool_node()), eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) }))
 }
