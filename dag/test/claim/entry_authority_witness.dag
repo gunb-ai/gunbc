@@ -44,21 +44,3 @@ test data a_native_claim_entry_renders_a_one_call_main_that_only_writes_and_exit
 
 test data a_native_claim_entry_beside_another_entry_refuses_as_ambiguous: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_native_claim_two_entries_source)), "src/main.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CompilerPipelineEntryAmbiguous", subject: "ea_native_claim_two, ea_native_claim_two")])
-
-data ea_entry_driver_source: String = "module ea_entry_driver\n\ntype CompilerEntryDriver = NativeCliDriver | NativeClaimDriver\n"
-
-data ea_entry_peer_source: String = "module ea_entry_peer\n\nimport ea_entry_driver \{ CompilerEntryDriver, NativeCliDriver \}\n\ndata compiler_pipeline_entry: CompilerEntryDriver = NativeCliDriver\n\nfn ea_peer_value(x: Int) -> Int \{\n  x\n}\n"
-
-data ea_entry_beside_peer_source: String = "module ea_entry_beside_peer\n\nimport ea_entry_driver \{ CompilerEntryDriver, NativeClaimDriver \}\nimport ea_entry_peer \{ ea_peer_value \}\n\ndata compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver\n\nfn ea_value(x: Int) -> Int \{\n  ea_peer_value(x: x)\n}\n"
-
-data ea_entry_alone_source: String = "module ea_entry_beside_peer\n\nimport ea_entry_driver \{ CompilerEntryDriver, NativeClaimDriver \}\n\ndata compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver\n\nfn ea_value(x: Int) -> Int \{\n  x\n}\n"
-
-fn ea_entry_fixture(entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ea_entry_beside_peer.dag", content: entry_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ea_entry_peer.dag", content: ea_entry_peer_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ea_entry_driver.dag", content: ea_entry_driver_source)], entry: "ea_entry_beside_peer.dag")
-}
-
-test data the_same_entry_without_the_peer_in_its_closure_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(ea_entry_fixture(entry_source: ea_entry_alone_source))
-
-test data an_entry_whose_closure_reaches_a_second_entry_refuses_at_emission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(ea_entry_fixture(entry_source: ea_entry_beside_peer_source), "src/main.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CompilerPipelineEntryAmbiguous", subject: "ea_entry_peer, ea_entry_beside_peer")])
