@@ -81,15 +81,14 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
     crate::instrument_registry_generated::instrument_registry_rows()
 }
 
-/// Whether `operand` is exactly a registry label bound to a declared operation row. Such a label
-/// runs on a remote-build serving host by default (`gunbc test`'s route), because its only
-/// realization is `RunDeclared` there; the remote client decodes the same label against
-/// `gunbc.instrument_targets` `declared_operation_bound_to`.
-pub fn operand_is_declared_operation_label(operand: &str) -> bool {
-    instrument_registry().iter().any(|(label, producer)| {
-        matches!(producer, TargetProducer::DeclaredOperation { .. })
-            && labels::render_label(label.clone()) == operand
-    })
+/// The placement model reads the same declared rows the producer will dispatch.
+pub fn declared_operation_labels() -> impl Iterator<Item = String> {
+    instrument_registry()
+        .into_iter()
+        .filter_map(|(label, producer)| {
+            matches!(producer, TargetProducer::DeclaredOperation { .. })
+                .then(|| labels::render_label(label))
+        })
 }
 
 #[cfg(test)]
@@ -1085,63 +1084,11 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
             }
         }
     };
-    const READER: &str = "dag/gunbc/native_claim_program.dag";
-    const STANDING: &str = "native_claim_program_standing";
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(READER),
-        &[STANDING],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: resolve failed for {READER}: {cause}"),
-            };
-        }
-    };
     let status = i64::from(run.status.unwrap_or(-1));
-    let args = [
-        (
-            Some("stdout".to_string()),
-            crate::v1_interpreter::Value::Str(run.stdout.clone().into()),
-        ),
-        (
-            Some("status".to_string()),
-            crate::v1_interpreter::Value::Int(status),
-        ),
-    ];
-    let standing = match crate::v1_interpreter::evaluate_entry(&ctx, STANDING, &args) {
-        Ok(value) => cli_run::classify_exit(&value, &ctx),
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: the report reader failed: {cause}"),
-            }
-        }
-    };
-    let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (
-            InvocationTermination::InvocationObservationHeld,
-            "held".to_string(),
-        ),
-        cli_run::ExitClass::Failure { code: 1, reason } => (
-            InvocationTermination::InvocationObservationDidNotHold,
-            reason.unwrap_or_else(|| "not held".to_string()),
-        ),
-        cli_run::ExitClass::Failure { reason, .. } => (
-            InvocationTermination::InvocationSubjectUnreached,
-            reason.unwrap_or_else(|| "no observation".to_string()),
-        ),
-        cli_run::ExitClass::NotProcessExit { type_name } => (
-            InvocationTermination::InvocationRefused,
-            format!("the report reader returned `{type_name}`, not a ProcessExit"),
-        ),
-    };
+    let standing =
+        crate::gunbc_native_claim_program::native_claim_verdict(run.stdout.clone(), status);
+    let termination = standing.termination;
+    let verdict = &standing.message;
     InvocationOutcome {
         termination,
         message: format!(
@@ -3732,22 +3679,9 @@ fn native_member_outcome(
     }
 }
 
-/// ONE WORD TO ONE STATUS, OR A REFUSAL NAMING THE AUTHORITY IT DISAGREES WITH. An unknown word is
-/// a harness defect, and it is reported as NO OBSERVATION -- never a pass, never a guessed status.
-/// (v1 PURPOSE admission, `gunbc.v1.v1_maintenance_standing`: this arm only maps a word the `.dag`
-/// authority minted onto this verb's own termination; the fold and the lane's clamp are decided in
-/// `.dag`, inside the emitted binary, so no seed growth.)
 fn native_termination_from_word(word: &str) -> Result<InvocationTermination, String> {
-    match word {
-        "held" => Ok(InvocationTermination::InvocationObservationHeld),
-        "did_not_hold" => Ok(InvocationTermination::InvocationObservationDidNotHold),
-        "subject_unreached" => Ok(InvocationTermination::InvocationSubjectUnreached),
-        "refused" => Ok(InvocationTermination::InvocationRefused),
-        other => Err(format!(
-            "the emitted binary reported an unknown termination word {other:?}; \
-             gunbc.invocation_termination invocation_termination_word and this match must agree"
-        )),
-    }
+    crate::gunbc_invocation_termination::invocation_termination_of_word(word.to_owned())
+        .ok_or_else(|| format!("the emitted binary reported an unknown termination word {word:?} to gunbc.invocation_termination"))
 }
 
 fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
@@ -7873,11 +7807,11 @@ mod instrument_registry_generated_falsifier {
             "{}",
             outcome.message
         );
-        assert!(operand_is_declared_operation_label(label));
-        assert!(!operand_is_declared_operation_label(
-            "//gunbc/instruments:self-host"
-        ));
-        assert!(!operand_is_declared_operation_label("clippy"));
+        let declared: Vec<_> = declared_operation_labels().collect();
+        assert!(declared.iter().any(|word| word == label));
+        assert!(!declared
+            .iter()
+            .any(|word| word == "//gunbc/instruments:self-host" || word == "clippy"));
     }
 }
 

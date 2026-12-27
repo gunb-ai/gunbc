@@ -12,6 +12,7 @@ use self::CliOptionArity::*;
 use self::CliOptionValue::*;
 use self::CliRunRoute::*;
 use self::CliSurfaceEmission::*;
+use self::CliTestPlacement::*;
 use self::CliVersionIdentity::*;
 use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
@@ -567,6 +568,129 @@ pub fn cli_run_route(native: bool, dry_run: bool, functions: Rc<Vec<String>>) ->
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CliTestPlacement {
+    CliTestHere,
+    CliTestRemote,
+    CliTestRefused { reason: String },
+}
+impl CliTestPlacement {
+    pub fn reason(&self) -> String {
+        match self {
+            CliTestPlacement::CliTestHere => panic!("no reason on unit variant"),
+            CliTestPlacement::CliTestRemote => panic!("no reason on unit variant"),
+            CliTestPlacement::CliTestRefused { reason: __val, .. } => __val.clone(),
+        }
+    }
+}
+
+pub fn cli_test_here(host: Option<String>) -> Rc<CliTestPlacement> {
+    match host.clone() {
+    Some(pin) => Rc::new(CliTestPlacement::CliTestRefused {
+    reason: v1_rt::concat(v1_rt::concat("--host ".to_string(), pin.clone()), " pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here".to_string()),
+}),
+    std::option::Option::None => Rc::new(CliTestPlacement::CliTestHere),
+}
+}
+
+pub fn cli_test_served_operand(operand: String, declared_operations: Rc<Vec<String>>) -> bool {
+    ((((operand.clone() == "//test/claim".to_string())
+        || v1_rt::starts_with(operand.clone(), "//test/claim/".to_string()))
+        || v1_rt::starts_with(operand.clone(), "//test/claim:".to_string()))
+        || {
+            let mut __found = false;
+            for label in declared_operations.iter().cloned() {
+                if (label.clone() == operand.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        })
+}
+
+pub fn cli_test_placement(
+    operands: Rc<Vec<String>>,
+    declared_operations: Rc<Vec<String>>,
+    local: bool,
+    wet: bool,
+    record: bool,
+    dry_run: bool,
+    fixture_store: Option<String>,
+    source_roots: Rc<Vec<String>>,
+    governed_roots: Rc<Vec<String>>,
+    host: Option<String>,
+    test_route: String,
+    workspace_root: String,
+    github_actions: String,
+) -> Rc<CliTestPlacement> {
+    match fixture_store.clone() {
+        Some(store) => {
+            if (v1_rt::trim(store.clone()) == "".to_string()) {
+                Rc::new(CliTestPlacement::CliTestRefused {
+    reason: "--fixture-store names no directory: a blank store is refused rather than read as \"run here\"".to_string(),
+})
+            } else {
+                cli_test_here(host.clone())
+            }
+        }
+        std::option::Option::None => {
+            if ((((local.clone() || wet.clone()) || record.clone())
+                || (v1_rt::trim(test_route) == "local".to_string()))
+                || crate::gunbc_host_placement::cli_runs_here_by_environment(
+                    workspace_root,
+                    github_actions,
+                ))
+            {
+                cli_test_here(host.clone())
+            } else {
+                {
+                    let unserved_roots = crate::gunbc_host_placement::unserved_route_roots(
+                        source_roots,
+                        governed_roots,
+                    );
+                    let others = Rc::new({
+                        let mut __result = Vec::new();
+                        for operand in operands.iter().cloned() {
+                            if !cli_test_served_operand(
+                                operand.clone(),
+                                declared_operations.clone(),
+                            ) {
+                                __result.push(operand);
+                            }
+                        }
+                        __result
+                    });
+                    if ((others.clone().len() as i64) == (operands.clone().len() as i64)) {
+                        cli_test_here(host.clone())
+                    } else {
+                        if ((others.clone().len() as i64) > 0) {
+                            Rc::new(CliTestPlacement::CliTestRefused {
+    reason: v1_rt::concat(v1_rt::concat("this request mixes targets that run remotely (//test/claim, declared-operation labels) with ".to_string(), others.clone().join(&", ".to_string())), " (which run here); run them as two commands, or pass --local to run all of them here".to_string()),
+})
+                        } else {
+                            if ((unserved_roots.clone().len() as i64) > 0) {
+                                Rc::new(CliTestPlacement::CliTestRefused {
+    reason: v1_rt::concat(v1_rt::concat("a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names ".to_string(), unserved_roots.clone().join(&", ".to_string())), "; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it".to_string()),
+})
+                            } else {
+                                if dry_run.clone() {
+                                    Rc::new(CliTestPlacement::CliTestRefused {
+    reason: "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it".to_string(),
+})
+                                } else {
+                                    Rc::new(CliTestPlacement::CliTestRemote)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     Rc::new(vec![Rc::new(CliSubcommandRow {
     verb: "compile".to_string(),
@@ -665,7 +789,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     long: "native".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Build and execute the entry's declared NativeCliDriver. Each --arg supplies one".to_string(), "literal argv word in order. Incompatible with --function and --dry-run.".to_string(), "A failed preparation stops the run before execution.".to_string()]),
+    doc: Rc::new(vec!["Build and execute the entry's declared NativeCliDriver. Each --arg supplies one".to_string(), "literal argv word in order. Use --arg=--flag for a word starting with a dash.".to_string(), "Incompatible with --function and --dry-run.".to_string(), "A failed preparation stops the run before execution.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "functions".to_string(),
