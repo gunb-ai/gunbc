@@ -4,15 +4,13 @@ module extdeps.network.intel_x550
 data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {
     scheme: extdeps.uri.Https
-    locator: "raw.githubusercontent.com/torvalds/linux/v6.8/drivers/net/ethernet/intel/ixgbe/ixgbe_phy.c"
+    locator: "cdrdv2-public.intel.com/333369/333369_X550_Datasheet_Rev2.7.pdf"
   }
 }
 
 data intel_x550_mng_veto: extdeps.network.management_link.ManagementLinkHold = extdeps.network.management_link.ManagementLinkHold {
   register: "MMNGC.MNG_VETO",
-  offset: 17104,
-  mask: 1,
-  holds_through: [extdeps.network.management_link.HostDriverLinkSetup],
-  does_not_hold_through: [],
-  citation: "Linux v6.8 ixgbe_phy.c ixgbe_check_reset_blocked: while the bit is set the driver skips PHY reset and link setup; the X550 datasheet's own text is not read",
+  holds_through: [extdeps.network.management_link.HostPcieReset, extdeps.network.management_link.HostPowerStateChange],
+  does_not_hold_through: [extdeps.network.management_link.MainPowerLoss, extdeps.network.management_link.PhyResetBySoftware, extdeps.network.management_link.AuxiliaryPowerLoss],
+  citation: "X550 datasheet 333369-009, pages 196, 197 and 1059: PCIe resets and D-state changes do not reach the PHY while the bit is set; it is meaningless once MAIN_PWR_OK falls, and a software PHY reset still acts",
 }

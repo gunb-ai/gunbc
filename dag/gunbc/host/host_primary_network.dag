@@ -45,11 +45,13 @@ fn primary_network_nics(d: gunbc.host.host_primary_network_desired.HostPrimaryNe
 
 type PrimaryNicAdmission
   = PrimaryNicAdmitted
+  | PrimaryNicRefusedArrivingIsPrimary
   | PrimaryNicRefusedOpenBets { bets: std.types.List<gunbc.host.host_primary_network_observed.UplinkFaultBet> }
 
 fn primary_nic_admission(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> PrimaryNicAdmission {
   let bets = flat_map(primary_network_nics(d: d), n => gunbc.host.host_primary_network_observed.uplink_fault_bets_on(nic: n))
-  if length(bets) == 0 { PrimaryNicAdmitted } else { PrimaryNicRefusedOpenBets { bets: bets } }
+  if match d.arriving_nic { Absent => false  Present { value: a } => extdeps.network.mac.mac_addresses_are_equal(left: a, right: d.nic) } { PrimaryNicRefusedArrivingIsPrimary }
+  else if length(bets) == 0 { PrimaryNicAdmitted } else { PrimaryNicRefusedOpenBets { bets: bets } }
 }
 
 data primary_network_netplan_id: std.types.NonEmptyStr = "gunbc-primary" as std.types.NonEmptyStr
@@ -64,7 +66,7 @@ fn primary_network_netplan_document(d: gunbc.host.host_primary_network_desired.H
   extdeps.netplan.netplan.NetplanDocument {
     renderer: d.renderer,
     ethernets: concat(
-      [primary_network_netplan_ethernet(d: d, id: primary_network_netplan_id, nic: d.nic, optional: false)],
+      [primary_network_netplan_ethernet(d: d, id: primary_network_netplan_id, nic: d.nic, optional: match d.arriving_nic { Absent => false  Present { value: _ } => true })],
       match d.arriving_nic {
         Absent => []
         Present { value: a } => [primary_network_netplan_ethernet(d: d, id: arriving_network_netplan_id, nic: a, optional: true)]
@@ -129,6 +131,8 @@ type PrimaryNetworkReads {
 type PrimaryEffectiveVerdict
   = PrimaryEffectiveHolds { device: std.types.NonEmptyStr }
   | PrimaryNicNotPresent
+  | ArrivingNicNotPresent
+  | PrimaryMoveAwaitsPromotion { device: std.types.NonEmptyStr }
   | PrimaryNicNoCarrier { device: std.types.NonEmptyStr }
   | PrimaryUplinkOnAnotherDevice { device: std.types.NonEmptyStr, default_device: std.types.NonEmptyStr }
   | PrimaryNoDefaultRoute
@@ -214,18 +218,35 @@ fn nic_holds_carrier(links: std.types.List<extdeps.iproute2.ip_show.IpLinkRecord
   any(links, l => link_holds_mac(r: l, mac: nic) && l.carrier)
 }
 
-fn cabled_network_nic(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, links: std.types.List<extdeps.iproute2.ip_show.IpLinkRecord>) -> extdeps.network.mac.Eui48Address {
-  match d.arriving_nic {
-    Absent => d.nic
-    Present { value: a } => if !nic_holds_carrier(links: links, nic: d.nic) && nic_holds_carrier(links: links, nic: a) { a } else { d.nic }
-  }
+fn promoted_primary_network(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, arriving: extdeps.network.mac.Eui48Address) -> gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired {
+  gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired { host: d.host, nic: arriving, arriving_nic: none, renderer: d.renderer, addressing: d.addressing, mtu: d.mtu, attachment: d.attachment }
+}
+
+fn network_link_records(reads: PrimaryNetworkReads) -> std.types.List<extdeps.iproute2.ip_show.IpLinkRecord> {
+  flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.links), ws => match extdeps.iproute2.ip_show.ip_link_record(words: ws) { Present { value: r } => [r]  Absent => [] })
 }
 
 fn primary_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, reads: PrimaryNetworkReads) -> PrimaryEffectiveVerdict {
-  let links = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.links), ws => match extdeps.iproute2.ip_show.ip_link_record(words: ws) { Present { value: r } => [r]  Absent => [] })
+  let links = network_link_records(reads: reads)
+  match d.arriving_nic {
+    Absent => nic_effective_verdict(d: d, reads: reads)
+    Present { value: a } =>
+      if !any(links, l => link_holds_mac(r: l, mac: a)) { ArrivingNicNotPresent }
+      else if !nic_holds_carrier(links: links, nic: d.nic) && nic_holds_carrier(links: links, nic: a) {
+        match nic_effective_verdict(d: promoted_primary_network(d: d, arriving: a), reads: reads) {
+          PrimaryEffectiveHolds { device: dv } => PrimaryMoveAwaitsPromotion { device: dv }
+          v => v
+        }
+      }
+      else { nic_effective_verdict(d: d, reads: reads) }
+  }
+}
+
+fn nic_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, reads: PrimaryNetworkReads) -> PrimaryEffectiveVerdict {
+  let links = network_link_records(reads: reads)
   let addrs = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_addresses), ws => match extdeps.iproute2.ip_show.ip_addr4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
   let routes = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_default_route), ws => match extdeps.iproute2.ip_show.ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
-  match first(filter(links, l => link_holds_mac(r: l, mac: cabled_network_nic(d: d, links: links)))) {
+  match first(filter(links, l => link_holds_mac(r: l, mac: d.nic))) {
     Absent => PrimaryNicNotPresent
     Present { value: link } =>
       if !link.carrier { PrimaryNicNoCarrier { device: link.name } }
@@ -235,7 +256,7 @@ fn primary_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrim
         match primary_address_verdict(d: d, device: link.name, held: held) {
           Present { value: v } => v
           Absent =>
-            match first(routes) {
+            match first(concat(filter(routes, r => (r.device as String) != (link.name as String)), routes)) {
               Absent => PrimaryNoDefaultRoute
               Present { value: r } =>
                 if (r.device as String) != (link.name as String) { PrimaryUplinkOnAnotherDevice { device: link.name, default_device: r.device } }
@@ -275,6 +296,8 @@ fn primary_effective_refusal(v: PrimaryEffectiveVerdict) -> std.types.NonEmptySt
   match v {
     PrimaryEffectiveHolds { device: _ } => none
     PrimaryNicNotPresent => Present { value: "no link carries the row's MAC" as std.types.NonEmptyStr }
+    ArrivingNicNotPresent => Present { value: "no link carries the MAC the row is moving to" as std.types.NonEmptyStr }
+    PrimaryMoveAwaitsPromotion { device: dv } => Present { value: join(["the cable is on ", dv as String, " and its network holds; make it the row's NIC"], "") as std.types.NonEmptyStr }
     PrimaryNicNoCarrier { device: dv } => Present { value: join(["the row's NIC ", dv as String, " has no carrier"], "") as std.types.NonEmptyStr }
     PrimaryUplinkOnAnotherDevice { device: dv, default_device: o } => Present { value: join(["the default route leaves by ", o as String, ", not the row's NIC ", dv as String, "; moving the uplink is not this row's change"], "") as std.types.NonEmptyStr }
     PrimaryNoDefaultRoute => Present { value: "the host has no IPv4 default route" as std.types.NonEmptyStr }
@@ -293,6 +316,8 @@ fn primary_effective_settling(v: PrimaryEffectiveVerdict) -> Bool {
   match v {
     PrimaryEffectiveHolds { device: _ } => false
     PrimaryNicNotPresent => false
+    ArrivingNicNotPresent => false
+    PrimaryMoveAwaitsPromotion { device: _ } => false
     PrimaryNicNoCarrier { device: _ } => true
     PrimaryUplinkOnAnotherDevice { device: _, default_device: _ } => false
     PrimaryNoDefaultRoute => true
@@ -321,7 +346,8 @@ fn primary_owned_identical(owned: gunbc.runner.runner_host_file_converge.FleetHo
 fn plan_primary_network(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, observation: PrimaryNetworkObservation) -> std.upsert_decision.UpsertDecision<PrimaryNetplanSwap> {
   match primary_nic_admission(d: d) {
     PrimaryNicRefusedOpenBets { bets: bs } =>
-      std.upsert_decision.Refuse { reason: join(["the row's NIC ", extdeps.network.mac.render_mac_address(addr: d.nic) as String, " is blamed by ", to_string(length(bs)), " open bet(s)"], "") as std.types.NonEmptyStr }
+      std.upsert_decision.Refuse { reason: join(["the row's NIC ", join(map(bs, b => extdeps.network.mac.render_mac_address(addr: b.nic) as String), " "), " is blamed by ", to_string(length(bs)), " open bet(s)"], "") as std.types.NonEmptyStr }
+    PrimaryNicRefusedArrivingIsPrimary => std.upsert_decision.Refuse { reason: "the row moves its NIC to the same MAC" as std.types.NonEmptyStr }
     PrimaryNicAdmitted =>
       match observation.directory {
         NetplanDirectoryUnread { cause: c } =>

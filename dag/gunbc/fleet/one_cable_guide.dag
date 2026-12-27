@@ -2,7 +2,7 @@ module gunbc.fleet.one_cable_guide
 
 
 type OneCableJacks
-  = OneCableJacksNamed { keep: extdeps.boards.types.RearConnectorPosition, empty: extdeps.boards.types.RearConnectorPosition }
+  = OneCableJacksNamed { candidate: extdeps.boards.types.RearConnectorPosition, dedicated: extdeps.boards.types.RearConnectorPosition }
   | OneCableJacksUnknown { cause: std.types.NonEmptyStr }
 
 fn port_shares_the_bmc(p: extdeps.boards.types.OnboardEthernetPortRow) -> Bool {
@@ -43,7 +43,7 @@ fn one_cable_jacks_on(positions: std.types.List<extdeps.boards.types.RearConnect
     std.optional.Present { value: keep } =>
       match sole_position(positions: positions, keep: c => extdeps.boards.types.rear_connector_is_bmc_lan(c: c)) {
         std.optional.Absent => OneCableJacksUnknown { cause: "the rear panel does not show the dedicated BMC port exactly once" }
-        std.optional.Present { value: empty } => OneCableJacksNamed { keep: keep, empty: empty }
+        std.optional.Present { value: empty } => OneCableJacksNamed { candidate: keep, dedicated: empty }
       }
   }
 }
@@ -75,65 +75,89 @@ fn position_text(p: extdeps.boards.types.RearConnectorPosition) -> String {
 
 fn one_cable_text(jacks: OneCableJacks) -> String {
   match jacks {
-    OneCableJacksNamed { keep, empty } => join(["keep ", position_text(p: keep), "; empty ", position_text(p: empty)], "")
+    OneCableJacksNamed { candidate: keep, dedicated: empty } => join(["candidate ", position_text(p: keep), "; dedicated BMC jack ", position_text(p: empty)], "")
     OneCableJacksUnknown { cause } => concat("not known: ", cause as String)
   }
 }
 
-fn machine_on_one_cable(attachment: gunbc.fleet.bmc_network_attachment.BmcNetworkAttachment?) -> Bool {
+type CableStanding
+  = OneCableObserved
+  | HostAndBmcOnDifferentJacks { host: std.types.NonEmptyStr, bmc: std.types.NonEmptyStr }
+  | BmcOnItsOwnJack
+  | CablingNotEstablished
+
+fn cable_standing_of(attachment: gunbc.fleet.bmc_network_attachment.BmcNetworkAttachment?, host_ports: std.types.List<extdeps.boards.types.OnboardEthernetPortRow>) -> CableStanding {
   match attachment {
-    std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnSharedPort { port: _, grounds: _ } } => true
-    std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnDedicatedPort { grounds: _ } } => false
-    std.optional.Absent => false
+    std.optional.Absent => CablingNotEstablished
+    std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnDedicatedPort { grounds: _ } } => BmcOnItsOwnJack
+    std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnSharedPort { port: bmc, grounds: _ } } =>
+      match std.list.sole_where(xs: host_ports, keep: _ => true) {
+        std.list.SoleMatchOne { value: host } => if host == bmc { OneCableObserved } else { HostAndBmcOnDifferentJacks { host: host.designator, bmc: bmc.designator } }
+        std.list.SoleMatchNone => CablingNotEstablished
+        std.list.SoleMatchRepeated { occurrences: _ } => CablingNotEstablished
+      }
   }
 }
 
-data host_restart_events: std.types.List<extdeps.network.management_link.ManagementLinkEvent> = [extdeps.network.management_link.HostPcieReset, extdeps.network.management_link.HostDriverLinkSetup]
-
-type BmcAcrossHostRestart = BmcStaysReachable | BmcMayDropOut { hold: std.types.NonEmptyStr } | BmcReachabilityNotStated
-
-fn bmc_across_host_restart(hold: extdeps.network.management_link.ManagementLinkHold, reading: extdeps.network.management_link.ManagementLinkHoldReading) -> BmcAcrossHostRestart {
-  let outcomes = map(host_restart_events, e => extdeps.network.management_link.management_link_across(hold: hold, reading: reading, event: e))
-  if any(outcomes, o => o == extdeps.network.management_link.LinkMayDrop) { BmcMayDropOut { hold: hold.register } }
-  else if any(outcomes, o => o == extdeps.network.management_link.LinkOutcomeNotStated) { BmcReachabilityNotStated }
-  else { BmcStaysReachable }
+fn host_network_ports(host: product.host_identity.HostIdentity) -> std.types.List<extdeps.boards.types.OnboardEthernetPortRow> {
+  let bindings = filter(gunbc.host.host_primary_network_observed.host_onboard_port_bindings, b => product.host_identity.host_identity_eq(a: b.host, b: host))
+  let rows = filter(gunbc.host.host_primary_network_desired.host_primary_network_rows, d => product.host_identity.host_identity_eq(a: d.host, b: host))
+  flat_map(rows, d => map(gunbc.fleet.board_function_admission.nic_port_bindings(nic: d.nic, bindings: bindings), b => b.port))
 }
 
-fn port_across_host_restart(host: product.host_identity.HostIdentity, port: extdeps.boards.types.OnboardEthernetPortRow) -> BmcAcrossHostRestart {
-  match port.management_hold {
-    std.optional.Absent => BmcReachabilityNotStated
-    std.optional.Present { value: h } => bmc_across_host_restart(hold: h, reading: gunbc.fleet.management_link_observation.hold_reading_for(host: host, port: port, hold: h))
+fn cable_standing(host: product.host_identity.HostIdentity) -> CableStanding {
+  cable_standing_of(attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: host), host_ports: host_network_ports(host: host))
+}
+
+fn cable_standing_text(s: CableStanding) -> String {
+  match s {
+    OneCableObserved => "one cable in use"
+    HostAndBmcOnDifferentJacks { host, bmc } => join(["host on ", host as String, " and BMC on ", bmc as String], "")
+    BmcOnItsOwnJack => "BMC on its own jack"
+    CablingNotEstablished => "cabling not established"
   }
 }
 
-fn shared_port_across_host_restart(host: product.host_identity.HostIdentity, ports: extdeps.boards.types.OnboardEthernetPortRows) -> BmcAcrossHostRestart {
+fn link_outcome_text(hold: extdeps.network.management_link.ManagementLinkHold, event: extdeps.network.management_link.ManagementLinkEvent) -> String {
+  match extdeps.network.management_link.management_link_across(hold: hold, event: event) {
+    extdeps.network.management_link.LinkHeldWhileHoldIsSet => join(["keeps the BMC's link only while ", hold.register as String, " is set"], "")
+    extdeps.network.management_link.LinkMayDrop => "may drop the BMC's link"
+    extdeps.network.management_link.LinkOutcomeNotStated => "has no stated effect on the BMC's link"
+  }
+}
+
+fn shared_port_interruptions(ports: extdeps.boards.types.OnboardEthernetPortRows) -> String {
   match ports {
-    extdeps.boards.types.PortRowsNotRead { obligation: _ } => BmcReachabilityNotStated
+    extdeps.boards.types.PortRowsNotRead { obligation: _ } => ""
     extdeps.boards.types.PortRowsStated { rows } =>
       match std.list.sole_where(xs: rows, keep: r => port_shares_the_bmc(p: r)) {
-        std.list.SoleMatchNone => BmcReachabilityNotStated
-        std.list.SoleMatchRepeated { occurrences: _ } => BmcReachabilityNotStated
-        std.list.SoleMatchOne { value: shared } => port_across_host_restart(host: host, port: shared)
+        std.list.SoleMatchNone => ""
+        std.list.SoleMatchRepeated { occurrences: _ } => ""
+        std.list.SoleMatchOne { value: shared } => port_interruptions(port: shared)
       }
   }
 }
 
-fn restart_text(host: product.host_identity.HostIdentity, board: gunbc.fleet.machine_board.MachineBoardStanding) -> String {
+fn port_interruptions(port: extdeps.boards.types.OnboardEthernetPortRow) -> String {
+  match port.management_hold {
+    std.optional.Absent => ""
+    std.optional.Present { value: h } => join([
+      "; on ", port.designator as String, " a host PCIe reset ", link_outcome_text(hold: h, event: extdeps.network.management_link.HostPcieReset),
+      ", and a host power-off ", link_outcome_text(hold: h, event: extdeps.network.management_link.MainPowerLoss),
+    ], "")
+  }
+}
+
+fn machine_interruptions(board: gunbc.fleet.machine_board.MachineBoardStanding) -> String {
   match board {
-    gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
-      match shared_port_across_host_restart(host: host, ports: catalog.onboard_ethernet_ports) {
-        BmcStaysReachable => "; the BMC stays reachable while the host restarts"
-        BmcMayDropOut { hold } => join(["; the BMC may drop out while the host restarts, because ", hold as String, " is not set"], "")
-        BmcReachabilityNotStated => "; whether the BMC stays reachable while the host restarts is not known"
-      }
+    gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } => shared_port_interruptions(ports: catalog.onboard_ethernet_ports)
     gunbc.fleet.machine_board.MachineBoardUncatalogued { board: _, rear_panel: _, obligation: _ } => ""
     gunbc.fleet.machine_board.MachineBoardProviderOwned { provider: _ } => ""
   }
 }
 
 fn machine_line(r: gunbc.fleet.machine_board.MachineBoardRow) -> String {
-  let state = if machine_on_one_cable(attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: r.host)) { " (done): " } else { ": " }
-  join([machine_name_text(host: r.host), state, one_cable_text(jacks: machine_one_cable_jacks(board: r.board)), restart_text(host: r.host, board: r.board)], "")
+  join([machine_name_text(host: r.host), ": ", cable_standing_text(s: cable_standing(host: r.host)), "; ", one_cable_text(jacks: machine_one_cable_jacks(board: r.board)), machine_interruptions(board: r.board)], "")
 }
 
 fn machine_name_text(host: product.host_identity.HostIdentity) -> String {

@@ -115,6 +115,24 @@ test fn the_bmc_attachment_admits_only_the_port_it_uses() -> Bool {
     && is_not_admitted(a: gunbc.fleet.board_function_admission.port_admission_by_bmc(port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2, attachment: dedicated))
 }
 
+test fn an_unbound_network_nic_keeps_every_port_it_could_be() -> Bool {
+  let i210 = gunbc.host.host_primary_network_observed.srv1_i210_mac
+  let x550 = gunbc.host.host_primary_network_observed.srv1_x550_port0_mac
+  let lan1 = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1
+  let lan2 = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2
+  let lan3 = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3
+  let bind = fn(m: extdeps.network.mac.Eui48Address, p: extdeps.boards.types.OnboardEthernetPortRow) -> gunbc.host.host_primary_network_observed.OnboardPortBinding { gunbc.host.host_primary_network_observed.OnboardPortBinding { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mac: m, port: p, grounds: "supplied" } }
+  let dedicated = std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnDedicatedPort { grounds: "supplied" } }
+  let judge = fn(p: extdeps.boards.types.OnboardEthernetPortRow, bs: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> gunbc.fleet.board_function_admission.BoardFunctionAdmission { gunbc.fleet.board_function_admission.port_admission_by_network_nics(port: p, nics: [i210, x550], bindings: bs, attachment: dedicated) }
+  is_admitted(a: judge(lan3, [bind(i210, lan3)]))
+    && is_unread(a: judge(lan1, [bind(i210, lan3)]))
+    && is_unread(a: judge(lan2, [bind(i210, lan3)]))
+    && is_unread(a: judge(lan3, [bind(x550, lan1)]))
+    && is_unread(a: judge(lan2, [bind(i210, lan3), bind(x550, lan1), bind(x550, lan3)]))
+    && is_admitted(a: judge(lan1, [bind(i210, lan3), bind(x550, lan1)]))
+    && is_not_admitted(a: judge(lan2, [bind(i210, lan3), bind(x550, lan1)]))
+}
+
 test fn an_ethernet_controller_is_removed_only_when_no_port_on_it_is_admitted() -> Bool {
   let siblings = [extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1, extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2]
   let off = gunbc.fleet.board_function_admission.FunctionNotAdmitted { reason: "supplied" }
