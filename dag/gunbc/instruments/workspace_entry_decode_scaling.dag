@@ -48,8 +48,16 @@ fn decode_scaling_address() -> std.fabric_blob.FabricBlobAddress? {
   }
 }
 
-fn decode_scaling_entries(n: Int, chunk: std.fabric_blob.FabricBlobAddress, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
-  if n <= 0 { acc } else { decode_scaling_entries(n: n - 1, chunk: chunk, acc: std.algebra.Cons { head: std.checkpointed_workspace.WorkspaceEntry { path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], "") as std.types.NonEmptyStr, chunk: chunk, size: std.measure.byte_size(count: 3) }, tail: acc }) }
+fn decode_scaling_entries(n: Int, chunk: std.fabric_blob.FabricBlobAddress, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  if n <= 0 {
+    std.optional.Present { value: acc }
+  } else {
+    match std.checked_paths.admit_checked_relative_path(text: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], "")) {
+      std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+      std.checked_paths.CheckedPathAdmitted { path: checked } =>
+        decode_scaling_entries(n: n - 1, chunk: chunk, acc: std.algebra.Cons { head: std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: chunk, size: std.measure.byte_size(count: 3) }, tail: acc })
+    }
+  }
 }
 
 type DecodeScalingRun
@@ -68,7 +76,10 @@ fn decode_scaling_run(n: Int, chunk: std.fabric_blob.FabricBlobAddress) -> Decod
   match decode_scaling_writer() {
     std.optional.Absent => DecodeScalingWrong { entries: n }
     std.optional.Present { value: w } => {
-      let object = std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
+      match decode_scaling_entries(n: n, chunk: chunk, acc: []) {
+        std.optional.Absent => DecodeScalingWrong { entries: n }
+        std.optional.Present { value: fixture_entries } => {
+      let object = std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: fixture_entries })
       let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
       let decoded = std.checkpointed_workspace.workspace_head_entry_decode(object: object)
       let age = std.checkpointed_workspace.workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
@@ -84,6 +95,8 @@ fn decode_scaling_run(n: Int, chunk: std.fabric_blob.FabricBlobAddress) -> Decod
           }
         std.optional.Present { value: _ } => DecodeScalingWrong { entries: n }
         std.optional.Absent => DecodeScalingWrong { entries: n }
+      }
+        }
       }
     }
   }

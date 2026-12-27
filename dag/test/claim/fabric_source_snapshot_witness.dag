@@ -25,16 +25,16 @@ test fn composition_wire_carries_the_public_root() -> Bool {
 }
 
 fn path_is_refused(text: String) -> Bool {
-  match gunbc.fabric.fabric_source_snapshot.admit_relative_source_path(text: text) {
-    gunbc.fabric.fabric_source_snapshot.RelativePathRefused { text: _, cause: _ } => true
-    gunbc.fabric.fabric_source_snapshot.RelativePathAdmitted { path: _ } => false
+  match std.checked_paths.admit_checked_relative_path(text: text) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => true
+    std.checked_paths.CheckedPathAdmitted { path: _ } => false
   }
 }
 
 fn inside(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, text: String) -> Bool {
-  match gunbc.fabric.fabric_source_snapshot.admit_relative_source_path(text: text) {
-    gunbc.fabric.fabric_source_snapshot.RelativePathRefused { text: _, cause: _ } => false
-    gunbc.fabric.fabric_source_snapshot.RelativePathAdmitted { path: p } =>
+  match std.checked_paths.admit_checked_relative_path(text: text) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+    std.checked_paths.CheckedPathAdmitted { path: p } =>
       gunbc.fabric.fabric_source_snapshot.snapshot_path_inside_composition(composition: composition, path: p)
   }
 }

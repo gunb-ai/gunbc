@@ -46,16 +46,21 @@ fn ws_digest(seed: String) -> std.content_hash.Sha256Digest {
 }
 
 fn ws_committed_with(subject: String, slot: String, hex: String) -> std.checkpointed_workspace.WorkspaceStoredEntry {
+  match std.checked_paths.admit_checked_relative_path(text: "src/main.rs") {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => ws_committed(subject: "never", slot: "never")
+    std.checked_paths.CheckedPathAdmitted { path: checked } => {
   let entry = std.checkpointed_workspace.WorkspaceRevision {
     writer: ws_writer(subject: subject, slot: slot, generation: 1),
     parent: none,
-    entries: [std.checkpointed_workspace.WorkspaceEntry { path: "src/main.rs", chunk: std.fabric_blob.FabricBlobAddress { key: ws_digest(hex) }, size: std.measure.byte_size(count: 14) }],
+    entries: [std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: std.fabric_blob.FabricBlobAddress { key: ws_digest(hex) }, size: std.measure.byte_size(count: 14) }],
   }
   let object = std.checkpointed_workspace.workspace_head_entry_object(entry: entry)
   match std.checkpointed_workspace.workspace_stored_entry_of(asked: std.fabric_storage.fabric_object_ref_of(object: object), content: object, decoded: entry) {
     std.checkpointed_workspace.WorkspaceStoredEntryAdmitted { stored: s } => s
     std.checkpointed_workspace.WorkspaceStoredBytesCorrupt { fault: _ } => ws_committed(subject: "never", slot: "never")
     std.checkpointed_workspace.WorkspaceStoredEntryMismatch { ref: _ } => ws_committed(subject: "never", slot: "never")
+  }
+    }
   }
 }
 

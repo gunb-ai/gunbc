@@ -1,0 +1,227 @@
+module test.claim.std.checked_paths_witness
+
+
+fn chunk_hex() -> String {
+  "89427e487454c1b5b3cafc50013e056c2d496587b9922f4e8600a3b3c7e3be4f"
+}
+
+fn entry_line(path: String) -> String {
+  join(["F", to_string(length(path)), ":", path, " ", chunk_hex(), " 3;"], "")
+}
+
+fn revision_body(entries: std.types.List<String>) -> String {
+  join(["workspace.revision;K15:A3:opsS6:worker;g1;", join(map(entries, e => entry_line(path: e)), "")], "")
+}
+
+fn decodes(entries: std.types.List<String>) -> Bool {
+  match std.checkpointed_workspace.workspace_head_entry_decode(object: (std.fabric_storage.FabricObject { links: [], body: revision_body(entries: entries) as std.types.NonEmptyStr })) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+fn admitted(text: String) -> Bool {
+  match std.checked_paths.admit_checked_relative_path(text: text) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+    std.checked_paths.CheckedPathAdmitted { path: _ } => true
+  }
+}
+
+fn the_constructor_admits_ordinary_names_and_refuses_every_way_out() -> Bool {
+  admitted(text: "dag/test/claim/y.dag")
+    && admitted(text: "a dir/with; odd:name")
+    && admitted(text: "launch.\{content}.json")
+    && admitted(text: "gunbc-roster-hold.\{second}.lock")
+    && admitted(text: "a\{b}.dag")
+    && admitted(text: "a..b")
+    && admitted(text: "..a")
+    && !admitted(text: "")
+    && !admitted(text: "/etc/passwd")
+    && !admitted(text: "a/")
+    && !admitted(text: "a//b")
+    && !admitted(text: "..")
+    && !admitted(text: "../x")
+    && !admitted(text: "a/../b")
+    && !admitted(text: "a/..")
+    && !admitted(text: ".")
+    && !admitted(text: "./a")
+    && !admitted(text: "a/./b")
+    && !admitted(text: "a/.")
+}
+
+fn a_parent_segment_at_every_position_is_refused_by_the_parser() -> Bool {
+  !decodes(entries: [".."])
+    && !decodes(entries: ["../x"])
+    && !decodes(entries: ["a/../b"])
+    && !decodes(entries: ["a/.."])
+    && decodes(entries: ["..a"])
+    && decodes(entries: ["..a/x"])
+    && decodes(entries: ["a/bx"])
+    && decodes(entries: ["a/b"])
+}
+
+fn an_absolute_or_degenerate_path_is_refused_by_the_parser() -> Bool {
+  !decodes(entries: ["/etc/passwd"])
+    && !decodes(entries: ["a/"])
+    && !decodes(entries: ["a//b"])
+    && decodes(entries: ["etc/passwd"])
+    && decodes(entries: ["a/b"])
+}
+
+fn a_current_directory_segment_is_refused_by_the_parser() -> Bool {
+  !decodes(entries: ["."])
+    && !decodes(entries: ["./a"])
+    && !decodes(entries: ["a/./b"])
+    && !decodes(entries: ["a/."])
+    && decodes(entries: [".a"])
+    && decodes(entries: ["a"])
+    && decodes(entries: ["a/b"])
+}
+
+fn the_empty_name_stays_malformed_below_the_parser() -> Bool {
+  !decodes(entries: [""])
+}
+
+fn a_line_feed_in_a_name_is_carried_by_the_length_prefix() -> Bool {
+  decodes(entries: ["a\nb"])
+    && decodes(entries: ["a b"])
+}
+
+fn braces_are_ordinary_characters_in_a_parsed_name() -> Bool {
+  decodes(entries: ["launch.\{content}.json"])
+    && decodes(entries: ["gunbc-roster-hold.\{second}.lock"])
+    && decodes(entries: ["a\{b}.dag"])
+    && decodes(entries: ["a..b"])
+}
+
+fn one_bad_name_refuses_the_whole_object_with_the_lawful_entry_beside_it() -> Bool {
+  !decodes(entries: ["good.txt", "../x"])
+    && !decodes(entries: ["../x", "good.txt"])
+    && decodes(entries: ["good.txt", "also/ok.txt"])
+}
+
+fn an_enumeration_line_as_production_prints_it_yields_an_admittable_name() -> Bool {
+  match split(s: "f\t644\tsrc/main.rs\t\t12", delimiter: "\t") {
+    std.algebra.Cons { head: kind, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: relative, tail: _ } } } =>
+      kind == "f" && relative == "src/main.rs" && admitted(text: relative)
+    _ => false
+  }
+}
+
+fn a_leading_dot_slash_name_would_be_refused_where_the_checkpoint_admits() -> Bool {
+  !admitted(text: "./src/main.rs")
+    && admitted(text: "src/main.rs")
+}
+
+
+test fn row_the_constructor_admits_ordinary_names_and_refuses_every_way_out() -> Bool {
+  the_constructor_admits_ordinary_names_and_refuses_every_way_out()
+}
+test fn row_a_parent_segment_at_every_position_is_refused_by_the_parser() -> Bool {
+  a_parent_segment_at_every_position_is_refused_by_the_parser()
+}
+test fn row_an_absolute_or_degenerate_path_is_refused_by_the_parser() -> Bool {
+  an_absolute_or_degenerate_path_is_refused_by_the_parser()
+}
+test fn row_a_current_directory_segment_is_refused_by_the_parser() -> Bool {
+  a_current_directory_segment_is_refused_by_the_parser()
+}
+test fn row_the_empty_name_stays_malformed_below_the_parser() -> Bool {
+  the_empty_name_stays_malformed_below_the_parser()
+}
+test fn row_a_line_feed_in_a_name_is_carried_by_the_length_prefix() -> Bool {
+  a_line_feed_in_a_name_is_carried_by_the_length_prefix()
+}
+test fn row_braces_are_ordinary_characters_in_a_parsed_name() -> Bool {
+  braces_are_ordinary_characters_in_a_parsed_name()
+}
+test fn row_one_bad_name_refuses_the_whole_object_with_the_lawful_entry_beside_it() -> Bool {
+  one_bad_name_refuses_the_whole_object_with_the_lawful_entry_beside_it()
+}
+test fn row_an_enumeration_line_as_production_prints_it_yields_an_admittable_name() -> Bool {
+  an_enumeration_line_as_production_prints_it_yields_an_admittable_name()
+}
+test fn row_a_leading_dot_slash_name_would_be_refused_where_the_checkpoint_admits() -> Bool {
+  a_leading_dot_slash_name_would_be_refused_where_the_checkpoint_admits()
+}
+
+
+fn run_the_constructor_admits_ordinary_names_and_refuses_every_way_out() -> std.process.ProcessExit {
+  if the_constructor_admits_ordinary_names_and_refuses_every_way_out() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row the_constructor_admits_ordinary_names_and_refuses_every_way_out: the production must report this true")
+  }
+}
+
+fn run_a_parent_segment_at_every_position_is_refused_by_the_parser() -> std.process.ProcessExit {
+  if a_parent_segment_at_every_position_is_refused_by_the_parser() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row a_parent_segment_at_every_position_is_refused_by_the_parser: the production must report this true")
+  }
+}
+
+fn run_an_absolute_or_degenerate_path_is_refused_by_the_parser() -> std.process.ProcessExit {
+  if an_absolute_or_degenerate_path_is_refused_by_the_parser() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row an_absolute_or_degenerate_path_is_refused_by_the_parser: the production must report this true")
+  }
+}
+
+fn run_a_current_directory_segment_is_refused_by_the_parser() -> std.process.ProcessExit {
+  if a_current_directory_segment_is_refused_by_the_parser() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row a_current_directory_segment_is_refused_by_the_parser: the production must report this true")
+  }
+}
+
+fn run_the_empty_name_stays_malformed_below_the_parser() -> std.process.ProcessExit {
+  if the_empty_name_stays_malformed_below_the_parser() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row the_empty_name_stays_malformed_below_the_parser: the production must report this true")
+  }
+}
+
+fn run_a_line_feed_in_a_name_is_carried_by_the_length_prefix() -> std.process.ProcessExit {
+  if a_line_feed_in_a_name_is_carried_by_the_length_prefix() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row a_line_feed_in_a_name_is_carried_by_the_length_prefix: the production must report this true")
+  }
+}
+
+fn run_braces_are_ordinary_characters_in_a_parsed_name() -> std.process.ProcessExit {
+  if braces_are_ordinary_characters_in_a_parsed_name() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row braces_are_ordinary_characters_in_a_parsed_name: the production must report this true")
+  }
+}
+
+fn run_one_bad_name_refuses_the_whole_object_with_the_lawful_entry_beside_it() -> std.process.ProcessExit {
+  if one_bad_name_refuses_the_whole_object_with_the_lawful_entry_beside_it() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row one_bad_name_refuses_the_whole_object_with_the_lawful_entry_beside_it: the production must report this true")
+  }
+}
+
+fn run_an_enumeration_line_as_production_prints_it_yields_an_admittable_name() -> std.process.ProcessExit {
+  if an_enumeration_line_as_production_prints_it_yields_an_admittable_name() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row an_enumeration_line_as_production_prints_it_yields_an_admittable_name: the production must report this true")
+  }
+}
+
+fn run_a_leading_dot_slash_name_would_be_refused_where_the_checkpoint_admits() -> std.process.ProcessExit {
+  if a_leading_dot_slash_name_would_be_refused_where_the_checkpoint_admits() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "row a_leading_dot_slash_name_would_be_refused_where_the_checkpoint_admits: the production must report this true")
+  }
+}
