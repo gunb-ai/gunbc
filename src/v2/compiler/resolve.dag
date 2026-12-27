@@ -2750,10 +2750,6 @@ type ExpectedHead
   | ExpectedHeadAmbiguous { paths: std.types.List<v2.std.qualified_name.QualifiedName> }
   | ExpectedHeadAliasCycle
 
-// One answer of the single spelled-head finder. A bare name and a dotted spelling are read
-// by the same function and keep three answers apart: found, nothing answered the spelling,
-// and several answered it. "Several" is neither of the other two and is never narrowed to
-// the first candidate.
 type SpelledHead
   = SpelledAt { path: v2.std.qualified_name.QualifiedName }
   | SpelledUnbound { spelled: v2.std.node.Symbol }
@@ -2765,18 +2761,6 @@ fn spelled_head_candidate_paths(candidates: std.algebra.FreeMonoid<v2.std.symbol
   })
 }
 
-// THE spelled-head finder, asked at both places that need a head read off a spelling:
-// resolve_head_path_lexical_or_kernel_optional (the expected type as written) and
-// resolve_expected_rename_chain (the target of a renaming alias). Before, both asked
-// symbol_index_lexical_lookup_for, which reads the whole spelling as ONE segment, so a head
-// spelled as a path -- including std.types.List, std.types.Set and std.types.Map, whose
-// renaming targets are paths -- answered nothing and the literal went on untyped or refused.
-// A bare spelling keeps today's lexical answer verbatim: binders and shadowing belong to the
-// lexical selection and nothing here re-reads them. A spelling with dots IS the declared
-// path, so it is read through the absolute candidates filtered by the category, the reading
-// resolve_declared_path_reading already performs. The category is TypeOccurrence, which both
-// places already asked for: the reference category inside a function body is the value
-// category and would filter a type head out.
 fn resolve_spelled_head(
   index: v2.std.symbol_index.SymbolIndex,
   position: v2.std.qualified_name.QualifiedName,
@@ -2852,9 +2836,6 @@ fn resolve_kernel_root_head_path_optional(id: v2.std.node.Symbol) -> std.optiona
   }
 }
 
-// The kernel names stay where they were: behind a spelling that nothing answered. They are
-// never consulted when several declarations answered the spelling, so an ambiguous head
-// cannot be settled by a built-in.
 fn resolve_head_path_lexical_or_kernel_optional(
   ctx: ResolveContext,
   x: ResolveExpectation,
@@ -2926,9 +2907,6 @@ fn resolve_elided_construct_walk(ctx: ResolveContext, n: v2.std.node.Node, x: Re
         resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_expected_type_not_record)
       }
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
-    // A head that was spelled and answered nothing is its own cause: it is not "the head is
-    // not a map", which is what such a literal used to be blamed for when the reading could
-    // not reach the declaration at all.
     ExpectedHeadNotFound { spelled: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_not_found)
     ExpectedHeadAmbiguous { paths: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
     ExpectedHeadAt { path: path } =>
@@ -3188,11 +3166,7 @@ fn resolve_list_literal_expected(ctx: ResolveContext, n: v2.std.node.Node, x: Re
   match resolve_expected_head_path(ctx: ctx, x: x) {
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
     ExpectedHeadAbsent => resolve_node_walk(ctx: ctx, n: n)
-    // The open limit, said openly: a head that nothing answered, and a head that is no list,
-    // still walk on here without an expectation. This row only shows that a literal expected
-    // to be a std.types.List no longer lands on this arm.
     ExpectedHeadNotFound { spelled: _ } => resolve_node_walk(ctx: ctx, n: n)
-    // Several answers is a fault, not a reason to walk on untyped: both consumers refuse it.
     ExpectedHeadAmbiguous { paths: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
     ExpectedHeadAt { path: path } =>
       if path == v2.std.list_introduction.list_introduction_head_path() {
