@@ -1,0 +1,249 @@
+module gunbc.roadmap.roadmap_factory_merge
+
+
+data factory_merge_base_refusal_rule: std.types.NonEmptyStr = "base is not the default branch"
+
+data factory_merge_head_refusal_rule: std.types.NonEmptyStr = "head is not a commit id"
+
+data factory_merge_stale_verdict_wait_reason: std.types.NonEmptyStr = "review not recorded at this head"
+
+type FactoryMergeSwitch = MergeSwitchOff | MergeSwitchOn
+
+type MergeCheckState = MergeCheckSuccess | MergeCheckRunning | MergeCheckFailed | MergeCheckUnreadable | MergeCheckNotReported
+
+type MergeCheckReading {
+  name: std.types.NonEmptyStr
+  head_sha: std.types.CommitSha
+  state: MergeCheckState
+}
+
+type MergeReviewReading
+  = MergeReviewApprovedAt { head_sha: std.types.CommitSha }
+  | MergeReviewChangesRequestedAt { head_sha: std.types.CommitSha }
+  | MergeReviewCannotJudge { reason: String }
+  | MergeReviewNotRecorded
+
+type MergeMergeabilityReading
+  = MergeabilityAt { head_sha: std.types.CommitSha, state: extdeps.github.mergeable_state.MergeableState }
+  | MergeabilityUnreadable
+
+type MergeChangedFile {
+  path: String
+  previous: String?
+}
+
+type MergeChangedPathsReading
+  = MergeChangedPathsAt { head_sha: std.types.CommitSha, files: std.types.List<MergeChangedFile>, named_count: Int }
+  | MergeChangedPathsUnreadable
+
+type FactoryMergeInputs {
+  merge_switch: FactoryMergeSwitch
+  base_name: String
+  head_sha: std.types.CommitSha
+  draft: Bool
+  review: MergeReviewReading
+  checks: std.types.List<MergeCheckReading>
+  mergeability: MergeMergeabilityReading
+  changed: MergeChangedPathsReading
+}
+
+type FactoryMergeAnswer
+  = MergeExactlyThisHead { head_sha: std.types.CommitSha }
+  | WaitFor { reason: String }
+  | RefuseBecause { rule: String }
+
+type FactoryMergeStepAnswer = StepPassed | StepWaits { reason: String } | StepRefuses { rule: String }
+
+type MergeSendReading = MergedAt { head_sha: std.types.CommitSha } | StillOpen | ClosedUnmerged | ReadingUnreadable
+
+type FactoryMergeAfterAnswer
+  = MergedAtOurHead { head_sha: std.types.CommitSha }
+  | MergedAtOtherHead { expected: std.types.CommitSha, actual: std.types.CommitSha }
+  | AskAgainNextPass { reason: String }
+  | MergeSendRefused { rule: String }
+
+fn factory_merge_required_check_name() -> std.types.NonEmptyStr {
+  gunbc.required_ci_contract_epoch.required_ci_context_name
+}
+
+fn factory_merge_guarded_check_name() -> std.optional.Optional<std.types.NonEmptyStr> {
+  match gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile().heal {
+    std.optional.Present { value: heal_policy } => std.optional.Present { value: heal_policy.job_display_name }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn factory_merge_head_answer(head_sha: std.types.CommitSha) -> FactoryMergeStepAnswer {
+  if std.types.commit_sha_text_holds(head: head_sha) { StepPassed }
+  else { StepRefuses { rule: factory_merge_head_refusal_rule } }
+}
+
+fn factory_merge_base_answer(base_name: String) -> FactoryMergeStepAnswer {
+  if base_name == gunbc.repo.repo_identity.gunbc_default_branch_name { StepPassed }
+  else { StepRefuses { rule: factory_merge_base_refusal_rule } }
+}
+
+fn factory_merge_review_answer(review: MergeReviewReading, head_sha: std.types.CommitSha) -> FactoryMergeStepAnswer {
+  match review {
+    MergeReviewNotRecorded => StepWaits { reason: factory_merge_stale_verdict_wait_reason }
+    MergeReviewCannotJudge { reason: _ } => StepRefuses { rule: "cannot judge" }
+    MergeReviewApprovedAt { head_sha: verdict_head_sha } =>
+      if verdict_head_sha == head_sha { StepPassed }
+      else { StepWaits { reason: factory_merge_stale_verdict_wait_reason } }
+    MergeReviewChangesRequestedAt { head_sha: verdict_head_sha } =>
+      if verdict_head_sha == head_sha { StepRefuses { rule: "changes requested" } }
+      else { StepWaits { reason: factory_merge_stale_verdict_wait_reason } }
+  }
+}
+
+fn factory_merge_mergeability_answer(mergeability: MergeMergeabilityReading, head_sha: std.types.CommitSha) -> FactoryMergeStepAnswer {
+  match mergeability {
+    MergeabilityUnreadable => StepRefuses { rule: "mergeability unreadable" }
+    MergeabilityAt { head_sha: read_head_sha, state: mergeable_state } =>
+      if read_head_sha != head_sha { StepWaits { reason: "mergeability not computed" } }
+      else {
+        match mergeable_state {
+          extdeps.github.mergeable_state.Mergeable => StepPassed
+          extdeps.github.mergeable_state.Conflicting => StepRefuses { rule: "merge conflict" }
+          extdeps.github.mergeable_state.Unknown => StepWaits { reason: "mergeability not computed" }
+        }
+      }
+  }
+}
+
+fn factory_merge_src_v1_path(path: String) -> Bool {
+  starts_with(s: path, prefix: "src/v1/")
+}
+
+fn factory_merge_rulings_path(path: String) -> Bool {
+  if path == "dag/gunbc/design_ruling.dag" { true }
+  else { starts_with(s: path, prefix: "dag/gunbc/planning/") }
+}
+
+fn factory_merge_path_or_previous_in_src_v1(file: MergeChangedFile) -> Bool {
+  factory_merge_src_v1_path(path: file.path) ||
+    match file.previous {
+      std.optional.Present { value: previous_path } => factory_merge_src_v1_path(path: previous_path)
+      std.optional.Absent => false
+    }
+}
+
+fn factory_merge_path_or_previous_in_rulings(file: MergeChangedFile) -> Bool {
+  factory_merge_rulings_path(path: file.path) ||
+    match file.previous {
+      std.optional.Present { value: previous_path } => factory_merge_rulings_path(path: previous_path)
+      std.optional.Absent => false
+    }
+}
+
+fn factory_merge_changed_answer(changed: MergeChangedPathsReading, head_sha: std.types.CommitSha) -> FactoryMergeStepAnswer {
+  match changed {
+    MergeChangedPathsUnreadable => StepRefuses { rule: "changed paths unreadable" }
+    MergeChangedPathsAt { head_sha: read_head_sha, files: changed_files, named_count: named_count } =>
+      if read_head_sha != head_sha { StepRefuses { rule: "changed paths head mismatch" } }
+      else if named_count != count(changed_files) { StepRefuses { rule: "changed file count mismatch" } }
+      else if any(changed_files, file => factory_merge_path_or_previous_in_src_v1(file: file)) { StepRefuses { rule: "src/v1 excluded" } }
+      else if any(changed_files, file => factory_merge_path_or_previous_in_rulings(file: file)) { StepRefuses { rule: "plan rulings excluded" } }
+      else { StepPassed }
+  }
+}
+
+fn factory_merge_check_state_at_head(name: std.types.NonEmptyStr, head_sha: std.types.CommitSha, checks: std.types.List<MergeCheckReading>) -> MergeCheckState {
+  let reported = filter(checks, reading => reading.name == name && reading.head_sha == head_sha)
+  if count(reported) == 0 { MergeCheckNotReported }
+  else if any(reported, reading => reading.state == MergeCheckFailed) { MergeCheckFailed }
+  else if any(reported, reading => reading.state == MergeCheckUnreadable) { MergeCheckUnreadable }
+  else if any(reported, reading => reading.state == MergeCheckRunning) { MergeCheckRunning }
+  else { MergeCheckSuccess }
+}
+
+fn factory_merge_required_answer(state: MergeCheckState) -> FactoryMergeStepAnswer {
+  match state {
+    MergeCheckSuccess => StepPassed
+    MergeCheckRunning => StepWaits { reason: "required check running" }
+    MergeCheckNotReported => StepWaits { reason: "check not reported" }
+    MergeCheckFailed => StepRefuses { rule: "required check failed" }
+    MergeCheckUnreadable => StepRefuses { rule: "required check unreadable" }
+  }
+}
+
+fn factory_merge_guarded_answer(state: MergeCheckState) -> FactoryMergeStepAnswer {
+  match state {
+    MergeCheckSuccess => StepPassed
+    MergeCheckNotReported => StepPassed
+    MergeCheckRunning => StepWaits { reason: "heal check running" }
+    MergeCheckFailed => StepRefuses { rule: "heal check failed" }
+    MergeCheckUnreadable => StepRefuses { rule: "heal check unreadable" }
+  }
+}
+
+fn factory_merge_guarded_step(checks: std.types.List<MergeCheckReading>, head_sha: std.types.CommitSha) -> FactoryMergeStepAnswer {
+  match factory_merge_guarded_check_name() {
+    std.optional.Absent => StepPassed
+    std.optional.Present { value: guarded_name } =>
+      factory_merge_guarded_answer(state: factory_merge_check_state_at_head(name: guarded_name, head_sha: head_sha, checks: checks))
+  }
+}
+
+fn factory_merge_decision(inputs: FactoryMergeInputs) -> FactoryMergeAnswer {
+  let head_step = factory_merge_head_answer(head_sha: inputs.head_sha)
+  let base_step = match head_step {
+    StepPassed => factory_merge_base_answer(base_name: inputs.base_name)
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  let switch_step = match base_step {
+    StepPassed => match inputs.merge_switch {
+      MergeSwitchOff => StepRefuses { rule: "off" }
+      MergeSwitchOn => StepPassed
+    }
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  let draft_step = match switch_step {
+    StepPassed => if inputs.draft { StepRefuses { rule: "draft" } } else { StepPassed }
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  let review_step = match draft_step {
+    StepPassed => factory_merge_review_answer(review: inputs.review, head_sha: inputs.head_sha)
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  let mergeability_step = match review_step {
+    StepPassed => factory_merge_mergeability_answer(mergeability: inputs.mergeability, head_sha: inputs.head_sha)
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  let changed_step = match mergeability_step {
+    StepPassed => factory_merge_changed_answer(changed: inputs.changed, head_sha: inputs.head_sha)
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  let required_step = match changed_step {
+    StepPassed => factory_merge_required_answer(state: factory_merge_check_state_at_head(name: factory_merge_required_check_name(), head_sha: inputs.head_sha, checks: inputs.checks))
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  let guarded_step = match required_step {
+    StepPassed => factory_merge_guarded_step(checks: inputs.checks, head_sha: inputs.head_sha)
+    StepWaits { reason: reason } => StepWaits { reason: reason }
+    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+  }
+  match guarded_step {
+    StepPassed => MergeExactlyThisHead { head_sha: inputs.head_sha }
+    StepWaits { reason: reason } => WaitFor { reason: reason }
+    StepRefuses { rule: rule } => RefuseBecause { rule: rule }
+  }
+}
+
+fn factory_merge_after(expected_head_sha: std.types.CommitSha, reading: MergeSendReading) -> FactoryMergeAfterAnswer {
+  match reading {
+    MergedAt { head_sha: merged_head_sha } =>
+      if merged_head_sha == expected_head_sha { MergedAtOurHead { head_sha: merged_head_sha } }
+      else { MergedAtOtherHead { expected: expected_head_sha, actual: merged_head_sha } }
+    StillOpen => AskAgainNextPass { reason: "still open" }
+    ClosedUnmerged => MergeSendRefused { rule: "closed unmerged" }
+    ReadingUnreadable => AskAgainNextPass { reason: "answer unreadable, not sending again" }
+  }
+}
