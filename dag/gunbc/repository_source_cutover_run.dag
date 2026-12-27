@@ -1,0 +1,515 @@
+module gunbc.repository_source_cutover_run
+
+type CutoverSide
+  = Switched
+  | Comparison
+
+type CutoverWorkKind
+  = FileRoute
+  | TextRoute
+  | Cli
+  | Evaluator
+  | BuildClient
+  | RemoteCompile
+  | Claims
+
+data cutover_work_kinds: std.types.List<CutoverWorkKind> = [FileRoute, TextRoute, Cli, Evaluator, BuildClient, RemoteCompile, Claims]
+
+fn cutover_work_kind_answer_meaning(kind: CutoverWorkKind) -> std.types.NonEmptyStr {
+  match kind {
+    FileRoute => "the content hash of the file the route wrote, without its path" as std.types.NonEmptyStr
+    TextRoute => "the content hash of the rendered text" as std.types.NonEmptyStr
+    Cli => "the command's exit and its diagnostics with times and process numbers removed, hashed" as std.types.NonEmptyStr
+    Evaluator => "the canonical printing of the value the evaluator returned" as std.types.NonEmptyStr
+    BuildClient => "the reply's verdict line: label, verdict and standing" as std.types.NonEmptyStr
+    RemoteCompile => "the content hash of the artifact and the compile's exit" as std.types.NonEmptyStr
+    Claims => "per label: verdict, budget standing and the command's own exit" as std.types.NonEmptyStr
+  }
+}
+
+type WorkAnswer {
+  input: std.types.NonEmptyStr
+  answer: std.types.NonEmptyStr
+  exit: Int
+  answered_by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+}
+
+type ClaimAnswer {
+  label: std.types.NonEmptyStr
+  verdict: gunbc.target_invocation.ClaimRouteVerdict
+  standing: gunbc.target_invocation.ClaimRouteEvalStepStanding
+  answered_by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+}
+
+type ClaimRequest {
+  asked: std.types.NonEmptyStr
+  answers: std.types.List<ClaimAnswer>
+  exit: Int
+}
+
+type CutoverWork {
+  file_route: std.optional.Optional<WorkAnswer>
+  text_route: std.optional.Optional<WorkAnswer>
+  cli: std.optional.Optional<WorkAnswer>
+  evaluator: std.optional.Optional<WorkAnswer>
+  build_client: std.optional.Optional<WorkAnswer>
+  remote_compile: std.optional.Optional<WorkAnswer>
+  claims: std.optional.Optional<std.types.List<ClaimRequest>>
+}
+
+type CutoverSwitched {
+  revision: std.types.NonEmptyStr
+  checkout_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+  binary_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+  heal: gunbc.heal_check.HealCheckOutcome
+  work: CutoverWork
+}
+
+type CutoverComparison {
+  revision: std.types.NonEmptyStr
+  work: CutoverWork
+}
+
+type CutoverRun {
+  switched: CutoverSwitched
+  comparison: CutoverComparison
+}
+
+type CutoverDeclaredPair {
+  switched: std.types.NonEmptyStr
+  comparison: std.types.NonEmptyStr
+}
+
+type CutoverRefusal
+  = RevisionsNotTheDeclaredPair { side: CutoverSide, declared: std.types.NonEmptyStr, read: std.types.NonEmptyStr }
+  | RevisionsEqual { revision: std.types.NonEmptyStr }
+  | SliceDiffers { checkout: std.types.NonEmptyStr, binary: std.types.NonEmptyStr }
+  | HealNotEmittable { cause: std.types.NonEmptyStr }
+  | HealFindings { findings: std.types.List<gunbc.heal_check.HealFinding> }
+  | WorkKindMissing { side: CutoverSide, kind: CutoverWorkKind }
+  | AnsweredByOtherBinary { side: CutoverSide, kind: CutoverWorkKind, answered_by: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | WorkInputDiffers { kind: CutoverWorkKind, switched: std.types.NonEmptyStr, comparison: std.types.NonEmptyStr }
+  | WorkExitNonZero { side: CutoverSide, kind: CutoverWorkKind, exit: Int }
+  | WorkAnswerDiffers { kind: CutoverWorkKind, switched: std.types.NonEmptyStr, comparison: std.types.NonEmptyStr }
+  | LabelAskedOnOneSideOnly { side: CutoverSide, label: std.types.NonEmptyStr }
+  | LabelNotAnswered { side: CutoverSide, label: std.types.NonEmptyStr }
+  | LabelNotAskedFor { side: CutoverSide, asked: std.types.NonEmptyStr, answer_carried: std.types.NonEmptyStr }
+  | LabelAnsweredTwice { side: CutoverSide, label: std.types.NonEmptyStr, count: Int }
+  | LabelNotHeld { side: CutoverSide, label: std.types.NonEmptyStr, verdict: gunbc.target_invocation.ClaimRouteVerdict }
+  | VerdictDiffers { label: std.types.NonEmptyStr, switched: gunbc.target_invocation.ClaimRouteVerdict, comparison: gunbc.target_invocation.ClaimRouteVerdict }
+  | OverEvalStepBudget { side: CutoverSide, label: std.types.NonEmptyStr, eval_steps: Int, budget_steps: Int }
+  | BudgetUnjudged { side: CutoverSide, label: std.types.NonEmptyStr }
+  | HeldWithNonZeroExit { side: CutoverSide, label: std.types.NonEmptyStr, exit: Int }
+
+type CutoverVerdict
+  = CutoverAccepted
+  | Refused { cause: CutoverRefusal }
+
+fn cutover_refusal_arm(cause: CutoverRefusal) -> String {
+  match cause {
+    RevisionsNotTheDeclaredPair { side: _, declared: _, read: _ } => "revisions-not-the-declared-pair"
+    RevisionsEqual { revision: _ } => "revisions-equal"
+    SliceDiffers { checkout: _, binary: _ } => "slice-differs"
+    HealNotEmittable { cause: _ } => "heal-not-emittable"
+    HealFindings { findings: _ } => "heal-findings"
+    WorkKindMissing { side: _, kind: _ } => "work-kind-missing"
+    AnsweredByOtherBinary { side: _, kind: _, answered_by: _, expected: _ } => "answered-by-other-binary"
+    WorkInputDiffers { kind: _, switched: _, comparison: _ } => "work-input-differs"
+    WorkExitNonZero { side: _, kind: _, exit: _ } => "work-exit-non-zero"
+    WorkAnswerDiffers { kind: _, switched: _, comparison: _ } => "work-answer-differs"
+    LabelAskedOnOneSideOnly { side: _, label: _ } => "label-asked-on-one-side-only"
+    LabelNotAnswered { side: _, label: _ } => "label-not-answered"
+    LabelNotAskedFor { side: _, asked: _, answer_carried: _ } => "label-not-asked-for"
+    LabelAnsweredTwice { side: _, label: _, count: _ } => "label-answered-twice"
+    LabelNotHeld { side: _, label: _, verdict: _ } => "label-not-held"
+    VerdictDiffers { label: _, switched: _, comparison: _ } => "verdict-differs"
+    OverEvalStepBudget { side: _, label: _, eval_steps: _, budget_steps: _ } => "over-eval-step-budget"
+    BudgetUnjudged { side: _, label: _ } => "budget-unjudged"
+    HeldWithNonZeroExit { side: _, label: _, exit: _ } => "held-with-non-zero-exit"
+  }
+}
+
+fn cutover_work_with(work: CutoverWork, kind: CutoverWorkKind, answer: std.optional.Optional<WorkAnswer>) -> CutoverWork {
+  match kind {
+    FileRoute => CutoverWork { file_route: answer, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
+    TextRoute => CutoverWork { file_route: work.file_route, text_route: answer, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
+    Cli => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: answer, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
+    Evaluator => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: answer, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
+    BuildClient => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: answer, remote_compile: work.remote_compile, claims: work.claims }
+    RemoteCompile => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: answer, claims: work.claims }
+    Claims => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
+  }
+}
+
+fn cutover_work_with_claims(work: CutoverWork, requests: std.optional.Optional<std.types.List<ClaimRequest>>) -> CutoverWork {
+  CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: requests }
+}
+
+fn cutover_work_answer(work: CutoverWork, kind: CutoverWorkKind) -> std.optional.Optional<WorkAnswer> {
+  cutover_work_of(work: work, kind: kind)
+}
+
+fn cutover_side_name(side: CutoverSide) -> String {
+  match side {
+    Switched => "switched"
+    Comparison => "comparison"
+  }
+}
+
+fn cutover_work_kind_name(kind: CutoverWorkKind) -> String {
+  match kind {
+    FileRoute => "file route" as std.types.NonEmptyStr
+    TextRoute => "text route" as std.types.NonEmptyStr
+    Cli => "cli" as std.types.NonEmptyStr
+    Evaluator => "evaluator" as std.types.NonEmptyStr
+    BuildClient => "build client" as std.types.NonEmptyStr
+    RemoteCompile => "remote compile" as std.types.NonEmptyStr
+    Claims => "claims" as std.types.NonEmptyStr
+  }
+}
+
+fn cutover_verdict_report(verdict: CutoverVerdict) -> String {
+  match verdict {
+    CutoverAccepted => "cutover run accepted"
+    Refused { cause } => cutover_refusal_report(cause: cause)
+  }
+}
+
+fn cutover_refusal_report(cause: CutoverRefusal) -> String {
+  match cause {
+    RevisionsNotTheDeclaredPair { side, declared, read } => join(["the ", cutover_side_name(side), " side was read at ", read, " but the run declares ", declared], "")
+    RevisionsEqual { revision } => join(["the run declares one tree twice: ", revision], "")
+    SliceDiffers { checkout, binary } => join(["the checkout carries ", binary, " and its build slice is ", checkout], "")
+    HealNotEmittable { cause: c } => join(["heal refused to emit: ", c], "")
+    HealFindings { findings } => join(["heal reported ", to_string(count(findings)), " finding(s)"], "")
+    WorkKindMissing { side, kind } => join([cutover_side_name(side), " did not run the ", cutover_work_kind_name(kind)], "")
+    AnsweredByOtherBinary { side, kind, answered_by, expected } => join(["the ", cutover_side_name(side), " ", cutover_work_kind_name(kind), " was answered by ", answered_by, ", not by the emitting binary ", expected], "")
+    WorkInputDiffers { kind, switched, comparison } => join(["the ", cutover_work_kind_name(kind), " was given ", comparison, " before the switch and ", switched, " after"], "")
+    WorkExitNonZero { side, kind, exit } => join(["the ", cutover_side_name(side), " ", cutover_work_kind_name(kind), " exited ", to_string(exit)], "")
+    WorkAnswerDiffers { kind, switched, comparison } => join(["the ", cutover_work_kind_name(kind), " answered ", comparison, " before the switch and ", switched, " after"], "")
+    LabelAskedOnOneSideOnly { side, label } => join(["only the ", cutover_side_name(side), " side asked for ", label], "")
+    LabelNotAnswered { side, label } => join([cutover_side_name(side), " was asked for ", label, " and answered nothing"], "")
+    LabelNotAskedFor { side, asked, answer_carried } => join(["the ", cutover_side_name(side), " request for ", asked, " was answered by ", answer_carried], "")
+    LabelAnsweredTwice { side, label, count: n } => join(["the ", cutover_side_name(side), " side answered ", label, " ", to_string(n), " times"], "")
+    LabelNotHeld { side, label, verdict: v } => join(["the ", cutover_side_name(side), " side did not hold ", label, " (", cutover_verdict_word(v), ")"], "")
+    VerdictDiffers { label, switched, comparison } => join([label, " read ", cutover_verdict_word(comparison), " before the switch and ", switched, " after"], "")
+    OverEvalStepBudget { side, label, eval_steps, budget_steps } => join(["the ", cutover_side_name(side), " side put ", label, " over the budget: ", to_string(eval_steps), " > ", to_string(budget_steps)], "")
+    BudgetUnjudged { side, label } => join(["the ", cutover_side_name(side), " side left ", label, " unjudged against the budget"], "")
+    HeldWithNonZeroExit { side, label, exit } => join(["the ", cutover_side_name(side), " side held ", label, " and exited ", to_string(exit)], "")
+  }
+}
+
+fn cutover_verdict_word(verdict: gunbc.target_invocation.ClaimRouteVerdict) -> String {
+  match verdict {
+    gunbc.target_invocation.ClaimHeld => "held"
+    gunbc.target_invocation.ClaimDidNotHold => "did-not-hold"
+    gunbc.target_invocation.ClaimUnobserved => "unobserved"
+  }
+}
+
+fn cutover_heal_findings(outcome: gunbc.heal_check.HealCheckOutcome) -> std.types.List<gunbc.heal_check.HealFinding> {
+  match outcome {
+    gunbc.heal_check.HealChecked { work: _, mirrors: _, artifacts: _, findings } => findings
+    gunbc.heal_check.HealNotEmittable { cause: _ } => []
+  }
+}
+
+fn cutover_work_of(work: CutoverWork, kind: CutoverWorkKind) -> std.optional.Optional<WorkAnswer> {
+  match kind {
+    FileRoute => work.file_route
+    TextRoute => work.text_route
+    Cli => work.cli
+    Evaluator => work.evaluator
+    BuildClient => work.build_client
+    RemoteCompile => work.remote_compile
+    Claims => std.optional.Absent
+  }
+}
+
+fn cutover_side_has_kind(work: CutoverWork, kind: CutoverWorkKind) -> Bool {
+  match kind {
+    Claims => !std.optional.optional_is_absent(opt: work.claims)
+    _ => !std.optional.optional_is_absent(opt: cutover_work_of(work: work, kind: kind))
+  }
+}
+
+fn cutover_requests_of(work: CutoverWork) -> std.types.List<ClaimRequest> {
+  match work.claims {
+    std.optional.Present { value } => value
+    std.optional.Absent => []
+  }
+}
+
+fn cutover_asked_labels(work: CutoverWork) -> std.types.List<std.types.NonEmptyStr> {
+  map(cutover_requests_of(work: work), r => r.asked)
+}
+
+fn cutover_label_in(labels: std.types.List<std.types.NonEmptyStr>, label: std.types.NonEmptyStr) -> Bool {
+  any(labels, l => l == label)
+}
+
+fn cutover_answers_for(work: CutoverWork, label: std.types.NonEmptyStr) -> std.types.List<ClaimAnswer> {
+  fold(filter(cutover_requests_of(work: work), r => r.asked == label), init: [], f: (acc, r) => concat(acc, filter(r.answers, a => a.label == label)))
+}
+
+fn cutover_request_exit(work: CutoverWork, label: std.types.NonEmptyStr) -> Int {
+  match std.algebra.list_head(xs: filter(cutover_requests_of(work: work), r => r.asked == label)) {
+    std.optional.Present { value } => value.exit
+    std.optional.Absent => 0
+  }
+}
+
+fn cutover_answer_of(work: CutoverWork, label: std.types.NonEmptyStr) -> std.optional.Optional<ClaimAnswer> {
+  std.algebra.list_head(xs: cutover_answers_for(work: work, label: label))
+}
+
+fn cutover_switched_answers_by_the_emitting_binary(switched: CutoverSwitched) -> std.optional.Optional<CutoverRefusal> {
+  let kinds = filter(cutover_work_kinds, k => k != Claims)
+  let off_kind = filter(kinds, k => {
+    let a = cutover_work_of(work: switched.work, kind: k)
+    match a {
+      std.optional.Present { value } => value.answered_by != switched.binary_slice
+      std.optional.Absent => false
+    }
+  })
+  let off_claims = filter(cutover_requests_of(work: switched.work), r => any(r.answers, a => a.answered_by != switched.binary_slice))
+  if count(off_kind) > 0 {
+    let kind = match std.algebra.list_head(xs: off_kind) { std.optional.Present { value } => value  std.optional.Absent => Claims }
+    let answered_by = match cutover_work_of(work: switched.work, kind: kind) {
+      std.optional.Present { value } => value.answered_by as std.types.NonEmptyStr
+      std.optional.Absent => "absent" as std.types.NonEmptyStr
+    }
+    std.optional.Present { value: AnsweredByOtherBinary { side: Switched, kind: kind, answered_by: answered_by, expected: switched.binary_slice as std.types.NonEmptyStr } }
+  } else if count(off_claims) > 0 {
+    let request = match std.algebra.list_head(xs: off_claims) { std.optional.Present { value } => value  std.optional.Absent => ClaimRequest { asked: "absent" as std.types.NonEmptyStr, answers: [], exit: 0 } }
+    let answered_by = match std.algebra.list_head(xs: request.answers) {
+      std.optional.Present { value } => value.answered_by as std.types.NonEmptyStr
+      std.optional.Absent => "absent" as std.types.NonEmptyStr
+    }
+    std.optional.Present { value: AnsweredByOtherBinary { side: Switched, kind: Claims, answered_by: answered_by, expected: switched.binary_slice as std.types.NonEmptyStr } }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_declared_pair_refusal(run: CutoverRun, declared: CutoverDeclaredPair) -> std.optional.Optional<CutoverRefusal> {
+  if run.switched.revision != declared.switched {
+    std.optional.Present { value: RevisionsNotTheDeclaredPair { side: Switched, declared: declared.switched, read: run.switched.revision } }
+  } else if run.comparison.revision != declared.comparison {
+    std.optional.Present { value: RevisionsNotTheDeclaredPair { side: Comparison, declared: declared.comparison, read: run.comparison.revision } }
+  } else if declared.switched == declared.comparison {
+    std.optional.Present { value: RevisionsEqual { revision: declared.switched } }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_switched_identity_refusal(switched: CutoverSwitched) -> std.optional.Optional<CutoverRefusal> {
+  if switched.checkout_slice != switched.binary_slice {
+    std.optional.Present { value: SliceDiffers { checkout: switched.checkout_slice as std.types.NonEmptyStr, binary: switched.binary_slice as std.types.NonEmptyStr } }
+  } else {
+    match switched.heal {
+      gunbc.heal_check.HealNotEmittable { cause } => std.optional.Present { value: HealNotEmittable { cause } }
+      gunbc.heal_check.HealChecked { work: _, mirrors: _, artifacts: _, findings } =>
+        if count(findings) > 0 { std.optional.Present { value: HealFindings { findings } } } else { std.optional.Absent }
+    }
+  }
+}
+
+fn cutover_work_kind_refusal(switched: CutoverSwitched, comparison: CutoverComparison) -> std.optional.Optional<CutoverRefusal> {
+  let missing = filter(cutover_work_kinds, k => !cutover_side_has_kind(work: switched.work, kind: k))
+  let missing_before = filter(cutover_work_kinds, k => !cutover_side_has_kind(work: comparison.work, kind: k))
+  if count(missing) > 0 {
+    let kind = match std.algebra.list_head(xs: missing) { std.optional.Present { value } => value  std.optional.Absent => Claims }
+    std.optional.Present { value: WorkKindMissing { side: Switched, kind: kind } }
+  } else if count(missing_before) > 0 {
+    let kind = match std.algebra.list_head(xs: missing_before) { std.optional.Present { value } => value  std.optional.Absent => Claims }
+    std.optional.Present { value: WorkKindMissing { side: Comparison, kind: kind } }
+  } else {
+    let kinds = filter(cutover_work_kinds, k => k != Claims)
+    let by_other = cutover_switched_answers_by_the_emitting_binary(switched: switched)
+    let differed_input = filter(kinds, k => {
+      let a = cutover_work_of(work: switched.work, kind: k)
+      let b = cutover_work_of(work: comparison.work, kind: k)
+      match a {
+        std.optional.Present { value: x } => match b { std.optional.Present { value: y } => x.input != y.input  std.optional.Absent => false }
+        std.optional.Absent => false
+      }
+    })
+    let non_zero = filter(kinds, k => {
+      let a = cutover_work_of(work: switched.work, kind: k)
+      let b = cutover_work_of(work: comparison.work, kind: k)
+      match a {
+        std.optional.Present { value: x } => x.exit != 0 || match b { std.optional.Present { value: y } => y.exit != 0  std.optional.Absent => false }
+        std.optional.Absent => false
+      }
+    })
+    let differed_answer = filter(kinds, k => {
+      let a = cutover_work_of(work: switched.work, kind: k)
+      let b = cutover_work_of(work: comparison.work, kind: k)
+      match a {
+        std.optional.Present { value: x } => match b { std.optional.Present { value: y } => x.answer != y.answer  std.optional.Absent => false }
+        std.optional.Absent => false
+      }
+    })
+    if !std.optional.optional_is_absent(opt: by_other) {
+      match by_other { std.optional.Present { value } => std.optional.Present { value }  std.optional.Absent => std.optional.Absent }
+    } else if count(differed_input) > 0 {
+      let kind = match std.algebra.list_head(xs: differed_input) { std.optional.Present { value } => value  std.optional.Absent => FileRoute }
+      let x = match cutover_work_of(work: switched.work, kind: kind) { std.optional.Present { value } => value.input  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+      let y = match cutover_work_of(work: comparison.work, kind: kind) { std.optional.Present { value } => value.input  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+      std.optional.Present { value: WorkInputDiffers { kind: kind, switched: x, comparison: y } }
+    } else if count(non_zero) > 0 {
+      let kind = match std.algebra.list_head(xs: non_zero) { std.optional.Present { value } => value  std.optional.Absent => FileRoute }
+      let x = match cutover_work_of(work: switched.work, kind: kind) { std.optional.Present { value } => value.exit  std.optional.Absent => 0 }
+      let y = match cutover_work_of(work: comparison.work, kind: kind) { std.optional.Present { value } => value.exit  std.optional.Absent => 0 }
+      let nonzero_side = if x != 0 { Switched } else { Comparison }
+      std.optional.Present { value: WorkExitNonZero { side: nonzero_side, kind: kind, exit: if x != 0 { x } else { y } } }
+    } else if count(differed_answer) > 0 {
+      let kind = match std.algebra.list_head(xs: differed_answer) { std.optional.Present { value } => value  std.optional.Absent => FileRoute }
+      let x = match cutover_work_of(work: switched.work, kind: kind) { std.optional.Present { value } => value.answer  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+      let y = match cutover_work_of(work: comparison.work, kind: kind) { std.optional.Present { value } => value.answer  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+      std.optional.Present { value: WorkAnswerDiffers { kind: kind, switched: x, comparison: y } }
+    } else {
+      std.optional.Absent
+    }
+  }
+}
+
+fn cutover_claim_refusal(switched: CutoverSwitched, comparison: CutoverComparison) -> std.optional.Optional<CutoverRefusal> {
+  let after = cutover_asked_labels(work: switched.work)
+  let before = cutover_asked_labels(work: comparison.work)
+  let only_after = filter(after, l => !cutover_label_in(labels: before, label: l))
+  let only_before = filter(before, l => !cutover_label_in(labels: after, label: l))
+  let stray = filter(cutover_requests_of(work: switched.work), r => any(r.answers, a => a.label != r.asked))
+  let stray_before = filter(cutover_requests_of(work: comparison.work), r => any(r.answers, a => a.label != r.asked))
+  let uncounted = filter(after, l => {
+    let n = count(cutover_answers_for(work: switched.work, label: l))
+    n != 1
+  })
+  let uncounted_before = filter(before, l => {
+    let n = count(cutover_answers_for(work: comparison.work, label: l))
+    n != 1
+  })
+  let fell = filter(after, l => {
+    match cutover_answer_of(work: switched.work, label: l) {
+      std.optional.Present { value } => value.verdict != gunbc.target_invocation.ClaimHeld
+      std.optional.Absent => false
+    }
+  })
+  let fell_before = filter(before, l => {
+    match cutover_answer_of(work: comparison.work, label: l) {
+      std.optional.Present { value } => value.verdict != gunbc.target_invocation.ClaimHeld
+      std.optional.Absent => false
+    }
+  })
+  let blocked = filter(after, l => {
+    match cutover_answer_of(work: switched.work, label: l) {
+      std.optional.Present { value } => match value.standing { gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => true  _ => false }
+      std.optional.Absent => false
+    }
+  })
+  let unjudged = filter(after, l => {
+    match cutover_answer_of(work: switched.work, label: l) {
+      std.optional.Present { value } => match value.standing { gunbc.target_invocation.ClaimEvalStepsUnjudged => true  _ => false }
+      std.optional.Absent => false
+    }
+  })
+  let blocked_before = filter(before, l => {
+    match cutover_answer_of(work: comparison.work, label: l) {
+      std.optional.Present { value } => match value.standing { gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => true  _ => false }
+      std.optional.Absent => false
+    }
+  })
+  let unjudged_before = filter(before, l => {
+    match cutover_answer_of(work: comparison.work, label: l) {
+      std.optional.Present { value } => match value.standing { gunbc.target_invocation.ClaimEvalStepsUnjudged => true  _ => false }
+      std.optional.Absent => false
+    }
+  })
+  let held_but_failed = filter(after, l => {
+    match cutover_answer_of(work: switched.work, label: l) {
+      std.optional.Present { value } => value.verdict == gunbc.target_invocation.ClaimHeld && cutover_request_exit(work: switched.work, label: l) != 0
+      std.optional.Absent => false
+    }
+  })
+  if count(only_after) > 0 {
+    let label = match std.algebra.list_head(xs: only_after) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    std.optional.Present { value: LabelAskedOnOneSideOnly { side: Switched, label } }
+  } else if count(only_before) > 0 {
+    let label = match std.algebra.list_head(xs: only_before) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    std.optional.Present { value: LabelAskedOnOneSideOnly { side: Comparison, label } }
+  } else if count(stray) > 0 || count(stray_before) > 0 {
+    let is_after = count(stray) > 0
+    let request = match std.algebra.list_head(xs: stray) { std.optional.Present { value } => value  std.optional.Absent => match std.algebra.list_head(xs: stray_before) { std.optional.Present { value } => value  std.optional.Absent => ClaimRequest { asked: "absent" as std.types.NonEmptyStr, answers: [], exit: 0 } } }
+    let carried = match std.algebra.list_head(xs: request.answers) { std.optional.Present { value } => value.label  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    std.optional.Present { value: LabelNotAskedFor { side: if is_after { Switched } else { Comparison }, asked: request.asked, answer_carried: carried } }
+  } else if count(uncounted) > 0 || count(uncounted_before) > 0 {
+    let is_after = count(uncounted) > 0
+    let label = match std.algebra.list_head(xs: uncounted) { std.optional.Present { value } => value  std.optional.Absent => match std.algebra.list_head(xs: uncounted_before) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr } }
+    let work = if is_after { switched.work } else { comparison.work }
+    let n = count(cutover_answers_for(work: work, label: label))
+    std.optional.Present { value: if n == 0 { LabelNotAnswered { side: if is_after { Switched } else { Comparison }, label } } else { LabelAnsweredTwice { side: if is_after { Switched } else { Comparison }, label, count: n } } }
+  } else if count(blocked) > 0 {
+    let label = match std.algebra.list_head(xs: blocked) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    let standing = match cutover_answer_of(work: switched.work, label: label) {
+      std.optional.Present { value } => value.standing
+      std.optional.Absent => gunbc.target_invocation.ClaimEvalStepsUnjudged
+    }
+    match standing {
+      gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps, budget_steps } => std.optional.Present { value: OverEvalStepBudget { side: Switched, label, eval_steps, budget_steps } }
+      _ => std.optional.Present { value: BudgetUnjudged { side: Switched, label } }
+    }
+  } else if count(blocked_before) > 0 {
+    let label = match std.algebra.list_head(xs: blocked_before) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    let standing = match cutover_answer_of(work: comparison.work, label: label) {
+      std.optional.Present { value } => value.standing
+      std.optional.Absent => gunbc.target_invocation.ClaimEvalStepsUnjudged
+    }
+    match standing {
+      gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps, budget_steps } => std.optional.Present { value: OverEvalStepBudget { side: Comparison, label, eval_steps, budget_steps } }
+      _ => std.optional.Present { value: BudgetUnjudged { side: Comparison, label } }
+    }
+  } else if count(unjudged) > 0 {
+    let label = match std.algebra.list_head(xs: unjudged) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    std.optional.Present { value: BudgetUnjudged { side: Switched, label } }
+  } else if count(unjudged_before) > 0 {
+    let label = match std.algebra.list_head(xs: unjudged) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    std.optional.Present { value: BudgetUnjudged { side: Comparison, label } }
+  } else if count(fell) > 0 || count(fell_before) > 0 {
+    let is_after = count(fell) > 0
+    let label = match std.algebra.list_head(xs: fell) { std.optional.Present { value } => value  std.optional.Absent => match std.algebra.list_head(xs: fell_before) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr } }
+    let work = if is_after { switched.work } else { comparison.work }
+    let other = if is_after { comparison.work } else { switched.work }
+    let v = match cutover_answer_of(work: work, label: label) { std.optional.Present { value } => value.verdict  std.optional.Absent => gunbc.target_invocation.ClaimUnobserved }
+    let w = match cutover_answer_of(work: other, label: label) { std.optional.Present { value } => value.verdict  std.optional.Absent => gunbc.target_invocation.ClaimUnobserved }
+    if v != w {
+      std.optional.Present { value: VerdictDiffers { label, switched: if is_after { v } else { w }, comparison: if is_after { w } else { v } } }
+    } else {
+      std.optional.Present { value: LabelNotHeld { side: if is_after { Switched } else { Comparison }, label, verdict: v } }
+    }
+  } else if count(held_but_failed) > 0 {
+    let label = match std.algebra.list_head(xs: held_but_failed) { std.optional.Present { value } => value  std.optional.Absent => "absent" as std.types.NonEmptyStr }
+    std.optional.Present { value: HeldWithNonZeroExit { side: Switched, label, exit: cutover_request_exit(work: switched.work, label: label) } }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_run_verdict(run: CutoverRun, declared: CutoverDeclaredPair) -> CutoverVerdict {
+  let pair = cutover_declared_pair_refusal(run: run, declared: declared)
+  let identity = cutover_switched_identity_refusal(switched: run.switched)
+  let kinds = cutover_work_kind_refusal(switched: run.switched, comparison: run.comparison)
+  let claims = cutover_claim_refusal(switched: run.switched, comparison: run.comparison)
+  if !std.optional.optional_is_absent(opt: pair) {
+    match pair { std.optional.Present { value } => Refused { cause: value }  std.optional.Absent => CutoverAccepted }
+  } else if !std.optional.optional_is_absent(opt: identity) {
+    match identity { std.optional.Present { value } => Refused { cause: value }  std.optional.Absent => CutoverAccepted }
+  } else if !std.optional.optional_is_absent(opt: kinds) {
+    match kinds { std.optional.Present { value } => Refused { cause: value }  std.optional.Absent => CutoverAccepted }
+  } else if !std.optional.optional_is_absent(opt: claims) {
+    match claims { std.optional.Present { value } => Refused { cause: value }  std.optional.Absent => CutoverAccepted }
+  } else {
+    CutoverAccepted
+  }
+}
